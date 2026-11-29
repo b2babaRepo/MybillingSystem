@@ -149,15 +149,7 @@ export function buildMenu(products: Product[], rank: Map<string, number>, tree: 
   const placed = sorted.map((p) => ({ p, c: categoryOf(p, tree) }))
   const kirana = placed.filter((x) => x.c !== OTHER).length >= placed.length / 2
   if (!kirana) {
-    const byCat = new Map<string, Product[]>()
-    for (const p of sorted) {
-      const name = p.category?.trim() || OTHER.en
-      byCat.set(name, [...(byCat.get(name) ?? []), p])
-    }
-    const categories = [...byCat.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, items], i): MenuCategory => ({
-      category: { ...OTHER, key: `cat:${name}`, hi: name, en: name, gu: name, tint: TINTS[i % TINTS.length][0], ink: TINTS[i % TINTS.length][1] }, items,
-    }))
-    return [{ department: { key: 'all', hi: 'सब सामान', en: 'All items', gu: 'બધો સામાન', icon: 'box', categories: [] }, categories }]
+    return [{ department: { key: 'all', hi: 'सब सामान', en: 'All items', gu: 'બધો સામાન', icon: 'box', categories: [] }, categories: byOwnCategory(sorted) }]
   }
 
   const menu: MenuDepartment[] = []
@@ -165,9 +157,24 @@ export function buildMenu(products: Product[], rank: Map<string, number>, tree: 
     const categories = d.categories.map((c) => ({ category: c, items: placed.filter((x) => x.c === c).map((x) => x.p) })).filter((c) => c.items.length > 0)
     if (categories.length > 0) menu.push({ department: d, categories })
   }
+  // Items outside the kirana tree (the shop's other trades: clothes, medicines, electrical…) keep their own
+  // categories, one tile each, instead of all going into one "Other" tile.
   const rest = placed.filter((x) => x.c === OTHER).map((x) => x.p)
-  if (rest.length > 0) menu.push({ department: { key: 'other', hi: OTHER.hi, en: OTHER.en, gu: OTHER.gu, icon: 'box', categories: [] }, categories: [{ category: OTHER, items: rest }] })
+  if (rest.length > 0) menu.push({ department: { key: 'other', hi: 'और सामान', en: 'More items', gu: 'બીજો સામાન', icon: 'box', categories: [] }, categories: byOwnCategory(rest) })
   return menu
+}
+
+/** Items grouped by the category the shop gave them (none: "Other"), A–Z with "Other" last. */
+function byOwnCategory(items: Product[]): MenuCategory[] {
+  const byCat = new Map<string, Product[]>()
+  for (const p of items) {
+    const name = p.category?.trim() || ''
+    byCat.set(name, [...(byCat.get(name) ?? []), p])
+  }
+  return [...byCat.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b))).map(([name, list], i): MenuCategory => ({
+    category: name === '' ? OTHER : { ...OTHER, key: `cat:${name}`, hi: name, en: name, gu: name, tint: TINTS[i % TINTS.length][0], ink: TINTS[i % TINTS.length][1] },
+    items: list,
+  }))
 }
 
 const TINTS = [['#fdf0e1', '#9a5300'], ['#e6f4ea', '#2f6b3a'], ['#e8eefc', '#2b4a9a'], ['#fde4e1', '#a1261b'], ['#f3ecdf', '#6b4f1f'], ['#f1e4f3', '#6b2a74']]
