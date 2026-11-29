@@ -92,16 +92,20 @@ public sealed record PlatformOverview(int Shops, int Active, int Blocked, int Aw
 
 public sealed record PlatformShopRow(
     Guid Id, string Name, string? Area, string Slug, DateTimeOffset CreatedAt, DateTimeOffset? ApprovedAt, bool IsActive,
-    string? BlockedReason, string? OwnerName, string? OwnerPhone, string? PlanCode = null, Billing.SubscriptionStatus? PlanStatus = null, DateTimeOffset? PlanEndsAt = null, string? ShopCode = null);
+    string? BlockedReason, string? OwnerName, string? OwnerPhone, string? PlanCode = null, Billing.SubscriptionStatus? PlanStatus = null, DateTimeOffset? PlanEndsAt = null, string? ShopCode = null, bool TradeRequested = false);
 
 public sealed record PlatformPerson(Guid UserId, Guid MembershipId, string Name, string Phone, ShopRole Role, bool IsActive, bool LockedOut);
 
 public sealed record PlatformShopDetail(
     PlatformShopRow Shop, string? Address, string? AdminNote, IReadOnlyList<PlatformPerson> People,
     int Customers, int BillsLast30Days, DateTimeOffset? LastBillAt, BalanceCheckDto? LastBalanceCheck,
-    string? ShopNo = null, string? Gstin = null, string? Market = null, string? Place = null, double? Latitude = null, double? Longitude = null, bool HasPhoto = false);
+    string? ShopNo = null, string? Gstin = null, string? Market = null, string? Place = null, double? Latitude = null, double? Longitude = null, bool HasPhoto = false,
+    ShopType Type = ShopType.Kirana, IReadOnlyList<ShopType>? ExtraTypes = null, IReadOnlyList<ShopType>? RequestedTypes = null);
 
 public sealed record BlockRequest(string? Reason);
+
+/// <summary>The shop's trades, set by a platform admin: the main one and any others it also sells.</summary>
+public sealed record ShopTradesRequest(ShopType Type, IReadOnlyList<ShopType>? ExtraTypes);
 
 public sealed record NoteRequest(string? Note);
 
@@ -143,6 +147,7 @@ public static class PlatformEndpoints
         group.MapPost("/shops/{id:guid}/block", BlockAsync).RequireAuthorization(AppPolicies.PlatformApprover);
         group.MapPost("/shops/{id:guid}/unblock", UnblockAsync).RequireAuthorization(AppPolicies.PlatformApprover);
         group.MapPut("/shops/{id:guid}/note", NoteAsync).RequireAuthorization(AppPolicies.PlatformSupport);
+        group.MapPut("/shops/{id:guid}/trades", TradesAsync).RequireAuthorization(AppPolicies.PlatformApprover);
         group.MapPost("/users/{userId:guid}/unlock", UnlockAsync).RequireAuthorization(AppPolicies.PlatformSupport);
         group.MapGet("/admins", ListAdminsAsync).RequireAuthorization(AppPolicies.PlatformSuper);
         group.MapPost("/admins", AddAdminAsync).RequireAuthorization(AppPolicies.PlatformSuper);
@@ -455,7 +460,8 @@ public static class PlatformEndpoints
             shop.ShopNo, shop.Gstin,
             shop.MarketId is { } marketId ? await db.Markets.AsNoTracking().Where(m => m.Id == marketId).Select(m => m.Name).SingleOrDefaultAsync(ct) : null,
             string.Join(", ", new[] { shop.Village, shop.City, shop.District, shop.State }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } place ? place : null,
-            shop.Latitude, shop.Longitude, await db.ShopPhotos.AnyAsync(p => p.ShopId == id, ct)));
+            shop.Latitude, shop.Longitude, await db.ShopPhotos.AnyAsync(p => p.ShopId == id, ct),
+            shop.Type, ShopTypes.Parse(shop.ExtraTypes), shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes)));
     }
 
     private static Task<IResult> ApproveAsync(Guid id, AppDbContext db, TimeProvider clock, ClaimsPrincipal user, IServiceScopeFactory scopes, ILogger<PlatformAdmin> logger, CancellationToken ct) =>
@@ -488,6 +494,22 @@ public static class PlatformEndpoints
             shop.BlockedReason = null;
             logger.LogInformation("Admin {UserId} unblocked shop {ShopId}", user.UserId(), id);
         }, scopes, user, "unblock");
+
+    /// <summary>Assigns the shop's trades (what its screens, items and plans follow) and closes the owner's request.</summary>
+    private static async Task<IResult> TradesAsync(Guid id, ShopTradesRequest request, AppDbContext db, ClaimsPrincipal user, IServiceScopeFactory scopes, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(request.Type) || (request.ExtraTypes ?? []).Any(t => !Enum.IsDefined(t)))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Type"] = ["Unknown trade."] });
+        }
+
+        return await ChangeAsync(id, db, ct, shop =>
+        {
+            shop.Type = request.Type;
+            shop.ExtraTypes = (request.ExtraTypes ?? []).Where(x => x != request.Type).Distinct().Select(ShopTypes.Name).ToArray();
+            shop.RequestedTypes = null;
+        }, scopes, user, "trades");
+    }
 
     private static Task<IResult> NoteAsync(Guid id, NoteRequest request, AppDbContext db, CancellationToken ct) =>
         ChangeAsync(id, db, ct, shop => shop.AdminNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()[..Math.Min(request.Note.Trim().Length, 2000)]);
@@ -540,7 +562,7 @@ public static class PlatformEndpoints
                      orderby m.CreatedAt
                      select u).FirstOrDefault()
         select new PlatformShopRow(s.Id, s.Name, s.Area, s.Slug, s.CreatedAt, s.ApprovedAt, s.IsActive, s.BlockedReason,
-            owner == null ? null : owner.FullName, owner == null ? null : owner.Phone, null, null, null, "GKS-" + s.Number.ToString().PadLeft(6, '0'));
+            owner == null ? null : owner.FullName, owner == null ? null : owner.Phone, null, null, null, "GKS-" + s.Number.ToString().PadLeft(6, '0'), s.RequestedTypes != null);
 }
 
 /// <summary>The "Platform" config section. <see cref="AdminPhones"/>: numbers made platform admins at start-up (they must have an account).</summary>

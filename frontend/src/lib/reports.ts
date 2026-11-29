@@ -123,6 +123,8 @@ export interface ShopSettings {
   /** Bills offer delivery. Null: not chosen yet, the trade decides. */
   deliversGoods?: boolean | null
   extraTypes?: ShopType[] | null
+  /** Trades the owner asked the platform team for (main first); null: nothing waiting. */
+  requestedTypes?: ShopType[] | null
 }
 
 export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' | 'clothes' | 'building_materials' | 'paint' | 'hardware' | 'electrical' | 'woodwork' | 'banquet' | 'restaurant' | 'lodge' | 'medical' | 'dairy' | 'sales_service' | 'jewellery' | 'other'
