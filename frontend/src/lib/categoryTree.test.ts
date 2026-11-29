@@ -6,6 +6,13 @@ const item = (name: string, category: string | null, extra: Partial<Product> = {
   ({ id: name, name, category, unit: 'kg', sellingPrice: 100, costPrice: null, stock: 5, reorderLevel: null, isLow: false, ...extra }) as Product
 
 describe('categoryTree', () => {
+  it("a kirana shop's other trades keep their own categories instead of one Other tile", () => {
+    const kirana = ['Toor dal', 'Moong dal', 'Chana dal', 'Masoor dal', 'Basmati rice', 'Sona masoori rice'].map((n) => item(n, null))
+    const others = [item('Cotton shirt', 'Clothes'), item('Paracetamol 500', 'Medicines'), item('LED bulb 9W', 'Electrical'), item('Mystery thing', null)]
+    const more = buildMenu([...kirana, ...others], new Map()).find((d) => d.department.key === 'other')!
+    expect(more.categories.map((c) => c.category.en)).toEqual(['Clothes', 'Electrical', 'Medicines', 'Other'])
+  })
+
   it('splits the merged atta, rice and dal group by the name', () => {
     expect(categoryOf(item('तूर दाल', 'आटा, चावल, दाल')).key).toBe('dal')
     expect(categoryOf(item('Basmati rice', 'आटा, चावल, दाल')).key).toBe('rice')
