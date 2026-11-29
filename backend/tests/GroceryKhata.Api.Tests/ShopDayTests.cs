@@ -120,8 +120,22 @@ public sealed class ShopDayTests(ApiFactory api)
     {
         var shop = await SignUpAsync("sweets");
         var settings = await shop.GetJsonAsync<ShopSettingsDto>("/api/v1/shop");
-        var saved = await (await shop.PutAsJsonAsync("/api/v1/shop", settings with { ExtraTypes = [ShopType.Toys] }, ApiFactory.Json)).ReadAsync<ShopSettingsDto>();
+        // The owner can't give the shop a trade; asking leaves it waiting for the platform team.
+        var tried = await (await shop.PutAsJsonAsync("/api/v1/shop", settings with { Type = ShopType.Jewellery, ExtraTypes = [ShopType.Toys] }, ApiFactory.Json)).ReadAsync<ShopSettingsDto>();
+        Assert.Equal(ShopType.Sweets, tried.Type);
+        Assert.Empty(tried.ExtraTypes!);
+        (await shop.PostJsonAsync("/api/v1/shop/trades-request", new { types = new[] { "sweets", "toys" } })).EnsureSuccessStatusCode();
+        Assert.Equal([ShopType.Sweets, ShopType.Toys], (await shop.GetJsonAsync<ShopSettingsDto>("/api/v1/shop")).RequestedTypes);
+
+        var admin = await AdminAsync();
+        var shopId = (await admin.GetJsonAsync<List<PlatformShopRow>>($"/api/v1/platform/shops?q={Uri.EscapeDataString(settings.Name)}")).Single(r => r.TradeRequested).Id;
+        var detail = await admin.GetJsonAsync<PlatformShopDetail>($"/api/v1/platform/shops/{shopId}");
+        Assert.Equal([ShopType.Sweets, ShopType.Toys], detail.RequestedTypes);
+        Assert.Equal(HttpStatusCode.Forbidden, (await shop.PutAsJsonAsync($"/api/v1/platform/shops/{shopId}/trades", new { type = "sweets", extraTypes = new[] { "toys" } })).StatusCode);
+        (await admin.PutAsJsonAsync($"/api/v1/platform/shops/{shopId}/trades", new { type = "sweets", extraTypes = new[] { "toys" } })).EnsureSuccessStatusCode();
+        var saved = await shop.GetJsonAsync<ShopSettingsDto>("/api/v1/shop");
         Assert.Equal([ShopType.Toys], saved.ExtraTypes);
+        Assert.Null(saved.RequestedTypes);
 
         (await shop.PostJsonAsync("/api/v1/products/starter?type=toys", new { })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/products/starter", new { })).EnsureSuccessStatusCode();

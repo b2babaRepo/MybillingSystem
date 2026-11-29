@@ -26,12 +26,15 @@ import { RolesGrid, useRoles } from './PlatformRolesGrid'
 import { usePlatformCan, type Can } from '../lib/platformAccess'
 import { AddPerson, NewShop } from './PlatformNewShop'
 import { marketPlace, useMarkets, type MarketRow } from '../lib/markets'
-import { shownError } from '../lib/notify'
+import { notify, shownError } from '../lib/notify'
+import { SHOP_TYPES, type ShopType } from '../lib/reports'
 
 const AccountMenu = lazy(() => import('../components/AccountMenu').then((module) => ({ default: module.AccountMenu })))
 
 interface Overview { shops: number; active: number; blocked: number; awaitingApproval: number; newThisWeek: number; households: number; oldClaims?: number; jobsBehind?: number }
 interface ShopRow {
+  /** The owner asked for other trades and is waiting. */
+  tradeRequested?: boolean
   id: string
   name: string
   area: string | null
@@ -49,7 +52,7 @@ interface ShopRow {
   shopCode?: string | null
 }
 interface Person { userId: string; membershipId: string; name: string; phone: string; role: 'owner' | 'staff'; isActive: boolean; lockedOut: boolean }
-interface Detail { shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
+interface Detail { type?: ShopType; extraTypes?: ShopType[] | null; requestedTypes?: ShopType[] | null; shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
 
 type Status = 'new' | 'active' | 'blocked' | 'all'
 type Section = 'shops' | 'accounts' | 'plans' | 'markets' | 'items' | 'menu' | 'agents' | 'referrals' | 'ai' | 'admins'
@@ -311,7 +314,62 @@ function StatusChip({ shop }: { shop: ShopRow }) {
     : !shop.approvedAt
       ? [t('platform.chip.new'), 'bg-amber-100 text-warn-ink']
       : [t('platform.chip.active'), 'bg-brand-soft text-brand-strong']
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${style}`}>{label}</span>
+  return <>
+    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${style}`}>{label}</span>
+    {shop.tradeRequested && <span className="ml-1 shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-warn-ink">{t('shopType.ask')}</span>}
+  </>
+}
+
+/** The shop's trades: shown to every admin, assigned by those who approve shops; the owner's request shown on top. */
+function ShopTradesAdmin({ id, d, canEdit }: { id: string; d: Detail; canEdit: boolean }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const current = [d.type ?? 'kirana', ...(d.extraTypes ?? []).filter((x) => x !== d.type)] as ShopType[]
+  const [picked, setPicked] = useState<ShopType[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const list = picked ?? current
+  const [main, ...others] = list
+  const names = (x: ShopType[]) => x.map((y) => t(`shopType.${y}`)).join(', ')
+
+  async function save() {
+    setBusy(true)
+    try {
+      await api(`/v1/platform/shops/${id}/trades`, 'PUT', { type: main, extraTypes: others })
+      notify.success(t('shopType.assigned'))
+      setPicked(null)
+      await queryClient.invalidateQueries({ queryKey: ['platform'] })
+    } catch (e) { notify.error(e) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
+      <h3 className="font-bold">{t('shopType.label')}</h3>
+      {d.requestedTypes && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-warn-soft p-2 text-sm text-warn-ink">
+          <span className="flex-1">{t('shopType.requested', { list: names(d.requestedTypes) })}</span>
+          {canEdit && <Button tone="plain" onClick={() => setPicked(d.requestedTypes!)}>{t('shopType.useRequest')}</Button>}
+        </div>
+      )}
+      {canEdit ? <>
+        <label className="flex flex-col gap-1 text-sm">
+          {t('shopType.pickMain')}
+          <select value={main} onChange={(e) => setPicked([e.target.value as ShopType, ...others.filter((x) => x !== e.target.value)])} className="h-11 rounded-xl border border-line bg-white px-3">
+            {SHOP_TYPES.map((x) => <option key={x} value={x}>{t(`shopType.${x}`)}</option>)}
+          </select>
+        </label>
+        <span className="text-sm">{t('shopType.extra')}</span>
+        <div className="grid grid-cols-2 gap-1">
+          {SHOP_TYPES.filter((x) => x !== main && x !== 'other').map((x) => (
+            <label key={x} className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={others.includes(x)} onChange={(e) => setPicked([main, ...(e.target.checked ? [...others, x] : others.filter((y) => y !== x))])} className="h-5 w-5" />
+              {t(`shopType.${x}`)}
+            </label>
+          ))}
+        </div>
+        {(picked || d.requestedTypes) && <Button disabled={busy} onClick={() => void save()}>{t('shopType.assign')}</Button>}
+      </> : <p className="text-sm">{names(current)}</p>}
+    </div>
+  )
 }
 
 /** Where the shop is and how to know it: photo, numbers, market and map. */
@@ -387,6 +445,7 @@ function ShopDetail({ id, can }: { id: string; can: Can }) {
         ))}
       </dl>
       <ShopFacts id={id} d={d} />
+      <ShopTradesAdmin key={`${d.type}-${(d.extraTypes ?? []).join()}-${(d.requestedTypes ?? []).join()}`} id={id} d={d} canEdit={canApprove} />
 
       <h3 className="font-bold">{t('platform.people')}</h3>
       <ul className="flex flex-col gap-2">

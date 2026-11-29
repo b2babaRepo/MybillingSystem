@@ -156,6 +156,12 @@ public sealed class Shop : Entity
     /// <summary>Other trades the shop also works in ("kirana" plus "sweets"). The <see cref="Type"/> is its main one.</summary>
     public string[] ExtraTypes { get; set; } = [];
 
+    /// <summary>
+    /// The trades the owner asked for (main first, then the others), waiting for a platform admin; null: nothing asked.
+    /// Only a platform admin changes <see cref="Type"/> and <see cref="ExtraTypes"/>.
+    /// </summary>
+    public string[]? RequestedTypes { get; set; }
+
     /// <summary>The shop's GSTIN, printed on tax bills. Null: not registered (bills show no GST split).</summary>
     public string? Gstin { get; set; }
 

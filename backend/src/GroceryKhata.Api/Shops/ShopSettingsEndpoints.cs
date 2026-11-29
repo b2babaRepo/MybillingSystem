@@ -11,9 +11,13 @@ public sealed record ShopLocationDto(double? Latitude, double? Longitude);
 public sealed record ShopSettingsDto(string Name, string Slug, string? Area, string? Address, string? UpiId, string? ReminderTemplate, ShopType Type = ShopType.Kirana, string? Gstin = null, bool GstComposition = false, IReadOnlyList<ShopType>? ExtraTypes = null, decimal StaffMaxDiscountPercent = 10m, bool? DeliversGoods = null, decimal StaffMaxWriteOff = 1000m, int ExchangeSlipDays = 90, decimal ExchangeSlipHelperMax = 5000m, string? BillPrefix = null, IReadOnlyList<string>? BillFields = null,
     decimal CashReceiptLimit = 200_000m, decimal PanFrom = 200_000m, decimal CashPayoutLimit = 10_000m,
     string? GirviState = null, string? GirviLicence = null, decimal? GirviMaxYearlyRate = null, int GirviNoticeDays = 15,
-    decimal ContractorDiscountPercent = 0, decimal DealerDiscountPercent = 0, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal LoyaltyPointValue = 1m);
+    decimal ContractorDiscountPercent = 0, decimal DealerDiscountPercent = 0, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal LoyaltyPointValue = 1m,
+    IReadOnlyList<ShopType>? RequestedTypes = null);
 
-/// <summary><see cref="Type"/>: null keeps the shop's trade.</summary>
+/// <summary>The trades the owner asks the platform team for: the main one first, then any others it also sells.</summary>
+public sealed record TradeRequest(IReadOnlyList<ShopType> Types);
+
+/// <summary><see cref="Type"/> and <see cref="ExtraTypes"/> are ignored: only a platform admin assigns a shop's trades.</summary>
 public sealed record ShopSettingsUpdate(string? Name, string? Area, string? Address, string? UpiId, string? ReminderTemplate, ShopType? Type = null, string? Gstin = null, bool? GstComposition = null, IReadOnlyList<ShopType>? ExtraTypes = null, decimal? StaffMaxDiscountPercent = null, bool? DeliversGoods = null, decimal? StaffMaxWriteOff = null, int? ExchangeSlipDays = null, decimal? ExchangeSlipHelperMax = null,
     // Null keeps them (older apps); "" / an empty list clears them.
     string? BillPrefix = null, IReadOnlyList<string>? BillFields = null,
@@ -33,7 +37,27 @@ public static partial class ShopSettingsEndpoints
         group.MapGet("/location", async (AppDbContext db, ITenantContext tenant, CancellationToken ct) =>
             TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new ShopLocationDto(s.Latitude, s.Longitude)).SingleAsync(ct))).RequireAuthorization(AppPolicies.ShopMember);
         group.MapPut("/location", SetLocationAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/trades-request", RequestTradesAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapDelete("/trades-request", async (AppDbContext db, ITenantContext tenant, CancellationToken ct) =>
+        {
+            await db.Shops.Where(s => s.Id == tenant.ShopId).ExecuteUpdateAsync(x => x.SetProperty(s => s.RequestedTypes, (string[]?)null), ct);
+            return TypedResults.NoContent();
+        }).RequireAuthorization(AppPolicies.ShopOwner);
         return app;
+    }
+
+    /// <summary>The owner asks for other trades; a platform admin sees it on the shop and assigns them.</summary>
+    private static async Task<IResult> RequestTradesAsync(TradeRequest request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
+    {
+        var types = (request.Types ?? []).Distinct().ToList();
+        if (types.Count == 0 || types.Any(t => !Enum.IsDefined(t)))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Types"] = ["Pick at least one trade."] });
+        }
+
+        var names = types.Select(ShopTypes.Name).ToArray();
+        await db.Shops.Where(s => s.Id == tenant.ShopId).ExecuteUpdateAsync(x => x.SetProperty(s => s.RequestedTypes, names), ct);
+        return TypedResults.NoContent();
     }
 
     /// <summary>The shop's place on the map (the owner stands in the shop and taps "use my location"): customers nearby find it. Both null clears it.</summary>
@@ -51,7 +75,7 @@ public static partial class ShopSettingsEndpoints
     private static async Task<IResult> GetAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct) =>
         await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId)
             .SingleOrDefaultAsync(ct) is { } s
-            ? TypedResults.Ok(new ShopSettingsDto(s.Name, s.Slug, s.Area, s.Address, s.UpiId, s.ReminderTemplate, s.Type, s.Gstin, s.GstComposition, ShopTypes.Parse(s.ExtraTypes), s.StaffMaxDiscountPercent, s.DeliversGoods, s.StaffMaxWriteOff, s.ExchangeSlipDays, s.ExchangeSlipHelperMax, s.BillPrefix, Ledger.BillFields.Labels(s.BillFields), s.CashReceiptLimit, s.PanFrom, s.CashPayoutLimit, s.GirviState, s.GirviLicence, s.GirviMaxYearlyRate, s.GirviNoticeDays, s.ContractorDiscountPercent, s.DealerDiscountPercent, s.ScaleLabel, s.LoyaltyEarnPer, s.LoyaltyPointValue))
+            ? TypedResults.Ok(new ShopSettingsDto(s.Name, s.Slug, s.Area, s.Address, s.UpiId, s.ReminderTemplate, s.Type, s.Gstin, s.GstComposition, ShopTypes.Parse(s.ExtraTypes), s.StaffMaxDiscountPercent, s.DeliversGoods, s.StaffMaxWriteOff, s.ExchangeSlipDays, s.ExchangeSlipHelperMax, s.BillPrefix, Ledger.BillFields.Labels(s.BillFields), s.CashReceiptLimit, s.PanFrom, s.CashPayoutLimit, s.GirviState, s.GirviLicence, s.GirviMaxYearlyRate, s.GirviNoticeDays, s.ContractorDiscountPercent, s.DealerDiscountPercent, s.ScaleLabel, s.LoyaltyEarnPer, s.LoyaltyPointValue, s.RequestedTypes is null ? null : ShopTypes.Parse(s.RequestedTypes)))
             : TypedResults.NotFound();
 
     private static async Task<IResult> UpdateAsync(ShopSettingsUpdate request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
@@ -154,7 +178,6 @@ public static partial class ShopSettingsEndpoints
         shop.Address = Clean(request.Address);
         shop.UpiId = upi;
         shop.ReminderTemplate = Clean(request.ReminderTemplate);
-        shop.Type = request.Type ?? shop.Type;
         shop.Gstin = gstin;
         shop.GstComposition = request.GstComposition ?? shop.GstComposition;
         shop.DeliversGoods = request.DeliversGoods ?? shop.DeliversGoods;
@@ -177,12 +200,8 @@ public static partial class ShopSettingsEndpoints
         if (scale is not null) shop.ScaleLabel = scale.Length == 0 ? null : scale;
         if (request.LoyaltyEarnPer is { } earnPer) shop.LoyaltyEarnPer = earnPer == 0 ? null : earnPer;
         if (request.LoyaltyPointValue is { } pointValue) shop.LoyaltyPointValue = pointValue;
-        if (request.ExtraTypes is { } extra)
-        {
-            shop.ExtraTypes = extra.Where(x => x != shop.Type).Distinct().Select(ShopTypes.Name).ToArray();
-        }
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new ShopSettingsDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.UpiId, shop.ReminderTemplate, shop.Type, shop.Gstin, shop.GstComposition, ShopTypes.Parse(shop.ExtraTypes), shop.StaffMaxDiscountPercent, shop.DeliversGoods, shop.StaffMaxWriteOff, shop.ExchangeSlipDays, shop.ExchangeSlipHelperMax, shop.BillPrefix, Ledger.BillFields.Labels(shop.BillFields), shop.CashReceiptLimit, shop.PanFrom, shop.CashPayoutLimit, shop.GirviState, shop.GirviLicence, shop.GirviMaxYearlyRate, shop.GirviNoticeDays, shop.ContractorDiscountPercent, shop.DealerDiscountPercent, shop.ScaleLabel, shop.LoyaltyEarnPer, shop.LoyaltyPointValue));
+        return TypedResults.Ok(new ShopSettingsDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.UpiId, shop.ReminderTemplate, shop.Type, shop.Gstin, shop.GstComposition, ShopTypes.Parse(shop.ExtraTypes), shop.StaffMaxDiscountPercent, shop.DeliversGoods, shop.StaffMaxWriteOff, shop.ExchangeSlipDays, shop.ExchangeSlipHelperMax, shop.BillPrefix, Ledger.BillFields.Labels(shop.BillFields), shop.CashReceiptLimit, shop.PanFrom, shop.CashPayoutLimit, shop.GirviState, shop.GirviLicence, shop.GirviMaxYearlyRate, shop.GirviNoticeDays, shop.ContractorDiscountPercent, shop.DealerDiscountPercent, shop.ScaleLabel, shop.LoyaltyEarnPer, shop.LoyaltyPointValue, shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes)));
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
