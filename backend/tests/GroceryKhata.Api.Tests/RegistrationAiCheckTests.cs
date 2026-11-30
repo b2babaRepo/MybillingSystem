@@ -36,7 +36,7 @@ public sealed class RegistrationAiCheckTests(ApiFactory api) : AgentTestBase(api
         (await reviewer.GetAsync("/api/v1/platform/registrations")).EnsureSuccessStatusCode();
 
         var model = new PhotoModel();
-        using var app = api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IAdminAiModel>(model)));
+        using var app = Api.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IAdminAiModel>(model)));
         var admin = app.CreateDefaultClient(new AdminTestHandler());
         admin.DefaultRequestHeaders.Authorization = reviewer.DefaultRequestHeaders.Authorization;
 

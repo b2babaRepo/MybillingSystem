@@ -163,7 +163,7 @@ export async function request(path: string, method = 'GET', body?: unknown, head
     // Asked fresh each time: a pre-filled reason gets clicked through without thinking.
     const reason = await askReason(i18n.t('reason.ask'))
     if (!reason) throw new Error(i18n.t('reason.cancelled'))
-    headers = { ...headers, 'X-Admin-Reason': reason.reason, 'X-Admin-Note': encodeURIComponent(reason.note.trim()), ...(reason.caseRef ? { 'X-Admin-Case': /^d+$/.test(reason.caseRef) ? `CASE-${reason.caseRef.padStart(6, '0')}` : reason.caseRef } : {}) }
+    headers = { ...headers, 'X-Admin-Reason': reason.reason, 'X-Admin-Note': encodeURIComponent(reason.note.trim()), ...(reason.caseRef ? { 'X-Admin-Case': /^\d+$/.test(reason.caseRef) ? `CASE-${reason.caseRef.padStart(6, '0')}` : reason.caseRef } : {}) }
   }
   let session = getSession()
   if (session && expiresSoon(session)) {

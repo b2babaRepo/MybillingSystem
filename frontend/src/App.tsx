@@ -1,7 +1,7 @@
-import { AdminNotices } from './components/AdminNotices'
 import { shopTypes, useShopSettings } from './lib/reports'
 import { ListDetail } from './components/ListDetail'
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+const AdminNotices = lazy(() => import('./components/AdminNotices').then((m) => ({ default: m.AdminNotices })))
 import { useTranslation } from 'react-i18next'
 // The account menu loads just after the first screen: its circle shows meanwhile.
 const AccountMenu = lazy(() => import('./components/AccountMenu').then((module) => ({ default: module.AccountMenu })))
@@ -31,7 +31,7 @@ const CustomerImportScreen = lazy(() => import('./screens/CustomerImportScreen')
 const ReceiptsScreen = lazy(() => import('./screens/ReceiptsScreen').then((module) => ({ default: module.ReceiptsScreen })))
 const RemindersScreen = lazy(() => import('./screens/RemindersScreen').then((module) => ({ default: module.RemindersScreen })))
 const CustomersScreen = lazy(() => import('./screens/CustomersScreen').then((module) => ({ default: module.CustomersScreen })))
-import { HomeScreen } from './screens/HomeScreen'
+const HomeScreen = lazy(() => import('./screens/HomeScreen').then((module) => ({ default: module.HomeScreen })))
 const ItemsScreen = lazy(() => import('./screens/ItemsScreen').then((module) => ({ default: module.ItemsScreen })))
 const SyncScreen = lazy(() => import('./screens/SyncScreen').then((module) => ({ default: module.SyncScreen })))
 
@@ -468,7 +468,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
 
       {/* Desktop width: billing and the item list use the room; the other pages stay a readable width. */}
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? 'lg:max-w-6xl 2xl:max-w-[1500px]' : 'lg:max-w-4xl xl:max-w-5xl'}`}>
-        {isOwner && !readOnly && <AdminNotices />}
+        {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
