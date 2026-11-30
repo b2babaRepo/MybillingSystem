@@ -275,7 +275,9 @@ public sealed class TestingFixesTests(ApiFactory api)
         Assert.Equal((1m, 1000m, 600m, 400m), (item.Quantity, item.Sales, item.Cost, item.Profit));
 
         // A bill dated earlier in the month, entered after this one, takes the next number.
-        var first = new DateTimeOffset(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 6, 0, 0, TimeSpan.Zero);
+        // The GST month is India's month, so "the 1st" is India's 1st (just after midnight IST it is still last month in UTC).
+        var ist = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(5.5));
+        var first = new DateTimeOffset(ist.Year, ist.Month, 1, 11, 30, 0, TimeSpan.FromHours(5.5));
         if (first < DateTimeOffset.UtcNow.AddHours(-2))
         {
             (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), occurredAt = first, lines = new[] { new { productId = kurta, name = "Kurta", quantity = 1m, unitPrice = 1050m } }, paidAmount = 1050m, paymentMode = "cash" }))
