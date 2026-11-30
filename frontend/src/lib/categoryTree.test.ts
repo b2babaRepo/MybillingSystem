@@ -39,11 +39,12 @@ describe('categoryTree', () => {
     expect(kindOf(item('मूंग दाल धुली', null), dal)).toBe('moong')
   })
 
-  it('shows only tiles with items, most sold first', () => {
+  it('shows every type, even empty ones, most sold first', () => {
     const menu = buildMenu([item('Chana dal', 'आटा, चावल, दाल'), item('Toor dal', 'आटा, चावल, दाल'), item('Jeera', 'मसाले')], new Map([['Toor dal', 1]]))
-    expect(menu.map((d) => d.department.key)).toEqual(['staples', 'masala'])
-    expect(menu[0].categories.map((c) => c.category.key)).toEqual(['dal'])
-    expect(menu[0].categories[0].items.map((p) => p.name)).toEqual(['Toor dal', 'Chana dal'])
+    expect(menu.length).toBeGreaterThan(2)
+    expect(menu.filter((d) => d.categories.some((c) => c.items.length)).map((d) => d.department.key)).toEqual(['staples', 'masala'])
+    expect(menu[0].categories.filter((c) => c.items.length).map((c) => c.category.key)).toEqual(['dal'])
+    expect(menu[0].categories.find((c) => c.category.key === 'dal')!.items.map((p) => p.name)).toEqual(['Toor dal', 'Chana dal'])
   })
 
   it('falls back to the shop’s own categories for another trade', () => {

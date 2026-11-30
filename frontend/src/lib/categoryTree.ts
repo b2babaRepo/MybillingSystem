@@ -27,6 +27,7 @@ export interface Category extends Names {
 export interface Department extends Names { key: string; icon: string; categories: Category[]; picture?: string }
 
 export const ICONS = {
+  ring: 'M9 3h6l-3 4zM12 7a7 7 0 1 0 .01 0M12 10a4 4 0 1 0 .01 0',
   star: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z',
   sack: 'M8 4h8l-1 3c3 2 5 5 5 9a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4c0-4 2-7 5-9z',
   jar: 'M8 3h8v3H8zM7 6h10v13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z',
@@ -51,6 +52,28 @@ export const ICONS = {
   baby: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM6 21c0-4 3-6 6-6s6 2 6 6',
   candy: 'M8 8h8v8H8zM8 8L4 4M16 16l4 4M4 4l-1 4M4 4l4-1M20 20l1-4M20 20l-4 1',
   box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',
+  shirt: 'M8 3l4 2 4-2 5 4-3 3-2-1v12H8V9l-2 1-3-3z',
+  dress: 'M9 3h6l-1 5 5 13H5l5-13z',
+  trousers: 'M6 3h12l1 18h-5l-2-11-2 11H5z',
+  moon: 'M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z',
+  cap: 'M4 15a8 8 0 0 1 16 0zM2 15h20M12 4v-1',
+  pill: 'M4.5 13.5l6-6a4.2 4.2 0 0 1 6 6l-6 6a4.2 4.2 0 0 1-6-6zM7.5 10.5l6 6',
+  heart: 'M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z',
+  plus: 'M4 4h16v16H4zM12 8v8M8 12h8',
+  lipstick: 'M9 21h6V11H9zM10 11V6l4-3v8',
+  razor: 'M4 6h16v4H4zM10 10v11h4V10',
+  scissors: 'M6 6a2.5 2.5 0 1 0 0 .1M6 18a2.5 2.5 0 1 0 0 .1M8 7.5L20 18M8 16.5L20 6',
+  screw: 'M8 3h8l-1 3H9zM12 6v15M9 9l6 2M9 13l6 2M9 17l6 2',
+  lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
+  wrench: 'M14 4a5 5 0 0 0 6 6l-9 9a2 2 0 0 1-3-3l9-9a5 5 0 0 0-3-3z',
+  pipe: 'M3 8h10a4 4 0 0 1 4 4v9M3 13h8M17 21h-5',
+  brush: 'M14 3l7 7-6 6-7-7zM8 9l-4 4c-1 1-1 3 0 4l1 1c1 1 3 1 4 0l4-4',
+  bucket: 'M5 7h14l-2 14H7zM4 7h16M9 3h6v4',
+  bolt: 'M13 2L4 14h7l-1 8 9-12h-7z',
+  switch: 'M5 4h14v16H5zM10 8h4v8h-4z',
+  shield: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v2h6v-2a6 6 0 0 0-3-11z',
+  fan: 'M12 12m-1.5 0a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M12 10.5C11 6 12 3 15 3s3 4-1.5 7.5M13.5 12c4.5-1 7.5 0 7.5 3s-4 3-7.5-1.5M10.5 12C6 13 3 12 3 9s4-3 7.5 1.5',
 } as const
 
 const k = (key: string, hi: string, en: string, gu: string, kw: RegExp): Kind => ({ key, hi, en, gu, kw })
@@ -115,6 +138,17 @@ const OTHER: Category = { key: 'other', hi: 'बाकी सामान', en: 
 
 const text = (p: Pick<Product, 'name' | 'nameEn' | 'nameHi'>) => [p.name, p.nameEn, p.nameHi].filter(Boolean).join(' ')
 
+/** The tile an item's master category puts it on (split by name words), or null. */
+export function categoryByMaster(p: Pick<Product, 'name' | 'nameEn' | 'nameHi' | 'category'>, tree: Department[]): Category | null {
+  const all = tree.flatMap((d) => d.categories)
+  const words = text(p)
+  const custom = all.find((c) => c.custom && c.kw?.test(words))
+  if (custom) return custom
+  const cat = p.category?.trim()
+  if (!cat) return null
+  return all.find((c) => c.cats?.includes(cat) && (!c.kw || c.kw.test(words))) ?? all.find((c) => c.cats?.includes(cat)) ?? null
+}
+
 /** The tile an item belongs on: its master category first (split by name words), then name words alone, else Other. */
 export function categoryOf(p: Pick<Product, 'name' | 'nameEn' | 'nameHi' | 'category'>, tree: Department[] = KIRANA): Category {
   const all = tree.flatMap((d) => d.categories)
@@ -154,8 +188,9 @@ export function buildMenu(products: Product[], rank: Map<string, number>, tree: 
 
   const menu: MenuDepartment[] = []
   for (const d of tree) {
-    const categories = d.categories.map((c) => ({ category: c, items: placed.filter((x) => x.c === c).map((x) => x.p) })).filter((c) => c.items.length > 0)
-    if (categories.length > 0) menu.push({ department: d, categories })
+    const categories = d.categories.map((c) => ({ category: c, items: placed.filter((x) => x.c === c).map((x) => x.p) }))
+    // Every type of the trade shows, even before it has items: the shop sees the whole menu and fills it in.
+    menu.push({ department: d, categories })
   }
   // Items outside the kirana tree (the shop's other trades: clothes, medicines, electrical…) keep their own
   // categories, one tile each, instead of all going into one "Other" tile.
@@ -178,3 +213,43 @@ function byOwnCategory(items: Product[]): MenuCategory[] {
 }
 
 const TINTS = [['#fdf0e1', '#9a5300'], ['#e6f4ea', '#2f6b3a'], ['#e8eefc', '#2b4a9a'], ['#fde4e1', '#a1261b'], ['#f3ecdf', '#6b4f1f'], ['#f1e4f3', '#6b2a74']]
+
+export interface TradeMenuBuilt { trade: string; menu: MenuDepartment[] }
+
+/**
+ * The menu of a shop with several trades (reports/Category menu for all shop types.md): one menu per trade, an item
+ * on the first trade whose tree takes its master category, else the first whose name words take it. Items no tree
+ * places stay on the main trade's menu under "More items", by their own category. Trades with no items are left out.
+ */
+export function buildTradeMenus(products: Product[], rank: Map<string, number>, trades: { trade: string; tree: Department[] }[]): TradeMenuBuilt[] {
+  if (trades.length === 0) return []
+  const sorted = [...products].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name))
+  const homes = trades.map(() => [] as { p: Product; c: Category }[])
+  const rest: Product[] = []
+  for (const p of sorted) {
+    let at = trades.findIndex((t) => categoryByMaster(p, t.tree))
+    let c = at >= 0 ? categoryByMaster(p, trades[at].tree)! : null
+    if (at < 0) {
+      at = trades.findIndex((t) => t.tree.some((d) => d.categories.some((x) => x.kw?.test(text(p)))))
+      c = at >= 0 ? categoryOf(p, trades[at].tree) : null
+    }
+    if (at >= 0 && c && c !== OTHER) homes[at].push({ p, c })
+    else rest.push(p)
+  }
+  const out = trades.map((t, i): TradeMenuBuilt => {
+    const menu: MenuDepartment[] = []
+    for (const d of t.tree) {
+      const categories = d.categories.map((c) => ({ category: c, items: homes[i].filter((x) => x.c === c).map((x) => x.p) }))
+      // Every type of each of the shop's trades shows, even before it has items (all shops, all trades).
+      menu.push({ department: d, categories })
+    }
+    return { trade: t.trade, menu }
+  })
+  if (rest.length > 0) {
+    const more = { department: { key: 'other', hi: 'और सामान', en: 'More items', gu: 'બીજો સામાન', icon: 'box', categories: [] }, categories: byOwnCategory(rest) }
+    // Nothing placed at all: one "All items" rail, as before.
+    if (out.every((x) => x.menu.length === 0)) out[0].menu.push({ ...more, department: { ...more.department, key: 'all', hi: 'सब सामान', en: 'All items', gu: 'બધો સામાન' } })
+    else out[0].menu.push(more)
+  }
+  return out
+}
