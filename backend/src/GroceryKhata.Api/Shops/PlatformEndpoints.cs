@@ -50,13 +50,16 @@ public enum AdminRole
 /// allowed roles, checked on every request, so removing someone or changing their role works at once rather than
 /// when their token expires. (Same pattern as SchoolErp.)
 /// </summary>
-public sealed class PlatformAdminRequirement(string? permission = null) : IAuthorizationRequirement
+public sealed class PlatformAdminRequirement(string? permission = null, bool needsCode = true) : IAuthorizationRequirement
 {
     /// <summary>The <see cref="Permissions"/> code needed; null: any admin.</summary>
     public string? Permission { get; } = permission;
+
+    /// <summary>The admin typed their authenticator code on this sign-in lately (false only for setting up and typing that code).</summary>
+    public bool NeedsCode { get; } = needsCode;
 }
 
-public sealed class PlatformAdminHandler(AppDbContext db) : AuthorizationHandler<PlatformAdminRequirement>
+public sealed class PlatformAdminHandler(AppDbContext db, Microsoft.Extensions.Options.IOptions<AuthOptions> options, TimeProvider clock) : AuthorizationHandler<PlatformAdminRequirement>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, PlatformAdminRequirement requirement)
     {
@@ -73,10 +76,17 @@ public sealed class PlatformAdminHandler(AppDbContext db) : AuthorizationHandler
         }
 
         var permissions = await Permissions.ForUserAsync(db, userId);
-        if (permissions is not null && (requirement.Permission is null || permissions.Contains(requirement.Permission)))
+        if (permissions is null || (requirement.Permission is not null && !permissions.Contains(requirement.Permission)))
         {
-            context.Succeed(requirement);
+            return;
         }
+
+        if (requirement.NeedsCode && options.Value.AdminTwoStep && !await AdminTwoStep.SessionVerifiedAsync(db, context.User, options.Value, clock))
+        {
+            return;
+        }
+
+        context.Succeed(requirement);
     }
 }
 
@@ -100,7 +110,7 @@ public sealed record PlatformShopDetail(
     PlatformShopRow Shop, string? Address, string? AdminNote, IReadOnlyList<PlatformPerson> People,
     int Customers, int BillsLast30Days, DateTimeOffset? LastBillAt, BalanceCheckDto? LastBalanceCheck,
     string? ShopNo = null, string? Gstin = null, string? Market = null, string? Place = null, double? Latitude = null, double? Longitude = null, bool HasPhoto = false,
-    ShopType Type = ShopType.Kirana, IReadOnlyList<ShopType>? ExtraTypes = null, IReadOnlyList<ShopType>? RequestedTypes = null);
+    ShopType Type = ShopType.Kirana, IReadOnlyList<ShopType>? ExtraTypes = null, IReadOnlyList<ShopType>? RequestedTypes = null, DateTimeOffset? SupportUntil = null);
 
 public sealed record BlockRequest(string? Reason);
 
@@ -130,7 +140,10 @@ public static class PlatformEndpoints
         // Every admin sees the shops; approving and blocking is for approvers; notes and unlocking for support; managing
         // admins for super admins only. A super admin can do it all.
         var group = app.MapGroup("/api/v1/platform").WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin).RecordsActivity();
-        group.MapGet("/activity", (Guid? shopId, Guid? adminId, AppDbContext db, CancellationToken ct) => PlatformActivityLog.ListAsync(shopId, adminId, db, ct))
+        group.MapGet("/activity", (Guid? shopId, Guid? adminId, long? before, DateOnly? from, DateOnly? to, AppDbContext db, CancellationToken ct) =>
+                PlatformActivityLog.ListAsync(shopId, adminId, before, from, to, db, ct))
+            .RequireAuthorization(AppPolicies.PlatformSuper);
+        group.MapGet("/activity/check", (AppDbContext db, TimeProvider clock, CancellationToken ct) => PlatformActivityLog.CheckAsync(db, clock, ct))
             .RequireAuthorization(AppPolicies.PlatformSuper);
         group.MapGet("/overview", OverviewAsync);
         group.MapGet("/shops", ListAsync);
@@ -217,16 +230,13 @@ public static class PlatformEndpoints
             Type = request.Type ?? ShopType.Kirana,
             ApprovedAt = clock.GetUtcNow(),
         };
+        // All or nothing: a refused extra person undoes the whole shop, so the admin log's "failed" is the truth.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.Shops.Add(shop);
         if (photo is not null) db.ShopPhotos.Add(photo);
         db.Memberships.Add(new Membership { UserId = user.Id, ShopId = shop.Id, Role = ShopRole.Owner });
         await db.SaveChangesAsync(ct);
         logger.LogWarning("Admin {AdminId} opened shop {ShopId} for user {UserId}", admin.UserId(), shop.Id, user.Id);
-
-        if (request.AddTradeItems)
-        {
-            await Catalogue.MasterItems.AddTradeListAsync(scopes, shop.Id, user.Id, ct);
-        }
 
         // More owners and helpers, as far as the shop's plan (the trial: Gold) allows; the first refusal stops here.
         foreach (var person in request.People ?? [])
@@ -237,6 +247,12 @@ public static class PlatformEndpoints
             }
 
             await ShopPeople.AddAsync(person, shop.Id, db, hasher, ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        if (request.AddTradeItems)
+        {
+            await Catalogue.MasterItems.AddTradeListAsync(scopes, shop.Id, user.Id, ct);
         }
         var number = await db.Shops.AsNoTracking().Where(s => s.Id == shop.Id).Select(s => s.Number).SingleAsync(ct);
         return TypedResults.Ok(new CreatedShop(shop.Id, shop.Slug, tempPassword is not null, tempPassword, Shop.FormatCode(number)));
@@ -259,7 +275,7 @@ public static class PlatformEndpoints
                join adder in db.Users.AsNoTracking() on a.AddedByUserId equals (Guid?)adder.Id into adders
                from b in adders.DefaultIfEmpty()
                orderby a.Role, u.FullName
-               select new AdminDto(u.Id, u.FullName, u.Phone, a.Role, a.CreatedAt, b == null ? null : b.FullName, a.CustomRoleId,
+               select new AdminDto(u.Id, u.FullName, Masking.Phone(u.Phone)!, a.Role, a.CreatedAt, b == null ? null : b.FullName, a.CustomRoleId,
                    db.PlatformRoles.Where(r => r.Id == a.CustomRoleId).Select(r => r.Name).FirstOrDefault()))
             .ToListAsync(ct);
 
@@ -335,6 +351,8 @@ public static class PlatformEndpoints
 
         (row.Role, row.CustomRoleId) = (request.Role.Value, request.Role == AdminRole.Custom ? request.CustomRoleId : null);
         await db.SaveChangesAsync(ct);
+        // A new role starts with a fresh code on every device.
+        await AdminTwoStep.ForgetCodeAsync(db, userId, ct);
         logger.LogWarning("Admin {AdminId} changed user {UserId} to {Role}", admin.UserId(), userId, request.Role);
         return TypedResults.Ok(await ListAdminsAsync(db, ct));
     }
@@ -355,6 +373,7 @@ public static class PlatformEndpoints
 
         db.PlatformAdmins.Remove(row);
         await db.SaveChangesAsync(ct);
+        await AdminTwoStep.ForgetCodeAsync(db, userId, ct);
         logger.LogWarning("Admin {AdminId} removed platform admin {UserId}", admin.UserId(), userId);
         return TypedResults.Ok(await ListAdminsAsync(db, ct));
     }
@@ -439,7 +458,7 @@ public static class PlatformEndpoints
                             join u in db.Users.AsNoTracking() on m.UserId equals u.Id
                             where m.ShopId == id
                             orderby m.Role, u.FullName
-                            select new PlatformPerson(u.Id, m.Id, u.FullName, u.Phone, m.Role, m.IsActive && u.IsActive, u.LockoutEndsAt > now))
+                            select new PlatformPerson(u.Id, m.Id, u.FullName, Masking.Phone(u.Phone)!, m.Role, m.IsActive && u.IsActive, u.LockoutEndsAt > now))
             .ToListAsync(ct);
 
         // Shop-owned numbers: read as that shop, in its own scope.
@@ -461,7 +480,7 @@ public static class PlatformEndpoints
             shop.MarketId is { } marketId ? await db.Markets.AsNoTracking().Where(m => m.Id == marketId).Select(m => m.Name).SingleOrDefaultAsync(ct) : null,
             string.Join(", ", new[] { shop.Village, shop.City, shop.District, shop.State }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } place ? place : null,
             shop.Latitude, shop.Longitude, await db.ShopPhotos.AnyAsync(p => p.ShopId == id, ct),
-            shop.Type, ShopTypes.Parse(shop.ExtraTypes), shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes)));
+            shop.Type, ShopTypes.Parse(shop.ExtraTypes), shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), SupportAccess.Active(shop.SupportAccessUntil, clock)));
     }
 
     private static Task<IResult> ApproveAsync(Guid id, AppDbContext db, TimeProvider clock, ClaimsPrincipal user, IServiceScopeFactory scopes, ILogger<PlatformAdmin> logger, CancellationToken ct) =>
@@ -542,11 +561,19 @@ public static class PlatformEndpoints
         await db.SaveChangesAsync(ct);
         if (scopes is not null && admin is not null && action is not null)
         {
-            await using var scope = scopes.CreateAsyncScope();
-            scope.ServiceProvider.GetRequiredService<TenantContext>().SetShop(id);
-            var shopDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            shopDb.AuditEntries.Add(Audit(id, admin, action, System.Text.Json.JsonSerializer.Serialize(new { reason = shop.BlockedReason })));
-            await shopDb.SaveChangesAsync(ct);
+            // The change is done: a failure writing the shop's own audit copy mustn't make it look "failed" (the admin log has it).
+            try
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                scope.ServiceProvider.GetRequiredService<TenantContext>().SetShop(id);
+                var shopDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                shopDb.AuditEntries.Add(Audit(id, admin, action, System.Text.Json.JsonSerializer.Serialize(new { reason = shop.BlockedReason })));
+                await shopDb.SaveChangesAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                scopes.CreateScope().ServiceProvider.GetRequiredService<ILogger<PlatformAdmin>>().LogError(ex, "Shop {ShopId}: {Action} done, but its audit copy failed", id, action);
+            }
         }
         return TypedResults.Ok(await Rows(db, db.Shops.Where(s => s.Id == id)).SingleAsync(ct));
     }
@@ -562,7 +589,7 @@ public static class PlatformEndpoints
                      orderby m.CreatedAt
                      select u).FirstOrDefault()
         select new PlatformShopRow(s.Id, s.Name, s.Area, s.Slug, s.CreatedAt, s.ApprovedAt, s.IsActive, s.BlockedReason,
-            owner == null ? null : owner.FullName, owner == null ? null : owner.Phone, null, null, null, "GKS-" + s.Number.ToString().PadLeft(6, '0'), s.RequestedTypes != null);
+            owner == null ? null : owner.FullName, owner == null ? null : Masking.Phone(owner.Phone), null, null, null, "GKS-" + s.Number.ToString().PadLeft(6, '0'), s.RequestedTypes != null);
 }
 
 /// <summary>The "Platform" config section. <see cref="AdminPhones"/>: numbers made platform admins at start-up (they must have an account).</summary>
@@ -607,6 +634,11 @@ public sealed class PlatformAdminSeeder(IServiceScopeFactory scopes, Microsoft.E
         }
 
         await db.SaveChangesAsync(cancellationToken);
+        // An admin made from the settings file, not by a person in the admin screen: in the chained log all the same.
+        foreach (var userId in users)
+        {
+            await PlatformActivityLog.RecordSecurityAsync(scopes, userId, "CONFIG admin added", new { source = "Platform:AdminPhones" }, cancellationToken);
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

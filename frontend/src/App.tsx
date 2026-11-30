@@ -1,3 +1,4 @@
+import { AdminNotices } from './components/AdminNotices'
 import { shopTypes, useShopSettings } from './lib/reports'
 import { ListDetail } from './components/ListDetail'
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -77,6 +78,9 @@ const SalesWeekScreen = lazy(() => import('./screens/SalesInsightsScreens').then
 const CustomerPatternsScreen = lazy(() => import('./screens/SalesInsightsScreens').then((module) => ({ default: module.CustomerPatternsScreen })))
 const ItemMarginScreen = lazy(() => import('./screens/ItemMarginScreen').then((module) => ({ default: module.ItemMarginScreen })))
 const ReportsScreen = lazy(() => import('./screens/ReportsScreen').then((module) => ({ default: module.ReportsScreen })))
+const OwnerSecurityScreen = lazy(() => import('./screens/OwnerSecurityScreen').then((module) => ({ default: module.OwnerSecurityScreen })))
+const MyRequestsScreen = lazy(() => import('./screens/MyRequestsScreen').then((module) => ({ default: module.MyRequestsScreen })))
+const AdminAccessScreen = lazy(() => import('./screens/AdminAccessScreen').then((module) => ({ default: module.AdminAccessScreen })))
 const StaffScreen = lazy(() => import('./screens/StaffScreen').then((module) => ({ default: module.StaffScreen })))
 const ExpensesScreen = lazy(() => import('./screens/ExpensesScreen').then((module) => ({ default: module.ExpensesScreen })))
 const RatesScreen = lazy(() => import('./screens/RatesScreen').then((module) => ({ default: module.RatesScreen })))
@@ -425,7 +429,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         </button>
         <img src="/favicon.svg" alt="" className="hidden h-9 w-9 lg:block" />
         {!isTab && (
-          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || customerMatch || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
+          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || customerMatch || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
             <BackIcon />
           </button>
         )}
@@ -464,6 +468,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
 
       {/* Desktop width: billing and the item list use the room; the other pages stay a readable width. */}
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? 'lg:max-w-6xl 2xl:max-w-[1500px]' : 'lg:max-w-4xl xl:max-w-5xl'}`}>
+        {isOwner && !readOnly && <AdminNotices />}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
@@ -473,6 +478,12 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <DuesScreen shopId={shopId} shopName={shopName} />
         ) : path === '/reports' ? (
           <ReportsScreen shopId={shopId} isOwner={isOwner} />
+        ) : path === '/settings/security' && isOwner ? (
+          <OwnerSecurityScreen />
+        ) : path === '/settings/requests' && isOwner ? (
+          <MyRequestsScreen />
+        ) : path === '/settings/admin-access' && isOwner ? (
+          <AdminAccessScreen />
         ) : path === '/settings/staff' ? (
           <StaffScreen />
         ) : path === '/settings' ? (

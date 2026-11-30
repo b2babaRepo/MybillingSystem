@@ -131,12 +131,12 @@ public static class MasterItems
         // Platform admins look after the lists.
         var admin = app.MapGroup("/api/v1/platform/master-items").WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin).RecordsActivity();
         admin.MapGet("", AdminListAsync);
-        admin.MapPost("", AddAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        admin.MapPut("/{id:int}", ChangeAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        admin.MapPost("/import", ImportAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
+        admin.MapPost("", AddAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapPut("/{id:int}", ChangeAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapPost("/import", ImportAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         admin.MapGet("/suggestions", SuggestionsAsync);
-        admin.MapPost("/suggestions/{id:int}/approve", ApproveAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        admin.MapPost("/suggestions/{id:int}/reject", RejectAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
+        admin.MapPost("/suggestions/{id:int}/approve", ApproveAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapPost("/suggestions/{id:int}/reject", RejectAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         return app;
     }
 

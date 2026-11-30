@@ -225,6 +225,7 @@ export const guMoreA = {
     checkBad: '{{count}} મેળ નથી',
     people: 'લોકો',
     call: 'ફોન કરો',
+    reveal: 'બતાવો',
     unlock: 'અનલૉક',
     unlocked: '{{name}} ફરી સાઇન ઇન કરી શકે છે.',
     note: 'સપોર્ટ નોંધ (ફક્ત એડમિન જુએ છે)',

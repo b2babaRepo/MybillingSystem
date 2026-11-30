@@ -83,6 +83,9 @@ public sealed class AuditInterceptor(ITenantContext tenant) : SaveChangesInterce
 
         var entries = context.ChangeTracker.Entries()
             .Where(e => e.State is EntityState.Modified or EntityState.Deleted && Audited.ContainsKey(e.Entity.GetType()))
+            // Only this shop's own records. A platform admin who also runs a shop changes other shops' rows with their own
+            // shop token: those belong in the admin log, never in this shop's audit, where its staff would read them.
+            .Where(e => OwnerShop(e) == tenant.ShopId)
             .ToList();
         foreach (var entry in entries)
         {
@@ -105,6 +108,12 @@ public sealed class AuditInterceptor(ITenantContext tenant) : SaveChangesInterce
             });
         }
     }
+
+    /// <summary>The shop a record belongs to: a shop is its own; everything else carries ShopId.</summary>
+    private static Guid? OwnerShop(EntityEntry entry) =>
+        entry.Entity is Shops.Shop ? (Guid?)entry.Property(nameof(Entity.Id)).CurrentValue
+        : entry.Metadata.FindProperty("ShopId") is not null ? (Guid?)entry.Property("ShopId").OriginalValue
+        : null;
 
     private static bool Changed(PropertyEntry property) =>
         property.IsModified && !Ignored.Contains(property.Metadata.Name) && !Equals(property.OriginalValue, property.CurrentValue);

@@ -48,6 +48,9 @@ public sealed class EmailOptions
 
     public string From { get; set; } = "Apna Kaarobar <no-reply@apnakaarobar.com>";
 
+    /// <summary>Where shops write to appeal a block or ask about a change (shown in those emails). Empty: not shown.</summary>
+    public string SupportAddress { get; set; } = string.Empty;
+
     public int ValidMinutes { get; set; } = 10;
 
     public int MaxAttempts { get; set; } = 5;

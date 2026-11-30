@@ -166,6 +166,14 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Shops.PlatformActivity> PlatformActivities => Set<Shops.PlatformActivity>();
 
+    public DbSet<Shops.PendingAdminAction> PendingAdminActions => Set<Shops.PendingAdminAction>();
+
+    public DbSet<Shops.SupportCase> SupportCases => Set<Shops.SupportCase>();
+
+    public DbSet<Shops.ReplyTemplate> ReplyTemplates => Set<Shops.ReplyTemplate>();
+
+    public DbSet<Shops.AiRun> AiRuns => Set<Shops.AiRun>();
+
     public DbSet<Agents.FieldAgent> FieldAgents => Set<Agents.FieldAgent>();
 
     public DbSet<Agents.ShopRegistration> ShopRegistrations => Set<Agents.ShopRegistration>();

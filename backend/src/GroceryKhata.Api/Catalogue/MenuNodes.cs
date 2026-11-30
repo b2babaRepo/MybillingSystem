@@ -71,7 +71,7 @@ public static class MenuNodeEndpoints
         app.MapGet("/api/v1/menu-pictures/{trade}/{key}", PictureAsync).WithTags("Catalogue").AllowAnonymous().DisableRateLimiting();
 
         var admin = app.MapGroup("/api/v1/platform/menu/{trade}/{key}").WithTags("Platform")
-            .RequireAuthorization(AppPolicies.PlatformAdmin).RequireAuthorization(AppPolicies.PlatformOpenShop).RecordsActivity();
+            .RequireAuthorization(AppPolicies.PlatformAdmin).RequireAuthorization(AppPolicies.PlatformCatalogue).RecordsActivity();
         admin.MapPut("", PutAsync);
         admin.MapDelete("", ResetAsync);
         admin.MapPut("/picture", PutPictureAsync).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(5_600_000));

@@ -171,7 +171,7 @@ public static class ShopRegistrationEndpoints
             (await db.Plans.AsNoTracking().Where(p => p.IsActive && p.Code != "free").OrderBy(p => p.SortOrder).ToListAsync(ct))
                 .Select(p => new PlanDto(p.Code, p.Name, p.PriceMonthly, p.PriceYear1, p.PriceYear3, p.PriceYear5, p.FeatureKeys, p.MaxCustomers, p.MaxStaff, p.WhatsAppPerMonth, true, 0, p.MaxOwners)));
 
-        var admin = app.MapGroup("/api/v1/platform/registrations").WithTags("Agent shop sign-ups").RecordsActivity();
+        var admin = app.MapGroup("/api/v1/platform/registrations").WithTags("Agent shop sign-ups").RequireAuthorization(AppPolicies.PlatformAdmin).RecordsActivity();
         admin.MapGet("", ListAsync).RequireAuthorization(AppPolicies.PlatformShopReview);
         admin.MapGet("/{id:guid}/photos/{photoId:guid}", PhotoAsync).RequireAuthorization(AppPolicies.PlatformShopReview);
         admin.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthorization(AppPolicies.PlatformShopReview);

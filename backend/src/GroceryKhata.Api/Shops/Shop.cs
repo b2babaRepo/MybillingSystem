@@ -174,6 +174,20 @@ public sealed class Shop : Entity
     /// <summary>The platform admins' private support note about this shop. Never shown to the shop.</summary>
     public string? AdminNote { get; set; }
 
+    /// <summary>The last admin-log row (Seq) the owner has read as a notice: newer admin changes show until they tap OK.</summary>
+    public long AdminNoticesSeenSeq { get; set; }
+
+    /// <summary>The owner let the Apna Kaarobar team look at the shop's bills, items and dues (read-only) until then. Null or past: no look.</summary>
+    public DateTimeOffset? SupportAccessUntil { get; set; }
+
+    /// <summary>The team asked to look (report C8): when, who and why. The owner answers by switching support access on (which clears it) or declining; unanswered, it lapses after a day.</summary>
+    public DateTimeOffset? AccessAskedAt { get; set; }
+
+    public Guid? AccessAskedBy { get; set; }
+
+    [System.ComponentModel.DataAnnotations.MaxLength(200)]
+    public string? AccessAskReason { get; set; }
+
     /// <summary>The bank balance on the passbook on <see cref="BankOpeningDate"/>, where the bank book starts. Null: from ₹0.</summary>
     public decimal? BankOpeningBalance { get; set; }
 

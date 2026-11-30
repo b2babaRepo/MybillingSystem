@@ -76,6 +76,8 @@ public static class BillingEndpoints
         services.AddHostedService<BillingSeeder>();
         services.AddSingleton<SubscriptionWatch>();
         services.AddHostedService(sp => sp.GetRequiredService<SubscriptionWatch>());
+        services.AddSingleton<Shops.LogAnchors>();
+        services.AddHostedService(sp => sp.GetRequiredService<Shops.LogAnchors>());
         return services;
     }
 

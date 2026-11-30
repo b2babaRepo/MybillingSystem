@@ -1,3 +1,4 @@
+using GroceryKhata.Api.Shops;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Persistence;
@@ -48,7 +49,7 @@ public static class UsageEvents
     {
         // From the store page, guest or signed in: a cart started or checkout opened at this shop.
         app.MapPost("/api/v1/store/{slug}/seen", SeenAsync).WithTags("Online store").AllowAnonymous().RequireRateLimiting(StoreEndpoints.StoreRateLimit);
-        app.MapGet("/api/v1/platform/customer-usage", UsageAsync).WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin);
+        app.MapGroup("/api/v1/platform").RecordsActivity().MapGet("/customer-usage", UsageAsync).WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin);
         return app;
     }
 

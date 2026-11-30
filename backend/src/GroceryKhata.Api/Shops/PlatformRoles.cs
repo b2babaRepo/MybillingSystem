@@ -22,8 +22,11 @@ public static class Permissions
     public const string AccountsRemove = "accounts.remove";
     public const string AdminsManage = "admins.manage";
 
+    /// <summary>Seeing a person's whole phone number or email (the "Show" button, or searching by number): logged and limited.</summary>
+    public const string PeopleReveal = "people.reveal";
+
     /// <summary>In the order the grid shows them.</summary>
-    public static readonly string[] All = [ShopsApprove, ShopsOpen, ShopsReview, Support, Billing, AgentsManage, AgentsMoney, Catalogue, AccountsRemove, AdminsManage];
+    public static readonly string[] All = [ShopsApprove, ShopsOpen, ShopsReview, Support, Billing, AgentsManage, AgentsMoney, Catalogue, AccountsRemove, PeopleReveal, AdminsManage];
 
     /// <summary>What a custom role may be given: everything but managing admins and roles.</summary>
     public static readonly string[] Grantable = All.Where(p => p != AdminsManage).ToArray();
@@ -33,7 +36,7 @@ public static class Permissions
     {
         [AdminRole.Super] = All,
         [AdminRole.Approver] = [ShopsApprove, ShopsOpen, ShopsReview, Catalogue],
-        [AdminRole.Support] = [Support],
+        [AdminRole.Support] = [Support, PeopleReveal],
         [AdminRole.Billing] = [Billing, ShopsOpen, AgentsMoney, Catalogue],
         [AdminRole.AgentManager] = [AgentsManage, AgentsMoney, ShopsReview, Catalogue],
         [AdminRole.Custom] = [],

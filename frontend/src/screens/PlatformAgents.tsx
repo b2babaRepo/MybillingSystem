@@ -1,3 +1,4 @@
+import { AiRegistrationCheck } from './AiHelper'
 import { btn } from '../lib/buttonStyles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -238,6 +239,7 @@ export function RegistrationsPanel({ can }: { can: Can }) {
               <span className="text-xs text-muted">{t('registrations.consent', { date: formatDateTime(r.consentAt) })}</span>
               <span className="font-semibold">{r.planCode} · {t(`plan2.term.${r.term}`)} · {formatRupees(r.amount)} · {t(`agentShops.pay.${r.paymentMode}`)}{r.paymentRef ? ` ${r.paymentRef}` : ''} · {t(`agentShops.payStatus.${r.paymentStatus}`)}</span>
               {r.rejectReason && <span className="font-semibold text-red-800">{r.rejectReason}</span>}
+              {review && r.status === 'submitted' && <AiRegistrationCheck id={r.id} />}
               <div className="grid grid-cols-2 gap-2">
                 {review && r.status === 'submitted' && <>
                   <button disabled={busy} className={`min-h-11 rounded-xl ${btn.solid}`}

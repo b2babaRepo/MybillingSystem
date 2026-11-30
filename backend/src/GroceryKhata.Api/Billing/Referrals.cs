@@ -1,3 +1,4 @@
+using GroceryKhata.Api.Shops;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,7 @@ public static class ReferralEndpoints
     public static IEndpointRouteBuilder MapReferrals(this IEndpointRouteBuilder app)
     {
         // The platform's record of shops bringing shops (BillingService gives both a free month at the first payment).
-        app.MapGet("/api/v1/platform/referrals", ListAsync).WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin);
+        app.MapGroup("/api/v1/platform").RecordsActivity().MapGet("/referrals", ListAsync).WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin);
         return app;
     }
 

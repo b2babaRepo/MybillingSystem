@@ -22,6 +22,7 @@ builder.Services.AddExceptionHandler<GroceryKhata.Api.Ledger.BadRequestHandler>(
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower)));
 builder.Services.AddPersistence();
+builder.Services.AddAdminAi(builder.Configuration);
 builder.Services.AddAppAuthentication();
 // Place lookups use IPv4: a network with broken IPv6 would otherwise hang until the timeout.
 builder.Services.AddHttpClient("place").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
@@ -68,6 +69,12 @@ builder.Services.AddEmailCodes(builder.Configuration, builder.Environment);
 
 var app = builder.Build();
 GroceryKhata.Api.Common.AiBudget.Scopes = app.Services.GetRequiredService<IServiceScopeFactory>();
+
+// The deploy's migrate step (signed in as the database owner): migrate, set the app role's rights, stop.
+if (await GroceryKhata.Api.Persistence.DatabaseRoles.MigrateOnlyAsync(app))
+{
+    return;
+}
 
 // Before anything touches the database: refuse unsafe production settings.
 await app.CheckProductionSafetyAsync();
@@ -232,6 +239,17 @@ app.MapPlatformUsers();
 app.MapPlatformRoles();
 app.MapAgent();
 app.MapPlatform();
+app.MapAdminTwoStep();
+app.MapShopAdminAccess();
+app.MapShopNotices();
+app.MapSupportAccess();
+app.MapPendingActions();
+app.MapAdminReview();
+app.MapCases();
+app.MapShopCockpit();
+app.MapReplyTemplates();
+app.MapOwnerControls();
+app.MapAdminAi();
 app.MapFieldAgents();
 app.MapShopRegistrations();
 app.MapAgentPerformance();
