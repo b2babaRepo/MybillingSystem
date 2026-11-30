@@ -48,9 +48,9 @@ public static class Markets
     {
         var group = app.MapGroup("/api/v1/platform/markets").WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin).RecordsActivity();
         group.MapGet("", ListAsync);
-        group.MapGet("/place", PlaceAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        group.MapPost("", AddAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        group.MapPut("/{id:guid}", ChangeAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
+        group.MapGet("/place", PlaceAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        group.MapPost("", AddAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        group.MapPut("/{id:guid}", ChangeAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         return app;
     }
 

@@ -5,7 +5,18 @@
  * `tell('Saved')` for a message with just OK (in place of alert()).
  * One <AskHost /> (components/Ask) at the root of the page shows them.
  */
-export interface Question { message: string; value?: string; kind: 'text' | 'confirm' | 'tell' | 'secret'; done: (answer: string | null) => void }
+export interface Question { message: string; value?: string; kind: 'text' | 'confirm' | 'tell' | 'secret' | 'reason'; done: (answer: string | null) => void }
+
+/** Why a platform admin is making a change: one of these, plus a note ("other" needs one). Same list as the server's. */
+export const ADMIN_REASONS = ['shop_asked', 'payment', 'new_shop', 'fraud_check', 'legal', 'fix_mistake', 'other'] as const
+export type AdminReason = { reason: string; note: string; caseRef?: string }
+
+/** The admin's reason for a change; null when cancelled. The answer comes back as JSON from the box. */
+export function askReason(message: string, last?: AdminReason): Promise<AdminReason | null> {
+  return new Promise((done) => (show
+    ? show({ message, kind: 'reason', value: last ? JSON.stringify(last) : undefined, done: (a) => done(a ? (JSON.parse(a) as AdminReason) : null) })
+    : done(null)))
+}
 
 let show: ((q: Question) => void) | null = null
 

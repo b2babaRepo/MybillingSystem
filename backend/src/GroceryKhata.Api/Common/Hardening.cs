@@ -64,6 +64,17 @@ public static class Hardening
             }
         }
 
+        // The admin locks: switching them off in the settings file would leave no trace in the admin log.
+        if (!app.Configuration.GetValue("Auth:AdminTwoStep", true))
+        {
+            problems.Add("Auth:AdminTwoStep is off. Platform admins must type their authenticator code; use recovery codes for a lost phone.");
+        }
+
+        if (!app.Configuration.GetValue("Auth:AdminReasonRequired", true))
+        {
+            problems.Add("Auth:AdminReasonRequired is off. Every admin change must say why.");
+        }
+
         if (app.Configuration.GetValue<bool>("Database:SeedDemo"))
         {
             problems.Add("Database:SeedDemo is on. Demo logins must never exist on a real server.");
@@ -77,6 +88,13 @@ public static class Hardening
             {
                 problems.Add("The database login is a superuser, which skips row-level security. Connect as the khata_app role.");
             }
+        }
+
+        // "Development" skips these checks, so it must not be usable on the real server: the server's kept key folder
+        // (DataProtection:KeysPath, a mounted volume) only exists there.
+        if (app.Environment.IsDevelopment() && !string.IsNullOrEmpty(app.Configuration["DataProtection:KeysPath"]))
+        {
+            throw new InvalidOperationException("Refusing to start: ASPNETCORE_ENVIRONMENT is Development on a server with kept keys (production). " + string.Join(" ", problems));
         }
 
         if (problems.Count == 0)

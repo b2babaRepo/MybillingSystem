@@ -45,6 +45,7 @@ if [ ! -f /opt/grocery-khata/.env ]; then
   gen() { openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-48; }
   sed -e "s|^DB_ADMIN_PASSWORD=.*|DB_ADMIN_PASSWORD=$(gen)|" \
       -e "s|^DB_APP_PASSWORD=.*|DB_APP_PASSWORD=$(gen)|" \
+      -e "s|^DB_OWNER_PASSWORD=.*|DB_OWNER_PASSWORD=$(gen)|" \
       -e "s|^Jwt__SigningKey=.*|Jwt__SigningKey=$(gen)$(gen)|" \
       -e "s|^Agents__AadhaarHashKey=.*|Agents__AadhaarHashKey=$(gen)|" \
       -e "s|^Billing__BillLinkKey=.*|Billing__BillLinkKey=$(gen)|" \

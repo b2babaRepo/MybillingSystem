@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { RevealPhone } from '../components/RevealPhone'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
@@ -122,7 +123,7 @@ function AccountSheet({ id, can, onClose }: { id: string; can: Can; onClose: () 
       {!detail || !a ? <p className="text-muted">…</p> : (
         <div className="flex flex-col gap-3">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-            <dt className="text-muted">{t('accountsAdmin.phone')}</dt><dd>{a.phone} {a.phoneVerified ? '✓' : ''}</dd>
+            <dt className="text-muted">{t('accountsAdmin.phone')}</dt><dd><RevealPhone userId={a.id} masked={a.phone} maskedEmail={a.email} withEmail /> {a.phoneVerified ? '✓' : ''}</dd>
             <dt className="text-muted">{t('accountsAdmin.email')}</dt><dd>{a.email ?? '—'} {a.email ? (a.emailVerified ? `✓ ${t('accountsAdmin.verified')}` : t('accountsAdmin.notVerified')) : ''}</dd>
             <dt className="text-muted">{t('accountsAdmin.status')}</dt><dd>{a.isActive ? t('accountsAdmin.active') : t('accountsAdmin.suspended')}{a.locked ? ` · ${t('accountsAdmin.locked')}` : ''}</dd>
             <dt className="text-muted">{t('accountsAdmin.password')}</dt><dd>{detail.hasPassword ? t('accountsAdmin.passwordSet') : t('accountsAdmin.passwordNone')}</dd>
@@ -158,7 +159,12 @@ function AccountSheet({ id, can, onClose }: { id: string; can: Can; onClose: () 
               {a.isActive
                 ? <Button tone="plain" onClick={async () => { const reason = await ask(t('accountsAdmin.suspendWhy')); if (reason !== null) void act('/suspend', 'POST', { reason }, t('accountsAdmin.suspendedDone')) }}>{t('accountsAdmin.suspend')}</Button>
                 : <Button tone="plain" onClick={() => void act('/activate', 'POST', {}, t('accountsAdmin.activatedDone'))}>{t('accountsAdmin.activate')}</Button>}
-              {canRemove && <button onClick={() => void act('', 'DELETE', undefined, t('accountsAdmin.removedDone'), t('accountsAdmin.removeConfirm', { name: a.fullName }))}
+              {canRemove && <button onClick={async () => {
+                // Type-to-confirm: removing an account can't be undone, so the name must be typed, not just tapped.
+                const typed = await ask(t('accountsAdmin.typeName', { name: a.fullName }))
+                if (typed?.trim() !== a.fullName.trim()) { if (typed !== null) notify.error(t('accountsAdmin.nameMismatch')); return }
+                void act('', 'DELETE', undefined, t('accountsAdmin.removedDone'))
+              }}
                 className="col-span-2 min-h-11 rounded-xl border border-due px-3 font-bold text-due">{t('accountsAdmin.remove')}</button>}
             </div>
           )}

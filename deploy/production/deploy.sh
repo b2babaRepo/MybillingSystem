@@ -20,6 +20,14 @@ if [ -n "$(git -C "$root" status --porcelain --untracked-files=no -- backend fro
 fi
 [ -s "$licence" ] || { echo "Six Labors key file not found or empty: $licence (or set SIXLABORS_LICENCE)" >&2; exit 1; }
 
+# Only what everyone can see on GitHub goes live (report B4): the exact commit at the tip of origin/main, never a
+# local or unpushed one. Each release is then written to the admin log and the admins are emailed.
+git -C "$root" fetch -q origin main
+if [ "$(git -C "$root" rev-parse HEAD)" != "$(git -C "$root" rev-parse origin/main)" ]; then
+  echo "Only the pushed main can be deployed: check out origin/main (this is $(git -C "$root" rev-parse --short HEAD))." >&2
+  exit 1
+fi
+
 echo "== Sending the source of $tag to $server"
 ssh "$server" "rm -rf '$build' && mkdir -p '$build'"
 git -C "$root" archive --format=tar.gz HEAD backend frontend shared deploy/production | ssh "$server" "tar -xzf - -C '$build'"
@@ -36,7 +44,12 @@ DOCKER_BUILDKIT=1 docker build -q -f deploy/production/Dockerfile.api --secret i
 DOCKER_BUILDKIT=1 docker build -q -f deploy/production/Dockerfile.web -t "grocery-khata-web:$tag" .
 
 echo "== Updating the stack's files"
-cp deploy/production/grocery-khata/{docker-compose.yml,nginx.conf,init-db.sh,backup.sh} "$remote/"
+cp deploy/production/grocery-khata/{docker-compose.yml,nginx.conf,init-db.sh,backup.sh,split-roles.sh} "$remote/"
+# The release needs the separate database owner (report B1): stop before changing anything if it isn't set up yet.
+if ! grep -q '^DB_OWNER_PASSWORD=.' "$remote/.env"; then
+  echo "!! $remote/.env has no DB_OWNER_PASSWORD: add one, run split-roles.sh once (README), then deploy again." >&2
+  exit 1
+fi
 
 cd "$remote"
 previous=$(grep -E '^TAG=' .env | cut -d= -f2)

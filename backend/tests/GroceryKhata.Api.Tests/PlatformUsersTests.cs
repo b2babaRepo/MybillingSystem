@@ -42,7 +42,8 @@ public sealed class PlatformUsersTests(ApiFactory api)
 
         (await admin.PutJsonAsync($"/api/v1/platform/users/{owner.User.Id}", new { fullName = "Vikas Kapoor", email = "Vikas@Example.com", preferredLanguage = "en" })).EnsureSuccessStatusCode();
         var detail = await admin.GetJsonAsync<AccountDetail>($"/api/v1/platform/users/{owner.User.Id}");
-        Assert.Equal(("Vikas Kapoor", "vikas@example.com", false), (detail.Account.FullName, detail.Account.Email, detail.Account.EmailVerified));
+        // Shown hidden to admins (step 6); the real one is saved lower-cased.
+        Assert.Equal(("Vikas Kapoor", "v•••@example.com", false), (detail.Account.FullName, detail.Account.Email, detail.Account.EmailVerified));
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostJsonAsync($"/api/v1/platform/users/{owner.User.Id}/suspend", new { reason = "test" })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-in", new { phone, password = "secret123" })).StatusCode);

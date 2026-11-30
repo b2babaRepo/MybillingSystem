@@ -14,6 +14,7 @@ import { WhatsAppBusinessPanel } from './WhatsAppBusinessPanel'
 
 import { StoreOrderSettings } from '../components/StoreOrderSettings'
 import { ShopLocation } from '../components/ShopLocation'
+import { SupportAccessCard } from '../components/SupportAccessCard'
 import { notify, shownError, shownDone } from '../lib/notify'
 
 export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
@@ -22,7 +23,7 @@ export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
   return (
     <>
       <SettingsForm shopId={shopId} isOwner={isOwner} initial={settings.data} />
-      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} /></div>
+      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}</div>
     </>
   )
 }
@@ -163,6 +164,12 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
     { to: '/backup', label: t('backup.title'), d: 'M7 18a5 5 0 01-.5-10 6 6 0 0111.5 1.5A4 4 0 0117 18zM12 10v6M9.5 13.5L12 16l2.5-2.5', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
     { to: '/plan', label: t('set3.plan'), d: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     { to: '/store', label: t('menu.store'), d: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
+    // Where the owner is signed in, and who in the shop changed what.
+    { to: '/settings/security', label: t('security.title'), d: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    // Help asked of the Apna Kaarobar team, payments being checked, and how each stands.
+    { to: '/settings/requests', label: t('myRequests.title'), d: 'M4 4h16v12H5.2L4 17.2zM8 9h8M8 12h5', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
+    // Every time the Apna Kaarobar team opened or changed this shop, and why.
+    { to: '/settings/admin-access', label: t('adminAccess.link'), d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', tone: 'bg-[#fdecec] text-[#b42318] hover:bg-[#fbdcdc]' },
   ] : []
 
   return (

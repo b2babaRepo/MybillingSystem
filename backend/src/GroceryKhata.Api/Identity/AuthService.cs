@@ -416,8 +416,6 @@ public sealed class AuthService(
             summary = summary with { IsPlatformAdmin = false, PlatformRole = null };
         }
 
-        var access = tokens.Issue(new AccessTokenSubject(user.Id, membership?.ShopId, membership?.Id, membership?.Role, summary.IsPlatformAdmin, pinOnly));
-
         var refreshValue = Secrets.NewRefreshToken();
         var refresh = new RefreshToken
         {
@@ -426,8 +424,12 @@ public sealed class AuthService(
             TokenHash = Secrets.Sha256Hex(refreshValue),
             ExpiresAt = now.AddDays(Options.RefreshTokenDays),
             PinOnly = pinOnly,
+            // A platform admin's code stays with the sign-in when it is rotated (not when switching shop with a PIN).
+            AdminVerifiedAt = pinOnly ? null : replacing?.AdminVerifiedAt,
+            AdminSeenAt = pinOnly ? null : replacing?.AdminSeenAt,
         };
         db.RefreshTokens.Add(refresh);
+        var access = tokens.Issue(new AccessTokenSubject(user.Id, membership?.ShopId, membership?.Id, membership?.Role, summary.IsPlatformAdmin, pinOnly, refresh.Id));
 
         if (replacing is not null)
         {

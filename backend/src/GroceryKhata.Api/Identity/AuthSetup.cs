@@ -72,6 +72,9 @@ public static class AuthSetup
             .AddPolicy(AppPolicies.PlatformAdmin, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new Shops.PlatformAdminRequirement()))
+            .AddPolicy(AppPolicies.PlatformAdminBeforeCode, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Shops.PlatformAdminRequirement(needsCode: false)))
             .AddPolicy(AppPolicies.PlatformApprover, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new Shops.PlatformAdminRequirement(Shops.Permissions.ShopsApprove)))
@@ -81,6 +84,9 @@ public static class AuthSetup
             .AddPolicy(AppPolicies.PlatformBilling, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new Shops.PlatformAdminRequirement(Shops.Permissions.Billing)))
+            .AddPolicy(AppPolicies.PlatformCatalogue, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Shops.PlatformAdminRequirement(Shops.Permissions.Catalogue)))
             .AddPolicy(AppPolicies.PlatformOpenShop, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new Shops.PlatformAdminRequirement(Shops.Permissions.ShopsOpen)))

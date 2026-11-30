@@ -43,6 +43,7 @@ public static class PlatformUsers
         group.MapPost("/{id:guid}/sign-out", SignOutAsync).RequireAuthorization(AppPolicies.PlatformSupport);
         group.MapPost("/{id:guid}/send-reset", SendResetAsync).RequireAuthorization(AppPolicies.PlatformSupport);
         group.MapDelete("/{id:guid}", RemoveAsync).RequireAuthorization(AppPolicies.PlatformRemoveAccounts);
+        group.MapPost("/{id:guid}/reveal", RevealAsync);
         return app;
     }
 
@@ -79,6 +80,26 @@ public static class PlatformUsers
         return new AccountPage(await RowsAsync(found, db, clock, ct), total, number, PageSize);
     }
 
+    /// <summary>Most reveals one admin may do in an hour: plenty for support work, too few to copy the customer list.</summary>
+    public const int RevealsPerHour = Reveals.PerHour;
+
+    /// <summary>
+    /// The person's whole number and email, for one call or message. Needs a reason (like every admin action), is in
+    /// the admin log, and is limited to <see cref="RevealsPerHour"/> per admin.
+    /// </summary>
+    private static async Task<IResult> RevealAsync(Guid id, System.Security.Claims.ClaimsPrincipal admin, AppDbContext db, HttpContext http, CancellationToken ct)
+    {
+        // This reveal's own log row is already written, so it counts too.
+        if (await Reveals.RefusedAsync(http, admin.UserId()!.Value, alreadyLogged: true) is { } refused)
+        {
+            return refused;
+        }
+
+        return await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.Phone, u.Email }).SingleOrDefaultAsync(ct) is { } person
+            ? TypedResults.Ok(person)
+            : TypedResults.NotFound();
+    }
+
     private static async Task<IResult> GetAsync(Guid id, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
@@ -90,7 +111,9 @@ public static class PlatformUsers
         var now = clock.GetUtcNow();
         var sessions = await db.RefreshTokens.CountAsync(t => t.UserId == id && t.RevokedAt == null && t.ExpiresAt > now, ct);
         var row = (await RowsAsync([user], db, clock, ct))[0];
-        return TypedResults.Ok(new AccountDetail(row, user.PreferredLanguage, user.PasswordHash is not null, sessions, user.Address, user.City, user.Pincode));
+        return TypedResults.Ok(new AccountDetail(row, user.PreferredLanguage, user.PasswordHash is not null, sessions,
+            // Home address hidden like numbers: the city is enough to help someone.
+            user.Address is null ? null : "[hidden]", user.City, user.Pincode is null ? null : "XXX" + user.Pincode[^Math.Min(3, user.Pincode.Length)..]));
     }
 
     /// <summary>Name, email and language. A new email isn't verified: the person proves it in their profile. The phone is the login and changes only by its owner with a code.</summary>
@@ -103,7 +126,13 @@ public static class PlatformUsers
         }
 
         var name = request.FullName?.Trim();
-        var email = string.IsNullOrWhiteSpace(request.Email) ? null : EmailCodes.Normalize(request.Email);
+        // The screen shows the email hidden: sent back unchanged, it keeps the real one.
+        if (Masking.IsMasked(request.Email) && request.Email != Masking.Email(user.Email))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Email"] = ["Type the whole new email, or leave the hidden one as it is."] });
+        }
+
+        var email = Masking.IsMasked(request.Email) ? user.Email : string.IsNullOrWhiteSpace(request.Email) ? null : EmailCodes.Normalize(request.Email);
         var errors = new Dictionary<string, string[]>();
         if (name is not { Length: >= 2 and <= 120 }) errors["FullName"] = ["Enter a name."];
         if (email is not null && (email.Length > 160 || !email.Contains('@') || email.Contains(' '))) errors["Email"] = ["Enter a valid email."];
@@ -194,6 +223,8 @@ public static class PlatformUsers
             return TypedResults.NotFound();
         }
 
+        // All of it or none of it: a half-removed account would read as "failed" in the admin log.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var now = clock.GetUtcNow();
         user.FullName = "Removed user";
         user.Phone = "+0" + string.Concat(Enumerable.Range(0, 14).Select(_ => (char)('0' + RandomNumberGenerator.GetInt32(10))));
@@ -202,6 +233,7 @@ public static class PlatformUsers
         await db.SaveChangesAsync(ct);
         await db.Memberships.Where(m => m.UserId == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false).SetProperty(m => m.PinHash, (string?)null), ct);
         await RevokeAsync(db, id, now, ct);
+        await transaction.CommitAsync(ct);
         logger.LogInformation("Admin {AdminId} removed user {UserId}", admin.UserId(), id);
         return TypedResults.NoContent();
     }
@@ -245,7 +277,7 @@ public static class PlatformUsers
                 roles.Add(new AccountRole("customer", null));
             }
 
-            return new AccountRow(u.Id, u.FullName, u.Phone, u.Email, u.EmailVerifiedAt is not null, u.PhoneVerifiedAt is not null, u.IsActive,
+            return new AccountRow(u.Id, u.FullName, Masking.Phone(u.Phone)!, Masking.Email(u.Email), u.EmailVerifiedAt is not null, u.PhoneVerifiedAt is not null, u.IsActive,
                 u.LockoutEndsAt > now, u.CreatedAt, lastSignIn.TryGetValue(u.Id, out var at) ? at : null, roles);
         }).ToList();
     }

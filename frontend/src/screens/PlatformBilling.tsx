@@ -1,15 +1,16 @@
 import { btn } from '../lib/buttonStyles'
 import { shownLocale } from '../i18n'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { FEATURES, priceFor, usePlans, type Claim, type Payment, type PlanInfo, type PlanTerm, type SubscriptionStatus } from '../lib/billing'
-import { formatDateTime, formatPhone, formatRupees, whatsAppLink } from '../lib/format'
+import { formatDateTime, formatRupees, whatsAppLink } from '../lib/format'
 import type { Can } from '../lib/platformAccess'
 import { planBillLink } from '../lib/planBill'
 import { ask, confirmAsk } from '../lib/ask'
-import { shownError } from '../lib/notify'
+import { notify, shownError } from '../lib/notify'
+import { revealPerson } from '../lib/reveal'
 
 interface Overview { byStatus: Record<SubscriptionStatus, number>; trialsEndingThisWeek: number; revenueThisMonth: number; revenueThisYear: number; pendingClaims: Claim[] }
 interface Offer { code: string; title: string; planCode: string; term: PlanTerm; price: number; newShopsOnly: boolean; validUntil: string | null; maxUses: number | null; uses: number; isActive: boolean }
@@ -231,7 +232,14 @@ export function BillingPanel() {
  * plan → period (with the price) → how it was paid → confirm → done, with the bill to send on WhatsApp. Rarer actions
  * (move a paid shop to another plan, free access, hold) sit under "More".
  */
-export function ShopBillingPanel({ shopId, can, shopName, ownerPhone }: { shopId: string; can: Can; shopName: string; ownerPhone: string | null }) {
+export function ShopBillingPanel({ shopId, can, shopName, ownerUserId }: { shopId: string; can: Can; shopName: string; ownerUserId: string | null }) {
+  // The owner's number is hidden on admin screens: sending a bill on WhatsApp shows it first (asks why, logged).
+  const sendWa = async (text: string) => {
+    try {
+      const phone = ownerUserId ? (await revealPerson(ownerUserId)).phone : null
+      window.open(whatsAppLink(phone, text), '_blank', 'noreferrer')
+    } catch (e) { notify.error(e) }
+  }
   const { t } = useTranslation()
   const view = useQuery({ queryKey: ['platform', 'shop-billing', shopId], queryFn: () => api<ShopBilling>(`/v1/platform/shops/${shopId}/billing`) }).data
   const { busy, message, run } = useRun()
@@ -290,7 +298,7 @@ export function ShopBillingPanel({ shopId, can, shopName, ownerPhone }: { shopId
               <span className="flex items-center gap-2">
                 <b>{formatRupees(p.amount)}</b>
                 {p.billToken && <a href={planBillLink(p.id, p.billToken)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center rounded-xl border border-line bg-white px-3 text-xs font-semibold">{t('billing.bill')}</a>}
-                {!p.refundedAt && <a href={whatsAppLink(ownerPhone, billText(p))} target="_blank" rel="noreferrer" className="flex min-h-11 items-center rounded-xl bg-[#15803d] px-3 text-xs font-semibold text-white">WhatsApp</a>}
+                {!p.refundedAt && <button type="button" onClick={() => void sendWa(billText(p))} className="flex min-h-11 items-center rounded-xl bg-[#15803d] px-3 text-xs font-semibold text-white">WhatsApp</button>}
                 {money && !p.refundedAt && p.term !== 'monthly' && (
                   <button disabled={busy} onClick={async () => (await confirmAsk(t('billing.refundAsk'))) && void run(() => api(`/v1/platform/payments/${p.id}/refund`, 'POST', {}), t('billing.refunded'))}
                     className="min-h-11 rounded-xl border border-line px-2 text-xs font-semibold">{t('billing.refund')}</button>
@@ -378,8 +386,8 @@ export function ShopBillingPanel({ shopId, can, shopName, ownerPhone }: { shopId
         <div className="flex flex-col gap-2 rounded-xl bg-emerald-50 p-3 text-emerald-900">
           {stepTitle(5, t('billing.step.done'))}
           <span>{t('billing.doneLine', { invoice: done.invoiceNo, plan: planName(done.planCode), amount: formatRupees(done.amount), until: date(done.periodEnd) })}</span>
-          <a href={whatsAppLink(ownerPhone, billText(done))} target="_blank" rel="noreferrer"
-            className="flex min-h-12 items-center justify-center rounded-xl bg-[#15803d] font-bold text-white">{t('billing.sendWa', { phone: ownerPhone ? formatPhone(ownerPhone) : '' })}</a>
+          <button type="button" onClick={() => void sendWa(billText(done))}
+            className="flex min-h-12 items-center justify-center rounded-xl bg-[#15803d] font-bold text-white">{t('billing.sendWa', { phone: '' })}</button>
           {done.billToken && <a href={planBillLink(done.id, done.billToken)} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-center rounded-xl border border-emerald-700 bg-white font-bold">{t('billing.printBill')}</a>}
           <button onClick={() => setStep(0)} className="min-h-11 font-semibold">{t('billing.close')}</button>
         </div>
@@ -421,7 +429,7 @@ export function ShopBillingPanel({ shopId, can, shopName, ownerPhone }: { shopId
   )
 }
 
-interface Activity { id: string; at: string; admin: string; action: string; shopId: string | null; shopName: string | null; detail: Record<string, unknown> }
+interface Activity { id: string; at: string; admin: string; action: string; shopId: string | null; shopName: string | null; detail: Record<string, unknown>; reason?: string | null; reasonNote?: string | null; seq?: number; outcome?: string | null }
 
 /** Route → what it means, for the activity list ("POST /shops/{id:guid}/block" → "Blocked shop"). */
 const ACTIONS: [RegExp, string][] = [
@@ -433,11 +441,30 @@ const ACTIONS: [RegExp, string][] = [
   [/plans/, 'planPrice'], [/^POST \/offers$/, 'addOffer'], [/offers.*active$/, 'offerOnOff'],
 ]
 
-/** Super admins: everything any admin changed, newest first. Written by the server; nobody can edit it. */
+/**
+ * Super admins: everything any admin changed, newest first, 100 at a time with dates to narrow it. The server writes it
+ * before each change and the database refuses edits and deletes; "Check the log" proves no row was changed or removed.
+ */
 export function ActivityPanel() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(true)
-  const rows = useQuery({ queryKey: ['platform', 'activity'], queryFn: () => api<Activity[]>('/v1/platform/activity'), enabled: open })
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const pages = useInfiniteQuery({
+    queryKey: ['platform', 'activity', from, to], enabled: open, initialPageParam: 0,
+    queryFn: ({ pageParam }) => api<Activity[]>(`/v1/platform/activity?${new URLSearchParams({ ...(pageParam ? { before: String(pageParam) } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) })}`),
+    getNextPageParam: (last) => (last.length === 100 ? last[last.length - 1].seq : undefined),
+  })
+  const rows = { data: pages.data?.pages.flat() }
+  const [checking, setChecking] = useState(false)
+  async function check() {
+    setChecking(true)
+    try {
+      const r = await api<{ rows: number; firstBroken: number | null }>('/v1/platform/activity/check')
+      if (r.firstBroken == null) notify.success(t('logLock.ok', { count: r.rows }))
+      else notify.error(t('logLock.broken', { seq: r.firstBroken }))
+    } catch (e) { notify.error(e) } finally { setChecking(false) }
+  }
   const label = (action: string) => {
     // Unblock and unlock also end in "block"/"lock": match the longer ones first.
     const key = /\/image\/?$/.test(action) ? 'photo' : action.endsWith('unblock') ? 'unblock' : action.endsWith('unlock') ? 'unlock' : ACTIONS.find(([re]) => re.test(action))?.[1]
@@ -479,6 +506,11 @@ export function ActivityPanel() {
             <option value="">{t('plat6.allChanges')}</option>{Object.keys(KIND).map((k) => <option key={k} value={k}>{t(`plat6.kind.${k}`)}</option>)}
           </select>
         </div>
+        <div className="flex flex-wrap items-end gap-2 text-sm">
+          <label className="flex flex-col gap-1">{t('logLock.from')}<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-10 rounded-xl border border-line px-2" /></label>
+          <label className="flex flex-col gap-1">{t('logLock.to')}<input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-10 rounded-xl border border-line px-2" /></label>
+          <button disabled={checking} onClick={() => void check()} className="ml-auto min-h-10 rounded-xl border border-line px-3 font-semibold">🔒 {t('logLock.check')}</button>
+        </div>
         {shown.length === 0 && <p className="text-sm text-muted">{t('activity.none')}</p>}
         <ul className="flex flex-col divide-y divide-[#edf2f1] text-sm">
           {shown.map((r) => {
@@ -487,14 +519,17 @@ export function ActivityPanel() {
               <li key={r.id} className="flex items-start gap-3 py-2.5">
                 <span aria-hidden className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${tone}`}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg></span>
                 <span className="flex min-w-0 flex-col">
-                  <span className="font-semibold">{label(r.action)}{r.shopName ? ` · ${r.shopName}` : ''}</span>
+                  <span className="font-semibold">{r.seq ? <span className="mr-1 text-xs text-muted">#{r.seq}</span> : null}{label(r.action)}{r.shopName ? ` · ${r.shopName}` : ''}</span>
+                  {r.outcome === 'failed' && <span className="text-xs font-semibold text-due">✕ {t('logLock.failed')}</span>}
                   <span className="text-xs text-muted">{r.admin} · {formatDateTime(r.at)}</span>
                   {said(r.detail) && <span className="text-xs break-words">{said(r.detail)}</span>}
+                  {r.reason && <span className="text-xs font-semibold text-warn-ink">{t(`reason.${r.reason}`)}{r.reasonNote ? ` — ${r.reasonNote}` : ''}</span>}
                 </span>
               </li>
             )
           })}
         </ul>
+        {pages.hasNextPage && <button disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()} className="min-h-11 rounded-xl border border-line font-semibold">{t('logLock.more')}</button>}
       </>}
     </section>
   )

@@ -89,7 +89,9 @@ export function errorText(error: unknown): string {
 export const notify = {
   success: (text: string, options?: { undo?: () => void; action?: { label: string; run: () => void }; duration?: number | null }) => push('success', text, options),
   info: (text: string, options?: { action?: { label: string; run: () => void }; duration?: number | null }) => push('info', text, options),
-  error: (error: unknown, options?: { action?: { label: string; run: () => void } }) => push('error', errorText(error), options),
+  error: (error: unknown, options?: { action?: { label: string; run: () => void } }) =>
+    // A held admin change (waiting for approval) is news, not a failure: grey, and it goes away by itself.
+    error instanceof Error && error.name === 'HeldError' ? push('info', error.message, { duration: 8000 }) : push('error', errorText(error), options),
 }
 
 /** Tests: start from nothing. */

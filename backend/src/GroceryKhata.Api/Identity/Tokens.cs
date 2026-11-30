@@ -24,6 +24,9 @@ public static class AppClaims
     /// <summary>"true" on a platform admin's tokens; the policy checks the table again on every request.</summary>
     public const string PlatformAdmin = "platform_admin";
 
+    /// <summary>The sign-in (refresh token id) this access token came from: a platform admin's code is checked per sign-in.</summary>
+    public const string Session = "sid";
+
     /// <summary>The signed-in user's ID, or null if the token has none.</summary>
     public static Guid? UserId(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirst(Subject)?.Value, out var id) ? id : null;
@@ -43,6 +46,9 @@ public static class AppPolicies
     /// <summary>Super admin: /api/v1/platform endpoints, every shop.</summary>
     public const string PlatformAdmin = nameof(PlatformAdmin);
 
+    /// <summary>A platform admin who hasn't typed their authenticator code yet: only for setting it up and typing it.</summary>
+    public const string PlatformAdminBeforeCode = nameof(PlatformAdminBeforeCode);
+
     /// <summary>Platform admins who approve and block shops (approver or super).</summary>
     public const string PlatformApprover = nameof(PlatformApprover);
 
@@ -60,6 +66,9 @@ public static class AppPolicies
 
     /// <summary>Opening a shop for a shopkeeper: super, approver or billing (plans and payments) admins.</summary>
     public const string PlatformOpenShop = nameof(PlatformOpenShop);
+
+    /// <summary>Master items, the category menu and markets: edits that reach every shop of a trade.</summary>
+    public const string PlatformCatalogue = nameof(PlatformCatalogue);
 
     /// <summary>Field agents: super or agent-manager admins.</summary>
     public const string PlatformAgents = nameof(PlatformAgents);
@@ -124,13 +133,28 @@ public sealed class AuthOptions
 
     /// <summary>Requests per minute per IP address on the public online store (browsing and checkout).</summary>
     public int StoreRequestsPerMinutePerIp { get; set; } = 60;
+
+    /// <summary>Platform admins type an authenticator code before admin powers work on a sign-in.</summary>
+    public bool AdminTwoStep { get; set; } = true;
+
+    /// <summary>How long one code keeps admin powers on, at most.</summary>
+    public int AdminVerifiedHours { get; set; } = 8;
+
+    /// <summary>Every admin change carries a reason (Shops/PlatformActivity.cs).</summary>
+    public bool AdminReasonRequired { get; set; } = true;
+
+    /// <summary>Risky admin changes wait for a second admin or 24 hours (Shops/PendingActions.cs).</summary>
+    public bool AdminApprovals { get; set; } = true;
+
+    /// <summary>Minutes with no admin request before the code is asked again.</summary>
+    public int AdminIdleMinutes { get; set; } = 30;
 }
 
 /// <summary>
 /// What an access token says. <see cref="ShopId"/>, <see cref="MembershipId"/> and <see cref="Role"/>
 /// are all set (a shop token) or all null (a user token, before a shop is picked).
 /// </summary>
-public sealed record AccessTokenSubject(Guid UserId, Guid? ShopId, Guid? MembershipId, ShopRole? Role, bool IsPlatformAdmin = false, bool PinOnly = false);
+public sealed record AccessTokenSubject(Guid UserId, Guid? ShopId, Guid? MembershipId, ShopRole? Role, bool IsPlatformAdmin = false, bool PinOnly = false, Guid? SessionId = null);
 
 public sealed record AccessToken(string Token, DateTimeOffset ExpiresAt);
 
@@ -161,6 +185,11 @@ public sealed class AccessTokenIssuer(IOptions<JwtOptions> options, TimeProvider
         if (subject.IsPlatformAdmin)
         {
             claims.Add(new Claim(AppClaims.PlatformAdmin, "true"));
+        }
+
+        if (subject.SessionId is { } session)
+        {
+            claims.Add(new Claim(AppClaims.Session, session.ToString()));
         }
 
         var token = _handler.CreateToken(new SecurityTokenDescriptor

@@ -2,13 +2,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { buildMenu, ICONS, kindOf, nameIn, subName, type Category, type MenuCategory } from '../lib/categoryTree'
+import { buildMenu, buildTradeMenus, ICONS, kindOf, nameIn, subName, type Category, type MenuCategory } from '../lib/categoryTree'
 import { formatRupees } from '../lib/format'
 import { itemName } from '../lib/itemName'
 import { expand, rank as rankBy, score } from '../lib/search'
 import { imageUrl, shrinkPhoto } from '../lib/images'
 import { getSession } from '../lib/session'
 import { useMenuTree } from '../lib/menuConfig'
+import { shopTypes, useShopSettings } from '../lib/reports'
+import { compareSizes } from '../lib/styles'
+import { TRADE_MENUS, tradeMenusFor } from '../lib/tradeMenus'
 import type { Product } from '../lib/types'
 
 /** The shop's own photo of an item (thumbnail), if it has added one. */
@@ -62,14 +65,22 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   const lang = i18n.language
   const sellable = useMemo(() => products.filter((p) => (mode === 'order' ? !p.isService : !p.isService || p.sellingPrice > 0)), [products, mode])
   const tree = useMenuTree()
-  const menu = useMemo(() => buildMenu(sellable, rank, tree), [sellable, rank, tree])
+  // Every trade of the shop with a tree gets its own menu (clothes, medical, beauty, hardware, paint, electrical…).
+  const settings = useShopSettings(getSession()?.shopId ?? '').data
+  const types = settings ? shopTypes(settings) : null
+  const trades = useMemo(() => tradeMenusFor(types ?? [], tree), [types?.join(','), tree]) // eslint-disable-line react-hooks/exhaustive-deps
+  const built = useMemo(() => (trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree])
+  const [tradePicked, setTrade] = useState('')
+  const current = built.find((b) => b.trade === tradePicked) ?? built[0]
+  const menu = current.menu
+  const filterKind = TRADE_MENUS[current.trade as keyof typeof TRADE_MENUS]?.filter
   const usual = useMemo(() => sellable.filter((p) => rank.has(p.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!).slice(0, 12), [sellable, rank])
-  const entries = useMemo(() => menu.flatMap((d) => d.categories), [menu])
+  const entries = useMemo(() => built.flatMap((b) => b.menu.flatMap((d) => d.categories)), [built])
   const homeOf = useMemo(() => new Map(entries.flatMap((e) => e.items.map((p) => [p.id, e.category] as const))), [entries])
   const [open, setOpen] = useState<MenuCategory | null>(null)
   const [picked, setActive] = useState('')
   // Until one is tapped, the first department (the items may still be loading when the menu first draws).
-  const active = menu.some((d) => d.department.key === picked) ? picked : menu[0]?.department.key ?? ''
+  const active = menu.some((d) => d.department.key === picked) ? picked : (menu.find((d) => d.categories.some((c) => c.items.length > 0)) ?? menu[0])?.department.key ?? ''
   const [query, setQuery] = useState<string | null>(null)
   const outside = embedded && search !== undefined
   const typed = useDeferredValue(outside ? search : query ?? '').trim()
@@ -133,6 +144,16 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
 
   const railNav = (
     <nav aria-label={t('catMenu.departments')} className={`flex w-[92px] shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-white [scrollbar-gutter:stable] [scrollbar-width:thin] ${embedded ? 'pb-3' : 'pb-24'}`}>
+      {built.length > 1 && (
+        <div role="tablist" aria-label={t('catMenu.trades')} className="flex flex-col gap-1 border-b border-line p-1.5">
+          {built.map((b) => {
+            const names = TRADE_MENUS[b.trade as keyof typeof TRADE_MENUS]?.names
+            const on = b === current
+            return <button key={b.trade} role="tab" aria-selected={on} onClick={() => { setTrade(b.trade); setActive(''); setOpen(null) }}
+              className={`min-h-9 rounded-lg px-1 text-[12.5px] font-bold leading-tight ${on ? 'bg-brand text-white' : 'bg-line/50 text-ink'}`}>{names ? nameIn(names, lang) : b.trade}</button>
+          })}
+        </div>
+      )}
       {usualCategory && (
         <button onClick={() => setOpen(usualCategory)} className="flex flex-col items-center gap-[3px] border-l-4 border-transparent px-1 py-2.5">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-warn-soft text-warn"><Icon name="star" /></span>
@@ -238,12 +259,12 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
             {railNav}
             <div className="flex min-w-0 flex-1 flex-col">
               {open
-                ? <Listing entry={open} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
+                ? <Listing entry={open} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
                 : searching ? resultsPane : deptPane}
             </div>
           </div>
         : open
-        ? <Listing entry={open} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)}
+        ? <Listing entry={open} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)}
             onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
         : searching
           ? <>
@@ -358,8 +379,8 @@ function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, bags = 0, onAddBag
   )
 }
 
-function Listing({ entry, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag }: {
-  entry: MenuCategory; lang: string; mode: Mode; quantities: Map<string, number>; onAdd: (p: Product) => void; onLess: (p: Product) => void; onBack: () => void
+function Listing({ entry, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag }: {
+  entry: MenuCategory; filterKind?: 'size' | 'schedule'; lang: string; mode: Mode; quantities: Map<string, number>; onAdd: (p: Product) => void; onLess: (p: Product) => void; onBack: () => void
   onSearchAll: (text: string) => void
   bagCounts?: Map<string, number>; onAddBag?: (p: Product) => void
 }) {
@@ -369,10 +390,15 @@ function Listing({ entry, lang, mode, quantities, onAdd, onLess, onBack, onSearc
   const [inStock, setInStock] = useState(false)
   const [onOffer, setOnOffer] = useState(false)
   const [low, setLow] = useState(false)
+  // The trade's own first filter: size for clothes, prescription (Rx) or not for medicines.
+  const [size, setSize] = useState<string | null>(null)
+  const [rx, setRx] = useState<boolean | null>(null)
+  const sizes = filterKind === 'size' ? [...new Set(items.map((p) => p.size?.trim()).filter((x): x is string => !!x))].sort(compareSizes) : []
+  const hasRx = filterKind === 'schedule' && items.some((p) => p.schedule)
   const [text, setText] = useState<string | null>(null)
   const typed = useDeferredValue(text ?? '').trim()
   const kinds = (c.kinds ?? []).map((kd) => ({ kd, count: items.filter((p) => kindOf(p, c) === kd.key).length })).filter((x) => x.count > 0)
-  const filtered = items.filter((p) => (!kind || kindOf(p, c) === kind) && (!inStock || p.uncounted || p.isService || p.stock > 0) && (!onOffer || (p.mrp ?? 0) > p.sellingPrice) && (!low || p.isLow))
+  const filtered = items.filter((p) => (!kind || kindOf(p, c) === kind) && (!inStock || p.uncounted || p.isService || p.stock > 0) && (!onOffer || (p.mrp ?? 0) > p.sellingPrice) && (!low || p.isLow) && (!size || p.size?.trim() === size) && (rx === null || !!p.schedule === rx))
   // Typing ranks by match; ordering puts what runs out first on top.
   const shown = typed ? rankBy(filtered, typed, (p) => `${p.name} ${p.nameEn ?? ''} ${p.nameHi ?? ''}`) : filtered
   if (!typed && mode === 'order') shown.sort((a, b) => Number(b.isLow) - Number(a.isLow) || daysLeft(a) - daysLeft(b))
@@ -414,6 +440,11 @@ function Listing({ entry, lang, mode, quantities, onAdd, onLess, onBack, onSearc
             <button aria-pressed={inStock} onClick={() => setInStock(!inStock)} className={filter(inStock)}>{t('catMenu.inStock')}{inStock && ' ✕'}</button>
             <button aria-pressed={onOffer} onClick={() => setOnOffer(!onOffer)} className={filter(onOffer)}>{t('catMenu.offer')}{onOffer && ' ✕'}</button>
           </>}
+      {sizes.map((x) => <button key={x} aria-pressed={size === x} onClick={() => setSize(size === x ? null : x)} className={filter(size === x)}>{t('catMenu.size', { size: x })}{size === x && ' ✕'}</button>)}
+      {hasRx && <>
+        <button aria-pressed={rx === true} onClick={() => setRx(rx === true ? null : true)} className={filter(rx === true)}>{t('catMenu.rx')}{rx === true && ' ✕'}</button>
+        <button aria-pressed={rx === false} onClick={() => setRx(rx === false ? null : false)} className={filter(rx === false)}>{t('catMenu.otc')}{rx === false && ' ✕'}</button>
+      </>}
       {typed && <button onClick={() => onSearchAll(typed)} className={filter(false)}>{t('catMenu.everywhere')}</button>}
     </div>
     <main className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto px-3 pb-24 pt-3 [scrollbar-width:thin]">
