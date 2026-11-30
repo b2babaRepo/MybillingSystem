@@ -110,7 +110,7 @@ public static class ShopNotices
                 seq > 0 ? $"Admin log entry #{seq}, fingerprint {hash?[..Math.Min(16, hash.Length)]}" : null,
                 "Apna Kaarobar",
             }.Where(x => x is not null));
-            await services.GetRequiredService<IEmailSender>().SendAsync(owner.Email!, $"Apna Kaarobar: {subject}", body, CancellationToken.None);
+            if (services.GetService<IEmailSender>() is { } sender) await sender.SendAsync(owner.Email!, $"Apna Kaarobar: {subject}", body, CancellationToken.None);
         }
         catch (Exception ex)
         {

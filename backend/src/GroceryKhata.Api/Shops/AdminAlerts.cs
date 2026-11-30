@@ -81,7 +81,12 @@ public static class AdminAlerts
                         join u in db.Users.AsNoTracking() on a.UserId equals u.Id
                         where u.Email != null && u.EmailVerifiedAt != null
                         select u.Email!).ToListAsync();
-        var email = services.GetRequiredService<IEmailSender>();
+        // No email set up on the server: the alert stays on the admin's screen only.
+        if (services.GetService<IEmailSender>() is not { } email)
+        {
+            return;
+        }
+
         foreach (var address in to)
         {
             await email.SendAsync(address, subject, body, CancellationToken.None);
