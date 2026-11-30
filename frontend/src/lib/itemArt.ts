@@ -86,20 +86,27 @@ export function aisleOf(id: number | null | undefined): string | null {
   return 'household'
 }
 
+/**
+ * A pattern for whole English words (and their plurals) or Hindi words inside a name: "teak" is not tea, "toilet"
+ * is not oil and "price" is not rice.
+ */
+const words = (english: string[], hindi: string[] = []) =>
+  new RegExp(`(?<![a-z])(${english.join('|')})(s|es)?(?![a-z])${hindi.length ? `|${hindi.join('|')}` : ''}`, 'i')
+
 /** Words in a shop's own item names that still say what it is ("Parle-G" is a biscuit). */
 const BY_WORD: [RegExp, string][] = [
-  [/biscuit|parle|cookie|बिस्कुट/i, '🍪'],
-  [/milk|दूध/i, '🥛'],
-  [/oil|तेल/i, '🫗'],
-  [/soap|साबुन/i, '🧼'],
-  [/egg|अंडे/i, '🥚'],
-  [/rice|चावल/i, '🍚'],
-  [/dal|दाल/i, '🫘'],
-  [/atta|आटा/i, '🌾'],
-  [/tea|चाय/i, '🍵'],
-  [/sugar|चीनी/i, '🍬'],
-  [/fruit|banana|apple|केला|सेब/i, '🍎'],
-  [/onion|potato|tomato|प्याज|आलू|टमाटर|सब्ज़ी/i, '🥔'],
+  [words(['biscuit', 'parle', 'cookie'], ['बिस्कुट']), '🍪'],
+  [words(['milk'], ['दूध']), '🥛'],
+  [words(['oil'], ['तेल']), '🫗'],
+  [words(['soap'], ['साबुन']), '🧼'],
+  [words(['egg'], ['अंडे']), '🥚'],
+  [words(['rice'], ['चावल']), '🍚'],
+  [words(['dal'], ['दाल']), '🫘'],
+  [words(['atta'], ['आटा']), '🌾'],
+  [words(['tea', 'chai'], ['चाय']), '🍵'],
+  [words(['sugar'], ['चीनी']), '🍬'],
+  [words(['fruit', 'banana', 'apple'], ['केला', 'सेब']), '🍎'],
+  [words(['onion', 'potato', 'tomato'], ['प्याज', 'आलू', 'टमाटर', 'सब्ज़ी']), '🥔'],
 ]
 
 export function itemArt(item: { catalogueItemId?: number | null; aisle?: string | null; name?: string }): ItemArt {
