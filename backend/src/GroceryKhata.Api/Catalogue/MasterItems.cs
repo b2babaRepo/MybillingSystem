@@ -183,7 +183,17 @@ public static class MasterItems
         foreach (var (resource, trade) in new[] { ("medical-master.csv", ShopTypes.Name(ShopType.Medical)), ("kirana-master.csv", ShopTypes.Name(ShopType.Kirana)),
             ("paint-master.csv", ShopTypes.Name(ShopType.Paint)), ("hardware-master.csv", ShopTypes.Name(ShopType.Hardware)),
             ("beauty-master.csv", ShopTypes.Name(ShopType.Beauty)), ("clothes-master.csv", ShopTypes.Name(ShopType.Clothes)),
-            ("electrical-master.csv", ShopTypes.Name(ShopType.Electrical)) })
+            ("electrical-master.csv", ShopTypes.Name(ShopType.Electrical)),
+            ("sweets-master.csv", ShopTypes.Name(ShopType.Sweets)),
+            ("dairy-master.csv", ShopTypes.Name(ShopType.Dairy)),
+            ("toys-master.csv", ShopTypes.Name(ShopType.Toys)),
+            ("jewellery-master.csv", ShopTypes.Name(ShopType.Jewellery)),
+            ("water-supply-master.csv", ShopTypes.Name(ShopType.WaterSupply)),
+            ("woodwork-master.csv", ShopTypes.Name(ShopType.Woodwork)),
+            ("restaurant-master.csv", ShopTypes.Name(ShopType.Restaurant)),
+            ("banquet-master.csv", ShopTypes.Name(ShopType.Banquet)),
+            ("lodge-master.csv", ShopTypes.Name(ShopType.Lodge)),
+            ("sales-service-master.csv", ShopTypes.Name(ShopType.SalesService)) })
         {
             var name = assembly.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith(resource, StringComparison.OrdinalIgnoreCase));
             if (name is null)
