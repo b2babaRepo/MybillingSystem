@@ -375,6 +375,7 @@ export const RESTAURANT: Department[] = [
     { key: 'rice', hi: 'चावल, बिरयानी', en: 'Rice & biryani', gu: 'ભાત, બિરયાની', icon: 'bowl', cats: ['Rice and biryani'], kw: /rice|biryani|pulao|khichdi|fried rice|jeera rice|चावल|बिरयानी/i },
     { key: 'breads', hi: 'रोटी, नान', en: 'Roti, naan & paratha', gu: 'રોટલી', icon: 'biscuit', cats: ['Breads'], kw: /roti|naan|paratha|kulcha|puri|chapati|bhatura|रोटी|नान|पराठा/i },
     { key: 'thali', hi: 'थाली, कॉम्बो', en: 'Thali & combos', gu: 'થાળી', icon: 'bowl', cats: ['Thali and combos'], kw: /thali|combo|meal|platter|थाली/i },
+    { key: 'party', hi: 'पार्टी ऑर्डर', en: 'Party orders', gu: 'પાર્ટી ઓર્ડર', icon: 'star', cats: ['Party orders'], kw: /party|birthday|cake|decoration|catering/i },
     { key: 'south', hi: 'डोसा, इडली', en: 'South Indian', gu: 'ઢોસા', icon: 'bowl', cats: ['South Indian'], kw: /dosa|idli|vada|uttapam|sambar|डोसा|इडली/i },
   ]),
   dept('r-drinks', 'चाय, ठंडा, मीठा', 'Drinks & desserts', 'પીણાં, મીઠાઈ', 'cup', [
@@ -425,6 +426,7 @@ export const SALES_SERVICE: Department[] = [
     { key: 'mobile', hi: 'मोबाइल, एक्सेसरी', en: 'Mobiles & accessories', gu: 'મોબાઇલ', icon: 'switch', cats: ['Mobiles and accessories'], kw: /mobile|phone|charger|cable|earphone|headphone|cover|screen guard|tempered|power ?bank|मोबाइल/i },
     { key: 'appliance', hi: 'घरेलू उपकरण', en: 'Home appliances', gu: 'ઘર ઉપકરણ', icon: 'fan', cats: ['Home appliances'], kw: /tv|fridge|washing|cooler|mixer|iron|ac\b|inverter|battery|microwave|purifier|ro\b/i },
     { key: 'computer', hi: 'कंप्यूटर, प्रिंटर', en: 'Computers & printers', gu: 'કમ્પ્યુટર', icon: 'switch', cats: ['Computers and printers'], kw: /laptop|computer|printer|keyboard|mouse|monitor|pen ?drive|cartridge|toner|ssd|router/i },
+    { key: 'pumps', hi: 'पंप, मोटर, सोलर', en: 'Pumps, motors & solar', gu: 'પંપ, મોટર, સોલર', icon: 'drop', cats: ['Pumps, motors and solar'], kw: /pump|submersible|monoblock|motor|solar|panel|starter/i },
     { key: 'vehicle', hi: 'गाड़ी के पुर्ज़े', en: 'Vehicle parts', gu: 'વાહન', icon: 'wrench', cats: ['Vehicle parts'], kw: /tyre|tube|engine oil|brake|clutch|chain|spark plug|helmet|bike|scooter|car/i },
   ]),
   dept('spares', 'पुर्ज़े', 'Spare parts', 'સ્પેર પાર્ટ', 'screw', [
