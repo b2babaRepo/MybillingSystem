@@ -119,7 +119,7 @@ public static class AdminTwoStep
     public const int LockMinutes = 15;
 
     private static async Task<IResult> VerifyAsync(AdminCodeRequest request, ClaimsPrincipal principal, AppDbContext db, IDataProtectionProvider protection,
-        TimeProvider clock, ILogger<AdminCodeRequest> logger, IServiceScopeFactory scopes, IEmailSender email, CancellationToken ct)
+        TimeProvider clock, ILogger<AdminCodeRequest> logger, IServiceScopeFactory scopes, IServiceProvider services, CancellationToken ct)
     {
         var userId = principal.UserId()!.Value;
         var user = await db.Users.SingleAsync(u => u.Id == userId, ct);
@@ -154,7 +154,7 @@ public static class AdminTwoStep
                 session.AdminSeenAt = now;
                 await db.SaveChangesAsync(ct);
                 await PlatformActivityLog.RecordSecurityAsync(scopes, userId, "TWO-STEP recovery code used", new { left = user.TotpRecoveryHashes.Length }, ct);
-                await TellAdminAsync(email, user, "A recovery code was just used to open your admin account. If this wasn't you, ask a super admin to reset your admin code at once.", logger, ct);
+                await TellAdminAsync(services.GetService<IEmailSender>(), user, "A recovery code was just used to open your admin account. If this wasn't you, ask a super admin to reset your admin code at once.", logger, ct);
                 return TypedResults.NoContent();
             }
         }
@@ -198,7 +198,7 @@ public static class AdminTwoStep
             await PlatformActivityLog.RecordSecurityAsync(scopes, userId, "TWO-STEP set up", new { session = sid }, ct);
             if (user.Email is { } to && user.EmailVerifiedAt is not null)
             {
-                try { await email.SendAsync(to, "Apna Kaarobar: admin code set up", $"Namaste {user.FullName},\n\nAn authenticator app was just set up for your admin account. If this wasn't you, ask a super admin to reset your admin code at once.\n\nApna Kaarobar", ct); }
+                try { if (services.GetService<IEmailSender>() is { } email) await email.SendAsync(to, "Apna Kaarobar: admin code set up", $"Namaste {user.FullName},\n\nAn authenticator app was just set up for your admin account. If this wasn't you, ask a super admin to reset your admin code at once.\n\nApna Kaarobar", ct); }
                 catch (Exception ex) { logger.LogWarning(ex, "Could not email admin {UserId} about the new authenticator", userId); }
             }
         }
@@ -214,9 +214,9 @@ public static class AdminTwoStep
 
     private static string RecoveryHash(string code) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(code.Trim().ToUpperInvariant())));
 
-    private static async Task TellAdminAsync(IEmailSender email, User user, string line, ILogger logger, CancellationToken ct)
+    private static async Task TellAdminAsync(IEmailSender? email, User user, string line, ILogger logger, CancellationToken ct)
     {
-        if (user.Email is not { } to || user.EmailVerifiedAt is null)
+        if (email is null || user.Email is not { } to || user.EmailVerifiedAt is null)
         {
             return;
         }

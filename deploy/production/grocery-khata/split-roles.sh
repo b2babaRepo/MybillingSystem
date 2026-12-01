@@ -9,7 +9,7 @@ set -eu
 DB_OWNER_PASSWORD=$(grep -E '^DB_OWNER_PASSWORD=' .env | tail -1 | cut -d= -f2-)
 [ -n "$DB_OWNER_PASSWORD" ] || { echo "Add DB_OWNER_PASSWORD to .env first (see README)."; exit 1; }
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d grocery_khata -v owner_pw="$DB_OWNER_PASSWORD" <<'SQL'
-SELECT 'CREATE ROLE khata_owner LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'khata_owner') gexec
+SELECT 'CREATE ROLE khata_owner LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'khata_owner') \gexec
 ALTER ROLE khata_owner LOGIN PASSWORD :'owner_pw';
 ALTER DATABASE grocery_khata OWNER TO khata_owner;
 REASSIGN OWNED BY khata_app TO khata_owner;
