@@ -68,6 +68,7 @@ builder.Services.AddOtpSignIn(builder.Configuration, builder.Environment);
 builder.Services.AddEmailCodes(builder.Configuration, builder.Environment);
 
 var app = builder.Build();
+GroceryKhata.Api.Identity.Secrets.UseCodeKey(app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<GroceryKhata.Api.Identity.JwtOptions>>().Value.SigningKey);
 GroceryKhata.Api.Common.AiBudget.Scopes = app.Services.GetRequiredService<IServiceScopeFactory>();
 
 // The deploy's migrate step (signed in as the database owner): migrate, set the app role's rights, stop.

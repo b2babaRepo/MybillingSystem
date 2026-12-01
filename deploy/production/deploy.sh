@@ -43,13 +43,15 @@ cd "$build"
 DOCKER_BUILDKIT=1 docker build -q -f deploy/production/Dockerfile.api --secret id=sixlabors,src=sixlabors.lic -t "grocery-khata-api:$tag" backend
 DOCKER_BUILDKIT=1 docker build -q -f deploy/production/Dockerfile.web -t "grocery-khata-web:$tag" .
 
-echo "== Updating the stack's files"
-cp deploy/production/grocery-khata/{docker-compose.yml,nginx.conf,init-db.sh,backup.sh,split-roles.sh} "$remote/"
-# The release needs the separate database owner (report B1): stop before changing anything if it isn't set up yet.
+# The release needs the separate database owner (report B1): stop before changing anything if it isn't set up yet,
+# so a refused deploy leaves the running stack's files exactly as they were.
 if ! grep -q '^DB_OWNER_PASSWORD=.' "$remote/.env"; then
   echo "!! $remote/.env has no DB_OWNER_PASSWORD: add one, run split-roles.sh once (README), then deploy again." >&2
   exit 1
 fi
+
+echo "== Updating the stack's files"
+cp deploy/production/grocery-khata/{docker-compose.yml,nginx.conf,init-db.sh,backup.sh,split-roles.sh} "$remote/"
 
 cd "$remote"
 previous=$(grep -E '^TAG=' .env | cut -d= -f2)
@@ -67,6 +69,13 @@ for i in $(seq 1 30); do
   sleep 4
 done
 echo "!! The API did not answer in 2 minutes. Logs: docker compose logs api --tail 100" >&2
-echo "!! To go back: sed -i 's/^TAG=.*/TAG=$previous/' .env && docker compose up -d (and restore the backup if the database changed)" >&2
+docker compose logs api --tail 100 </dev/null >&2 || true
+if [ -n "${previous:-}" ]; then
+  # Back to the release that was working, so shops can keep billing. The database keeps any new columns (they are
+  # only added, never removed, so the older release still runs); restore the backup only if a release says so.
+  echo "!! Going back to release $previous" >&2
+  sed -i "s/^TAG=.*/TAG=$previous/" .env
+  docker compose up -d --remove-orphans </dev/null || true
+fi
 exit 1
 REMOTE

@@ -25,6 +25,14 @@ export function AdminCodeGate({ children, onSignOut }: { children: ReactNode; on
   // Shown once after the first set-up; admin opens when they say they've kept them.
   const [recovery, setRecovery] = useState<string[] | null>(null)
 
+  // The clock the gate checks against, moved on every 15 seconds: the code screen comes back by itself when the time
+  // runs out, even if nothing else re-draws the page (the server refuses admin calls after it either way).
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   useEffect(() => {
     if (setup) void QRCode.toDataURL(setup.otpAuthUri, { width: 240, margin: 1 }).then(setQr)
   }, [setup])
@@ -41,7 +49,7 @@ export function AdminCodeGate({ children, onSignOut }: { children: ReactNode; on
       </div>
     )
   }
-  if (!s.required || (s.verifiedUntil && Date.parse(s.verifiedUntil) > Date.now())) return <>{children}</>
+  if (!s.required || (s.verifiedUntil && Date.parse(s.verifiedUntil) > now)) return <>{children}</>
 
   async function start() {
     setBusy(true)

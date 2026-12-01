@@ -34,10 +34,14 @@ export const menuTradeOf = (trade: string): string => {
 
 const escape = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** The admin's comma-separated words as a match rule ("rusk, toast" → /rusk|toast/i); none: null. */
+/**
+ * The admin's comma-separated words as a match rule ("rusk, toast" → /rusk|toast/i); none: null. A word in English
+ * letters matches whole words only ("oil" doesn't take "Toilet cleaner"); a Hindi word still matches inside a word.
+ */
 export function wordsRule(words: string | null): RegExp | null {
   const list = (words ?? '').split(',').map((w) => w.trim()).filter(Boolean)
-  return list.length ? new RegExp(list.map(escape).join('|'), 'i') : null
+  const one = (w: string) => (/^[\x20-\x7e]+$/.test(w) ? `(?<![A-Za-z0-9])${escape(w)}(?![A-Za-z0-9])` : escape(w))
+  return list.length ? new RegExp(list.map(one).join('|'), 'i') : null
 }
 
 export const menuPicture = (trade: string, node: MenuNode) =>
@@ -59,31 +63,34 @@ export function applyMenu(base: Department[], nodes: MenuNode[], trade = MENU_TR
   const placed: { cat: Category; dept: string; order: number }[] = []
   base.forEach((d) => d.categories.forEach((c, i) => {
     const n = byKey.get(c.key)
-    if (n?.isHidden) return
     const extra = wordsRule(n?.words ?? null)
     placed.push({
-      cat: { ...named(c, n), icon: n?.icon ?? c.icon, picture: n ? menuPicture(trade, n) : undefined, kw: extra && c.kw ? new RegExp(`${c.kw.source}|${extra.source}`, 'i') : c.kw ?? extra ?? undefined },
+      cat: { ...named(c, n), icon: n?.icon ?? c.icon, picture: n ? menuPicture(trade, n) : undefined, kw: extra && c.kw ? new RegExp(`${c.kw.source}|${extra.source}`, 'i') : c.kw ?? extra ?? undefined, ...(n?.isHidden ? { hidden: true } : {}) },
       dept: n?.parentKey ?? d.key, order: n?.sortOrder ?? i,
     })
   }))
   const builtIn = new Set(base.flatMap((d) => [d.key, ...d.categories.map((c) => c.key)]))
-  nodes.filter((n) => n.kind === 'cat' && !builtIn.has(n.key) && !n.isHidden).forEach((n, i) => {
+  nodes.filter((n) => n.kind === 'cat' && !builtIn.has(n.key)).forEach((n, i) => {
     placed.push({
-      cat: { key: n.key, hi: n.nameHi ?? n.nameEn ?? n.key, en: n.nameEn ?? n.nameHi ?? n.key, gu: n.nameGu ?? n.nameEn ?? n.key, icon: n.icon ?? 'box', ...NEW_TINT, custom: true, kw: wordsRule(n.words) ?? undefined, picture: menuPicture(trade, n) },
+      cat: { key: n.key, hi: n.nameHi ?? n.nameEn ?? n.key, en: n.nameEn ?? n.nameHi ?? n.key, gu: n.nameGu ?? n.nameEn ?? n.key, icon: n.icon ?? 'box', ...NEW_TINT, custom: true, kw: wordsRule(n.words) ?? undefined, picture: menuPicture(trade, n), ...(n.isHidden ? { hidden: true } : {}) },
       dept: n.parentKey ?? base[0]?.key ?? 'other', order: n.sortOrder ?? 100 + i,
     })
   })
 
   const depts: { dept: Department; order: number }[] = base
     .map((d, i) => ({ d, n: byKey.get(d.key), i }))
-    .filter(({ n }) => !n?.isHidden)
-    .map(({ d, n, i }) => ({ dept: { ...named(d, n), icon: n?.icon ?? d.icon, picture: n ? menuPicture(trade, n) : undefined, categories: [] as Category[] }, order: n?.sortOrder ?? i }))
-  nodes.filter((n) => n.kind === 'dept' && !builtIn.has(n.key) && !n.isHidden).forEach((n, i) => depts.push({
-    dept: { key: n.key, hi: n.nameHi ?? n.nameEn ?? n.key, en: n.nameEn ?? n.nameHi ?? n.key, gu: n.nameGu ?? n.nameEn ?? n.key, icon: n.icon ?? 'box', picture: menuPicture(trade, n), categories: [] },
+    .map(({ d, n, i }) => ({ dept: { ...named(d, n), icon: n?.icon ?? d.icon, picture: n ? menuPicture(trade, n) : undefined, categories: [] as Category[], ...(n?.isHidden ? { hidden: true } : {}) }, order: n?.sortOrder ?? i }))
+  nodes.filter((n) => n.kind === 'dept' && !builtIn.has(n.key)).forEach((n, i) => depts.push({
+    dept: { key: n.key, hi: n.nameHi ?? n.nameEn ?? n.key, en: n.nameEn ?? n.nameHi ?? n.key, gu: n.nameGu ?? n.nameEn ?? n.key, icon: n.icon ?? 'box', picture: menuPicture(trade, n), categories: [], ...(n.isHidden ? { hidden: true } : {}) },
     order: n.sortOrder ?? 100 + i,
   }))
   const deptOf = new Map(depts.map((x) => [x.dept.key, x.dept]))
-  for (const p of placed.sort((a, b) => a.order - b.order)) deptOf.get(p.dept)?.categories.push(p.cat)
+  // A category whose department was removed lands in the first one instead of vanishing with its items; one in a
+  // hidden department is hidden with it.
+  for (const p of placed.sort((a, b) => a.order - b.order)) {
+    const home = deptOf.get(p.dept) ?? depts[0]?.dept
+    home?.categories.push(home.hidden && !p.cat.hidden ? { ...p.cat, hidden: true } : p.cat)
+  }
   return depts.sort((a, b) => a.order - b.order).map((x) => x.dept)
 }
 
