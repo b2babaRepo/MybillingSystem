@@ -8,7 +8,7 @@ import { itemName } from '../lib/itemName'
 import { expand, rank as rankBy, score } from '../lib/search'
 import { imageUrl, shrinkPhoto } from '../lib/images'
 import { getSession } from '../lib/session'
-import { useMenuTree } from '../lib/menuConfig'
+import { useMenuTree, useTradeTrees } from '../lib/menuConfig'
 import { shopTypes, useShopSettings } from '../lib/reports'
 import { compareSizes } from '../lib/styles'
 import { TRADE_MENUS, tradeMenusFor } from '../lib/tradeMenus'
@@ -68,7 +68,8 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   // Every trade of the shop with a tree gets its own menu (clothes, medical, beauty, hardware, paint, electrical…).
   const settings = useShopSettings(getSession()?.shopId ?? '').data
   const types = settings ? shopTypes(settings) : null
-  const trades = useMemo(() => tradeMenusFor(types ?? [], tree), [types?.join(','), tree]) // eslint-disable-line react-hooks/exhaustive-deps
+  const applied = useTradeTrees(types ?? [])
+  const trades = useMemo(() => tradeMenusFor(types ?? [], tree, applied), [types?.join(','), tree, applied]) // eslint-disable-line react-hooks/exhaustive-deps
   const built = useMemo(() => (trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree])
   const [tradePicked, setTrade] = useState('')
   const current = built.find((b) => b.trade === tradePicked) ?? built[0]

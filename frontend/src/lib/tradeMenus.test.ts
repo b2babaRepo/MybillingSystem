@@ -4,6 +4,7 @@ import { buildTradeMenus, categoryByMaster, KIRANA } from './categoryTree'
 import { TRADE_MENUS, tradeMenusFor } from './tradeMenus'
 import type { Product } from './types'
 import { SHOP_TYPES } from './reports'
+import { applyMenu, menuTradeOf } from './menuConfig'
 
 const item = (name: string, category: string | null, extra: Partial<Product> = {}): Product =>
   ({ id: name, name, category, unit: 'pcs', sellingPrice: 100, costPrice: null, stock: 5, reorderLevel: null, isLow: false, ...extra }) as Product
@@ -58,5 +59,13 @@ describe('trade menus', () => {
     expect(tile('Kaju katli 500 g')).toBe('dry-sweets')
     expect(tile('Rasgulla tin')).toBe('milk-sweets')
     expect(tile('Aloo bhujia')).toBe('namkeen')
+  })
+  it("the platform admin's changes reach any trade's menu; hardware and building material share one", () => {
+    const node = { key: 'sweets-x', kind: 'cat' as const, parentKey: null, nameHi: null, nameEn: null, nameGu: null, sortOrder: null, isHidden: true, words: null, icon: null, pictureAt: null }
+    const hidden = applyMenu(TRADE_MENUS.sweets!.tree!, [{ ...node, key: 'gift-box' }], 'sweets')
+    const menus = tradeMenusFor(['sweets'], KIRANA, { sweets: hidden })
+    expect(menus[0].tree.flatMap((d) => d.categories.map((c) => c.key))).not.toContain('gift-box')
+    expect(menuTradeOf('building_materials')).toBe('hardware')
+    expect(tradeMenusFor(['hardware', 'building_materials'], KIRANA, { hardware: hidden, building_materials: hidden })).toHaveLength(1)
   })
 })

@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { api } from './api'
 import { KIRANA, type Category, type Department } from './categoryTree'
+import type { ShopType } from './reports'
+import { TRADE_MENUS } from './tradeMenus'
 
 /** One change the platform admin made to a trade's category menu (see backend Catalogue/MenuNodes.cs). */
 export interface MenuNode {
@@ -19,6 +21,16 @@ export interface MenuNode {
 }
 
 export const MENU_TRADE = 'kirana'
+
+/** The built-in tree of a trade (kirana's lives in categoryTree.ts). */
+export const baseTree = (trade: string): Department[] => (trade === 'kirana' ? KIRANA : TRADE_MENUS[trade as ShopType]?.tree ?? KIRANA)
+
+/** Trades that share one tree share one set of admin changes: building material uses hardware's. */
+export const menuTradeOf = (trade: string): string => {
+  const tree = baseTree(trade)
+  if (trade === 'kirana') return trade
+  return (Object.keys(TRADE_MENUS) as ShopType[]).find((t) => TRADE_MENUS[t]?.tree === tree) ?? trade
+}
 
 const escape = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -77,10 +89,29 @@ export function applyMenu(base: Department[], nodes: MenuNode[], trade = MENU_TR
 
 /** The platform's raw changes to a trade's menu (public; every shop and store reads it). */
 export const useMenuNodes = (trade = MENU_TRADE) =>
-  useQuery({ queryKey: ['menu', trade], queryFn: () => api<MenuNode[]>(`/v1/menu/${trade}`), staleTime: 10 * 60_000, retry: false })
+  useQuery(menuNodesQuery(menuTradeOf(trade)))
 
-/** The kirana tree as the platform admin has set it; the built-in one until it loads, or if it can't. */
+export const menuNodesQuery = (trade: string) =>
+  ({ queryKey: ['menu', trade], queryFn: () => api<MenuNode[]>(`/v1/menu/${trade}`), staleTime: 10 * 60_000, retry: false })
+
+/** A trade's tree as the platform admin has set it; the built-in one until it loads, or if it can't. */
 export function useMenuTree(trade = MENU_TRADE): Department[] {
   const nodes = useMenuNodes(trade).data
-  return useMemo(() => (nodes?.length ? applyMenu(KIRANA, nodes, trade) : KIRANA), [nodes, trade])
+  return useMemo(() => (nodes?.length ? applyMenu(baseTree(trade), nodes, menuTradeOf(trade)) : baseTree(trade)), [nodes, trade])
+}
+
+/** Every trade's tree with the admin's changes, for the trades given (a shop's trades). */
+export function useTradeTrees(trades: string[]): Partial<Record<string, Department[]>> {
+  const keys = [...new Set(trades.filter((t) => t !== 'kirana' && TRADE_MENUS[t as ShopType]).map(menuTradeOf))]
+  const results = useQueries({ queries: keys.map(menuNodesQuery) })
+  const stamp = results.map((r) => r.dataUpdatedAt).join(',')
+  return useMemo(() => {
+    const out: Partial<Record<string, Department[]>> = {}
+    for (const t of trades) {
+      const i = keys.indexOf(menuTradeOf(t))
+      const nodes = i >= 0 ? results[i]?.data : undefined
+      if (i >= 0) out[t] = nodes?.length ? applyMenu(baseTree(t), nodes, keys[i]) : baseTree(t)
+    }
+    return out
+  }, [trades.join(','), stamp]) // eslint-disable-line react-hooks/exhaustive-deps
 }
