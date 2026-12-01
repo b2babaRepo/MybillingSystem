@@ -3,9 +3,11 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui'
 import { api, request } from '../lib/api'
-import { ICONS, KIRANA, type Category, type Department } from '../lib/categoryTree'
+import { ICONS, nameIn, type Category, type Department } from '../lib/categoryTree'
 import { shrinkPhoto } from '../lib/images'
-import { applyMenu, MENU_TRADE, menuPicture, useMenuNodes, type MenuNode } from '../lib/menuConfig'
+import { applyMenu, baseTree, menuPicture, menuTradeOf, useMenuNodes, type MenuNode } from '../lib/menuConfig'
+import { SHOP_TYPES, type ShopType } from '../lib/reports'
+import { TRADE_MENUS } from '../lib/tradeMenus'
 import { shownError } from '../lib/notify'
 
 interface Row { key: string; kind: 'dept' | 'cat'; hi: string; en: string; gu: string; icon: string; tint: string; ink: string; parent: string | null; hidden: boolean; builtIn: boolean; node?: MenuNode; picture?: string }
@@ -22,23 +24,27 @@ const slug = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a
  * Changes reach every shop's bill screen, orders, picker and online store; "Reset" puts a node back as built in.
  */
 export function PlatformMenuPanel() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  // Every trade with a menu; trades sharing a tree (hardware, building material) show once.
+  const tradeList = useMemo(() => SHOP_TYPES.filter((x) => TRADE_MENUS[x] && menuTradeOf(x) === x), [])
+  const [trade, setTrade] = useState<ShopType>('kirana')
+  const base = baseTree(trade)
   const queryClient = useQueryClient()
-  const data = useMenuNodes().data
+  const data = useMenuNodes(trade).data
   const nodes = useMemo(() => data ?? [], [data])
   const byKey = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes])
   // Placement as if nothing were hidden, so hidden nodes still show here (greyed) and can be shown again.
-  const tree = useMemo(() => applyMenu(KIRANA, nodes.map((n) => ({ ...n, isHidden: false }))), [nodes])
-  const builtIn = useMemo(() => new Set(KIRANA.flatMap((d) => [d.key, ...d.categories.map((c) => c.key)])), [])
+  const tree = useMemo(() => applyMenu(base, nodes.map((n) => ({ ...n, isHidden: false })), trade), [nodes, base, trade])
+  const builtIn = useMemo(() => new Set(base.flatMap((d) => [d.key, ...d.categories.map((c) => c.key)])), [base])
   const row = (x: Department | Category, kind: 'dept' | 'cat', parent: string | null): Row => {
     const n = byKey.get(x.key)
-    return { key: x.key, kind, hi: x.hi, en: x.en, gu: x.gu, icon: x.icon, tint: 'tint' in x ? x.tint : '#eef4f3', ink: 'ink' in x ? x.ink : '#2f5f58', parent, hidden: !!n?.isHidden, builtIn: builtIn.has(x.key), node: n, picture: n ? menuPicture(MENU_TRADE, n) : undefined }
+    return { key: x.key, kind, hi: x.hi, en: x.en, gu: x.gu, icon: x.icon, tint: 'tint' in x ? x.tint : '#eef4f3', ink: 'ink' in x ? x.ink : '#2f5f58', parent, hidden: !!n?.isHidden, builtIn: builtIn.has(x.key), node: n, picture: n ? menuPicture(trade, n) : undefined }
   }
-  const [selected, setSelected] = useState<string>(KIRANA[0].key)
+  const [selected, setSelected] = useState<string>(base[0]?.key ?? '')
   const [creating, setCreating] = useState<'dept' | 'cat' | null>(null)
   const all = tree.flatMap((d) => [row(d, 'dept', null), ...d.categories.map((c) => row(c, 'cat', d.key))])
   const current = all.find((r) => r.key === selected)
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['menu', MENU_TRADE] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['menu', trade] })
 
   return (
     <section className="flex flex-col gap-3">
@@ -52,6 +58,12 @@ export function PlatformMenuPanel() {
           <Button tone="plain" onClick={() => { setCreating('cat'); setSelected('') }}>{t('menuAdmin.newCat')}</Button>
         </div>
       </header>
+      <div role="tablist" aria-label={t('menuAdmin.trade')} className="flex flex-wrap gap-2">
+        {tradeList.map((x) => (
+          <button key={x} role="tab" aria-selected={x === trade} onClick={() => { setTrade(x); setSelected(baseTree(x)[0]?.key ?? ''); setCreating(null) }}
+            className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${x === trade ? 'border-brand bg-brand text-white' : 'border-line bg-white'}`}>{nameIn(TRADE_MENUS[x]!.names, i18n.language)}</button>
+        ))}
+      </div>
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex flex-col gap-2">
           {tree.map((d) => {
@@ -84,8 +96,8 @@ export function PlatformMenuPanel() {
         </div>
         <div className="lg:sticky lg:top-20 lg:self-start">
           {creating
-            ? <Editor key={`new-${creating}`} kind={creating} departments={tree} onSaved={(key) => { setCreating(null); setSelected(key); void refresh() }} onCancel={() => setCreating(null)} />
-            : current && <Editor key={current.key} row={current} kind={current.kind} departments={tree} onSaved={() => void refresh()} />}
+            ? <Editor key={`new-${trade}-${creating}`} trade={trade} kind={creating} departments={tree} onSaved={(key) => { setCreating(null); setSelected(key); void refresh() }} onCancel={() => setCreating(null)} />
+            : current && <Editor key={`${trade}-${current.key}`} trade={trade} row={current} kind={current.kind} departments={tree} onSaved={() => void refresh()} />}
         </div>
       </div>
     </section>
@@ -101,7 +113,7 @@ function Thumb({ r, size }: { r: Row; size: string }) {
 }
 
 /** One department or category: picture, names, order, hiding, its department, and its words (a new category). */
-function Editor({ row, kind, departments, onSaved, onCancel }: { row?: Row; kind: 'dept' | 'cat'; departments: Department[]; onSaved: (key: string) => void; onCancel?: () => void }) {
+function Editor({ trade, row, kind, departments, onSaved, onCancel }: { trade: string; row?: Row; kind: 'dept' | 'cat'; departments: Department[]; onSaved: (key: string) => void; onCancel?: () => void }) {
   const { t } = useTranslation()
   const n = row?.node
   const [form, setForm] = useState({
@@ -131,7 +143,7 @@ function Editor({ row, kind, departments, onSaved, onCancel }: { row?: Row; kind
   }
   const save = () => {
     if (!key) { setMessage({ ok: false, text: t('menuAdmin.needName') }); return }
-    void run(() => api(`/v1/platform/menu/${MENU_TRADE}/${key}`, 'PUT', {
+    void run(() => api(`/v1/platform/menu/${trade}/${key}`, 'PUT', {
       kind, parentKey: kind === 'cat' && (form.parent !== row?.parent || !row?.builtIn) ? form.parent : null,
       nameHi: form.hi, nameEn: form.en, nameGu: form.gu, sortOrder: form.order === '' ? null : Number(form.order),
       isHidden: form.hidden, words: kind === 'cat' ? form.words : null, icon: form.icon,
@@ -141,7 +153,7 @@ function Editor({ row, kind, departments, onSaved, onCancel }: { row?: Row; kind
     if (!file || !key) return
     const dataUrl = await shrinkPhoto(file, 800, 900_000, false)
     setPreview(dataUrl)
-    await run(() => api(`/v1/platform/menu/${MENU_TRADE}/${key}/picture`, 'PUT', { dataUrl, kind }), t('menuAdmin.pictureSaved'))
+    await run(() => api(`/v1/platform/menu/${trade}/${key}/picture`, 'PUT', { dataUrl, kind }), t('menuAdmin.pictureSaved'))
   }
   const picture = preview ?? row?.picture
 
@@ -157,7 +169,7 @@ function Editor({ row, kind, departments, onSaved, onCancel }: { row?: Row; kind
             {t('menuAdmin.upload')}
             <input type="file" accept="image/*" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = '' }} />
           </label>
-          {row?.picture && !preview && <button onClick={() => void run(() => request(`/v1/platform/menu/${MENU_TRADE}/${key}/picture`, 'DELETE'), t('menuAdmin.pictureRemoved'))} className="text-left text-sm text-muted underline">{t('menuAdmin.removePicture')}</button>}
+          {row?.picture && !preview && <button onClick={() => void run(() => request(`/v1/platform/menu/${trade}/${key}/picture`, 'DELETE'), t('menuAdmin.pictureRemoved'))} className="text-left text-sm text-muted underline">{t('menuAdmin.removePicture')}</button>}
           {!key && <span className="text-xs text-muted">{t('menuAdmin.nameFirst')}</span>}
         </div>
       </div>
@@ -189,7 +201,7 @@ function Editor({ row, kind, departments, onSaved, onCancel }: { row?: Row; kind
       {message && <p role="status" className={`text-sm ${message.ok ? 'text-jama' : 'text-due'}`}>{message.text}</p>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={save}>{t('menuAdmin.save')}</Button>
-        {row?.node && <Button tone="plain" disabled={busy} onClick={() => void run(() => request(`/v1/platform/menu/${MENU_TRADE}/${key}`, 'DELETE'), t('menuAdmin.reset'))}>{t(row.builtIn ? 'menuAdmin.resetBuiltIn' : 'menuAdmin.delete')}</Button>}
+        {row?.node && <Button tone="plain" disabled={busy} onClick={() => void run(() => request(`/v1/platform/menu/${trade}/${key}`, 'DELETE'), t('menuAdmin.reset'))}>{t(row.builtIn ? 'menuAdmin.resetBuiltIn' : 'menuAdmin.delete')}</Button>}
         {onCancel && <Button tone="plain" onClick={onCancel}>{t('cancel')}</Button>}
       </div>
     </div>

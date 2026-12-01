@@ -465,14 +465,17 @@ export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tr
 }
 
 /** The shop's trades that have a menu, main trade first, each tree once (hardware and building material share one). */
-export function tradeMenusFor(types: ShopType[], kirana: Department[]): TradeMenu[] {
+export function tradeMenusFor(types: ShopType[], kirana: Department[], applied: Partial<Record<string, Department[]>> = {}): TradeMenu[] {
   const out: TradeMenu[] = []
+  const seen = new Set<Department[]>()
   for (const trade of types) {
     const m = TRADE_MENUS[trade]
     if (!m) continue
     const tree = m.tree ?? kirana
-    if (out.some((x) => x.tree === tree)) continue
-    out.push({ trade, tree, filter: m.filter, names: m.names })
+    if (seen.has(tree)) continue
+    seen.add(tree)
+    // The platform admin's changes to this trade's menu, when loaded; the built-in tree otherwise.
+    out.push({ trade, tree: (m.tree && applied[trade]) || tree, filter: m.filter, names: m.names })
   }
   return out
 }
