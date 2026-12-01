@@ -1,10 +1,15 @@
+import i18n from 'i18next'
 import { getSession, savedSession, setSession } from './session'
 import type { AuthResponse, ProblemDetails } from './types'
+import { askReason } from './ask'
+
+/** Platform-admin changes (not typing the admin code itself). */
+const ADMIN_CHANGE = /^\/v1\/platform\/(?!two-step)/
 
 /** The request never reached the server (offline, or the server is down). Safe to retry later. */
 export class NetworkError extends Error {
   constructor() {
-    super('No connection')
+    super(i18n.t('errors.network', { defaultValue: 'No connection' }))
   }
 }
 
@@ -14,7 +19,7 @@ export class ApiError extends Error {
   problem: ProblemDetails | null
 
   constructor(status: number, problem: ProblemDetails | null) {
-    super(problemMessage(problem) ?? `Request failed (${status})`)
+    super(friendlyError(status, problem))
     this.status = status
     this.problem = problem
   }
@@ -24,6 +29,46 @@ export class ApiError extends Error {
 export function problemMessage(problem: ProblemDetails | null): string | undefined {
   const firstError = problem?.errors ? Object.values(problem.errors)[0]?.[0] : undefined
   return firstError ?? problem?.detail ?? problem?.title
+}
+
+/** A short machine name for the problem: the server's `code`, or a title or type written as one ("email-taken"). */
+export function problemCode(problem: ProblemDetails | null): string | undefined {
+  const slug = (s?: string) => (s && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) ? s : undefined)
+  return slug(problem?.code) ?? slug(problem?.title) ?? slug(problem?.type)
+}
+
+/**
+ * What the shopkeeper reads when the server says no, in the app's language. A known problem code has its own
+ * sentence (errors.code.*). Otherwise the server's own words: as they are in English; in Hindi or Gujarati after a
+ * translated lead that says what kind of problem it is ("जानकारी ठीक नहीं — Enter a valid email."), since most
+ * server text is still English.
+ */
+export function friendlyError(status: number, problem: ProblemDetails | null): string {
+  const code = problemCode(problem)
+  if (code && i18n.exists(`errors.code.${code}`)) return i18n.t(`errors.code.${code}`)
+  const server = problemMessage(problem)
+  // The web server's standard titles ("Forbidden", "Not Found") say nothing the translated lead doesn't.
+  const readable = server && server !== code && !STANDARD_TITLES.has(server) ? server : undefined
+  const lead = i18n.t(`errors.status.${statusKind(status)}`, { defaultValue: '' })
+  if (!lead) return readable ?? `Request failed (${status})`
+  const english = (i18n.language ?? 'en').startsWith('en') || i18n.language === 'hn'
+  // Server text already in Hindi or Gujarati (or the app in English): it says it best.
+  if (readable && (english || /[ऀ-૿]/.test(readable))) return readable
+  return readable ? `${lead} — ${readable}` : lead
+}
+
+const STANDARD_TITLES = new Set(['Bad Request', 'Unauthorized', 'Forbidden', 'Not Found', 'Method Not Allowed', 'Conflict', 'Payload Too Large', 'Too Many Requests', 'Internal Server Error', 'Service Unavailable', 'An error occurred while processing your request.', 'One or more validation errors occurred.'])
+
+function statusKind(status: number): string {
+  if (status === 400 || status === 422) return 'invalid'
+  if (status === 401) return 'signedOut'
+  if (status === 403) return 'forbidden'
+  if (status === 404) return 'notFound'
+  if (status === 409) return 'conflict'
+  if (status === 413) return 'tooBig'
+  if (status === 429) return 'tooMany'
+  if (status >= 500) return 'server'
+  return 'other'
 }
 
 /**
@@ -113,6 +158,13 @@ function expiresSoon(session: AuthResponse) {
  */
 /** `headers`: more to send (an outbox entry's bill passcode, typed when it was made offline). */
 export async function request(path: string, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<Response> {
+  // Every platform-admin change says why (kept in the admin log); the last reason is offered again.
+  if (method !== 'GET' && ADMIN_CHANGE.test(path) && !headers?.['X-Admin-Reason']) {
+    // Asked fresh each time: a pre-filled reason gets clicked through without thinking.
+    const reason = await askReason(i18n.t('reason.ask'))
+    if (!reason) throw new Error(i18n.t('reason.cancelled'))
+    headers = { ...headers, 'X-Admin-Reason': reason.reason, 'X-Admin-Note': encodeURIComponent(reason.note.trim()), ...(reason.caseRef ? { 'X-Admin-Case': /^\d+$/.test(reason.caseRef) ? `CASE-${reason.caseRef.padStart(6, '0')}` : reason.caseRef } : {}) }
+  }
   let session = getSession()
   if (session && expiresSoon(session)) {
     await refreshSession()
@@ -123,6 +175,11 @@ export async function request(path: string, method = 'GET', body?: unknown, head
   if (response.status === 401 && session && (await refreshSession())) {
     response = await send(path, method, body, getSession()?.accessToken, headers)
   }
+  // A risky admin change was held for a second admin or 24 hours: not done yet, so it isn't treated as a success.
+  if (response.status === 202 && ADMIN_CHANGE.test(path)) {
+    const held = (await response.clone().json().catch(() => null)) as { code?: string; title?: string } | null
+    if (held?.code === 'admin.held') throw new HeldError(held.title ?? i18n.t('pending.held'))
+  }
   return response
 }
 
@@ -132,6 +189,11 @@ export async function readProblem(response: Response): Promise<ProblemDetails | 
   } catch {
     return null
   }
+}
+
+/** A risky admin change waiting for a second admin or 24 hours: not done, not failed (see Shops/PendingActions.cs). */
+export class HeldError extends Error {
+  constructor(message: string) { super(message); this.name = 'HeldError' }
 }
 
 /** {@link request}, then the JSON body; throws {@link ApiError} for an error status. */

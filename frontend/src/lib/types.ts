@@ -2,7 +2,7 @@
 
 export type ShopRole = 'owner' | 'staff' | 'accountant'
 /** A platform admin's role: super (everything), approver (approve and block shops), support (notes, unlocking). */
-export type AdminRole = 'super' | 'approver' | 'support' | 'billing' | 'agent_manager'
+export type AdminRole = 'super' | 'approver' | 'support' | 'billing' | 'agent_manager' | 'custom'
 
 export type Unit = 'piece' | 'kg' | 'g' | 'litre' | 'ml' | 'packet' | 'pair' | 'dozen' | 'box' | 'jar' | 'bag' | 'tonne' | 'brass' | 'cft' | 'metre' | 'sq_ft' | 'running_ft' | 'quintal' | 'carton' | 'bottle' | 'set' | 'strip'
 /** Card and cheque reach the bank, not the drawer. A cheque is for khata payments, and counts once cleared. */
@@ -94,6 +94,8 @@ export interface Product {
   /** From wholesaleMinQty on a bill, the price per unit is wholesalePrice. */
   wholesalePrice?: number | null
   wholesaleMinQty?: number | null
+  /** The price of one whole sealed bag (bagSize of the unit); none: the loose rate times the bag. */
+  bagPrice?: number | null
   /** Printed on the customer's bill instead of the name ("Innerwear"); see lib/billNames.ts. */
   billName?: string | null
   /** Clothes: the design this item is one size/colour of ("पुरुष जींस"); see lib/styles.ts. */
@@ -312,6 +314,8 @@ export interface BillView {
 export interface ProblemDetails {
   /** What kind of problem: "bill-passcode" when an action needs the shop's bill passcode. */
   type?: string
+  /** A stable name for the problem ("email-taken"): the app shows its own translated sentence for it. */
+  code?: string
   title?: string
   detail?: string
   errors?: Record<string, string[]>

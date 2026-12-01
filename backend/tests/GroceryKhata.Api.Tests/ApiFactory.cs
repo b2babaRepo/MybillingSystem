@@ -61,6 +61,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["Auth:AuthRequestsPerMinutePerIp"] = "10000",
             ["Auth:StoreRequestsPerMinutePerIp"] = "10000",
             ["Auth:OtpSendsPerHourPerIp"] = "100000",
+            // Risky admin changes would wait for a second admin; PendingActionTests turns the waits on.
+            ["Auth:AdminApprovals"] = "false",
             ["Billing:RazorpayWebhookSecret"] = "test-webhook-secret",
             ["Security:RequestsPerMinutePerIp"] = "100000",
             ["Ai:Enabled"] = "false",
@@ -86,6 +88,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
         return (client, auth);
     }
+
+    /// <summary>Every test client meets the admin locks like a real admin does (see AdminTestHandler): both are on, as in production.</summary>
+    public new HttpClient CreateClient() => CreateDefaultClient(new AdminTestHandler());
 
     public static string NewPhone() => "9" + Random.Shared.NextInt64(100_000_000, 999_999_999).ToString("D9");
 }

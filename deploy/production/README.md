@@ -93,3 +93,25 @@ docker compose logs api --tail 100   # API logs
 docker stats --no-stream             # memory and CPU per container
 docker compose exec backup /bin/sh /backup.sh now   # a backup right now
 ```
+
+## One-time switch: separate database owner (admin-log protection, B1)
+
+From this release, the app signs in to the database with a login that can only read and write data: it can add and
+read admin-log rows but never change them, and it can't switch the log's locks off. A separate owner login
+(`khata_owner`) runs the database changes in a one-off `migrate` step at each deploy.
+
+A server set up before this needs one switch, once, **before** deploying this release:
+
+1. On the server, add an owner password to `/opt/grocery-khata/.env` (a new random one):
+   `echo "DB_OWNER_PASSWORD=$(openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-48)" >> /opt/grocery-khata/.env`
+2. Copy `grocery-khata/split-roles.sh` to `/opt/grocery-khata/` and run it there: `sh split-roles.sh`
+3. Deploy as usual. The `migrate` step runs first and gives the app login its narrower rights; then the API starts.
+
+deploy.sh stops early (changing nothing) if step 1 is missing. Also set the `Email__…` settings in `.env`: owner
+notices, admin alerts and the nightly admin-log fingerprint email all need them.
+
+## Deploys are recorded (B4)
+
+deploy.sh deploys only the exact pushed `origin/main`. Each new release is written to the admin log as
+"DEPLOY <commit>" and every admin with a verified email is told. In GitHub, also protect `main` (Settings →
+Branches → require a pull request) so nobody can push straight to it.

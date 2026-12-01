@@ -12,9 +12,10 @@ import { fitPrice, priceFor } from '../lib/wholesale'
 import { billSeconds } from '../lib/billTimer'
 import { GST_STATES } from '../lib/states'
 import { nameMatches, splitQuantity } from '../lib/nameMatch'
+import { score } from '../lib/search'
 import { getSession } from '../lib/session'
 import { ApiError, api } from '../lib/api'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { currentExchange, endExchange, startExchange, type Exchange } from '../lib/exchange'
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
 import { billNameFor } from '../lib/billNames'
@@ -24,6 +25,7 @@ import { promoteCart, spreadOff, type Promotion } from '../lib/promotions'
 import { onDisplayHello, showOnDisplay, type DisplayState } from '../lib/customerDisplay'
 import { barcodeIndex, cameraPossible, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
 const UnknownBarcode = lazy(() => import('../components/UnknownBarcode').then((module) => ({ default: module.UnknownBarcode })))
+const CategoryMenu = lazy(() => import('../components/CategoryMenu').then((module) => ({ default: module.CategoryMenu })))
 const ScanSheet = lazy(() => import('../components/ScanSheet').then((module) => ({ default: module.ScanSheet })))
 // The printed bill's own code, loaded only when a computer turns the live preview on.
 const BillPreview = lazy(() => import('./PrintScreen').then((module) => ({ default: module.BillPreview })))
@@ -37,11 +39,12 @@ import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useP
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
 import { round2 } from '../lib/local'
-import type { BillPrint, BillView, PaymentMode, Unit } from '../lib/types'
+import type { BillPrint, BillView, PaymentMode, Product, Unit } from '../lib/types'
 import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri } from '../lib/reports'
 import { navigate } from '../router'
 import { useSerialsInStock } from '../lib/serials'
 import { ask, askSecret, tell } from '../lib/ask'
+import { notify, shownError } from '../lib/notify'
 
 // Cement, paint and hardware extras load only for those shops, keeping the kirana counter's first load small.
 const TradeBillPanel = lazy(() => import('./TradeBill').then((module) => ({ default: module.TradeBillPanel })))
@@ -54,6 +57,24 @@ interface Delivery { deliveredTo: string; site: string; vehicleNumber: string }
 export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: string; shopName: string; isOwner?: boolean }) {
   const { t } = useTranslation()
   const { products } = useProducts(shopId)
+  const queryClient = useQueryClient()
+  // An item with no price yet (picked from the common list): ask once, keep it on the item (owner), then bill it.
+  async function addFromMenu(p: (typeof products)[number]) {
+    let price = p.sellingPrice
+    if (price <= 0) {
+      const typed = await ask(t('catMenu.askPrice', { name: p.name, unit: t(`units.${p.unit}`) }))
+      const value = Number((typed ?? '').replace(/[^0-9.]/g, ''))
+      if (!typed || !(value > 0)) return
+      price = value
+      if (isOwner) {
+        try {
+          await api('/v1/products/rates', 'PUT', { rates: [{ productId: p.id, sellingPrice: value }] })
+          void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
+        } catch { /* offline or refused: the bill still takes this price */ }
+      }
+    }
+    add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: price })
+  }
   const rank = usePopularOrder(shopId)
   const [search, setSearch] = useState('')
   // "2*aata" or "2*" then a scan: add two. The rest is matched in either script ("aata" finds "आटा").
@@ -62,7 +83,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // Most-sold items first (the tiles the thumb needs), then the rest by name; typing filters.
   const tiles = products
     .filter((p) => !query || p.name.toLowerCase().includes(query) || (p.styleName ?? '').toLowerCase().includes(query) || nameMatches(p.name, query) || (!!p.styleName && nameMatches(p.styleName, query)))
-    .sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name))
+    // A typed word at the start of a word ("dal" → "Moong dal") comes before the same letters inside one ("Sandal").
+    .sort((a, b) => (query ? score(b.name, query) - score(a.name, query) : 0) || (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name))
   // Cut after grouping sizes into one tile, so a clothes shop isn't left with five tiles. A wide screen has room for more.
   const wide = typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
   const groups = groupStyles(tiles).slice(0, query || wide ? 30 : 12)
@@ -133,11 +155,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     let raw: string | null = null
     try { raw = sessionStorage.getItem('gk-sale-order'); sessionStorage.removeItem('gk-sale-order') } catch { /* no storage */ }
     if (!raw) return
-    const o = JSON.parse(raw) as { id: string; number: number; customerId: string | null; lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number }[] }
+    const o = JSON.parse(raw) as { id: string; number: number; customerId: string | null; lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; bags?: number | null }[] }
     startedAt.current = 0
     // Read once from storage another screen left (and removed here): an effect, as a state initializer runs twice in development.
     // eslint-disable-next-line react/set-state-in-effect
-    setCart(o.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })))
+    setCart(o.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })))
     setCustomerId(o.customerId ?? '')
     setFromOrder({ id: o.id, number: o.number })
   }, [])
@@ -146,7 +168,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     try {
       const o = await api<{ number: number }>('/v1/sale-orders', 'POST', {
         id: crypto.randomUUID(), customerId,
-        lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })),
+        lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })),
       })
       setOrderSaved(o.number)
       setCart([]); setCustomerId(''); setPaid(null); setSaved(null); setFromEstimate(null)
@@ -158,11 +180,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     let raw: string | null = null
     try { raw = sessionStorage.getItem('gk-estimate'); sessionStorage.removeItem('gk-estimate') } catch { /* no storage */ }
     if (!raw) return
-    const e = JSON.parse(raw) as { id: string; number: number; customerId: string | null; lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number }[] }
+    const e = JSON.parse(raw) as { id: string; number: number; customerId: string | null; lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; bags?: number | null }[] }
     startedAt.current = 0
     // Read once from storage, as the sale order above.
     // eslint-disable-next-line react/set-state-in-effect
-    setCart(e.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })))
+    setCart(e.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })))
     setCustomerId(e.customerId ?? '')
     setFromEstimate({ id: e.id, number: e.number })
   }, [])
@@ -171,7 +193,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     try {
       const e = await api<{ id: string; number: number }>('/v1/estimates', 'POST', {
         id: crypto.randomUUID(), customerId: customerId || null,
-        lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })),
+        lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })),
       })
       setEstimateSaved({ id: e.id, number: e.number })
       setCart([]); setCustomerId(''); setPaid(null); setSaved(null); setFromEstimate(null)
@@ -407,8 +429,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     setSlipError('')
     try {
       const s = await api<{ id: string; noteNo: string; amount: number; balance: number; status: string; validTill: string; customerId: string | null; usedOnBillNo: string | null }>(`/v1/exchange-slips/find?no=${encodeURIComponent(slipNo.trim())}&code=${encodeURIComponent(slipCode.trim())}`)
-      if (s.status === 'used') setSlipError(t('slip.used', { bill: s.usedOnBillNo ?? '' }))
-      else if (s.status === 'cancelled') setSlipError(t('slip.cancelled'))
+      if (s.status === 'used') setSlipError(shownError(t('slip.used', { bill: s.usedOnBillNo ?? '' })))
+      else if (s.status === 'cancelled') setSlipError(shownError(t('slip.cancelled')))
       else if (s.status === 'expired') setSlipError(t('slip.expired', { date: new Date(`${s.validTill}T00:00`).toLocaleDateString(shownLocale()) }))
       else {
         const ex = { noteId: s.id, noteNo: s.noteNo, total: s.balance, customerId: s.customerId }
@@ -420,7 +442,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
         setSlipCode('')
       }
     } catch (e) {
-      setSlipError(e instanceof ApiError && e.status === 404 ? t('slip.notFound') : e instanceof Error ? e.message : t('error'))
+      setSlipError(e instanceof ApiError && e.status === 404 ? t('slip.notFound') : shownError(e))
     } finally {
       setSlipBusy(false)
     }
@@ -478,13 +500,31 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     if (pendingQty) { line = { ...line, quantity: pendingQty, unitPrice: fitPrice(item, pendingQty, line.unitPrice) }; setSearch('') }
     setCart((current) => {
       // A tinted tin shares its base's product but is its own line (its own shade and rate).
-      const index = line.productId ? current.findIndex((l) => l.productId === line.productId && l.name === line.name) : -1
+      const index = line.productId ? current.findIndex((l) => l.productId === line.productId && l.name === line.name && !l.bags) : -1
       if (index < 0) return [...current, line]
       // Quantities keep three decimals, as the server does (1 kg + 0.125 kg is 1.125, not 1.13).
       const quantity = Math.round((current[index].quantity + qty) * 1000) / 1000
       return current.map((l, i) => (i === index ? { ...l, quantity, unitPrice: fitPrice(item, quantity, l.unitPrice) } : l))
     })
     if (keyboardDesk) setTimeout(() => searchRef.current?.focus(), 0)
+  }
+
+  /** One unit's price on a whole-bag line: the bag price spread over the bag, else the loose (or wholesale) rate. */
+  function bagUnitPrice(item: Product) {
+    const size = item.bagSize ?? 1
+    return item.bagPrice ? Math.round((item.bagPrice / size) * 100) / 100 : fitPrice(item, size, item.sellingPrice)
+  }
+
+  /** "+1 बोरी": a whole sealed bag at the bag price, on its own line (one bill can carry bags and loose of one item). */
+  function addBag(item: Product) {
+    const size = item.bagSize
+    if (!size) return
+    setSaved(null)
+    setCart((current) => {
+      const index = current.findIndex((l) => l.productId === item.id && !!l.bags)
+      if (index >= 0) return current.map((l, i) => (i === index ? { ...l, bags: (l.bags ?? 0) + 1, quantity: Math.round(((l.bags ?? 0) + 1) * size * 1000) / 1000 } : l))
+      return [...current, { productId: item.id, name: item.name, quantity: size, unit: item.unit, unitPrice: bagUnitPrice(item), bags: 1 }]
+    })
   }
 
   // A USB or serial weighing scale (Chrome on computers): weigh a kg or g line instead of typing it.
@@ -504,7 +544,20 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }
 
   function setQuantity(index: number, quantity: number) {
-    // A typed weight is no longer whole bags.
+    // A whole-bag line: + and − add or take one bag (its price stays the bag price).
+    const bagLine = cart[index]
+    const bagItem = bagLine?.bags ? products.find((p) => p.id === bagLine.productId) : undefined
+    if (bagLine?.bags && bagItem?.bagSize && Math.abs(Math.round((quantity - bagLine.quantity) * 1000) / 1000) === 1) {
+      const bags = bagLine.bags + Math.sign(quantity - bagLine.quantity)
+      const size = bagItem.bagSize
+      setCart((current) => (bags <= 0 ? current.filter((_, i) => i !== index) : current.map((l, i) => (i === index ? { ...l, bags, quantity: Math.round(bags * size * 1000) / 1000 } : l))))
+      return
+    }
+    // A typed weight is no longer whole bags, and goes back to the loose rate.
+    if (bagLine?.bags && bagItem) {
+      setCart((current) => (quantity <= 0 ? current.filter((_, i) => i !== index) : current.map((l, i) => (i === index ? { ...l, quantity, bags: null, unitPrice: fitPrice(bagItem, quantity, bagItem.sellingPrice) } : l))))
+      return
+    }
     // Crossing the wholesale quantity moves the price to the wholesale one, or back.
     setCart((current) => (quantity <= 0 ? current.filter((_, i) => i !== index) : current.map((l, i) => (i === index
       ? { ...l, quantity, bags: null, unitPrice: fitPrice(products.find((p) => p.id === l.productId), quantity, l.unitPrice) } : l))))
@@ -569,6 +622,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     }
     setOrderSaved(null)
     setSaved({ ...result, lines: cart, paid: paidAmount, mode, split, customer: customer && { name: customer.name, phone: customer.phone } })
+    notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
     setCart([]); setSpend(null); setApproval(null); setVoucherPay(null)
     if (exchange) { endExchange(); setExchangeState(null) }
     setPaid(null)
@@ -667,7 +721,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }, [])
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,52%)]">
+    <div className="flex flex-col gap-3 p-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(440px,40%)]">
       {/* Desktop: items on the left, the bill on the right (always in view). A phone shows them one under the other. */}
       <div className="flex flex-col gap-3 lg:col-start-1">
       {exchange && (
@@ -761,7 +815,21 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           )}
         </div>
       )}
-      <div className={`grid grid-cols-3 gap-2 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 ${preview ? 'xl:hidden' : ''}`}>
+      {/* One layout at every size (layout A): department rail, its category tiles and best sellers, and typed matches, all in
+          this one frame; the bill sits beside it on a wide screen and below it on a phone. */}
+      {(
+        <div className={preview ? 'xl:hidden' : ''}>
+          <Suspense fallback={null}>
+            <CategoryMenu embedded search={searchText} products={products} rank={rank} billItems={cart.length} onClose={() => {}}
+              quantities={new Map(cart.filter((l) => l.productId && !l.bags).map((l) => [l.productId!, l.quantity]))}
+              bagCounts={new Map(cart.filter((l) => l.productId && l.bags).map((l) => [l.productId!, l.bags!]))}
+              onAddBag={addBag}
+              onAdd={(p) => void addFromMenu(p)}
+              onLess={(p) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, round2(cart[i].quantity - 1)) }} />
+          </Suspense>
+        </div>
+      )}
+      <div className={`grid grid-cols-3 gap-2 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 ${preview ? 'xl:hidden' : ''} hidden`}>
         {groups.map((entry) => entry.kind === 'style' ? (
           <ItemCard
             key={`style-${entry.name}`}
@@ -985,12 +1053,22 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
                 <button onClick={() => sellLoose(i, per)} className={`min-h-11 text-xs ${btn.link}`}>{t('loose.button')}</button>
               ) : null })()}
               {(() => {
+                // A packet item with a known weight (atta in 0.5 kg packets): type kg, get that many packets.
+                const item = products.find((p) => p.id === l.productId)
+                if (!item?.weightKg || ['kg', 'g', 'tonne', 'quintal'].includes(l.unit) || l.bags) return null
+                const perKg = item.weightKg
+                async function byKg() {
+                  const kg = Number(await ask(t('bag.kgAsk', { unit: t(`units.${l.unit}`), kg: perKg })))
+                  if (kg > 0) setQuantity(i, Math.round((kg / perKg) * 1000) / 1000)
+                }
+                return <button onClick={() => void byKg()} className={`min-h-11 text-xs ${btn.link}`}>{t('bag.byKg')} · {Math.round(l.quantity * perKg * 1000) / 1000} kg</button>
+              })()}
+              {(() => {
                 const item = products.find((p) => p.id === l.productId)
                 if (!item?.bagSize) return null
                 const bagSize = item.bagSize
                 // Cartons and strips are whole packs bought and sold by count; grain bags are sold by weight.
                 const pack = item.purchaseUnit ?? null
-                const packWord = (n: number) => (pack ? t(`units.${pack}`, { count: n }) : t('bag.inBags', { count: n }))
                 async function sellWhole() {
                   const n = Math.round(Number(await ask(pack ? t('hwp5.wholeAsk', { size: bagSize, unit: t(`units.${l.unit}`, { count: bagSize }), pack: t(`units.${pack}`, { count: 1 }) }) : t('bag.wholeAsk', { size: bagSize, unit: t(`units.${l.unit}`) }))) || 0)
                   if (!(n > 0)) return
@@ -998,13 +1076,16 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
                     const line = c[i]
                     // A line just tapped in (1 loose piece) or already in whole packs becomes the packs; otherwise the packs
                     // go on their own line, so one bill can carry "2 cartons" and "5 pieces" of the same item.
-                    if (line.bags || line.quantity === 1 || !pack) return c.map((x, k) => (k === i ? { ...x, quantity: n * bagSize, bags: n } : x))
-                    return [...c, { ...line, name: `${item!.name} (${n} ${t(`units.${pack}`, { count: n })})`.slice(0, 120), quantity: n * bagSize, bags: n, offerId: null, offerName: null }]
+                    if (line.bags || line.quantity === 1 || !pack) return c.map((x, k) => (k === i ? { ...x, quantity: n * bagSize, bags: n, unitPrice: bagUnitPrice(item!), offerId: null, offerName: null } : x))
+                    return [...c, { ...line, name: `${item!.name} (${n} ${t(`units.${pack}`, { count: n })})`.slice(0, 120), quantity: n * bagSize, bags: n, unitPrice: bagUnitPrice(item!), offerId: null, offerName: null }]
                   })
                 }
                 return (
                   <span className="flex flex-wrap items-center gap-2">
-                    {l.bags ? <span className="rounded-full bg-warn-soft px-2 text-xs font-semibold text-warn">{pack ? '📦' : '🛍️'} {l.bags} {packWord(l.bags)}</span> : null}
+                    {l.bags ? <>
+                      <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn-ink">{pack ? '📦' : '🛍️'} {t('bag.bagLine', { count: l.bags, size: bagSize, unit: t(`units.${l.unit}`) })} · {t('bag.bagRate', { price: item.bagPrice ?? Math.round(l.unitPrice * bagSize) })}</span>
+                      <button onClick={() => setCart((c) => c.map((x, k) => (k === i ? { ...x, bags: null, unitPrice: fitPrice(item, x.quantity, item.sellingPrice) } : x)))} className={`min-h-11 text-xs ${btn.link}`}>{t('bag.toLoose')}</button>
+                    </> : <button onClick={() => addBag(item)} className="min-h-9 rounded-lg border border-brand px-2.5 text-xs font-bold text-brand-strong">{t('bag.sellBag')}{item.bagPrice ? ` · ₹${item.bagPrice}` : ''}</button>}
                     <button onClick={() => void sellWhole()} className={`min-h-11 text-xs ${btn.link}`}>{pack ? t('hwp5.wholePacks', { pack: t(`units.${pack}`, { count: 2 }) }) : t('bag.wholeBags')}</button>
                   </span>
                 )
@@ -1021,8 +1102,9 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               )}
             </div>
             <span className="flex shrink-0 items-center gap-0.5 rounded-xl bg-[#edf2f1] p-0.5 xl:bg-transparent xl:p-0">
-              <button aria-label="−" className={`h-10 w-10 rounded-lg text-xl active:scale-95 lg:h-8 lg:w-8 xl:hidden ${btn.outline}`} onClick={() => setQuantity(i, round2(l.quantity - 1))}>−</button>
-              <QuantityInput value={l.quantity} onChange={(q) => setQuantity(i, q)} label={`${t('quantity')}: ${l.name}`} />
+              <button aria-label="−" disabled={l.bags ? l.bags <= 1 : l.quantity <= 1} className={`h-10 w-10 rounded-lg text-xl active:scale-95 disabled:opacity-35 disabled:active:scale-100 lg:h-8 lg:w-8 xl:hidden ${btn.outline}`}
+                onClick={() => setQuantity(i, l.bags ? round2(l.quantity - 1) : Math.max(1, round2(l.quantity - 1)))}>−</button>
+              <QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} />
               <button aria-label="+" className={`h-10 w-10 rounded-lg text-xl active:scale-95 lg:h-8 lg:w-8 xl:hidden ${btn.solid}`} onClick={() => setQuantity(i, round2(l.quantity + 1))}>+</button>
             </span>
             {/* Desk columns: rate, discount % off the regular price, GST %. Enter goes back to the item search for the next one. */}
@@ -1032,7 +1114,14 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <PercentInput percent={offOf(l)?.percent ?? 0} disabled={!(regularOf(l) > 0)} label={`${t('billTable.disc')}: ${l.name}`}
               onChange={(pct) => setPrice(i, round2(regularOf(l) * (1 - pct / 100)))} onEnter={() => searchRef.current?.focus()} />
             <span className="hidden pt-1.5 text-right text-sm xl:block">{(() => { const p = products.find((x) => x.id === l.productId); const r = p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null; return r == null ? '—' : `${r}%` })()}</span>
-            <div className="w-20 text-right font-bold xl:w-auto xl:pt-1.5">{formatRupees(round2(l.quantity * l.unitPrice))}</div>
+            <div className="flex w-20 items-start justify-end gap-1 xl:w-auto xl:pt-1.5">
+              <span className="font-bold">{formatRupees(round2(l.quantity * l.unitPrice))}</span>
+              {/* Not wanted on this bill: take the line off (− stops at 1). */}
+              <button onClick={() => setCart((c) => c.filter((_, k) => k !== i))} aria-label={`${t('remove')}: ${l.name}`} title={t('remove')}
+                className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-due-soft hover:text-due">
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </div>
           </div>
         ))}
         {cart.length > 0 && (<>

@@ -28,3 +28,5 @@ sixlabors.lic
 
 # The demo's generated logins
 deploy/demo/demo-logins.txt
+# Demo sign-in details: never in git.
+deploy/demo/live-demo-logins.txt

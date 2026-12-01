@@ -1,7 +1,10 @@
 import { btn } from '../lib/buttonStyles'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { setAskHost, type Question } from '../lib/ask'
+import { reasonReady } from '../lib/reasonReady'
+
+const ReasonPicker = lazy(() => import('./ReasonPicker').then((m) => ({ default: m.ReasonPicker })))
 
 /** Shows the questions from lib/ask (ask, confirmAsk, askSecret, tell). One at the root of the page. */
 export function AskHost() {
@@ -27,13 +30,14 @@ export function AskHost() {
         {question.kind === 'text' && (
           <input ref={input} value={text} onChange={(e) => setText(e.target.value)} className="mt-3 h-12 w-full rounded-xl border border-line px-3 text-[17px] outline-none focus:border-brand-line" />
         )}
+        {question.kind === 'reason' && <Suspense fallback={null}><ReasonPicker text={text} setText={setText} /></Suspense>}
         {question.kind === 'secret' && (
           <input ref={input} type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={text} aria-label={question.message}
             onChange={(e) => setText(e.target.value.replace(/\D/g, ''))} className="mt-3 h-14 w-full rounded-xl border border-line px-3 text-center text-2xl tracking-[0.5em] outline-none focus:border-brand-line" />
         )}
         <div className={`mt-4 grid gap-2 ${question.kind === 'tell' ? 'grid-cols-1' : 'grid-cols-2'}`}>
           {question.kind !== 'tell' && <button type="button" onClick={() => finish(null)} className="h-12 rounded-xl border border-line font-semibold">{t('cancel')}</button>}
-          <button type="submit" className={`h-12 rounded-xl ${btn.solid}`}>{question.kind === 'confirm' ? t('ask.yes') : t('ask.ok')}</button>
+          <button type="submit" disabled={question.kind === 'reason' && !reasonReady(text)} className={`h-12 rounded-xl disabled:opacity-50 ${btn.solid}`}>{question.kind === 'confirm' ? t('ask.yes') : t('ask.ok')}</button>
         </div>
       </form>
     </div>

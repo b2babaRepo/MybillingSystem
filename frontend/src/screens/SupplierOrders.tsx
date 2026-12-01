@@ -2,17 +2,19 @@ import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { BagCheck } from './ProductScreen'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, control } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { ask, confirmAsk } from '../lib/ask'
 import { ItemPicker } from '../components/ItemPicker'
 import { api } from '../lib/api'
+import { reportFailure } from '../lib/useAction'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { parseSuppliers } from '../lib/supplierImport'
 import type { Product } from '../lib/types'
 import { kgOf, todayIso, isLate, orderText } from '../lib/supplierOrders'
+import { shownError } from '../lib/notify'
 
 export interface OrderLine { productId: string; name: string; quantity: number; rate: number | null; received: number; shortClosed?: number; shortReason?: string | null; unit?: string; bags?: number | null; packUnit?: string | null }
 export interface PurchaseOrder { id: string; number: number; supplierId: string; supplierName: string; status: 'open' | 'closed' | 'cancelled' | 'draft'; note: string | null; expectedOn: string | null; createdAt: string; closedAt?: string | null; stage?: string; promiseMoves?: number; pending: number; lines: OrderLine[]; totals?: { unit: string; quantity: number }[]; bags?: number; weightKg?: number | null; unweighedLines?: number }
@@ -23,6 +25,8 @@ export interface GoodsReceipt { id: string; number: number; supplierId: string; 
   vehicleNo?: string | null; bilty?: string | null; transporter?: string | null; grossWeight?: number | null; tareWeight?: number | null; shortKg?: number | null; shortClaim?: number | null; debitNoteNo?: string | null; shortStock?: { productId: string; name: string; quantity: number; unit: string }[] }
 
 const input = control
+const CategoryMenu = lazy(() => import('../components/CategoryMenu').then((module) => ({ default: module.CategoryMenu })))
+const noRank = new Map<string, number>()
 
 const blank: Pick = { text: '', productId: '', quantity: '', rate: '' }
 
@@ -31,8 +35,30 @@ function PickRows({ products, rows, onChange, withRate, listId, withBags = false
   const { t } = useTranslation()
   const choosable = products.filter((p) => !p.isService)
   const set = (i: number, next: Partial<Pick>) => onChange(rows.map((r, x) => (x === i ? { ...r, ...next } : r)))
+  // Browse by category: each tap is one more of the item on its row (a new row the first time), each − one less.
+  const [browsing, setBrowsing] = useState(false)
+  const picked = rows.filter((r) => r.productId)
+  const step = (p: Product, by: number) => {
+    const i = rows.findIndex((r) => r.productId === p.id)
+    if (i < 0) {
+      if (by < 0) return
+      const row = { ...blank, text: p.name, productId: p.id, quantity: '1' }
+      const empty = rows.findIndex((r) => !r.productId && !r.text.trim())
+      onChange(empty >= 0 ? rows.map((r, x) => (x === empty ? row : r)) : [...rows, row])
+      return
+    }
+    const quantity = Math.round(((Number(rows[i].quantity) || 0) + by) * 1000) / 1000
+    if (quantity > 0) set(i, { quantity: String(quantity) })
+    else onChange(rows.length > 1 ? rows.filter((_, x) => x !== i) : [blank])
+  }
   return (
     <>
+      {browsing && (
+        <Suspense fallback={null}>
+          <CategoryMenu mode="order" products={choosable} rank={noRank} billItems={picked.length} onClose={() => setBrowsing(false)}
+            quantities={new Map(picked.map((r) => [r.productId, Number(r.quantity) || 0]))} onAdd={(p) => step(p, 1)} onLess={(p) => step(p, -1)} />
+        </Suspense>
+      )}
       {rows.map((r, i) => (
         <div key={i} className={`grid gap-2 ${withRate ? 'grid-cols-[1fr_5rem_5rem]' : 'grid-cols-[1fr_5rem]'}`}>
           <ItemPicker products={choosable} text={r.text} placeholder={t('supplier2.itemSearch')} key={`${listId}-${i}`}
@@ -59,7 +85,10 @@ function PickRows({ products, rows, onChange, withRate, listId, withBags = false
           })()}
         </div>
       ))}
-      <button onClick={() => onChange([...rows, blank])} className={`min-h-11 self-start ${btn.add}`}>+ {t('suppliers.addRow')}</button>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={() => onChange([...rows, blank])} className={`min-h-11 ${btn.add}`}>+ {t('suppliers.addRow')}</button>
+        <button onClick={() => setBrowsing(true)} className={`min-h-11 ${btn.add}`}>{t('catMenu.browse')}</button>
+      </div>
     </>
   )
 }
@@ -89,7 +118,7 @@ export function OrdersPanel({ shopId, shopName, supplierId, phone, products, onG
       await action()
       await refresh()
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : t('error'))
+      setMessage(shownError(e))
     }
   }
 
@@ -148,7 +177,7 @@ export function OrdersPanel({ shopId, shopName, supplierId, phone, products, onG
             <div className="mt-1 flex flex-wrap gap-2">
               <Button className="flex-1" onClick={() => onGoodsCame(o)}>{t('supplier2.goodsCame')}</Button>
               {phone && <a href={whatsAppLink(phone, orderText(t, shopName, o.number, left.map((l) => ({ name: l.name, quantity: l.quantity - l.received, unit: l.unit, bags: l.received > 0 ? null : l.bags, packUnit: l.packUnit }))))} target="_blank" rel="noreferrer"
-                onClick={() => { if (!o.stage || o.stage === 'placed') void api(`/v1/suppliers/orders/${o.id}/stage`, 'POST', { stage: 'sent', via: 'whatsapp' }).then(refresh).catch(() => undefined) }}
+                onClick={() => { if (!o.stage || o.stage === 'placed') void api(`/v1/suppliers/orders/${o.id}/stage`, 'POST', { stage: 'sent', via: 'whatsapp' }).then(refresh).catch(reportFailure) }}
                 className="flex min-h-12 items-center rounded-2xl border border-line px-3 font-semibold">{t('supplier2.sendOrder')}</a>}
               <button onClick={() => void finish(o, o.lines.some((l) => l.received > 0) ? 'close' : 'cancel')} className={`min-h-12 text-xs ${btn.dangerOutline}`}>
                 {t(o.lines.some((l) => l.received > 0) ? 'supplier2.closeShort' : 'supplier2.cancelOrder')}
@@ -198,7 +227,7 @@ export function ReturnsPanel({ shopId, supplierId, products }: { shopId: string;
       await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : t('error'))
+      setMessage(shownError(e))
     }
   }
 
@@ -282,7 +311,7 @@ export function ReceiptsPanel({ shopId, supplierId, products, onBill }: { shopId
       await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : t('error'))
+      setMessage(shownError(e))
     }
   }
 
@@ -385,7 +414,7 @@ export function SupplierImport({ shopId, open = false }: { shopId: string; open?
       setMessage([t('supplier2.imported', { created: result.created, skipped: result.skipped }), ...result.problems].join('\n'))
       await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : t('error'))
+      setMessage(shownError(e))
     }
   }
 

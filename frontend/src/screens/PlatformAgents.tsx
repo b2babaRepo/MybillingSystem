@@ -1,3 +1,4 @@
+import { AiRegistrationCheck } from './AiHelper'
 import { btn } from '../lib/buttonStyles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -5,10 +6,11 @@ import { useTranslation } from 'react-i18next'
 import { api, request } from '../lib/api'
 import { BADGE_ICON, isValidAadhaar, type AgentPerformanceRow, type FieldAgent, type FieldAgentStatus, type Registration } from '../lib/agents'
 import { formatDateTime, formatPhone, formatRupees } from '../lib/format'
-import type { AdminRole } from '../lib/types'
+import type { Can } from '../lib/platformAccess'
 import { addText } from '../i18n'
 import { agentText } from '../i18n/agent'
 import { ask, confirmAsk } from '../lib/ask'
+import { shownError } from '../lib/notify'
 
 addText(agentText)
 
@@ -66,7 +68,7 @@ export function AgentsPanel({ addRequest = 0 }: { addRequest?: number }) {
       await queryClient.invalidateQueries({ queryKey: ['platform', 'agents'] })
       if (done) setMessage(done)
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     } finally {
       setBusy(false)
     }
@@ -182,11 +184,11 @@ const REG_TABS = ['submitted', 'payment', 'approved', 'rejected'] as const
  * pin, owner, plan and money, with warnings for likely duplicates. Approve opens the shop under the owner's number;
  * confirming the payment starts their plan.
  */
-export function RegistrationsPanel({ role }: { role: AdminRole }) {
+export function RegistrationsPanel({ can }: { can: Can }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const review = role !== 'billing'
-  const money = role === 'super' || role === 'billing'
+  const review = can('shops.review')
+  const money = can('billing')
   const first = review ? 'submitted' : 'payment'
   const [open, setOpen] = useState(true)
   const [tab, setTab] = useState<(typeof REG_TABS)[number]>(first)
@@ -203,7 +205,7 @@ export function RegistrationsPanel({ role }: { role: AdminRole }) {
       await queryClient.invalidateQueries({ queryKey: ['platform'] })
       if (done) setMessage(done)
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     } finally {
       setBusy(false)
     }
@@ -237,6 +239,7 @@ export function RegistrationsPanel({ role }: { role: AdminRole }) {
               <span className="text-xs text-muted">{t('registrations.consent', { date: formatDateTime(r.consentAt) })}</span>
               <span className="font-semibold">{r.planCode} · {t(`plan2.term.${r.term}`)} · {formatRupees(r.amount)} · {t(`agentShops.pay.${r.paymentMode}`)}{r.paymentRef ? ` ${r.paymentRef}` : ''} · {t(`agentShops.payStatus.${r.paymentStatus}`)}</span>
               {r.rejectReason && <span className="font-semibold text-red-800">{r.rejectReason}</span>}
+              {review && r.status === 'submitted' && <AiRegistrationCheck id={r.id} />}
               <div className="grid grid-cols-2 gap-2">
                 {review && r.status === 'submitted' && <>
                   <button disabled={busy} className={`min-h-11 rounded-xl ${btn.solid}`}
@@ -263,12 +266,12 @@ export function RegistrationsPanel({ role }: { role: AdminRole }) {
  * Agent performance this month (super, agent-manager and billing admins): sign-ups, paid shops, cash each agent holds
  * for the company, and commission. Billing and super admins record commission paid, up to what is due.
  */
-export function PerformancePanel({ role }: { role: AdminRole }) {
+export function PerformancePanel({ can }: { can: Can }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(true)
   const rows = useQuery({ queryKey: ['platform', 'agent-performance'], queryFn: () => api<AgentPerformanceRow[]>('/v1/platform/agent-performance'), enabled: open })
-  const pays = role === 'super' || role === 'billing'
+  const pays = can('billing')
   const [message, setMessage] = useState<string | null>(null)
 
   async function pay(r: AgentPerformanceRow) {
@@ -281,7 +284,7 @@ export function PerformancePanel({ role }: { role: AdminRole }) {
       await queryClient.invalidateQueries({ queryKey: ['platform', 'agent-performance'] })
       setMessage(t('performance.paid', { name: r.name, amount: formatRupees(Number(amount)) }))
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     }
   }
 

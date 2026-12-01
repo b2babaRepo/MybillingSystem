@@ -5,7 +5,7 @@ import { BackIcon } from '../components/Icons'
 import { Button } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api, request } from '../lib/api'
-import { formatDateTime, formatPhone } from '../lib/format'
+import { formatDateTime, formatPhone, formatRupees } from '../lib/format'
 import { useOutbox, useSession } from '../lib/data'
 import { ActivityPanel, AgentPanel, BillingPanel, CustomerUsagePanel, PlansPanel, ShopBillingPanel } from './PlatformBilling'
 import { usePlans } from '../lib/billing'
@@ -19,13 +19,31 @@ import type { AdminRole } from '../lib/types'
 import { navigate } from '../router'
 import { getSession, setSession } from '../lib/session'
 import { MasterItemsPanel } from './PlatformMasterItems'
+import { PlatformMenuPanel } from './PlatformMenu'
+import { PlatformReferralsPanel } from './PlatformReferrals'
+import { PlatformAccountsPanel } from './PlatformAccounts'
+import { RolesGrid, useRoles } from './PlatformRolesGrid'
+import { usePlatformCan, type Can } from '../lib/platformAccess'
 import { AddPerson, NewShop } from './PlatformNewShop'
 import { marketPlace, useMarkets, type MarketRow } from '../lib/markets'
+import { notify, shownError } from '../lib/notify'
+import { AdminCodeGate } from './AdminCodeGate'
+import { RevealPhone } from '../components/RevealPhone'
+import { PendingActionsPanel } from './PendingActionsPanel'
+import { AdminReviewPanel } from './AdminReviewPanel'
+import { WorkQueuePanel } from './WorkQueuePanel'
+import { SavedViews } from '../components/SavedViews'
+import { ReplyTemplatesPanel } from './ReplyTemplatesPanel'
+import { AiWorkPanel } from './AiHelper'
+import { ShopAttention, ShopTimeline } from './ShopCockpit'
+import { SHOP_TYPES, type ShopType } from '../lib/reports'
 
 const AccountMenu = lazy(() => import('../components/AccountMenu').then((module) => ({ default: module.AccountMenu })))
 
 interface Overview { shops: number; active: number; blocked: number; awaitingApproval: number; newThisWeek: number; households: number; oldClaims?: number; jobsBehind?: number }
 interface ShopRow {
+  /** The owner asked for other trades and is waiting. */
+  tradeRequested?: boolean
   id: string
   name: string
   area: string | null
@@ -43,10 +61,10 @@ interface ShopRow {
   shopCode?: string | null
 }
 interface Person { userId: string; membershipId: string; name: string; phone: string; role: 'owner' | 'staff'; isActive: boolean; lockedOut: boolean }
-interface Detail { shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
+interface Detail { supportUntil?: string | null; type?: ShopType; extraTypes?: ShopType[] | null; requestedTypes?: ShopType[] | null; shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
 
 type Status = 'new' | 'active' | 'blocked' | 'all'
-type Section = 'shops' | 'plans' | 'markets' | 'items' | 'agents' | 'ai' | 'admins'
+type Section = 'work' | 'shops' | 'accounts' | 'plans' | 'markets' | 'items' | 'menu' | 'agents' | 'referrals' | 'ai' | 'admins'
 
 /**
  * The platform admin's view of every shop: counts at the top, then new / active / blocked shops with search. Open a
@@ -55,9 +73,24 @@ type Section = 'shops' | 'plans' | 'markets' | 'items' | 'agents' | 'ai' | 'admi
  */
 export function PlatformScreen() {
   const { t } = useTranslation()
+  const session = useSession()
+  const { pending, failed } = useOutbox(session?.shopId ?? '')
+  async function signOut() {
+    if (pending + failed > 0 && !(await confirmAsk(t('unsyncedSignOut', { count: pending + failed })))) return
+    void request('/v1/auth/sign-out', 'POST', { refreshToken: getSession()?.refreshToken }).catch(() => {})
+    setSession(null)
+    navigate('/')
+  }
+  // Admin powers need the authenticator code on this sign-in first.
+  return <AdminCodeGate onSignOut={() => void signOut()}><PlatformHome /></AdminCodeGate>
+}
+
+function PlatformHome() {
+  const { t } = useTranslation()
   // What this admin may do; the server checks the same on every request (a session from before roles counts as super).
   const session = useSession()
   const role: AdminRole = session?.user.platformRole ?? 'super'
+  const can = usePlatformCan(role)
   // An admin who also runs a shop may have bills not yet sent: warn before signing out, as the shop screens do.
   const { pending, failed } = useOutbox(session?.shopId ?? '')
   async function signOut() {
@@ -77,7 +110,7 @@ export function PlatformScreen() {
     queryKey: ['platform', 'shops', status, q, plan],
     queryFn: () => api<ShopRow[]>(`/v1/platform/shops?status=${status}&q=${encodeURIComponent(q.trim())}&plan=${plan}`),
   })
-  const seesBilling = role === 'super' || role === 'billing'
+  const seesBilling = can('billing')
   const byPlan = useQuery({
     queryKey: ['platform', 'billing', 'byPlan'],
     queryFn: () => api<{ byPlan?: Record<string, number> }>('/v1/platform/billing'),
@@ -103,8 +136,9 @@ export function PlatformScreen() {
     setPlan('')
   }
   const SECTION_ICON: Record<Section, string> = {
+    work: 'M9 5h6M9 3h6v4H9zM5 5h2v16h10V5h2M9 12h6M9 16h4',
     shops: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6', plans: 'M3 6h18v12H3zM3 10h18M7 15h3',
-    markets: 'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8a2 2 0 100 4 2 2 0 000-4', items: 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01',
+    markets: 'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8a2 2 0 100 4 2 2 0 000-4', items: 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01', menu: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', referrals: 'M8 7a3 3 0 106 0 3 3 0 00-6 0M3 20c0-3 3-5 6-5M15 14l2 2 4-4', accounts: 'M16 11a4 4 0 10-8 0 4 4 0 008 0M4 21c0-4 4-6 8-6s8 2 8 6',
     agents: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a7 7 0 0114 0v1M17 3a4 4 0 010 8M22 21v-1a7 7 0 00-4-6', ai: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z',
     admins: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   }
@@ -114,7 +148,7 @@ export function PlatformScreen() {
   const [hideTest, setHideTest] = useState(false)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [addAgent, setAddAgent] = useState(0)
-  const canApprove = role === 'super' || role === 'approver'
+  const canApprove = can('shops.approve')
   const isTest = (s: ShopRow) => /\b(test|qa)\b|\(test\)/i.test(s.name)
   const shown = (shops.data ?? []).filter((s) => !hideTest || !isTest(s))
   async function approve(ids: string[]) {
@@ -128,13 +162,17 @@ export function PlatformScreen() {
     }
   }
   const sections: { id: Section; label: string; show: boolean }[] = [
+    { id: 'work', label: t('work.nav'), show: true },
     { id: 'shops', label: t('platform.title'), show: true },
     { id: 'plans', label: t('platformNav.plans'), show: seesBilling },
-    { id: 'markets', label: t('platformNav.markets'), show: role !== 'support' },
-    { id: 'items', label: t('masterItems.title'), show: role !== 'support' },
-    { id: 'agents', label: t('platformNav.agents'), show: role !== 'support' },
+    { id: 'markets', label: t('platformNav.markets'), show: can('catalogue') },
+    { id: 'items', label: t('masterItems.title'), show: can('catalogue') },
+    { id: 'menu', label: t('platformNav.menu'), show: can('catalogue') },
+    { id: 'agents', label: t('platformNav.agents'), show: can('agents.manage') || can('agents.money') || can('shops.review') },
+    { id: 'referrals', label: t('platformNav.referrals'), show: can('catalogue') || can('billing') },
+    { id: 'accounts', label: t('platformNav.accounts'), show: true },
     { id: 'ai', label: t('platformNav.ai'), show: true },
-    { id: 'admins', label: t('platformNav.admins'), show: role === 'super' },
+    { id: 'admins', label: t('platformNav.admins'), show: can('admins.manage') },
   ]
 
   return (
@@ -167,8 +205,10 @@ export function PlatformScreen() {
         </nav>
 
         <main className="flex min-w-0 flex-1 flex-col gap-3 p-4">
+          <PendingActionsPanel />
           {section === 'shops' && <>
             <h1 className="text-2xl font-extrabold">{t('platform.title')}</h1>
+            <SavedViews current={{ status, q, plan }} onPick={(v) => { setStatus(v.status as Status); setQ(v.q); setPlan(v.plan) }} />
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {tiles.map((x) => {
                 const body = <><div className="text-[28px] leading-none font-extrabold tabular-nums">{x.value ?? '–'}</div><div className="text-[13px] font-bold">{x.label}</div></>
@@ -177,7 +217,7 @@ export function PlatformScreen() {
                 return x.onClick ? <button key={x.label} onClick={x.onClick} className={style}>{body}</button> : <div key={x.label} className={style}>{body}</div>
               })}
             </div>
-            {role !== 'support' && <NewShop canBill={seesBilling} />}
+            {can('shops.open') && <NewShop canBill={seesBilling} />}
             <section className="flex flex-col gap-3 rounded-2xl bg-white p-3">
               <label className="sr-only" htmlFor="platform-search">{t('platform.search')}</label>
               <div className="flex flex-wrap items-center gap-3">
@@ -259,7 +299,7 @@ export function PlatformScreen() {
                               <button onClick={() => setOpenId(openId === s.id ? null : s.id)} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>{openId === s.id ? t('plat3.close') : t('plat3.open')}</button>
                             </td>
                           </tr>
-                          {openId === s.id && <tr><td colSpan={6} className="border-t border-line bg-white"><ShopDetail id={s.id} role={role} /></td></tr>}
+                          {openId === s.id && <tr><td colSpan={6} className="border-t border-line bg-white"><ShopDetail id={s.id} can={can} /></td></tr>}
                         </Fragment>
                       )
                     })}
@@ -269,22 +309,28 @@ export function PlatformScreen() {
             )}
           </>}
           {section === 'plans' && <><PlansPanel /><BillingPanel /></>}
+          {section === 'work' && <AiWorkPanel />}
+          {section === 'work' && <ReplyTemplatesPanel />}
+          {section === 'work' && <WorkQueuePanel onGo={(go) => setSection(go === 'billing' ? 'plans' : go === 'registrations' ? 'agents' : go === 'pending' || go === 'cases' ? 'work' : 'shops')} />}
           {section === 'markets' && <MarketsPanel />}
           {section === 'items' && <MasterItemsPanel />}
+          {section === 'menu' && <PlatformMenuPanel />}
+          {section === 'referrals' && <PlatformReferralsPanel />}
+          {section === 'accounts' && <PlatformAccountsPanel can={can} />}
           {section === 'agents' && <>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="mr-auto text-2xl font-extrabold">{t('platformNav.agents')}</h1>
-              {(role === 'super' || role === 'agent_manager') && <button onClick={() => setAddAgent((n) => n + 1)} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>+ {t('agentsAdmin.addTitle')}</button>}
+              {can('agents.manage') && <button onClick={() => setAddAgent((n) => n + 1)} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>+ {t('agentsAdmin.addTitle')}</button>}
             </div>
-            <AgentsSummary showMoney={role === 'super' || role === 'agent_manager' || role === 'billing'} />
+            <AgentsSummary showMoney={can('agents.money')} />
             <div className="grid items-start gap-3 xl:grid-cols-2">
-            {role !== 'support' && <RegistrationsPanel role={role} />}
-            {(role === 'super' || role === 'agent_manager') && <AgentsPanel addRequest={addAgent} />}
+            {(can('shops.review') || can('billing')) && <RegistrationsPanel can={can} />}
+            {can('agents.manage') && <AgentsPanel addRequest={addAgent} />}
             </div>
-            {(role === 'super' || role === 'agent_manager' || role === 'billing') && <PerformancePanel role={role} />}
+            {can('agents.money') && <PerformancePanel can={can} />}
           </>}
-          {section === 'ai' && <><AgentPanel role={role} /><CustomerUsagePanel /></>}
-          {section === 'admins' && <><ManageAdmins /><ActivityPanel /></>}
+          {section === 'ai' && <><AgentPanel can={can} /><CustomerUsagePanel /></>}
+          {section === 'admins' && <><ManageAdmins /><RolesGrid /><ActivityPanel />{can('admins.manage') && <AdminReviewPanel />}</>}
         </main>
       </div>
     </div>
@@ -298,7 +344,94 @@ function StatusChip({ shop }: { shop: ShopRow }) {
     : !shop.approvedAt
       ? [t('platform.chip.new'), 'bg-amber-100 text-warn-ink']
       : [t('platform.chip.active'), 'bg-brand-soft text-brand-strong']
-  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${style}`}>{label}</span>
+  return <>
+    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${style}`}>{label}</span>
+    {shop.tradeRequested && <span className="ml-1 shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-warn-ink">{t('shopType.ask')}</span>}
+  </>
+}
+
+interface SupportView { until: string; customers: number; items: number; bills: { billNo: string; at: string; total: number }[]; itemList: { name: string; sellingPrice: number; stock: number }[]; dues: { name: string; phone: string | null; balance: number }[] }
+
+/** A read-only look at the shop, only while its owner has switched on "Let support help me" (report step 7). */
+function SupportViewPanel({ id, until }: { id: string; until: string | null | undefined }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const view = useQuery({ queryKey: ['platform', 'support-view', id], queryFn: () => api<SupportView>(`/v1/platform/shops/${id}/support-view`), enabled: open && !!until, retry: false })
+  const v = view.data
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
+      <h3 className="font-bold">🤝 {t('supportView.title')}</h3>
+      <p className="text-sm text-muted">{until ? t('supportView.on', { time: formatDateTime(until) }) : t('supportView.off')}</p>
+      {until && !open && <Button tone="plain" onClick={() => setOpen(true)}>{t('supportView.open')}</Button>}
+      {!until && <Button tone="plain" onClick={async () => {
+        // No standing access: ask the owner, who answers in their app (report C8).
+        const reason = (await ask(t('supportView.askWhy')))?.trim()
+        if (!reason) return
+        try { await api(`/v1/platform/shops/${id}/access-request`, 'POST', { reason }); notify.success(t('supportView.asked')) } catch (e) { notify.error(e) }
+      }}>{t('supportView.ask')}</Button>}
+      {v && <div className="flex flex-col gap-3 text-sm">
+        <p>{t('supportView.customers', { count: v.customers })}</p>
+        <div><b>{t('supportView.bills')}</b>
+          <ul>{v.bills.map((b) => <li key={b.billNo} className="flex justify-between border-b border-line py-1"><span>{b.billNo} · {formatDateTime(b.at)}</span><span>{formatRupees(b.total)}</span></li>)}</ul></div>
+        <div><b>{t('supportView.dues')}</b>
+          <ul>{v.dues.map((d, i) => <li key={i} className="flex justify-between border-b border-line py-1"><span>{d.name} <span className="text-muted">{d.phone}</span></span><span>{formatRupees(d.balance)}</span></li>)}</ul></div>
+        <div><b>{t('supportView.items', { count: v.items })}</b>
+          <ul>{v.itemList.map((p, i) => <li key={i} className="flex justify-between border-b border-line py-1"><span>{p.name}</span><span>{formatRupees(p.sellingPrice)} · {p.stock}</span></li>)}</ul></div>
+      </div>}
+    </div>
+  )
+}
+
+/** The shop's trades: shown to every admin, assigned by those who approve shops; the owner's request shown on top. */
+function ShopTradesAdmin({ id, d, canEdit }: { id: string; d: Detail; canEdit: boolean }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const current = [d.type ?? 'kirana', ...(d.extraTypes ?? []).filter((x) => x !== d.type)] as ShopType[]
+  const [picked, setPicked] = useState<ShopType[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const list = picked ?? current
+  const [main, ...others] = list
+  const names = (x: ShopType[]) => x.map((y) => t(`shopType.${y}`)).join(', ')
+
+  async function save() {
+    setBusy(true)
+    try {
+      await api(`/v1/platform/shops/${id}/trades`, 'PUT', { type: main, extraTypes: others })
+      notify.success(t('shopType.assigned'))
+      setPicked(null)
+      await queryClient.invalidateQueries({ queryKey: ['platform'] })
+    } catch (e) { notify.error(e) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
+      <h3 className="font-bold">{t('shopType.label')}</h3>
+      {d.requestedTypes && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-warn-soft p-2 text-sm text-warn-ink">
+          <span className="flex-1">{t('shopType.requested', { list: names(d.requestedTypes) })}</span>
+          {canEdit && <Button tone="plain" onClick={() => setPicked(d.requestedTypes!)}>{t('shopType.useRequest')}</Button>}
+        </div>
+      )}
+      {canEdit ? <>
+        <label className="flex flex-col gap-1 text-sm">
+          {t('shopType.pickMain')}
+          <select value={main} onChange={(e) => setPicked([e.target.value as ShopType, ...others.filter((x) => x !== e.target.value)])} className="h-11 rounded-xl border border-line bg-white px-3">
+            {SHOP_TYPES.map((x) => <option key={x} value={x}>{t(`shopType.${x}`)}</option>)}
+          </select>
+        </label>
+        <span className="text-sm">{t('shopType.extra')}</span>
+        <div className="grid grid-cols-2 gap-1">
+          {SHOP_TYPES.filter((x) => x !== main && x !== 'other').map((x) => (
+            <label key={x} className="flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={others.includes(x)} onChange={(e) => setPicked([main, ...(e.target.checked ? [...others, x] : others.filter((y) => y !== x))])} className="h-5 w-5" />
+              {t(`shopType.${x}`)}
+            </label>
+          ))}
+        </div>
+        {(picked || d.requestedTypes) && <Button disabled={busy} onClick={() => void save()}>{t('shopType.assign')}</Button>}
+      </> : <p className="text-sm">{names(current)}</p>}
+    </div>
+  )
 }
 
 /** Where the shop is and how to know it: photo, numbers, market and map. */
@@ -324,10 +457,10 @@ function ShopFacts({ id, d }: { id: string; d: Detail }) {
   )
 }
 
-function ShopDetail({ id, role }: { id: string; role: AdminRole }) {
-  const canApprove = role === 'super' || role === 'approver'
-  const canSupport = role === 'super' || role === 'support'
-  const canPeople = role !== 'support'
+function ShopDetail({ id, can }: { id: string; can: Can }) {
+  const canApprove = can('shops.approve')
+  const canSupport = can('support')
+  const canPeople = can('shops.open')
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const detail = useQuery({ queryKey: ['platform', 'shop', id], queryFn: () => api<Detail>(`/v1/platform/shops/${id}`) })
@@ -346,7 +479,7 @@ function ShopDetail({ id, role }: { id: string; role: AdminRole }) {
       await queryClient.invalidateQueries({ queryKey: ['platform'] })
       if (done) setMessage(done)
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     } finally {
       setBusy(false)
     }
@@ -373,15 +506,17 @@ function ShopDetail({ id, role }: { id: string; role: AdminRole }) {
           <div key={label} className="rounded-xl bg-ground p-2"><dt className="text-xs text-muted">{label}</dt><dd className="font-bold">{value}</dd></div>
         ))}
       </dl>
+      <ShopAttention id={id} />
       <ShopFacts id={id} d={d} />
+      <ShopTimeline id={id} canMessage={canSupport} />
+      <SupportViewPanel id={id} until={d.supportUntil} />
+      <ShopTradesAdmin key={`${d.type}-${(d.extraTypes ?? []).join()}-${(d.requestedTypes ?? []).join()}`} id={id} d={d} canEdit={canApprove} />
 
       <h3 className="font-bold">{t('platform.people')}</h3>
       <ul className="flex flex-col gap-2">
         {d.people.map((p) => (
           <li key={p.membershipId} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="min-w-0 flex-1"><b>{p.name}</b> · {p.role === 'owner' ? t('staff.owner') : t('staff.helper')}{!p.isActive && ` · ${t('staff.off')}`}<br /><span className="text-muted">{formatPhone(p.phone)}</span></span>
-            <a href={`tel:${p.phone}`} className="flex min-h-11 items-center rounded-xl border border-line px-3 font-semibold no-underline">{t('platform.call')}</a>
-            <a href={`https://wa.me/${p.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="flex min-h-11 items-center rounded-xl border border-line px-3 font-semibold no-underline">WhatsApp</a>
+            <span className="min-w-0 flex-1"><b>{p.name}</b> · {p.role === 'owner' ? t('staff.owner') : t('staff.helper')}{!p.isActive && ` · ${t('staff.off')}`}<br /><RevealPhone userId={p.userId} masked={p.phone} /></span>
             {p.lockedOut && canSupport && <button disabled={busy} onClick={() => void run(`/v1/platform/users/${p.userId}/unlock`, {}, 'POST', t('platform.unlocked', { name: p.name }))} className="min-h-11 rounded-xl bg-amber-100 px-3 font-semibold text-warn-ink">{t('platform.unlock')}</button>}
             {canPeople && (
               <button disabled={busy} onClick={async () => (!p.isActive || (await confirmAsk(t('staff.offConfirm', { name: p.name })))) && void run(`/v1/platform/shops/${id}/people/${p.membershipId}/active?active=${!p.isActive}`, {}, 'POST')}
@@ -401,7 +536,7 @@ function ShopDetail({ id, role }: { id: string; role: AdminRole }) {
         <Button tone="plain" disabled={busy} onClick={() => void run(`/v1/platform/shops/${id}/note`, { note }, 'PUT', t('platform.noteSaved')).then(() => setNote(null))}>{t('platform.saveNote')}</Button>
       )}
 
-      <ShopBillingPanel shopId={id} role={role} shopName={d.shop.name} ownerPhone={d.people.find((x) => x.role === 'owner')?.phone ?? null} />
+      <ShopBillingPanel shopId={id} can={can} shopName={d.shop.name} ownerUserId={d.people.find((x) => x.role === 'owner')?.userId ?? null} />
 
       {canApprove && <div className="grid grid-cols-2 gap-2">
         {d.shop.isActive && !d.shop.approvedAt && <Button disabled={busy} onClick={() => void run(`/v1/platform/shops/${id}/approve`)}>{t('platform.approve')}</Button>}
@@ -413,9 +548,9 @@ function ShopDetail({ id, role }: { id: string; role: AdminRole }) {
   )
 }
 
-interface Admin { userId: string; name: string; phone: string; role: AdminRole; addedAt: string; addedBy: string | null }
+interface Admin { userId: string; name: string; phone: string; role: AdminRole; addedAt: string; addedBy: string | null; customRoleId: string | null; customRoleName: string | null }
 
-const ROLES: AdminRole[] = ['super', 'approver', 'support', 'billing', 'agent_manager']
+const ROLES: Exclude<AdminRole, 'custom'>[] = ['super', 'approver', 'support', 'billing', 'agent_manager']
 
 /**
  * Super admins only: who else has admin access, and what they may do. Add a person by their phone number (they need
@@ -445,7 +580,7 @@ function MarketsPanel() {
       await action()
       await queryClient.invalidateQueries({ queryKey: ['platform', 'markets'] })
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     }
   }
 
@@ -509,7 +644,10 @@ function ManageAdmins() {
   const me = useSession()?.user.id
   const admins = useQuery({ queryKey: ['platform', 'admins'], queryFn: () => api<Admin[]>('/v1/platform/admins') })
   const [phone, setPhone] = useState('')
-  const [role, setRole] = useState<AdminRole>('support')
+  // A built-in role, or "custom:<id>" for one of the super admin's own roles.
+  const [role, setRole] = useState<string>('support')
+  const custom = useRoles().data?.custom ?? []
+  const roleBody = (value: string) => value.startsWith('custom:') ? { role: 'custom', customRoleId: value.slice(7) } : { role: value }
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [open, setOpen] = useState(true)
@@ -524,7 +662,7 @@ function ManageAdmins() {
       if (method === 'POST') setPhone('')
       if (done) setMessage(done)
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     } finally {
       setBusy(false)
     }
@@ -555,15 +693,23 @@ function ManageAdmins() {
               <span className="text-xs text-muted">{formatPhone(a.phone)}{a.addedBy ? ` · ${t('admins.addedBy', { name: a.addedBy })}` : ''}</span>
             </span>
             <div role="radiogroup" aria-label={t('admins.role')} className="flex flex-wrap gap-1 rounded-xl bg-ground p-1">
-              {ROLES.map((r) => (
-                <button key={r} role="radio" aria-checked={a.role === r} disabled={busy || a.role === r}
-                  onClick={() => void run(`/v1/platform/admins/${a.userId}`, 'PUT', { role: r }, t('admins.changed', { name: a.name }))}
-                  className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold transition ${a.role === r ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>{t(`admins.roles.${r}`)}</button>
+              {[...ROLES.map((r) => ({ value: r as string, label: t(`admins.roles.${r}`), on: a.role === r })),
+                ...custom.map((c) => ({ value: `custom:${c.id}`, label: c.name, on: a.role === 'custom' && a.customRoleId === c.id }))].map((r) => (
+                <button key={r.value} role="radio" aria-checked={r.on} disabled={busy || r.on || a.userId === me}
+                  onClick={() => void run(`/v1/platform/admins/${a.userId}`, 'PUT', roleBody(r.value), t('admins.changed', { name: a.name }))}
+                  className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold transition ${r.on ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>{r.label}</button>
               ))}
             </div>
             {a.userId !== me && <button disabled={busy} aria-label={t('admins.remove', { name: a.name })}
               onClick={async () => (await confirmAsk(t('admins.removeAsk', { name: a.name }))) && void run(`/v1/platform/admins/${a.userId}`, 'DELETE', undefined, t('admins.removed', { name: a.name }))}
               className={`h-9 text-sm ${btn.dangerOutline}`}>{t('admins.removeShort')}</button>}
+            {/* A lost phone: the admin sets up the authenticator again on their next sign-in. */}
+            <button disabled={busy}
+              onClick={async () => {
+                if (!(await confirmAsk(t('twoStep.resetConfirm', { name: a.name })))) return
+                try { await api(`/v1/platform/admins/${a.userId}/reset-two-step`, 'POST', {}); notify.success(t('twoStep.resetDone', { name: a.name })) } catch (e) { notify.error(e) }
+              }}
+              className="h-9 rounded-xl border border-line px-3 text-sm font-semibold text-muted">{t('twoStep.reset')}</button>
           </li>
         ))}
       </ul>
@@ -574,10 +720,11 @@ function ManageAdmins() {
         <input id="admin-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder={t('staff.phone')}
           className="h-12 rounded-xl border border-line bg-white px-3" />
         <label className="sr-only" htmlFor="admin-role">{t('admins.role')}</label>
-        <select id="admin-role" value={role} onChange={(e) => setRole(e.target.value as AdminRole)} className="h-12 rounded-xl border border-line bg-white px-3">
+        <select id="admin-role" value={role} onChange={(e) => setRole(e.target.value)} className="h-12 rounded-xl border border-line bg-white px-3">
           {ROLES.map((r) => <option key={r} value={r}>{t(`admins.roles.${r}`)} — {t(`admins.can.${r}`)}</option>)}
+          {custom.map((c) => <option key={c.id} value={`custom:${c.id}`}>{c.name} — {t('rolesAdmin.custom')}</option>)}
         </select>
-        <Button disabled={busy || phone.trim().length < 10} onClick={() => void run('/v1/platform/admins', 'POST', { phone: phone.trim(), role }, t('admins.added'))}>
+        <Button disabled={busy || phone.trim().length < 10} onClick={() => void run('/v1/platform/admins', 'POST', { phone: phone.trim(), ...roleBody(role) }, t('admins.added'))}>
           {t('admins.add')}
         </Button>
       </div>}

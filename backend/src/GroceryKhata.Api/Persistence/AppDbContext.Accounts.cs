@@ -136,6 +136,27 @@ public sealed partial class AppDbContext
             b.HasOne<User>().WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<Shops.PlatformRole>(b =>
+        {
+            b.ToTable("platform_roles");
+            b.Property(r => r.Name).HasMaxLength(40);
+            b.HasIndex(r => r.Name).IsUnique();
+        });
+
+        modelBuilder.Entity<Shops.PlatformAdmin>().HasOne<Shops.PlatformRole>().WithMany().HasForeignKey(a => a.CustomRoleId).OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<EmailCode>(b =>
+        {
+            b.ToTable("email_codes");
+            b.Property(c => c.Email).HasMaxLength(160);
+            b.Property(c => c.CodeHash).HasMaxLength(64);
+            b.HasIndex(c => new { c.UserId, c.Purpose, c.CreatedAt });
+            b.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // One account per verified email: it is a way in.
+        modelBuilder.Entity<User>().HasIndex(u => u.Email).IsUnique().HasFilter("email_verified_at IS NOT NULL").HasDatabaseName("ix_users_verified_email");
+
         modelBuilder.Entity<OtpCode>(b =>
         {
             b.ToTable("otp_codes");
@@ -350,6 +371,35 @@ public sealed partial class AppDbContext
             b.HasIndex(x => x.CreatedAt);
             b.HasIndex(x => new { x.ShopId, x.CreatedAt });
             b.HasIndex(x => new { x.AdminUserId, x.CreatedAt });
+            // Written by the database's insert trigger (migration AdminLogLocked): the app never sets them.
+            b.Property(x => x.Seq).ValueGeneratedOnAdd();
+            b.Property(x => x.PrevHash).ValueGeneratedOnAdd();
+            b.Property(x => x.Hash).ValueGeneratedOnAdd();
+            b.HasIndex(x => x.Seq).IsUnique();
+        });
+
+        modelBuilder.Entity<Shops.PendingAdminAction>(b =>
+        {
+            b.ToTable("pending_admin_actions");
+            // Body kept as sent (text, not jsonb, which reorders keys) so the run can be checked character for character.
+            b.HasIndex(x => x.CreatedAt);
+        });
+
+        modelBuilder.Entity<Shops.SupportCase>(b =>
+        {
+            b.ToTable("support_cases");
+            b.Property(x => x.Number).UseIdentityByDefaultColumn();
+            b.HasIndex(x => x.Number).IsUnique();
+            b.HasIndex(x => new { x.Status, x.DueAt });
+            b.HasIndex(x => x.ShopId);
+        });
+
+        modelBuilder.Entity<Shops.ReplyTemplate>(b => b.ToTable("reply_templates"));
+
+        modelBuilder.Entity<Shops.AiRun>(b =>
+        {
+            b.ToTable("ai_runs");
+            b.HasIndex(x => x.CreatedAt);
         });
     }
 }

@@ -131,12 +131,12 @@ public static class MasterItems
         // Platform admins look after the lists.
         var admin = app.MapGroup("/api/v1/platform/master-items").WithTags("Platform").RequireAuthorization(AppPolicies.PlatformAdmin).RecordsActivity();
         admin.MapGet("", AdminListAsync);
-        admin.MapPost("", AddAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        admin.MapPut("/{id:int}", ChangeAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        admin.MapPost("/import", ImportAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
+        admin.MapPost("", AddAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapPut("/{id:int}", ChangeAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapPost("/import", ImportAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         admin.MapGet("/suggestions", SuggestionsAsync);
-        admin.MapPost("/suggestions/{id:int}/approve", ApproveAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
-        admin.MapPost("/suggestions/{id:int}/reject", RejectAsync).RequireAuthorization(AppPolicies.PlatformOpenShop);
+        admin.MapPost("/suggestions/{id:int}/approve", ApproveAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapPost("/suggestions/{id:int}/reject", RejectAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         return app;
     }
 
@@ -183,7 +183,17 @@ public static class MasterItems
         foreach (var (resource, trade) in new[] { ("medical-master.csv", ShopTypes.Name(ShopType.Medical)), ("kirana-master.csv", ShopTypes.Name(ShopType.Kirana)),
             ("paint-master.csv", ShopTypes.Name(ShopType.Paint)), ("hardware-master.csv", ShopTypes.Name(ShopType.Hardware)),
             ("beauty-master.csv", ShopTypes.Name(ShopType.Beauty)), ("clothes-master.csv", ShopTypes.Name(ShopType.Clothes)),
-            ("electrical-master.csv", ShopTypes.Name(ShopType.Electrical)) })
+            ("electrical-master.csv", ShopTypes.Name(ShopType.Electrical)),
+            ("sweets-master.csv", ShopTypes.Name(ShopType.Sweets)),
+            ("dairy-master.csv", ShopTypes.Name(ShopType.Dairy)),
+            ("toys-master.csv", ShopTypes.Name(ShopType.Toys)),
+            ("jewellery-master.csv", ShopTypes.Name(ShopType.Jewellery)),
+            ("water-supply-master.csv", ShopTypes.Name(ShopType.WaterSupply)),
+            ("woodwork-master.csv", ShopTypes.Name(ShopType.Woodwork)),
+            ("restaurant-master.csv", ShopTypes.Name(ShopType.Restaurant)),
+            ("banquet-master.csv", ShopTypes.Name(ShopType.Banquet)),
+            ("lodge-master.csv", ShopTypes.Name(ShopType.Lodge)),
+            ("sales-service-master.csv", ShopTypes.Name(ShopType.SalesService)) })
         {
             var name = assembly.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith(resource, StringComparison.OrdinalIgnoreCase));
             if (name is null)
@@ -196,6 +206,8 @@ public static class MasterItems
             var have = existing.Keys.ToHashSet();
             var listed = new Dictionary<string, string>();
             var now = DateTimeOffset.UtcNow;
+            var added = new List<MasterItem>();
+            var matched = 0;
             var first = true;
             while (await reader.ReadLineAsync(ct) is { } line)
             {
@@ -214,6 +226,7 @@ public static class MasterItems
                 listed[item.ToLower()] = f[2];
                 if (!have.Add(item.ToLower()))
                 {
+                    matched++;
                     // Already there (a starter item, or added before): fill only what it lacks, never overwrite an admin's edit.
                     if (existing.GetValueOrDefault(item.ToLower()) is { } old)
                     {
@@ -231,7 +244,7 @@ public static class MasterItems
                     continue;
                 }
 
-                db.MasterItems.Add(new MasterItem
+                var row = new MasterItem
                 {
                     Trade = trade, Name = item, NameHi = f[1].Length > 0 ? f[1] : null, Category = f[2].Length > 0 ? f[2][..Math.Min(60, f[2].Length)] : "Other",
                     Unit = Enum.TryParse<Unit>(f[3], ignoreCase: true, out var unit) ? unit : Unit.Piece,
@@ -239,7 +252,16 @@ public static class MasterItems
                     HsnCode = f[5].Length > 0 ? f[5] : null, UpdatedAt = now,
                     // An optional seventh column: the sizes it comes in ("100 g|500 g"), one shop item per size when picked.
                     PackSizes = f.Length > 6 ? Sizes(f[6].Split('|')) : [],
-                });
+                };
+                db.MasterItems.Add(row);
+                added.Add(row);
+            }
+
+            // Rows added to a list that was mostly there already (a later update) show as new to its shops for a
+            // month. The first fill of a trade, on top of a few starter items, does not.
+            if (matched * 2 >= listed.Count)
+            {
+                added.ForEach(r => r.CreatedAt = now);
             }
 
             // The list's categories were once finer (143 for medical, now about 24 groups). A row still in an old
@@ -356,6 +378,16 @@ public static class MasterItems
                 StyleName: IsWearSize(i) ? NameOf(i) : null, Size: IsWearSize(i) ? size : null, Schedule: ScheduleOf(i))))
             .ToList();
         var (result, errors) = await stock.ImportAsync(new ImportRequest(rows), userId, ct);
+        if (errors is null)
+        {
+            var sacks = items.Where(i => i.PackSizes.Count == 0 && i.Unit == Unit.Kg && SackGroups.Contains(i.Category)).Select(i => i.Id).ToList();
+            if (sacks.Count > 0)
+            {
+                await db.Products.Where(p => p.MasterItemId != null && sacks.Contains(p.MasterItemId.Value) && p.Unit == Unit.Kg && p.BagSize == null)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.BagSize, 50m), ct);
+            }
+        }
+
         return errors is null ? TypedResults.Ok(result) : TypedResults.ValidationProblem(errors);
     }
 
@@ -412,6 +444,9 @@ public static class MasterItems
 
     /// <summary>A packed size of something sold by weight or volume is sold by the packet; a sized bag or piece keeps its unit.</summary>
     /// <summary>A size that makes a style (clothes: 32, M, 34B, 0-3M), not a pack weight (500 g).</summary>
+    /// <summary>Kirana groups bought loose in 50 kg bags (बोरी): grain, dal, flour, sugar, jaggery.</summary>
+    private static readonly HashSet<string> SackGroups = ["आटा, चावल, दाल", "चीनी, नमक, गुड़"];
+
     private static bool IsWearSize(MasterItem item) => item.Trade == ShopTypes.Name(ShopType.Clothes);
 
     private static Unit PackUnit(Unit unit) => unit is Unit.Kg or Unit.G or Unit.Litre or Unit.Ml ? Unit.Packet : unit;
@@ -423,8 +458,8 @@ public static class MasterItems
     private static readonly TimeSpan NewFor = TimeSpan.FromDays(30);
 
     /// <summary>
-    /// The shop's items matched to its trades' master items by the name picking gives them ("तूर दाल", "Bhujia 1 kg"),
-    /// paired where the master's GST rate or HSN (when set) differs. Items the shop renamed or made itself never match.
+    /// The shop's items matched to its trades' master items by their link (so a renamed item still matches), or by the
+    /// name picking gives them for an old unlinked item, paired where the master's GST rate or HSN (when set) differs.
     /// </summary>
     private static async Task<(List<(Product Product, MasterItem Master)> Changed, List<MasterItem> Fresh)> CompareAsync(AppDbContext db, ITenantContext tenant, bool track, CancellationToken ct)
     {
@@ -435,15 +470,19 @@ public static class MasterItems
 
         var byName = NamesFor(masters);
 
-        var changed = products
-            .Where(p => byName.ContainsKey(p.Name.Trim()))
-            .Select(p => (Product: p, Master: byName[p.Name.Trim()]))
+        var byId = masters.ToDictionary(m => m.Id);
+        var paired = products
+            .Select(p => (Product: p, Master: p.MasterItemId is { } id ? byId.GetValueOrDefault(id) : byName.GetValueOrDefault(p.Name.Trim())))
+            .Where(x => x.Master is not null)
+            .Select(x => (x.Product, Master: x.Master!))
+            .ToList();
+        var changed = paired
             .Where(x => (x.Master.GstRate is { } g && x.Product.GstRate != g) || (x.Master.HsnCode is { } h && x.Product.HsnCode != h))
             .ToList();
-        var held = products.Select(p => p.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var held = paired.Select(x => x.Master.Id).ToHashSet();
         var since = DateTimeOffset.UtcNow - NewFor;
         var fresh = masters
-            .Where(m => m.CreatedAt >= since && !byName.Where(kv => kv.Value == m).Any(kv => held.Contains(kv.Key)))
+            .Where(m => m.CreatedAt >= since && !held.Contains(m.Id))
             .OrderBy(m => m.Category).ThenBy(m => m.Name).Take(200).ToList();
         return (changed, fresh);
     }

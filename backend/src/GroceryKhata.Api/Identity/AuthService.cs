@@ -169,6 +169,24 @@ public sealed class AuthService(
         return AuthResult<AuthResponse>.Ok(await IssueAsync(user, only, cancellationToken));
     }
 
+    /// <summary>
+    /// Sign-in after a code sent to the account's verified email replaced a forgotten password: opens as a password
+    /// sign-in would (its one shop straight away). The code itself lifts a lockout, as an SMS code does.
+    /// </summary>
+    public async Task<AuthResult<AuthResponse>> SignInAfterEmailResetAsync(User user, CancellationToken cancellationToken)
+    {
+        if (!user.IsActive)
+        {
+            return AuthResult<AuthResponse>.Fail(AuthError.InvalidCredentials);
+        }
+
+        Succeeded(user, clock.GetUtcNow());
+        user.LockoutEndsAt = null;
+        var memberships = await ListMembershipsAsync(user.Id, cancellationToken);
+        var only = memberships.Count == 1 ? await FindUsableMembershipAsync(memberships[0].MembershipId, user.Id, cancellationToken) : null;
+        return AuthResult<AuthResponse>.Ok(await IssueAsync(user, only, cancellationToken));
+    }
+
     public async Task<AuthResult<AuthResponse>> SelectShopAsync(Guid userId, SelectShopRequest request, CancellationToken cancellationToken)
     {
         var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.IsActive, cancellationToken);
@@ -398,8 +416,6 @@ public sealed class AuthService(
             summary = summary with { IsPlatformAdmin = false, PlatformRole = null };
         }
 
-        var access = tokens.Issue(new AccessTokenSubject(user.Id, membership?.ShopId, membership?.Id, membership?.Role, summary.IsPlatformAdmin, pinOnly));
-
         var refreshValue = Secrets.NewRefreshToken();
         var refresh = new RefreshToken
         {
@@ -408,8 +424,12 @@ public sealed class AuthService(
             TokenHash = Secrets.Sha256Hex(refreshValue),
             ExpiresAt = now.AddDays(Options.RefreshTokenDays),
             PinOnly = pinOnly,
+            // A platform admin's code stays with the sign-in when it is rotated (not when switching shop with a PIN).
+            AdminVerifiedAt = pinOnly ? null : replacing?.AdminVerifiedAt,
+            AdminSeenAt = pinOnly ? null : replacing?.AdminSeenAt,
         };
         db.RefreshTokens.Add(refresh);
+        var access = tokens.Issue(new AccessTokenSubject(user.Id, membership?.ShopId, membership?.Id, membership?.Role, summary.IsPlatformAdmin, pinOnly, refresh.Id));
 
         if (replacing is not null)
         {

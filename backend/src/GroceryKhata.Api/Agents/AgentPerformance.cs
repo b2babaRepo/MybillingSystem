@@ -80,7 +80,7 @@ public static class AgentPerformance
     public static IEndpointRouteBuilder MapAgentPerformance(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/agent/summary", SummaryAsync).RequireAuthorization().WithTags("Agent shop sign-ups");
-        var admin = app.MapGroup("/api/v1/platform/agent-performance").WithTags("Field agents").RecordsActivity();
+        var admin = app.MapGroup("/api/v1/platform/agent-performance").WithTags("Field agents").RequireAuthorization(AppPolicies.PlatformAdmin).RecordsActivity();
         admin.MapGet("", (string? month, AppDbContext db, TimeProvider clock, IOptions<CommissionOptions> o, CancellationToken ct) => PerformanceAsync(month, db, clock, o.Value, ct))
             .RequireAuthorization(AppPolicies.PlatformAgentMoney);
         admin.MapPost("/{agentId:guid}/payouts", PayAsync).RequireAuthorization(AppPolicies.PlatformBilling);

@@ -15,6 +15,30 @@ public sealed class User : Entity
     [System.ComponentModel.DataAnnotations.MaxLength(160)]
     public string? Email { get; set; }
 
+    /// <summary>
+    /// When a code sent to <see cref="Email"/> proved it is this person's. Only a verified email can reset a password,
+    /// and no two accounts share one. Cleared whenever the email changes.
+    /// </summary>
+    public DateTimeOffset? EmailVerifiedAt { get; set; }
+
+    /// <summary>A platform admin's authenticator-app key (encrypted with the app's data-protection keys). Null: not set up.</summary>
+    public string? TotpSecret { get; set; }
+
+    /// <summary>When the first code proved the authenticator works; null while <see cref="TotpSecret"/> is only being set up.</summary>
+    public DateTimeOffset? TotpEnabledAt { get; set; }
+
+    /// <summary>The 30-second step of the last code used: the same code can't be used twice.</summary>
+    public long? TotpLastStep { get; set; }
+
+    /// <summary>Wrong admin codes in a row; at 5 the code is locked for 15 minutes.</summary>
+    public int TotpFailedCount { get; set; }
+
+    /// <summary>Admin code locked until then after too many wrong codes.</summary>
+    public DateTimeOffset? TotpLockedUntil { get; set; }
+
+    /// <summary>SHA-256 hashes of the admin's unused one-time recovery codes (for a lost phone); each works once.</summary>
+    public string[] TotpRecoveryHashes { get; set; } = [];
+
     [System.ComponentModel.DataAnnotations.MaxLength(300)]
     public string? Address { get; set; }
 
@@ -71,6 +95,9 @@ public sealed class Membership : Entity
 {
     public Guid UserId { get; set; }
 
+    /// <summary>The last admin-log row this person read as a notice (each owner reads their own; see Shops/ShopNotices).</summary>
+    public long AdminNoticesSeenSeq { get; set; }
+
     public Guid ShopId { get; set; }
 
     public ShopRole Role { get; set; }
@@ -123,4 +150,13 @@ public sealed class RefreshToken : Entity
 
     /// <summary>Made with a shop's PIN: refreshing it stays as narrow as the sign-in was.</summary>
     public bool PinOnly { get; set; }
+
+    /// <summary>
+    /// A platform admin typed their authenticator code on this sign-in (this device): admin powers work from it for a
+    /// few hours. Carried over when the token is rotated; cleared when the admin's role changes.
+    /// </summary>
+    public DateTimeOffset? AdminVerifiedAt { get; set; }
+
+    /// <summary>The last admin request on this sign-in: a long pause asks for the code again.</summary>
+    public DateTimeOffset? AdminSeenAt { get; set; }
 }

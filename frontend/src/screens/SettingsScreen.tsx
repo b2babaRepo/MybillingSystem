@@ -14,6 +14,8 @@ import { WhatsAppBusinessPanel } from './WhatsAppBusinessPanel'
 
 import { StoreOrderSettings } from '../components/StoreOrderSettings'
 import { ShopLocation } from '../components/ShopLocation'
+import { SupportAccessCard } from '../components/SupportAccessCard'
+import { notify, shownError, shownDone } from '../lib/notify'
 
 export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const settings = useShopSettings(shopId)
@@ -21,15 +23,88 @@ export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
   return (
     <>
       <SettingsForm shopId={shopId} isOwner={isOwner} initial={settings.data} />
-      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} /></div>
+      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}</div>
     </>
+  )
+}
+
+/**
+ * The trades this shop has (only these show), set by the platform team. The owner asks for a change: the team sees
+ * the request on the shop and assigns it.
+ */
+function ShopTrades({ shopId, isOwner, type, extra, requested }: { shopId: string; isOwner: boolean; type: ShopType; extra: ShopType[]; requested: ShopType[] | null }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  const [main, setMain] = useState<ShopType>(type)
+  const [others, setOthers] = useState<ShopType[]>(extra)
+  const [busy, setBusy] = useState(false)
+  const names = (list: ShopType[]) => list.map((x) => t(`shopType.${x}`)).join(', ')
+  const refresh = () => queryClient.invalidateQueries({ queryKey: [shopId, 'settings'] })
+
+  async function send() {
+    setBusy(true)
+    try {
+      await api('/v1/shop/trades-request', 'POST', { types: [main, ...others.filter((x) => x !== main)] })
+      notify.success(t('shopType.askSent'))
+      setAsking(false)
+      await refresh()
+    } catch (e) { notify.error(e) } finally { setBusy(false) }
+  }
+
+  async function cancel() {
+    setBusy(true)
+    try { await api('/v1/shop/trades-request', 'DELETE'); await refresh() } catch (e) { notify.error(e) } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 lg:col-span-2">
+      <span className="text-sm font-medium text-muted">{t('shopType.label')}</span>
+      <div className="flex flex-wrap gap-2">
+        {[type, ...extra.filter((x) => x !== type)].map((x, i) => (
+          <span key={x} className={`rounded-full px-3 py-1 text-sm font-semibold ${i === 0 ? 'bg-brand text-white' : 'bg-[#e3f2ee] text-[#0b5e4f]'}`}>{t(`shopType.${x}`)}</span>
+        ))}
+      </div>
+      <p className="text-xs text-muted">{t('shopType.locked')}</p>
+      {requested && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-warn-soft p-3 text-sm text-warn-ink">
+          <span className="flex-1">{t('shopType.asked', { list: names(requested) })}</span>
+          {isOwner && <Button tone="plain" disabled={busy} onClick={() => void cancel()}>{t('shopType.askCancel')}</Button>}
+        </div>
+      )}
+      {isOwner && !asking && <Button tone="plain" className="self-start" onClick={() => { setMain(type); setOthers(extra); setAsking(true) }}>{t('shopType.ask')}</Button>}
+      {isOwner && asking && (
+        <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-muted">{t('shopType.pickMain')}</span>
+            <select value={main} onChange={(e) => setMain(e.target.value as ShopType)} className="h-12 rounded-xl border border-line bg-white px-3 text-lg">
+              {SHOP_TYPES.map((x) => <option key={x} value={x}>{t(`shopType.${x}`)}</option>)}
+            </select>
+          </label>
+          <span className="text-sm font-medium text-muted">{t('shopType.extra')}</span>
+          <div className="grid grid-cols-2 gap-1 lg:grid-cols-4">
+            {SHOP_TYPES.filter((x) => x !== main && x !== 'other').map((x) => (
+              <label key={x} className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" checked={others.includes(x)} onChange={(e) => setOthers(e.target.checked ? [...others, x] : others.filter((y) => y !== x))} className="h-5 w-5" />
+                {t(`shopType.${x}`)}
+              </label>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Button disabled={busy} onClick={() => void send()}>{t('shopType.askSend')}</Button>
+            <Button tone="plain" onClick={() => setAsking(false)}>{t('cancel')}</Button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
 function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: boolean; initial: ShopSettings }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [extra, setExtra] = useState<ShopType[]>(initial.extraTypes ?? [])
+  // Set by the platform team only (the owner asks for a change): shown, never edited here.
+  const extra = initial.extraTypes ?? []
   const [form, setForm] = useState({
     name: initial.name,
     area: initial.area ?? '',
@@ -68,9 +143,9 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
     try {
       const saved = await api<ShopSettings>('/v1/shop', 'PUT', { ...form, gstComposition: !!form.gstComposition, deliversGoods: !!form.deliversGoods, staffMaxDiscountPercent: Number(form.staffMaxDiscountPercent) || 0, staffMaxWriteOff: Number(form.staffMaxWriteOff) || 0, exchangeSlipDays: Number(form.exchangeSlipDays) || 90, exchangeSlipHelperMax: Number(form.exchangeSlipHelperMax) || 0, cashReceiptLimit: Number(form.cashReceiptLimit) || 200000, panFrom: Number(form.panFrom) || 200000, cashPayoutLimit: Number(form.cashPayoutLimit) || 0, girviState: form.girviState, girviLicence: form.girviLicence, girviMaxYearlyRate: Number(form.girviMaxYearlyRate) || 0, girviNoticeDays: Number(form.girviNoticeDays) || 0, contractorDiscountPercent: Number(form.contractorDiscountPercent) || 0, dealerDiscountPercent: Number(form.dealerDiscountPercent) || 0, scaleLabel: form.scaleLabel.trim(), loyaltyEarnPer: Number(form.loyaltyEarnPer) || 0, loyaltyPointValue: Number(form.loyaltyPointValue) || 1, billPrefix: form.billPrefix.trim(), billFields: form.billFields.map((f) => f.trim()).filter(Boolean), extraTypes: extra.filter((x) => x !== form.type) })
       queryClient.setQueryData([shopId, 'settings'], saved)
-      setMessage(t('settings.saved'))
+      setMessage(shownDone(t('settings.saved')))
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : t('error'))
+      setMessage(shownError(err))
     }
   }
 
@@ -89,6 +164,12 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
     { to: '/backup', label: t('backup.title'), d: 'M7 18a5 5 0 01-.5-10 6 6 0 0111.5 1.5A4 4 0 0117 18zM12 10v6M9.5 13.5L12 16l2.5-2.5', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
     { to: '/plan', label: t('set3.plan'), d: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     { to: '/store', label: t('menu.store'), d: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
+    // Where the owner is signed in, and who in the shop changed what.
+    { to: '/settings/security', label: t('security.title'), d: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    // Help asked of the Apna Kaarobar team, payments being checked, and how each stands.
+    { to: '/settings/requests', label: t('myRequests.title'), d: 'M4 4h16v12H5.2L4 17.2zM8 9h8M8 12h5', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
+    // Every time the Apna Kaarobar team opened or changed this shop, and why.
+    { to: '/settings/admin-access', label: t('adminAccess.link'), d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', tone: 'bg-[#fdecec] text-[#b42318] hover:bg-[#fbdcdc]' },
   ] : []
 
   return (
@@ -131,23 +212,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
         <fieldset disabled={!isOwner} className="flex flex-col gap-4 rounded-card bg-white p-4 shadow-sm lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-6 lg:p-6 lg:[&>fieldset]:col-span-2">
           {tab === 'shop' && <>
         <Field label={t('settings.shopName')} value={form.name} onChange={set('name')} />
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-muted">{t('shopType.label')}</span>
-          <select value={form.type} onChange={set('type')} className="h-12 rounded-xl border border-line bg-white px-3 text-lg outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10">
-            {SHOP_TYPES.map((type) => <option key={type} value={type}>{t(`shopType.${type}`)}</option>)}
-          </select>
-        </label>
-        <fieldset className="flex flex-col gap-1">
-          <legend className="text-sm font-medium text-muted">{t('shopType.extra')}</legend>
-          <div className="grid grid-cols-2 gap-1 lg:grid-cols-4">
-            {SHOP_TYPES.filter((type) => type !== form.type && type !== 'other').map((type) => (
-              <label key={type} className="flex min-h-11 items-center gap-2 text-sm">
-                <input type="checkbox" checked={extra.includes(type)} onChange={(e) => setExtra(e.target.checked ? [...extra, type] : extra.filter((x) => x !== type))} className="h-5 w-5" />
-                {t(`shopType.${type}`)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <ShopTrades shopId={shopId} isOwner={isOwner} type={form.type as ShopType} extra={extra} requested={initial.requestedTypes ?? null} />
         <Field label={t('settings.gstin')} value={form.gstin} onChange={set('gstin')} maxLength={15} autoCapitalize="characters" placeholder="08ABCDE1234F1Z0" />
         {form.gstin.trim() && (
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.gstComposition} onChange={(e) => setForm({ ...form, gstComposition: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />

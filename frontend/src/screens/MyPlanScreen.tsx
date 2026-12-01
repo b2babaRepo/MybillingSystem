@@ -1,4 +1,5 @@
 import { shownLocale } from '../i18n'
+import { inviteLink } from '../lib/referral'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +8,8 @@ import { api } from '../lib/api'
 import { priceFor, useSubscription, type PlanTerm, type Quote } from '../lib/billing'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
+import { shownError, shownDone } from '../lib/notify'
+import { SHOP_TYPES, shopTypes, useShopSettings, type ShopType } from '../lib/reports'
 
 const STATUS_STYLE: Record<string, string> = {
   trial: 'bg-brand-soft text-brand-deep', active: 'bg-emerald-50 text-emerald-900', complimentary: 'bg-violet-50 text-violet-900',
@@ -22,6 +25,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const subscription = useSubscription(shopId)
+  const trades = shopTypes(useShopSettings(shopId).data)
   const [picked, setPicked] = useState<string | null>(null)
   const [pickedTerm, setTerm] = useState<PlanTerm | null>(null)
   const [offer, setOffer] = useState('')
@@ -36,7 +40,8 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
   const term = pickedTerm ?? s.chosenTerm ?? 'year1'
   // A paying shop renews or moves up: its own plan and those above it, nothing below.
   const paying = s.status === 'active' || s.status === 'grace'
-  const onSale = s.plans.filter((p) => p.code !== 'free')
+  // A trade's own plan (Jewellery) shows only to shops of that trade, or to a shop already on it.
+  const onSale = s.plans.filter((p) => p.code !== 'free' && (!(SHOP_TYPES as string[]).includes(p.code) || trades.includes(p.code as ShopType) || p.code === s.planCode))
   const offered = paying ? onSale.slice(Math.max(0, onSale.findIndex((p) => p.code === s.planCode))) : onSale
   const planCode = picked ?? (offered.some((p) => p.code === s.chosenPlanCode) ? s.chosenPlanCode : null) ?? (s.status !== 'trial' && s.planCode !== 'free' ? s.planCode : 'basic')
   const terms: PlanTerm[] = s.monthlyAvailable ? ['monthly', 'year1', 'year3', 'year5'] : ['year1', 'year3', 'year5']
@@ -52,7 +57,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
     try {
       await action()
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     } finally {
       setBusy(false)
     }
@@ -93,7 +98,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
     await api('/v1/subscription/claims', 'POST', { planCode, term, offerCode: quote?.offerCode ?? null, upiRef: utr.trim() })
     setUtr('')
     await queryClient.invalidateQueries({ queryKey: [shopId, 'subscription'] })
-    setMessage(t('plan2.claimSent'))
+    setMessage(shownDone(t('plan2.claimSent')))
   })
 
   return (
@@ -204,7 +209,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
         <h2 className="font-bold">{t('plan2.referTitle', { days: s.referralBonusDays })}</h2>
         <p className="text-sm text-muted">{t('plan2.referHint')}</p>
         <p className="rounded-xl bg-ground p-2 text-center font-mono text-lg font-bold">{s.referralCode}</p>
-        <a href={whatsAppLink(null, t('plan2.referMessage', { code: s.referralCode }))} target="_blank" rel="noreferrer"
+        <a href={whatsAppLink(null, `${t('plan2.referMessage', { code: s.referralCode })}\n${inviteLink(s.referralCode)}`)} target="_blank" rel="noreferrer"
           className="flex min-h-11 items-center justify-center rounded-xl bg-[#15803d] font-semibold text-white">{t('plan2.referShare')}</a>
       </section>
 

@@ -101,14 +101,16 @@ public sealed class PlatformTests(ApiFactory api)
 
         // The helper signs up, and proves the number with an SMS code before they can be given access.
         var phone = ApiFactory.NewPhone();
-        await api.SignUpAsync("Helper's own shop", phone);
+        var (_, helperSignUp) = await api.SignUpAsync("Helper's own shop", phone);
         Assert.Equal(HttpStatusCode.BadRequest, (await super.PostJsonAsync("/api/v1/platform/admins", new { phone, role = "support" })).StatusCode);
         // The SMS ends any password set before the number was proved, so they choose one now.
         var verified = await SignInWithCodeAsync(phone);
         (await verified.PutAsJsonAsync("/api/v1/profile/password", new { newPassword = "secret123" })).EnsureSuccessStatusCode();
 
         var admins = await (await super.PostJsonAsync("/api/v1/platform/admins", new { phone, role = "support" })).ReadAsync<List<AdminDto>>();
-        var helperId = Assert.Single(admins, a => a.Role == AdminRole.Support).UserId;
+        // Numbers are hidden in the admins list too: find the helper by account.
+        var helperId = Assert.Single(admins, a => a.Role == AdminRole.Support && a.UserId == helperSignUp.User.Id).UserId;
+        Assert.StartsWith("XXXXXX", admins.Single(a => a.UserId == helperId).Phone);
 
         // Their next sign-in carries the admin mark; the role itself is checked on every request.
         var signedIn = await (await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-in", new { phone, password = "secret123" })).ReadAsync<AuthResponse>();

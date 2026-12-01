@@ -1,6 +1,7 @@
 import { shopTypes, useShopSettings } from './lib/reports'
 import { ListDetail } from './components/ListDetail'
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+const AdminNotices = lazy(() => import('./components/AdminNotices').then((m) => ({ default: m.AdminNotices })))
 import { useTranslation } from 'react-i18next'
 // The account menu loads just after the first screen: its circle shows meanwhile.
 const AccountMenu = lazy(() => import('./components/AccountMenu').then((module) => ({ default: module.AccountMenu })))
@@ -30,7 +31,7 @@ const CustomerImportScreen = lazy(() => import('./screens/CustomerImportScreen')
 const ReceiptsScreen = lazy(() => import('./screens/ReceiptsScreen').then((module) => ({ default: module.ReceiptsScreen })))
 const RemindersScreen = lazy(() => import('./screens/RemindersScreen').then((module) => ({ default: module.RemindersScreen })))
 const CustomersScreen = lazy(() => import('./screens/CustomersScreen').then((module) => ({ default: module.CustomersScreen })))
-import { HomeScreen } from './screens/HomeScreen'
+const HomeScreen = lazy(() => import('./screens/HomeScreen').then((module) => ({ default: module.HomeScreen })))
 const ItemsScreen = lazy(() => import('./screens/ItemsScreen').then((module) => ({ default: module.ItemsScreen })))
 const SyncScreen = lazy(() => import('./screens/SyncScreen').then((module) => ({ default: module.SyncScreen })))
 
@@ -77,6 +78,9 @@ const SalesWeekScreen = lazy(() => import('./screens/SalesInsightsScreens').then
 const CustomerPatternsScreen = lazy(() => import('./screens/SalesInsightsScreens').then((module) => ({ default: module.CustomerPatternsScreen })))
 const ItemMarginScreen = lazy(() => import('./screens/ItemMarginScreen').then((module) => ({ default: module.ItemMarginScreen })))
 const ReportsScreen = lazy(() => import('./screens/ReportsScreen').then((module) => ({ default: module.ReportsScreen })))
+const OwnerSecurityScreen = lazy(() => import('./screens/OwnerSecurityScreen').then((module) => ({ default: module.OwnerSecurityScreen })))
+const MyRequestsScreen = lazy(() => import('./screens/MyRequestsScreen').then((module) => ({ default: module.MyRequestsScreen })))
+const AdminAccessScreen = lazy(() => import('./screens/AdminAccessScreen').then((module) => ({ default: module.AdminAccessScreen })))
 const StaffScreen = lazy(() => import('./screens/StaffScreen').then((module) => ({ default: module.StaffScreen })))
 const ExpensesScreen = lazy(() => import('./screens/ExpensesScreen').then((module) => ({ default: module.ExpensesScreen })))
 const RatesScreen = lazy(() => import('./screens/RatesScreen').then((module) => ({ default: module.RatesScreen })))
@@ -418,29 +422,31 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-xl pb-20 lg:max-w-none lg:pb-6">
+    <div className={`mx-auto min-h-dvh pb-20 lg:max-w-none lg:pb-6 ${path === '/bill' ? 'max-w-none' : 'max-w-xl'}`}>
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-brand px-4 py-3 text-white lg:h-16 lg:py-0 print:hidden">
         <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={t('a11y.menu')} aria-expanded={menuOpen} className="-ml-2 hidden h-10 w-10 items-center justify-center rounded-lg border border-white/50 lg:flex">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></svg>
         </button>
         <img src="/favicon.svg" alt="" className="hidden h-9 w-9 lg:block" />
         {!isTab && (
-          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || customerMatch || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
+          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || customerMatch || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
             <BackIcon />
           </button>
         )}
         <div className="flex min-w-0 flex-1 flex-col">
-          {path === '/' && <span className="text-sm opacity-85">{t('greeting', { name: userName.split(' ')[0] })}</span>}
+          {/* Which app this is, always in sight: a shopkeeper and a customer sign in at the same place. */}
+          <span className="truncate text-sm opacity-85">{path === '/' ? `${t('greeting', { name: userName.split(' ')[0] })} · ` : ''}🏪 {t('mode.shop')}</span>
           <h1 className="truncate text-xl font-bold">{shopName}{pageTitle && <span className="hidden font-semibold opacity-85 lg:inline"> · {pageTitle}</span>}</h1>
         </div>
         <button
           onClick={() => navigate('/sync')}
           className={`flex h-11 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold ${
-            unsynced > 0 || state === 'offline' ? 'bg-amber-400 text-amber-950' : 'bg-white/20 text-white'
+            failed > 0 ? 'bg-red-600 text-white' : unsynced > 0 || state === 'offline' ? 'bg-amber-400 text-amber-950' : 'bg-white/20 text-white'
           }`}
         >
           {state === 'offline' ? <CloudOffIcon size={16} /> : unsynced === 0 ? <CheckIcon size={16} /> : null}
-          {unsynced > 0 ? t('waiting', { count: unsynced }) : state === 'offline' ? t('pwa.offline') : t('synced')}
+          {/* Refused by the server (needs the shopkeeper) is told apart from just waiting for the internet. */}
+          {failed > 0 ? `❗ ${t('outboxNotice.failedCount', { count: failed })}` : pending > 0 ? `🕐 ${t('waiting', { count: pending })}` : state === 'offline' ? t('pwa.offline') : t('synced')}
         </button>
         <Suspense fallback={<span className="h-11 w-11 shrink-0 rounded-full bg-amber-400" aria-hidden="true" />}><AccountMenu
           name={userName}
@@ -454,7 +460,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
             { label: `🔑 ${t('forgot.change')}`, onClick: () => { navigate('/profile'); setTimeout(() => document.getElementById('password')?.scrollIntoView({ block: 'center' }), 400) } },
             ...(isOwner ? [{ label: t('plan2.myPlan'), onClick: () => navigate('/plan') }] : []),
             { label: t('teamLink'), onClick: () => navigate('/team') },
-            { label: t('plan.householdLists'), onClick: onHousehold },
+            { label: t('mode.toCustomer'), onClick: onHousehold },
             { label: t('account.syncStatus'), onClick: () => navigate('/sync') },
           ]}
         /></Suspense>
@@ -462,6 +468,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
 
       {/* Desktop width: billing and the item list use the room; the other pages stay a readable width. */}
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? 'lg:max-w-6xl 2xl:max-w-[1500px]' : 'lg:max-w-4xl xl:max-w-5xl'}`}>
+        {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
@@ -471,6 +478,12 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <DuesScreen shopId={shopId} shopName={shopName} />
         ) : path === '/reports' ? (
           <ReportsScreen shopId={shopId} isOwner={isOwner} />
+        ) : path === '/settings/security' && isOwner ? (
+          <OwnerSecurityScreen />
+        ) : path === '/settings/requests' && isOwner ? (
+          <MyRequestsScreen />
+        ) : path === '/settings/admin-access' && isOwner ? (
+          <AdminAccessScreen />
         ) : path === '/settings/staff' ? (
           <StaffScreen />
         ) : path === '/settings' ? (
@@ -671,7 +684,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
 
       <Suspense fallback={null}><AppBanners /></Suspense>
 
-      <nav className={`fixed inset-x-0 bottom-0 z-10 mx-auto grid h-[68px] max-w-xl grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:top-16 lg:bottom-0 lg:right-auto lg:z-20 print:hidden lg:mx-0 lg:h-auto ${menuOpen ? 'lg:w-60' : 'lg:w-16 lg:px-2'} lg:max-w-none lg:auto-rows-auto lg:grid-cols-1 lg:content-start lg:gap-1 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:px-3 lg:pt-3 lg:pb-6 lg:[scrollbar-width:thin] lg:[&>button]:min-h-12`}>
+      <nav className={`fixed inset-x-0 bottom-0 z-10 mx-auto grid h-[68px] ${path === '/bill' ? 'max-w-none' : 'max-w-xl'} grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:top-16 lg:bottom-0 lg:right-auto lg:z-20 print:hidden lg:mx-0 lg:h-auto ${menuOpen ? 'lg:w-60' : 'lg:w-16 lg:px-2'} lg:max-w-none lg:auto-rows-auto lg:grid-cols-1 lg:content-start lg:gap-1 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:px-3 lg:pt-3 lg:pb-6 lg:[scrollbar-width:thin] lg:[&>button]:min-h-12`}>
         {tabs.map((tab) => (
           <button
             key={tab.path}

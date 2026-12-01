@@ -39,7 +39,7 @@ public static class MasterPhotos
     public static IEndpointRouteBuilder MapMasterPhotos(this IEndpointRouteBuilder app)
     {
         var admin = app.MapGroup("/api/v1/platform/master-items/{id:int}/image").WithTags("Platform")
-            .RequireAuthorization(AppPolicies.PlatformAdmin).RequireAuthorization(AppPolicies.PlatformOpenShop).RecordsActivity();
+            .RequireAuthorization(AppPolicies.PlatformAdmin).RequireAuthorization(AppPolicies.PlatformCatalogue).RecordsActivity();
         admin.MapPut("", PutAsync).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(5_600_000));
         admin.MapDelete("", DeleteAsync);
         // Public like shop photos: the pick screen and the online store show them. The URL carries the photo's time.

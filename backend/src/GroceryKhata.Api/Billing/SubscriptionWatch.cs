@@ -57,10 +57,19 @@ public sealed record Briefing(
 /// decide. Rules, not guesses: each suggestion says why. It reads totals only (bills counted per shop, inside that shop's
 /// own scope), never customers or khata lines, and it sends nothing to shops by itself.
 /// </summary>
-public sealed class SubscriptionWatch(IServiceScopeFactory scopes, TimeProvider clock, ILogger<SubscriptionWatch> logger) : BackgroundService
+public sealed class SubscriptionWatch(IServiceScopeFactory scopes, TimeProvider clock, ILogger<SubscriptionWatch> logger, IConfiguration configuration) : BackgroundService
 {
+    /// <summary>The off switch: "Agent:Enabled" false stops the daily run (suggestions already filed stay for people to decide).</summary>
+    private bool Enabled => configuration.GetValue("Agent:Enabled", true);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!Enabled)
+        {
+            logger.LogWarning("The rules agent is switched off (Agent:Enabled = false)");
+            return;
+        }
+
         while (!stoppingToken.IsCancellationRequested)
         {
             // Every morning at 9:30 India time, before the shop day gets busy.
@@ -200,8 +209,8 @@ public static class AgentEndpoints
 
         if (proposal.Kind == ProposalKind.ExtendTrial)
         {
-            var role = await db.PlatformAdmins.Where(a => a.UserId == admin.UserId()).Select(a => a.Role).SingleAsync(ct);
-            if (role is not (AdminRole.Super or AdminRole.Approver))
+            var permissions = await Shops.Permissions.ForUserAsync(db, admin.UserId()!.Value, ct) ?? [];
+            if (!permissions.Contains(Shops.Permissions.ShopsApprove))
             {
                 return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Extending a trial needs an approver or super admin.");
             }

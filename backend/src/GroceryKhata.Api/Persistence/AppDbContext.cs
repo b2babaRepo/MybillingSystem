@@ -158,9 +158,21 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
 
+    public DbSet<EmailCode> EmailCodes => Set<EmailCode>();
+
+    public DbSet<Shops.PlatformRole> PlatformRoles => Set<Shops.PlatformRole>();
+
     public DbSet<Shops.PlatformAdmin> PlatformAdmins => Set<Shops.PlatformAdmin>();
 
     public DbSet<Shops.PlatformActivity> PlatformActivities => Set<Shops.PlatformActivity>();
+
+    public DbSet<Shops.PendingAdminAction> PendingAdminActions => Set<Shops.PendingAdminAction>();
+
+    public DbSet<Shops.SupportCase> SupportCases => Set<Shops.SupportCase>();
+
+    public DbSet<Shops.ReplyTemplate> ReplyTemplates => Set<Shops.ReplyTemplate>();
+
+    public DbSet<Shops.AiRun> AiRuns => Set<Shops.AiRun>();
 
     public DbSet<Agents.FieldAgent> FieldAgents => Set<Agents.FieldAgent>();
 
@@ -185,6 +197,10 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<CatalogueItem> CatalogueItems => Set<CatalogueItem>();
 
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
+
+    public DbSet<ShopPicture> ShopPictures => Set<ShopPicture>();
+
+    public DbSet<MenuNode> MenuNodes => Set<MenuNode>();
 
     public DbSet<ProductExtraPhoto> ProductExtraPhotos => Set<ProductExtraPhoto>();
 
