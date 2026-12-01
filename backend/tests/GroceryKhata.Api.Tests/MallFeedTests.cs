@@ -15,6 +15,11 @@ public sealed class MallFeedTests(ApiFactory api)
         var created = await (await owner.PostJsonAsync("/api/v1/mall-feeds", new { name = "Phoenix Marketcity" })).ReadAsync<MallFeedCreated>();
         Assert.StartsWith("gkm_", created.Key);
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostJsonAsync("/api/v1/mall-feeds", new { name = "X", pushUrl = "http://not-https.example" })).StatusCode);
+        // Only the public internet: not this server or its private network.
+        foreach (var inside in new[] { "https://localhost/feed", "https://127.0.0.1/feed", "https://10.0.0.5/feed", "https://192.168.1.2/feed", "https://169.254.169.254/latest", "https://[::1]/feed", "https://intranet/feed" })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostJsonAsync("/api/v1/mall-feeds", new { name = "X", pushUrl = inside })).StatusCode);
+        }
 
         // Two sales, one cancelled, and goods back on one of them.
         Task<BillDto> BillAsync(decimal price) => owner.PostJsonAsync("/api/v1/bills",

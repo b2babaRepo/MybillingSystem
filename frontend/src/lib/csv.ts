@@ -1,8 +1,10 @@
 /** Saves rows as a CSV file the phone or computer downloads (Excel opens it; the BOM keeps ₹ and Hindi right). */
 export function saveCsv(fileName: string, rows: (string | number | null | undefined)[][]) {
   const cell = (v: string | number | null | undefined) => {
-    const text = v === null || v === undefined ? '' : String(v)
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+    if (v === null || v === undefined) return ''
+    // Numbers stay numbers (a negative balance is fine); text Excel would run as a formula opens as text instead.
+    const text = typeof v === 'number' ? String(v) : /^[=+\-@\t\r]/.test(v) ? `'${v}` : v
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
   }
   const blob = new Blob(['﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)

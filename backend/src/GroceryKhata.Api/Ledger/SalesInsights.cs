@@ -139,7 +139,7 @@ public static class SalesInsights
         }
 
         var report = await BuildRangeAsync(db, p.From, p.To, ct);
-        static string Cell(string text) => text.Contains(',') || text.Contains('"') ? $"\"{text.Replace("\"", "\"\"")}\"" : text;
+        static string Cell(string text) => CsvCell.Text(text);
         static string Num(decimal n) => n.ToString("0.##", CultureInfo.InvariantCulture);
         var csv = new StringBuilder("Item,Unit,Quantity,Sales,Bills,Quantity before,Sales before\n");
         foreach (var i in report.Items)

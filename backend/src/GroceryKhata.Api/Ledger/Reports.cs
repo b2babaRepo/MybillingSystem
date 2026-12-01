@@ -888,7 +888,7 @@ public static class ReportEndpoints
             return "";
         }
 
-        var safe = text[0] is '=' or '+' or '-' or '@' ? "'" + text : text;
+        var safe = text[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? "'" + text : text;
         return $"\"{safe.Replace("\"", "\"\"")}\"";
     }
 }
