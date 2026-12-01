@@ -589,9 +589,9 @@ public sealed class ShopDayTests(ApiFactory api)
 
         // Renamed by the shop, the item still follows its master item by its link.
         (await shop.PutAsJsonAsync($"/api/v1/products/{change.ProductId}", new { name = "Mitti diya", unit = "piece", sellingPrice = 10m, gstRate = 5m, hsnCode = "6913" }, ApiFactory.Json)).EnsureSuccessStatusCode();
-        (await admin.PutAsJsonAsync($"/api/v1/platform/master-items/{item.Id}", new { trade = "sweets", category = "Puja", name, unit = "piece", gstRate = 12m, hsnCode = "6913" }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/v1/platform/master-items/{item.Id}", new { trade = "sweets", category = "Puja", name, unit = "piece", gstRate = 18m, hsnCode = "6913" }, ApiFactory.Json)).EnsureSuccessStatusCode();
         updates = await shop.GetJsonAsync<MasterUpdatesDto>("/api/v1/master-items/updates");
-        Assert.Equal(12m, Assert.Single(updates.Changes, c => c.ProductName == "Mitti diya").GstTo);
+        Assert.Equal(18m, Assert.Single(updates.Changes, c => c.ProductName == "Mitti diya").GstTo);
         Assert.DoesNotContain(updates.NewItems, i => i.Id == item.Id);
     }
 
@@ -610,12 +610,22 @@ public sealed class ShopDayTests(ApiFactory api)
         result = await (await admin.PostJsonAsync("/api/v1/platform/master-items/import", new
         {
             trade = "clothes",
-            text = $"Dupatta {tag},,Dupatta,piece,5,\nDupatta {tag},,Dupatta,piece,12,",
+            text = $"Dupatta {tag},,Dupatta,piece,5,\nDupatta {tag},,Dupatta,piece,18,",
         })).ReadAsync<MasterImportResult>();
         Assert.Equal((1, 1), (result.Added, result.Updated));
         var rows = await admin.GetJsonAsync<List<MasterItemDto>>($"/api/v1/platform/master-items?trade=clothes&q={tag}");
-        Assert.Equal(12m, Assert.Single(rows, r => r.Name.StartsWith("Dupatta")).GstRate);
+        Assert.Equal(18m, Assert.Single(rows, r => r.Name.StartsWith("Dupatta")).GstRate);
         Assert.Contains(rows, r => r.Name == $"Kurta, cotton {tag}");
+
+        // A short paste (no GST column filled) updates the item without wiping the GST it had.
+        (await admin.PostJsonAsync("/api/v1/platform/master-items/import", new { trade = "clothes", text = $"Dupatta {tag},,Stoles,piece,," })).EnsureSuccessStatusCode();
+        var dupatta = Assert.Single(await admin.GetJsonAsync<List<MasterItemDto>>($"/api/v1/platform/master-items?trade=clothes&q=Dupatta {tag}"));
+        Assert.Equal(("Stoles", 18m), (dupatta.Category, dupatta.GstRate));
+
+        // Renaming one item to another's name is refused, as adding one is.
+        var kurta = Assert.Single(rows, r => r.Name == $"Kurta, cotton {tag}");
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, (await admin.PutAsJsonAsync($"/api/v1/platform/master-items/{kurta.Id}",
+            new { trade = "clothes", category = "Kurta", name = $"Dupatta {tag}", unit = "piece", gstRate = 5m }, ApiFactory.Json)).StatusCode);
     }
 
     [Fact]
@@ -762,7 +772,7 @@ public sealed class ShopDayTests(ApiFactory api)
         Assert.Equal(-1m, (await Item(shop, ply.Id)).Stock);
 
         var csv = await shop.GetStringAsync("/api/v1/workshop/itc04.csv");
-        Assert.Contains("\"Anwar polish works\"", csv);
+        Assert.Contains(",Anwar polish works,", csv);
         Assert.Contains(",4,6000,", csv);
 
         // A machine's wear is a cost in the year's profit.

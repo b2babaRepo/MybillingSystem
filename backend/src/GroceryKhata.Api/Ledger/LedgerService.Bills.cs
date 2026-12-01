@@ -331,15 +331,11 @@ public sealed partial class LedgerService
                 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
                 // A placeholder until the end: the real number is taken just before commit (see NextBillNumberAsync), so the
                 // shop's counter row is locked for a moment, not for the whole save, and tills don't queue on each other.
-                bill.FinancialYear = FinancialYear(clock.GetUtcNow());
+                bill.FinancialYear = FinancialYear(occurredAt); // the bill's own date: a bill backdated to 31 March belongs to that year's series
                 bill.Number = -System.Security.Cryptography.RandomNumberGenerator.GetInt32(1, int.MaxValue);
                 db.Bills.Add(bill);
-                // Returned goods worth more than the new ones: the change goes back out of the drawer.
-                if (exchange is not null && exchange.Total > total)
-                {
-                    db.Expenses.Add(new Expense { Amount = exchange.Total - total, Category = ExpenseCategory.Other, Mode = PaymentMode.Cash, Note = $"Refund {exchange.NoteNo} (exchange)", OccurredAt = occurredAt, CreatedByUserId = userId });
-                }
-
+                // Returned goods worth more than the new ones: the rest stays on the slip for next time. No cash goes out
+                // here, or the same money would be paid twice (once as cash, once as credit still on the slip).
                 if (prescription is not null)
                 {
                     prescription.BillId = bill.Id;

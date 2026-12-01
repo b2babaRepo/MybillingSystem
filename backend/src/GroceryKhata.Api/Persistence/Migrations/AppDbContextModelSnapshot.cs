@@ -1986,6 +1986,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(60)")
                         .HasColumnName("category");
 
+                    b.Property<bool>("CategoryPinned")
+                        .HasColumnType("boolean")
+                        .HasColumnName("category_pinned");
+
                     b.Property<DateTimeOffset?>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -13207,6 +13211,14 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<string>("StoreTheme")
                         .HasColumnType("text")
                         .HasColumnName("store_theme");
+
+                    b.Property<int>("SupervisorPinFails")
+                        .HasColumnType("integer")
+                        .HasColumnName("supervisor_pin_fails");
+
+                    b.Property<DateTimeOffset?>("SupervisorPinLockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("supervisor_pin_locked_until");
 
                     b.Property<DateTimeOffset?>("SupportAccessUntil")
                         .HasColumnType("timestamp with time zone")

@@ -414,7 +414,7 @@ public static class PurchaseOrders
         var bills = await db.Purchases.AsNoTracking().Include(p => p.Lines).Where(p => p.OccurredAt >= start && p.OccurredAt < end).OrderBy(p => p.OccurredAt).ToListAsync(ct);
         var supplierIds = bills.Select(b => b.SupplierId).Distinct().ToList();
         var suppliers = await db.Suppliers.AsNoTracking().Where(s => supplierIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => new { s.Name, s.Gstin }, ct);
-        static string Cell(string? text) => text is null ? "" : text.Contains(',') || text.Contains('"') ? $"\"{text.Replace("\"", "\"\"")}\"" : text;
+        static string Cell(string? text) => CsvCell.Text(text);
         static string Num(decimal n) => n.ToString("0.00", CultureInfo.InvariantCulture);
         var lineItems = bills.SelectMany(b => b.Lines).Select(l => l.ProductId).Distinct().ToList();
         var kinds = await db.Products.AsNoTracking().Where(p => lineItems.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.Unit, p.WeightKg }, ct);

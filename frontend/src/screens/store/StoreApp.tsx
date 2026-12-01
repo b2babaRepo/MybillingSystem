@@ -18,7 +18,7 @@ import { ItemCard } from '../../components/ItemCard'
 import { allPhotos, imageUrl } from '../../lib/images'
 import { PhotoGallery } from '../../components/PhotoGallery'
 import { aisleOf } from '../../lib/itemArt'
-import { categoryOf, nameIn } from '../../lib/categoryTree'
+import { categoryOf, nameIn, shownTree } from '../../lib/categoryTree'
 import { useMenuTree } from '../../lib/menuConfig'
 import { nextLanguage, setLanguage } from '../../i18n'
 import { formatRupees, whatsAppLink } from '../../lib/format'
@@ -318,27 +318,29 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   // and a store whose items mostly fall outside the tree, browse by aisle (the common grocery list), then the shop's
   // own categories, and "Other" for the rest.
   const treeKey = (i: StoreItem) => { const c = categoryOf({ name: i.name, category: i.category }, tree); return c.key === 'other' ? 'other' : `tree:${c.key}` }
-  const byTree = kirana && data.items.filter((i) => treeKey(i) !== 'other').length >= data.items.length / 2
+  // A category the platform admin hid is hidden online too, with its items.
+  const visibleItems = data.items.filter((i) => !categoryOf({ name: i.name, category: i.category }, tree).hidden)
+  const byTree = kirana && visibleItems.filter((i) => treeKey(i) !== 'other').length >= visibleItems.length / 2
   const aisleOfItem = (i: StoreItem) => (byTree ? treeKey(i) : aisleOf(i.catalogueItemId) ?? (i.category ? `cat:${i.category}` : 'other'))
-  const stocked = new Set(data.items.map(aisleOfItem))
-  const ownCategories = [...stocked].filter((a) => a.startsWith('cat:')).sort().map((a) => ({ code: a, name: a.slice(4), count: data.items.filter((i) => aisleOfItem(i) === a).length }))
+  const stocked = new Set(visibleItems.map(aisleOfItem))
+  const ownCategories = [...stocked].filter((a) => a.startsWith('cat:')).sort().map((a) => ({ code: a, name: a.slice(4), count: visibleItems.filter((i) => aisleOfItem(i) === a).length }))
   // Like the big shopping apps: every item shows at once as a photo card; chips narrow it, search finds by name.
-  const treeChips = tree.flatMap((d) => d.categories).map((c) => ({ code: `tree:${c.key}`, name: nameIn(c, i18n.language), count: data.items.filter((i) => aisleOfItem(i) === `tree:${c.key}`).length })).filter((c) => c.count > 0)
+  const treeChips = shownTree(tree).flatMap((d) => d.categories).map((c) => ({ code: `tree:${c.key}`, name: nameIn(c, i18n.language), count: visibleItems.filter((i) => aisleOfItem(i) === `tree:${c.key}`).length })).filter((c) => c.count > 0)
   const chips = byTree ? [
-    { code: 'all', name: t('store.all'), count: data.items.length },
+    { code: 'all', name: t('store.all'), count: visibleItems.length },
     ...treeChips,
-    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: data.items.filter((i) => aisleOfItem(i) === 'other').length }] : []),
+    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: visibleItems.filter((i) => aisleOfItem(i) === 'other').length }] : []),
   ] : [
-    { code: 'all', name: t('store.all'), count: data.items.length },
-    ...aisles.filter((a) => stocked.has(a.code)).map((a) => ({ code: a.code, name: aisleName(a, i18n.language), count: data.items.filter((i) => aisleOfItem(i) === a.code).length })),
+    { code: 'all', name: t('store.all'), count: visibleItems.length },
+    ...aisles.filter((a) => stocked.has(a.code)).map((a) => ({ code: a.code, name: aisleName(a, i18n.language), count: visibleItems.filter((i) => aisleOfItem(i) === a.code).length })),
     ...ownCategories,
-    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: data.items.filter((i) => aisleOfItem(i) === 'other').length }] : []),
+    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: visibleItems.filter((i) => aisleOfItem(i) === 'other').length }] : []),
   ]
   const q = search.trim()
   // Search forgives: doodh finds milk, a letter wrong still matches (lib/search.ts).
   // The tree's names in three scripts go in too, so "dal" finds "तूर दाल" and "chai" the teas.
   const treeWords = (i: StoreItem) => { const c = categoryOf({ name: i.name, category: i.category }, tree); return c.key === 'other' ? '' : `${c.hi} ${c.en} ${c.gu}` }
-  const found = q ? rank(data.items, q, (i) => `${i.name} ${i.category ?? ''} ${treeWords(i)}`) : data.items
+  const found = q ? rank(visibleItems, q, (i) => `${i.name} ${i.category ?? ''} ${treeWords(i)}`) : visibleItems
   const max = Number(filters.max) || Infinity
   const shown = found
     .filter((i) => (category === 'all' || aisleOfItem(i) === category) && (!filters.inStock || i.available > 0) && i.price <= max)
@@ -346,9 +348,9 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   // Shelves on the shop's front page: your usual items, today's offers, new arrivals.
   const counts = new Map<string, number>()
   for (const o of pastOrders.filter((o) => o.shopId === data.shopId)) for (const l of o.lines) if (l.productId) counts.set(l.productId, (counts.get(l.productId) ?? 0) + 1)
-  const usual = data.items.filter((i) => counts.has(i.id) && i.available > 0).sort((a, b) => counts.get(b.id)! - counts.get(a.id)!).slice(0, 12)
-  const offers = data.items.filter((i) => i.regularPrice && i.regularPrice > i.price && i.available > 0).slice(0, 12)
-  const fresh = data.items.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0)
+  const usual = visibleItems.filter((i) => counts.has(i.id) && i.available > 0).sort((a, b) => counts.get(b.id)! - counts.get(a.id)!).slice(0, 12)
+  const offers = visibleItems.filter((i) => i.regularPrice && i.regularPrice > i.price && i.available > 0).slice(0, 12)
+  const fresh = visibleItems.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0)
     .sort((a, b) => Date.parse(b.addedAt!) - Date.parse(a.addedAt!)).slice(0, 12)
   const front = category === 'all' && !q
   const rail = (title: string, items: StoreItem[]) => items.length > 0 && (
@@ -370,11 +372,11 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
       </div>
     </section>
   )
-  const lines = data.items.filter((i) => cart[i.id] > 0).map((i) => ({ item: i, quantity: cart[i.id] }))
+  const lines = visibleItems.filter((i) => cart[i.id] > 0).map((i) => ({ item: i, quantity: cart[i.id] }))
   const total = round2(lines.reduce((sum, l) => sum + round2(l.quantity * l.item.price), 0))
   const settings = data.settings ?? noSettings
-  const salonServices = data.type === 'beauty' ? data.items.filter((i) => i.serviceMinutes).map((i) => ({ id: i.id, name: i.name, price: i.price, minutes: i.serviceMinutes! })) : []
-  const planItems = data.items.filter((i) => !i.serviceMinutes && i.available > 0).map((i) => ({ id: i.id, name: i.name, unit: i.unit, price: i.price }))
+  const salonServices = data.type === 'beauty' ? visibleItems.filter((i) => i.serviceMinutes).map((i) => ({ id: i.id, name: i.name, price: i.price, minutes: i.serviceMinutes! })) : []
+  const planItems = visibleItems.filter((i) => !i.serviceMinutes && i.available > 0).map((i) => ({ id: i.id, name: i.name, unit: i.unit, price: i.price }))
   const toFree = settings.deliveryFee && settings.freeDeliveryAbove ? Math.max(0, round2(settings.freeDeliveryAbove - total)) : 0
 
   return (

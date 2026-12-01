@@ -19,7 +19,6 @@ public static class Supervisor
     private const string ApprovedKey = "supervisor-approved-by";
     private const int MaxTries = 5;
     private static readonly TimeSpan LockFor = TimeSpan.FromMinutes(10);
-    private static readonly ConcurrentDictionary<Guid, (int Tries, DateTimeOffset Until)> Wrong = new();
 
     /// <summary>The supervisor whose PIN came with the request, or null (none sent, wrong, or locked).</summary>
     public static async Task<Guid?> ApproverAsync(HttpContext http)
@@ -38,12 +37,18 @@ public static class Supervisor
         var services = http.RequestServices;
         var tenant = services.GetRequiredService<ITenantContext>();
         var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
-        if (Wrong.TryGetValue(tenant.ShopId, out var wrong) && wrong.Tries >= MaxTries && wrong.Until > now)
+        var db = services.GetRequiredService<AppDbContext>();
+        // Take a try before checking, in one statement, so PINs sent at the same moment can't all get through; a lock
+        // that ran out starts the count again. Kept in the database: a restart or a second server doesn't reset it.
+        var shopId = tenant.ShopId;
+        if (await db.Shops.Where(s => s.Id == shopId && (s.SupervisorPinLockedUntil == null || s.SupervisorPinLockedUntil <= now || s.SupervisorPinFails < MaxTries))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.SupervisorPinFails, x => x.SupervisorPinLockedUntil != null && x.SupervisorPinLockedUntil <= now ? 1 : x.SupervisorPinFails + 1)
+                    .SetProperty(x => x.SupervisorPinLockedUntil, now + LockFor), http.RequestAborted) == 0)
         {
             return null;
         }
 
-        var db = services.GetRequiredService<AppDbContext>();
         var hasher = services.GetRequiredService<IPasswordHasher<User>>();
         var supervisors = await (from m in db.Memberships.AsNoTracking()
                                  join u in db.Users.AsNoTracking() on m.UserId equals u.Id
@@ -52,11 +57,10 @@ public static class Supervisor
         var match = supervisors.FirstOrDefault(s => hasher.VerifyHashedPassword(s.u, s.PinHash!, pin) != PasswordVerificationResult.Failed);
         if (match is null)
         {
-            Wrong.AddOrUpdate(tenant.ShopId, (1, now + LockFor), (_, w) => (w.Until > now ? w.Tries + 1 : 1, now + LockFor));
             return null;
         }
 
-        Wrong.TryRemove(tenant.ShopId, out _);
+        await db.Shops.Where(s => s.Id == shopId).ExecuteUpdateAsync(s => s.SetProperty(x => x.SupervisorPinFails, 0).SetProperty(x => x.SupervisorPinLockedUntil, (DateTimeOffset?)null), http.RequestAborted);
         http.Items[ApprovedKey] = match.u.Id;
         return match.u.Id;
     }

@@ -31,6 +31,9 @@ public static class StoreStock
 {
     /// <summary>What an item the shop doesn't count offers online: more than any one order takes.</summary>
     public const decimal Uncounted = 9999m;
+
+    /// <summary>The most the public store shows as in stock: enough for one order, not the shop's real count.</summary>
+    public const decimal Shown = 50m;
 }
 
 public sealed record StoreLineRequest(Guid ProductId, decimal Quantity);
@@ -101,6 +104,9 @@ public static class StoreEndpoints
                 null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest))
             .ToListAsync(ct);
         items = items.Select(i => i.CatalogueItemId is null ? i with { CatalogueItemId = Catalogue.CommonCatalogue.Match(i.Name) } : i).ToList();
+        // Anyone can open the store, so it doesn't tell the exact count of a well-stocked item (a rival could watch it):
+        // up to the most one order takes, which is all the cart needs. A low count still shows as it is.
+        items = items.Select(i => i.Available > StoreStock.Shown ? i with { Available = StoreStock.Shown } : i).ToList();
         // The gallery: every photo of an item beyond its main one.
         var photos = await Catalogue.ProductPhotoEndpoints.IdsAsync(db, null, ct);
         items = items.Select(i => photos.TryGetValue(i.Id, out var more) ? i with { ExtraPhotos = more } : i).ToList();
@@ -144,7 +150,7 @@ public static class StoreEndpoints
                     var line = Ledger.JewelleryMath.Line(1, x.p.Id, x.p.TagNo, x.p.Name, x.p.Metal, x.p.Purity, x.p.Gross, x.p.Stone, decimal.Round(x.rate, 2), x.p.WastagePercent,
                         x.p.MakingType, x.p.MakingValue, x.p.StoneValue, x.p.HallmarkCharge, x.p.Huid, x.p.FixedPrice);
                     return new StorePieceDto(x.p.TagNo, x.p.Name, x.p.Category, x.p.Metal, x.p.Purity, Ledger.JewelleryMath.Karat(x.p.Metal, x.p.Purity),
-                        x.p.Gross, line.Net, x.p.Huid, decimal.Round(line.Taxable + line.Gst, 0, MidpointRounding.AwayFromZero));
+                        x.p.Gross, line.Net, null /* the HUID is for the customer who buys the piece, on the bill */, decimal.Round(line.Taxable + line.Gst, 0, MidpointRounding.AwayFromZero));
                 }).ToList();
         }
 

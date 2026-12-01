@@ -111,6 +111,12 @@ public sealed class Shop : Entity
     /// <summary>Jewellery: show tagged pieces in stock, priced at today's rate, on the shop's online page.</summary>
     public bool JewelleryShowOnline { get; set; }
 
+    /// <summary>Wrong supervisor PINs in a row at this shop; kept in the database so a restart doesn't reset it.</summary>
+    public int SupervisorPinFails { get; set; }
+
+    /// <summary>Until when supervisor PINs are refused after too many wrong ones.</summary>
+    public DateTimeOffset? SupervisorPinLockedUntil { get; set; }
+
     /// <summary>A helper can use an exchange slip up to this much; more needs the owner.</summary>
     public decimal ExchangeSlipHelperMax { get; set; } = 5000m;
 

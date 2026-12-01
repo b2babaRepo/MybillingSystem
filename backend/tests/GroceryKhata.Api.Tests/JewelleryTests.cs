@@ -67,7 +67,7 @@ public sealed class JewelleryTests(ApiFactory api)
         var pieces = (await guest.GetJsonAsync<GroceryKhata.Api.Planner.StoreDto>($"/api/v1/store/{slug}")).Pieces!;
         // Only the unsold one, at the same ₹3,01,355 the counter bills (see the 22K chain above).
         var piece = Assert.Single(pieces);
-        Assert.Equal(("Chain", "22K", "AB12CD", 301_355m), (piece.Name, piece.Karat, piece.Huid, piece.Price));
+        Assert.Equal(("Chain", "22K", null, 301_355m), (piece.Name, piece.Karat, piece.Huid, piece.Price)); // the HUID goes on the bill, not the public store
     }
 
     [Fact]

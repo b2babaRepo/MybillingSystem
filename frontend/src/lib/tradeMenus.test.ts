@@ -64,7 +64,7 @@ describe('trade menus', () => {
     const node = { key: 'sweets-x', kind: 'cat' as const, parentKey: null, nameHi: null, nameEn: null, nameGu: null, sortOrder: null, isHidden: true, words: null, icon: null, pictureAt: null }
     const hidden = applyMenu(TRADE_MENUS.sweets!.tree!, [{ ...node, key: 'gift-box' }], 'sweets')
     const menus = tradeMenusFor(['sweets'], KIRANA, { sweets: hidden })
-    expect(menus[0].tree.flatMap((d) => d.categories.map((c) => c.key))).not.toContain('gift-box')
+    expect(menus[0].tree.flatMap((d) => d.categories).find((c) => c.key === 'gift-box')?.hidden).toBe(true)
     expect(menuTradeOf('building_materials')).toBe('hardware')
     expect(tradeMenusFor(['hardware', 'building_materials'], KIRANA, { hardware: hidden, building_materials: hidden })).toHaveLength(1)
   })

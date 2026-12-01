@@ -59,6 +59,8 @@ public sealed class ExchangeSlipTests(ApiFactory api)
         Assert.Equal(599m, frock.ExchangeCredit);
         var slip = await shop.GetJsonAsync<ExchangeSlip>($"/api/v1/exchange-slips/{note.Id}");
         Assert.Equal(("open", 100m, 699m, frock.BillNo), (slip.Status, slip.Balance, slip.Amount, slip.UsedOnBillNo));
+        // The ₹100 is kept on the slip, so no cash went out of the drawer for it (it used to be paid twice).
+        Assert.Equal(0m, (await shop.GetJsonAsync<CashBookDto>("/api/v1/cash-book")).SpentCash);
 
         // Next visit: a ₹1,499 saree, the slip's ₹100 off, ₹1,399 to pay; then the slip is used up.
         var saree = await (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Saree", quantity = 1m, unitPrice = 1499m } }, paidAmount = 1399m, paymentMode = "cash", exchangeNoteId = note.Id })).ReadAsync<BillDto>();

@@ -71,6 +71,34 @@ public static class MallFeeds
     public static IServiceCollection AddMallFeeds(this IServiceCollection services)
     {
         services.AddHostedService<NightlyMallPush>();
+        // The push goes to an address the shop typed in: only public internet addresses, checked after DNS (so a name
+        // can't point at the server's own network), and no redirects to somewhere else.
+        services.AddHttpClient("mall-push").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectCallback = async (context, ct) =>
+            {
+                var addresses = await System.Net.Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
+                var target = addresses.FirstOrDefault(PublicAddress.IsPublic)
+                    ?? throw new HttpRequestException("The address to send to isn't on the public internet.");
+                if (addresses.Any(a => !PublicAddress.IsPublic(a)))
+                {
+                    throw new HttpRequestException("The address to send to isn't on the public internet.");
+                }
+
+                var socket = new System.Net.Sockets.Socket(target.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(target, context.DnsEndPoint.Port, ct);
+                    return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
+        });
         return services;
     }
 
@@ -97,10 +125,12 @@ public static class MallFeeds
 
     private static string Hash(string key) => Secrets.Sha256Hex(key);
 
-    private static string? PushProblem(string? url) =>
+    internal static string? PushProblem(string? url) =>
         string.IsNullOrWhiteSpace(url) ? null
-        : Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && url.Length <= 300 ? null
-        : "The address to send to must start with https:// (or leave it empty).";
+        : !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps || url.Length > 300 ? "The address to send to must start with https:// (or leave it empty)."
+        : uri.IsLoopback || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) || !uri.Host.Contains('.')
+            || (System.Net.IPAddress.TryParse(uri.Host.Trim('[', ']'), out var ip) && !PublicAddress.IsPublic(ip)) ? "The address to send to must be on the public internet."
+        : null;
 
     private static async Task<IResult> CreateAsync(MallFeedRequest request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
     {
@@ -277,7 +307,8 @@ public static class MallFeeds
             decimal d => d.ToString("0.00", CultureInfo.InvariantCulture),
             DateTimeOffset t => t.ToOffset(IndiaTime.Offset).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
             DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            // Quoted only when it must be (a comma, quote or line break in it).
+            // Text: quoted only when it must be, and never run as an Excel formula.
+            string s => CsvCell.Text(s),
             _ when v.ToString()!.IndexOfAny([',', '"', '\r', '\n']) >= 0 => $"\"{v.ToString()!.Replace("\"", "\"\"")}\"",
             _ => v.ToString(),
         })))) + "\r\n";
@@ -352,7 +383,8 @@ public sealed class NightlyMallPush(IServiceScopeFactory scopes, IHttpClientFact
             }
             catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
-                feed.LastPushError = exception.Message.Length > 300 ? exception.Message[..300] : exception.Message;
+                // A short, fixed note for the owner: the raw error would tell them about hosts and ports it reached.
+                feed.LastPushError = exception is TaskCanceledException ? "The mall's server didn't answer in time." : "The mall's server couldn't be reached or refused the data.";
                 logger.LogWarning(exception, "Mall push to feed {FeedId} failed", id);
             }
 
@@ -360,5 +392,33 @@ public sealed class NightlyMallPush(IServiceScopeFactory scopes, IHttpClientFact
         }
 
         return sent;
+    }
+}
+
+/// <summary>Whether an address is on the public internet (not this machine, the private network, link-local or reserved).</summary>
+public static class PublicAddress
+{
+    public static bool IsPublic(System.Net.IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (System.Net.IPAddress.IsLoopback(address) || address.Equals(System.Net.IPAddress.Any) || address.Equals(System.Net.IPAddress.IPv6Any))
+        {
+            return false;
+        }
+
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            var b = address.GetAddressBytes();
+            return !(b[0] == 10 || b[0] == 0 || b[0] >= 224 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168)
+                || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and <= 127) || (b[0] == 192 && b[1] == 0 && b[2] == 0)
+                || (b[0] == 198 && b[1] is 18 or 19));
+        }
+
+        var v6 = address.GetAddressBytes();
+        return !(address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast || (v6[0] & 0xfe) == 0xfc);
     }
 }

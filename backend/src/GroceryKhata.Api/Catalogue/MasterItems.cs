@@ -51,6 +51,9 @@ public sealed class MasterItem
 
     /// <summary>When an admin added it; null for the list the app started with. Shops see it as new for a while after.</summary>
     public DateTimeOffset? CreatedAt { get; set; }
+
+    /// <summary>An admin chose this category: start-up re-grouping from the built-in lists leaves it where it is.</summary>
+    public bool CategoryPinned { get; set; }
 }
 
 /// <summary>
@@ -231,6 +234,12 @@ public static class MasterItems
                     // Already there (a starter item, or added before): fill only what it lacks, never overwrite an admin's edit.
                     if (existing.GetValueOrDefault(item.ToLower()) is { } old)
                     {
+                        // 12% and 28% ended in Sept 2025: a row still on one takes the list's current rate.
+                        if (old.GstRate is 12m or 28m && decimal.TryParse(f[4], System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var current) && current is not (12m or 28m))
+                        {
+                            (old.GstRate, old.UpdatedAt) = (current, now);
+                        }
+
                         if (old.NameHi is null && f[1].Length > 0)
                         {
                             (old.NameHi, old.UpdatedAt) = (f[1], now);
@@ -268,7 +277,7 @@ public static class MasterItems
             // The list's categories were once finer (143 for medical, now about 24 groups). A row still in an old
             // category moves to its group; one an admin has put in a current group is left as it is.
             var groups = listed.Values.ToHashSet();
-            foreach (var (key, row) in existing.Where(e => !groups.Contains(e.Value.Category)))
+            foreach (var (key, row) in existing.Where(e => !e.Value.CategoryPinned && !groups.Contains(e.Value.Category)))
             {
                 var group = listed.GetValueOrDefault(key) ?? StarterGroups.GetValueOrDefault(row.Category);
                 if (group is not null)
@@ -436,7 +445,9 @@ public static class MasterItems
                 updated++;
             }
 
-            Apply(item, row);
+            // A pasted line updates only what it fills in: a short list (name, category, unit) doesn't wipe the
+            // Hindi name, GST, HSN or pack sizes an admin set before.
+            Apply(item, row, keepBlanks: item.Id != 0);
         }
 
         await db.SaveChangesAsync(ct);
@@ -709,18 +720,31 @@ public static class MasterItems
         if (r.Name?.Trim() is not { Length: >= 2 and <= 120 }) errors["Name"] = ["Enter the item's name."];
         if (r.Category?.Trim() is not { Length: >= 2 and <= 60 }) errors["Category"] = ["Enter its category."];
         if (r.Unit is null) errors["Unit"] = ["Choose the unit."];
-        if (r.GstRate is { } rate && rate is not (0m or 0.25m or 3m or 5m or 12m or 18m or 28m or 40m)) errors["GstRate"] = ["Choose a GST rate: 0, 5, 18 or 40%."];
+        if (r.GstRate is { } rate && rate is not (0m or 0.25m or 3m or 5m or 18m or 40m)) errors["GstRate"] = ["Choose a GST rate: 0, 5, 18 or 40%."];
         if (!string.IsNullOrWhiteSpace(r.HsnCode) && (r.HsnCode.Trim().Length is < 4 or > 8 || !r.HsnCode.Trim().All(char.IsAsciiDigit))) errors["HsnCode"] = ["An HSN or SAC code is 4 to 8 digits."];
         if (Sizes(r.PackSizes) is { } sizes && (sizes.Count > 10 || sizes.Any(s => s.Length > 20))) errors["PackSizes"] = ["Up to 10 pack sizes, each up to 20 letters."];
         return errors;
     }
 
-    private static void Apply(MasterItem i, MasterItemRequest r)
+    /// <param name="keepBlanks">An import line: an empty column keeps what the item has instead of clearing it.</param>
+    private static void Apply(MasterItem i, MasterItemRequest r, bool keepBlanks = false)
     {
         i.Trade = ShopTypes.Name(Enum.Parse<ShopType>(r.Trade!.Replace("_", ""), ignoreCase: true));
-        (i.Category, i.Name, i.NameHi, i.Unit) = (r.Category!.Trim(), r.Name!.Trim(), string.IsNullOrWhiteSpace(r.NameHi) ? null : r.NameHi.Trim(), r.Unit!.Value);
-        (i.GstRate, i.HsnCode, i.IsActive, i.UpdatedAt) = (r.GstRate, string.IsNullOrWhiteSpace(r.HsnCode) ? null : r.HsnCode.Trim(), r.IsActive ?? i.IsActive, DateTimeOffset.UtcNow);
-        i.PackSizes = Sizes(r.PackSizes);
+        var category = r.Category!.Trim();
+        if (i.Category.Length > 0 && i.Category != category)
+        {
+            i.CategoryPinned = true;
+        }
+
+        (i.Category, i.Name, i.Unit) = (category, r.Name!.Trim(), r.Unit!.Value);
+        var hindi = string.IsNullOrWhiteSpace(r.NameHi) ? null : r.NameHi.Trim();
+        var hsn = string.IsNullOrWhiteSpace(r.HsnCode) ? null : r.HsnCode.Trim();
+        var sizes = Sizes(r.PackSizes);
+        i.NameHi = keepBlanks && hindi is null ? i.NameHi : hindi;
+        i.GstRate = keepBlanks && r.GstRate is null ? i.GstRate : r.GstRate;
+        i.HsnCode = keepBlanks && hsn is null ? i.HsnCode : hsn;
+        i.PackSizes = keepBlanks && sizes.Count == 0 ? i.PackSizes : sizes;
+        (i.IsActive, i.UpdatedAt) = (r.IsActive ?? i.IsActive, DateTimeOffset.UtcNow);
     }
 
     private static async Task<IResult> AddAsync(MasterItemRequest request, AppDbContext db, CancellationToken ct)
@@ -753,6 +777,13 @@ public static class MasterItems
         if (Check(request) is { Count: > 0 } errors)
         {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        var trade = ShopTypes.Name(Enum.Parse<ShopType>(request.Trade!.Replace("_", ""), ignoreCase: true));
+        var name = request.Name!.Trim().ToLower();
+        if (await db.MasterItems.AnyAsync(i => i.Id != id && i.Trade == trade && i.Name.ToLower() == name, ct))
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "This trade already has an item with that name.");
         }
 
         Apply(item, request);

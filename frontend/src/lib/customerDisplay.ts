@@ -29,7 +29,8 @@ export function showOnDisplay(shopId: string, state: DisplayState) {
 export function watchDisplay(shopId: string, onState: (state: DisplayState) => void) {
   if (typeof BroadcastChannel === 'undefined') return () => undefined
   const port = new BroadcastChannel(channel(shopId))
-  port.onmessage = (e: MessageEvent<DisplayState>) => onState(e.data)
+  // Another display's hello comes on the same channel: only a bill's state is shown.
+  port.onmessage = (e: MessageEvent<DisplayState & { hello?: boolean }>) => { if (e.data && !e.data.hello && Array.isArray((e.data as { lines?: unknown }).lines)) onState(e.data) }
   // Ask the till to send what it has now (the display opened after the bill started).
   port.postMessage({ hello: true })
   return () => port.close()
