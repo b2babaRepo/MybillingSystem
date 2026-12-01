@@ -326,17 +326,22 @@ public static class EmailCodes
             return null;
         }
 
+        var tries = row.Attempts;
+        if (await db.EmailCodes.Where(c => c.Id == row.Id && c.Attempts == tries && c.Attempts < o.MaxAttempts)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Attempts, c => c.Attempts + 1), ct) == 0)
+        {
+            return null;
+        }
+
         if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(row.CodeHash), Convert.FromHexString(Hash(userId, purpose, codeText!))))
         {
-            row.Attempts++;
-            await db.SaveChangesAsync(ct);
             return null;
         }
 
         return row;
     }
 
-    private static string Hash(Guid userId, string purpose, string code) => Secrets.Sha256Hex($"{userId}:{purpose}:{code}");
+    private static string Hash(Guid userId, string purpose, string code) => Secrets.CodeHash($"{userId}:{purpose}:{code}");
 
     private static bool Hindi(string language) => language is "hi" or "hn";
 

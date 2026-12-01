@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { categoryOf, KIRANA } from './categoryTree'
+import { buildMenu, categoryOf, KIRANA, shownTree } from './categoryTree'
 import { applyMenu, type MenuNode, wordsRule } from './menuConfig'
 import type { Product } from './types'
 
@@ -20,8 +20,11 @@ describe('applyMenu', () => {
     ])
     expect(tree[0]).toMatchObject({ key: 'tea', en: 'Chai', hi: 'चाय, पेय' })
     expect(tree[0].picture).toMatch(/^\/api\/v1\/menu-pictures\/kirana\/tea\?v=\d+$/)
-    expect(tree.some((d) => d.key === 'pooja')).toBe(false)
-    expect(tree.flatMap((d) => d.categories).some((c) => c.key === 'baby')).toBe(false)
+    // Hidden ones stay in the tree, marked, so their items stay with them; what's shown leaves them out.
+    expect(tree.find((d) => d.key === 'pooja')?.hidden).toBe(true)
+    expect(tree.flatMap((d) => d.categories).find((c) => c.key === 'baby')?.hidden).toBe(true)
+    expect(shownTree(tree).some((d) => d.key === 'pooja')).toBe(false)
+    expect(shownTree(tree).flatMap((d) => d.categories).some((c) => c.key === 'baby')).toBe(false)
   })
 
   it('moves a category and adds one whose words win over the built-in groups', () => {
@@ -40,5 +43,21 @@ describe('applyMenu', () => {
   it('turns the admin’s words into a safe rule', () => {
     expect(wordsRule('rusk, toast (bread)')!.test('Britannia Toast (bread)')).toBe(true)
     expect(wordsRule(' , ')).toBeNull()
+  })
+
+  it('matches English words whole, Hindi inside words', () => {
+    const oil = wordsRule('oil, तेल')!
+    expect(oil.test('Mustard oil 1 L')).toBe(true)
+    expect(oil.test('Harpic Toilet cleaner')).toBe(false)
+    expect(oil.test('सरसों का तेल')).toBe(true)
+  })
+
+  it('keeps a hidden category’s items off the menu instead of moving them to another tile', () => {
+    const tree = applyMenu(KIRANA, [node('baby', 'cat', { isHidden: true })])
+    const baby = tree.flatMap((d) => d.categories).find((c) => c.key === 'baby')!
+    const diapers = item('Pampers diapers', baby.cats?.[0] ?? '')
+    expect(categoryOf(diapers, tree).key).toBe('baby')
+    const shown = buildMenu([diapers, item('Tata Salt 1 kg', 'चीनी, नमक, गुड़')] as Product[], new Map(), tree).flatMap((d) => d.categories).flatMap((c) => c.items)
+    expect(shown.map((p) => p.name)).toEqual(['Tata Salt 1 kg'])
   })
 })

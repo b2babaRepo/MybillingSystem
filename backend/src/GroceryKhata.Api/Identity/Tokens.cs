@@ -218,4 +218,16 @@ internal static class Secrets
 
     public static string Sha256Hex(string value) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static byte[]? codeKey;
+
+    /// <summary>Keys the one-time code hashes with a server secret, set once at start-up.</summary>
+    public static void UseCodeKey(string secret) => codeKey = SHA256.HashData(Encoding.UTF8.GetBytes("one-time-codes:" + secret));
+
+    /// <summary>
+    /// The stored form of an SMS or email code. Keyed with the server secret, so someone who reads the database can't
+    /// try the million possible codes to recover a live one.
+    /// </summary>
+    public static string CodeHash(string value) =>
+        codeKey is null ? Sha256Hex(value) : Convert.ToHexStringLower(HMACSHA256.HashData(codeKey, Encoding.UTF8.GetBytes(value)));
 }

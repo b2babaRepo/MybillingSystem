@@ -56,12 +56,20 @@ deploy/production/deploy.sh root@SERVER
 
 It sends the current commit's source (a few MB) to the server over SSH and builds the images there, so a slow
 upload from your PC only carries the source, not the images. Then it backs up the database, starts the new
-release and checks `/api/health/ready`. If the check fails, it prints how to go back to the previous release.
+release and checks `/api/health/ready`. If the check fails, it prints the API's log and goes back to the
+previous release by itself, so shops keep billing.
 Docker isn't needed on your PC, only Git and SSH.
 
 The Six Labors (ImageSharp) licence key is read from `deploy/demo/sixlabors.lic`, or from the file in the
 `SIXLABORS_LICENCE` environment variable. It is copied to a build folder on the server, used only while building,
 never goes into an image, and is deleted with the source when the build ends.
+
+### The Deploy button on GitHub
+
+Settings → Secrets and variables → Actions needs `DEPLOY_HOST`, `DEPLOY_SSH_KEY` and `SIXLABORS_LICENSE_KEY`.
+Also add `DEPLOY_KNOWN_HOSTS`, the server's own SSH key, so the workflow can't be fooled by another machine on its
+address. Get it once from a PC you trust: `ssh-keyscan -H SERVER` and paste all the lines it prints. Without it the
+workflow still runs, with a warning, trusting whatever key answers.
 
 ## Backups
 

@@ -263,10 +263,16 @@ public static class OtpSignIn
             return null;
         }
 
+        // Count the try before checking, in one statement: guesses sent at the same moment can't all slip past the limit.
+        var tries = otp.Attempts;
+        if (await db.OtpCodes.Where(c => c.Id == otp.Id && c.Attempts == tries && c.Attempts < options.MaxAttempts)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Attempts, c => c.Attempts + 1), ct) == 0)
+        {
+            return null;
+        }
+
         if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(otp.CodeHash), Convert.FromHexString(Hash(phone!, codeText!))))
         {
-            otp.Attempts++;
-            await db.SaveChangesAsync(ct);
             return null;
         }
 
@@ -316,5 +322,5 @@ public static class OtpSignIn
     private static IResult WrongCode() =>
         TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign-in failed.", detail: "The code is wrong or has expired. Ask for a new one.");
 
-    private static string Hash(string phone, string code) => Secrets.Sha256Hex($"{phone}:{code}");
+    private static string Hash(string phone, string code) => Secrets.CodeHash($"{phone}:{code}");
 }

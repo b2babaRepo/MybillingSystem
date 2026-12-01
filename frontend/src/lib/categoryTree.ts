@@ -23,8 +23,17 @@ export interface Category extends Names {
   picture?: string
   /** Made by the platform admin: its words win over the built-in groups. */
   custom?: boolean
+  /**
+   * The platform admin hid it. It stays in the tree so its items still land on it (rather than slipping onto another
+   * tile or "More items"), and the menu and store leave the tile and its items out.
+   */
+  hidden?: boolean
 }
-export interface Department extends Names { key: string; icon: string; categories: Category[]; picture?: string }
+export interface Department extends Names { key: string; icon: string; categories: Category[]; picture?: string; hidden?: boolean }
+
+/** A tree without what the platform admin hid, for showing (place items with the full tree first). */
+export const shownTree = (tree: Department[]): Department[] =>
+  tree.filter((d) => !d.hidden).map((d) => (d.categories.some((c) => c.hidden) ? { ...d, categories: d.categories.filter((c) => !c.hidden) } : d))
 
 export const ICONS = {
   ring: 'M9 3h6l-3 4zM12 7a7 7 0 1 0 .01 0M12 10a4 4 0 1 0 .01 0',
@@ -180,14 +189,15 @@ export interface MenuDepartment { department: Department; categories: MenuCatego
  */
 export function buildMenu(products: Product[], rank: Map<string, number>, tree: Department[] = KIRANA): MenuDepartment[] {
   const sorted = [...products].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || a.name.localeCompare(b.name))
-  const placed = sorted.map((p) => ({ p, c: categoryOf(p, tree) }))
+  // Items on a tile the platform admin hid are left out with it.
+  const placed = sorted.map((p) => ({ p, c: categoryOf(p, tree) })).filter((x) => !x.c.hidden)
   const kirana = placed.filter((x) => x.c !== OTHER).length >= placed.length / 2
   if (!kirana) {
     return [{ department: { key: 'all', hi: 'सब सामान', en: 'All items', gu: 'બધો સામાન', icon: 'box', categories: [] }, categories: byOwnCategory(sorted) }]
   }
 
   const menu: MenuDepartment[] = []
-  for (const d of tree) {
+  for (const d of shownTree(tree)) {
     const categories = d.categories.map((c) => ({ category: c, items: placed.filter((x) => x.c === c).map((x) => x.p) }))
     // Every type of the trade shows, even before it has items: the shop sees the whole menu and fills it in.
     menu.push({ department: d, categories })
@@ -233,12 +243,13 @@ export function buildTradeMenus(products: Product[], rank: Map<string, number>, 
       at = trades.findIndex((t) => t.tree.some((d) => d.categories.some((x) => x.kw?.test(text(p)))))
       c = at >= 0 ? categoryOf(p, trades[at].tree) : null
     }
+    if (at >= 0 && c && c.hidden) continue // on a tile the platform admin hid: left out with it
     if (at >= 0 && c && c !== OTHER) homes[at].push({ p, c })
     else rest.push(p)
   }
   const out = trades.map((t, i): TradeMenuBuilt => {
     const menu: MenuDepartment[] = []
-    for (const d of t.tree) {
+    for (const d of shownTree(t.tree)) {
       const categories = d.categories.map((c) => ({ category: c, items: homes[i].filter((x) => x.c === c).map((x) => x.p) }))
       // Every type of each of the shop's trades shows, even before it has items (all shops, all trades).
       menu.push({ department: d, categories })

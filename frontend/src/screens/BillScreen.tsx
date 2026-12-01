@@ -60,7 +60,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const queryClient = useQueryClient()
   // An item with no price yet (picked from the common list): ask once, keep it on the item (owner), then bill it.
   async function addFromMenu(p: (typeof products)[number]) {
-    let price = p.sellingPrice
+    // An unpriced item already on this bill keeps the price typed for it: "+" adds one more, it doesn't ask again.
+    let price = p.sellingPrice > 0 ? p.sellingPrice : (cart.find((l) => l.productId === p.id && !l.bags && l.unitPrice > 0)?.unitPrice ?? 0)
     if (price <= 0) {
       const typed = await ask(t('catMenu.askPrice', { name: p.name, unit: t(`units.${p.unit}`) }))
       const value = Number((typed ?? '').replace(/[^0-9.]/g, ''))
