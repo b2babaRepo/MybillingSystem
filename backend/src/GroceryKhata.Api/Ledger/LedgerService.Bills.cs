@@ -249,6 +249,11 @@ public sealed partial class LedgerService
                     return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), "A bill of ₹50,000 or more needs the buyer's name. Add their name first.");
                 }
 
+                if (request.DueOn is { } dueOn && (dueOn < DateOnly.FromDateTime(billAt.ToOffset(IndiaTime.Offset).DateTime) || dueOn > DateOnly.FromDateTime(billAt.ToOffset(IndiaTime.Offset).DateTime).AddDays(400)))
+                {
+                    return LedgerResult<BillDto>.Invalid(nameof(request.DueOn), "The due date can't be before the bill, or more than 400 days after it.");
+                }
+
                 if (request.PaymentMode is PaymentMode.Bank or PaymentMode.Cheque && request.PaidAmount > 0)
                 {
                     return LedgerResult<BillDto>.Invalid(nameof(request.PaymentMode), "Choose cash, UPI or card for a bill's payment. A cheque goes on the khata as a payment.");
@@ -256,12 +261,13 @@ public sealed partial class LedgerService
 
                 // Paid two ways: each part cash or UPI, above ₹0, together exactly what was paid.
                 var parts = (request.Payments ?? []).Where(p => p.Amount != 0).Select(p => new BillPaymentPart(p.Mode, p.Amount, string.IsNullOrWhiteSpace(p.Reference) ? null : p.Reference.Trim().ToUpperInvariant())).ToList();
-                if (parts.Count > 0 && (parts.Count > 4 || parts.Any(p => p.Amount < 0 || decimal.Round(p.Amount, 2) != p.Amount || p.Mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card or PaymentMode.Voucher)
+                if (parts.Count > 0 && (parts.Count > 4 || parts.Any(p => p.Amount < 0 || decimal.Round(p.Amount, 2) != p.Amount || p.Mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card or PaymentMode.Voucher or PaymentMode.Finance)
                     || (p.Mode == PaymentMode.Voucher && GiftVouchers.Clean(p.Reference).Length != 12)
-                    || (p.Reference is { } r && p.Mode != PaymentMode.Voucher && (p.Mode != PaymentMode.Upi || r.Length is < 6 or > 30 || !r.All(char.IsAsciiLetterOrDigit))))
+                    || (p.Mode == PaymentMode.Finance && p.Reference is { Length: > 60 })
+                    || (p.Reference is { } r && p.Mode is not (PaymentMode.Voucher or PaymentMode.Finance) && (p.Mode != PaymentMode.Upi || r.Length is < 6 or > 30 || !r.All(char.IsAsciiLetterOrDigit))))
                     || parts.Sum(p => p.Amount) != request.PaidAmount))
                 {
-                    return LedgerResult<BillDto>.Invalid(nameof(request.Payments), "The cash, UPI and card parts must add up to the amount paid, and a UPI reference is 6 to 30 letters and digits.");
+                    return LedgerResult<BillDto>.Invalid(nameof(request.Payments), "The cash, UPI, card and finance parts must add up to the amount paid; a UPI reference is 6 to 30 letters and digits, a loan reference at most 60.");
                 }
 
                 // A voucher's code is kept as printed on it (capitals, no spaces).
@@ -303,6 +309,7 @@ public sealed partial class LedgerService
                     ShiftId = request.ShiftId is { } shiftId && await db.CashierShifts.AnyAsync(s => s.Id == shiftId, cancellationToken) ? shiftId : null,
                     Gstin = request.WithoutGst ? null : await BillGstinAsync(cancellationToken),
                     EntrySeconds = BillSpeed.Clean(request.EntrySeconds),
+                    DueOn = request.DueOn,
                 };
                 if (bill.Gstin is not null)
                 {
@@ -511,7 +518,7 @@ public sealed partial class LedgerService
                     balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, BuyerGstin: bill.BuyerGstin, BillOfSupply: bill.BillOfSupply,
                     Prescription: prescription is null ? null : new PrescriptionRequest(prescription.DoctorName, prescription.DoctorAddress, prescription.DoctorRegNo, prescription.PatientName, prescription.PatientAddress, prescription.PrescribedOn),
                     ExchangeCredit: bill.ExchangeCredit, ExchangeNoteNo: exchange?.NoteNo, PlaceOfSupply: bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter,
-                    Fields: BillFields.Values(bill.Fields)));
+                    Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn));
             });
 
     /// <summary>
@@ -616,7 +623,8 @@ public sealed partial class LedgerService
             ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup)).SingleAsync(cancellationToken)
             : null;
         // What went on the khata is due the customer's credit days after the bill.
-        DateOnly? dueOn = bill.OnKhata > 0 && customer?.CreditDays is { } creditDays
+        // A date agreed on the bill (harvest-time credit) wins over credit days.
+        DateOnly? dueOn = bill.DueOn is { } agreed ? agreed : bill.OnKhata > 0 && customer?.CreditDays is { } creditDays
             ? DateOnly.FromDateTime(bill.OccurredAt.ToOffset(Common.IndiaTime.Offset).DateTime).AddDays(creditDays) : null;
         // For the printed bill. Today's addresses, not a copy kept on the bill: a shop that moves shows its new address on old bills.
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.ShopNo, s.Address, s.Area, s.Village, s.City, s.District, s.State }).SingleAsync(cancellationToken);
@@ -678,7 +686,7 @@ public sealed partial class LedgerService
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),
             bill.ExchangeCredit,
             bill.ExchangeNoteId is { } exchangeId ? (await db.CreditNotes.AsNoTracking().Where(n => n.Id == exchangeId).Select(n => new { n.FinancialYear, n.Number, n.TaxFree }).SingleOrDefaultAsync(cancellationToken)) is { } x ? CreditNote.No(x.FinancialYear, x.Number, x.TaxFree) : null : null,
-            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields));
+            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn);
     }
 
     /// <summary>

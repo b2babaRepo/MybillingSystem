@@ -34,6 +34,39 @@ public sealed partial class AppDbContext
             b.HasIndex(x => new { x.ShopId, x.Number }).IsUnique();
         });
 
+        modelBuilder.Entity<Lead>(b =>
+        {
+            b.ToTable("leads");
+            b.HasTenantKey();
+            b.Property(x => x.Name).HasMaxLength(80);
+            b.Property(x => x.Phone).HasMaxLength(20);
+            b.Property(x => x.Interest).HasMaxLength(120);
+            b.Property(x => x.LostReason).HasMaxLength(120);
+            b.HasIndex(x => new { x.ShopId, x.Number }).IsUnique();
+            b.HasIndex(x => new { x.ShopId, x.Status, x.NextFollowUpOn });
+        });
+
+        modelBuilder.Entity<BillSubsidy>(b =>
+        {
+            b.ToTable("bill_subsidies");
+            b.HasTenantKey();
+            b.Property(x => x.Scheme).HasMaxLength(80);
+            b.Property(x => x.ApplicationNo).HasMaxLength(60);
+            b.Property(x => x.FarmerName).HasMaxLength(80);
+            b.Property(x => x.Note).HasMaxLength(300);
+            b.Property(x => x.SubsidyAmount).HasPrecision(12, 2);
+            b.HasIndex(x => new { x.ShopId, x.BillId }).IsUnique();
+            b.HasIndex(x => new { x.ShopId, x.Status });
+        });
+
+        modelBuilder.Entity<LeadNote>(b =>
+        {
+            b.ToTable("lead_notes");
+            b.HasTenantKey();
+            b.Property(x => x.Text).HasMaxLength(500);
+            b.HasIndex(x => new { x.ShopId, x.LeadId });
+        });
+
         modelBuilder.Entity<Trip>(b =>
         {
             b.ToTable("trips");

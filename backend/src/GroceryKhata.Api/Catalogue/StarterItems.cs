@@ -26,12 +26,17 @@ public static class StarterItems
         ShopType.Lodge => Lodge,
         ShopType.Medical => Medical,
         ShopType.SalesService => SalesService,
+        ShopType.AgriEquipment => AgriEquipment,
         _ => [],
     };
 
     /// <summary>A unit sold by serial number, with the warranty most companies give on it (the shop changes it per brand).</summary>
     private static ImportRow Unit1(string name, string category, decimal? gst, string hsn, int warrantyMonths = 12) =>
         new(name, Unit.Piece, 0, null, category, null, null, GstRate: gst, HsnCode: hsn, TracksSerials: true, WarrantyMonths: warrantyMonths);
+
+    /// <summary>A farm machine: sold by serial, with the two free services most dealers give in the first months.</summary>
+    private static ImportRow Machine(string name, string category, string hsn, int warrantyMonths = 12) =>
+        Unit1(name, category, 5, hsn, warrantyMonths) with { FreeServices = 2, FreeServiceEveryDays = 90 };
 
     private static ImportRow Part(string name, decimal? gst, string hsn) =>
         new(name, Unit.Piece, 0, null, "Spare parts", null, null, GstRate: gst, HsnCode: hsn);
@@ -41,6 +46,32 @@ public static class StarterItems
 
     // Units (sold by serial number), common spare parts, and labour. Rates from the Sept 2025 change where sources agreed;
     // ordinary pumps, fans and solar inverters are left empty: sources disagree and a CA should set them.
+    // Machines (sold by serial number, 12 months' warranty by default), fast-moving spares, oil and workshop labour. Farm machinery
+    // and its parts are 5% since 22 Sept 2025 (HSN 8432/8433/8424); labour 18% until a CA says otherwise.
+    private static readonly ImportRow[] AgriEquipment =
+    [
+        Machine("Rotavator 6 ft", "Rotavators", "8432"),
+        Machine("Rotavator 7 ft", "Rotavators", "8432"),
+        Machine("Cultivator 9 tyne", "Cultivators", "8432"),
+        Machine("Cultivator 11 tyne", "Cultivators", "8432"),
+        Machine("MB plough 2 bottom", "Ploughs", "8432"),
+        Machine("Disc harrow 12 disc", "Harrows", "8432"),
+        Machine("Laser land leveller", "Levellers", "8432"),
+        Machine("Seed cum fertilizer drill 9 row", "Seed drills and planters", "8432"),
+        Machine("Multi crop thresher", "Threshers and shellers", "8433"),
+        Machine("Battery sprayer", "Sprayers", "8424", 6),
+        new("Rotavator blade L type", Unit.Piece, 0, null, "Blades and tines", null, null, GstRate: 5, HsnCode: "8432"),
+        new("Cultivator tyne", Unit.Piece, 0, null, "Blades and tines", null, null, GstRate: 5, HsnCode: "8432"),
+        new("Harrow disc 20 inch", Unit.Piece, 0, null, "Discs and shares", null, null, GstRate: 5, HsnCode: "8432"),
+        new("Ball bearing 6208", Unit.Piece, 0, null, "Gearbox and bearings", null, null, GstRate: 5, HsnCode: "8432"),
+        new("Oil seal", Unit.Piece, 0, null, "Gearbox and bearings", null, null, GstRate: 5, HsnCode: "8432"),
+        new("Gear oil EP 90 (1 L)", Unit.Piece, 0, null, "Oils and lubricants", null, null, GstRate: 18, HsnCode: "2710"),
+        Labour("Rotavator service", "Service and repair"),
+        Labour("Blade fitting labour (per set)", "Service and repair"),
+        Labour("Welding / fabrication (per hour)", "Service and repair"),
+        Labour("Field visit charge", "Service and repair"),
+    ];
+
     private static readonly ImportRow[] SalesService =
     [
         Unit1("Submersible pump 1 HP", "Pumps", null, "8413"),

@@ -440,6 +440,50 @@ export const SALES_SERVICE: Department[] = [
   ]),
 ]
 
+// Farm machinery dealer: implements by job (tillage, sowing, protection, irrigation, harvest), haulage and small machines,
+// spares, oil, hand tools and workshop labour. Sizes split into kind chips by width, tynes or discs.
+const widths = [k('4-5ft', '4–5 फ़ुट', '4–5 ft', '4–5 ફૂટ', /\b[45] ?ft/i), k('6ft', '6 फ़ुट', '6 ft', '6 ફૂટ', /\b6 ?ft/i), k('7-8ft', '7–8 फ़ुट', '7–8 ft', '7–8 ફૂટ', /\b[78] ?ft/i)]
+export const AGRI: Department[] = [
+  dept('tillage', 'जुताई', 'Tillage & soil', 'ખેડ', 'wrench', [
+    { key: 'ploughs', hi: 'हल', en: 'Ploughs', gu: 'હળ', icon: 'wrench', cats: ['Ploughs'], kw: /plough|plow|subsoiler|ridger|हल/i,
+      kinds: [k('mb', 'एमबी हल', 'MB plough', 'એમબી હળ', /\bmb\b|mould ?board/i), k('disc', 'डिस्क हल', 'Disc plough', 'ડિસ્ક હળ', /disc/i), k('deep', 'सबसॉयलर, चिज़ल', 'Subsoiler & chisel', 'સબસોઇલર', /subsoil|chisel/i)] },
+    { key: 'rotavators', hi: 'रोटावेटर', en: 'Rotavators', gu: 'રોટાવેટર', icon: 'wrench', cats: ['Rotavators'], kw: /rotavator|rotary tiller|puddler|रोटावेटर/i, kinds: widths },
+    { key: 'cultivators', hi: 'कल्टीवेटर', en: 'Cultivators', gu: 'કલ્ટીવેટર', icon: 'wrench', cats: ['Cultivators'], kw: /cultivator|कल्टीवेटर|tiller(?! blade)/i,
+      kinds: [k('9', '9 फाली', '9 tyne', '9 ફાળ', /\b9 ?tyne/i), k('11', '11 फाली', '11 tyne', '11 ફાળ', /\b11 ?tyne/i), k('13', '13 फाली', '13 tyne', '13 ફાળ', /\b13 ?tyne/i)] },
+    { key: 'harrows', hi: 'हैरो', en: 'Harrows', gu: 'હેરો', icon: 'wrench', cats: ['Harrows'], kw: /harrow|हैरो/i },
+    { key: 'levellers', hi: 'पटेला, लेज़र लेवलर', en: 'Levellers & laser', gu: 'લેવલર', icon: 'wrench', cats: ['Levellers'], kw: /leveller|leveler|patela|पटेला|bund/i },
+  ]),
+  dept('sowing', 'बुवाई', 'Sowing & planting', 'વાવણી', 'leaf', [
+    { key: 'drills', hi: 'सीड ड्रिल, प्लांटर', en: 'Seed drills & planters', gu: 'સીડ ડ્રિલ', icon: 'leaf', cats: ['Seed drills and planters'], kw: /seed ?drill|planter|happy seeder|super seeder|zero till/i },
+    { key: 'transplanters', hi: 'धान रोपाई मशीन', en: 'Transplanters', gu: 'રોપણી મશીન', icon: 'leaf', cats: ['Transplanters'], kw: /transplanter|रोपाई/i },
+  ]),
+  dept('protect-water', 'स्प्रे, सिंचाई', 'Spraying & irrigation', 'છંટકાવ, સિંચાઈ', 'spray', [
+    { key: 'sprayers', hi: 'स्प्रेयर', en: 'Sprayers', gu: 'સ્પ્રેયર', icon: 'spray', cats: ['Sprayers'], kw: /sprayer|mist blower|drone|स्प्रेयर/i },
+    { key: 'pumps-engines', hi: 'पंप, डीज़ल इंजन', en: 'Pumps & engines', gu: 'પંપ, એન્જિન', icon: 'drop', cats: ['Pumps and engines'], kw: /engine|pump ?set|water pump/i },
+    { key: 'drip', hi: 'ड्रिप, स्प्रिंकलर', en: 'Drip & sprinkler', gu: 'ડ્રિપ, સ્પ્રિંકલર', icon: 'drop', cats: ['Drip and sprinkler'], kw: /drip|sprinkler|rain gun|lay ?flat/i },
+  ]),
+  dept('harvest', 'कटाई, थ्रेशर', 'Harvest & post-harvest', 'કાપણી', 'sack', [
+    { key: 'reapers', hi: 'रीपर, खुदाई मशीन', en: 'Reapers & diggers', gu: 'રીપર', icon: 'sack', cats: ['Reapers and harvesters'], kw: /reaper|harvester|digger/i },
+    { key: 'threshers', hi: 'थ्रेशर, शेलर', en: 'Threshers & shellers', gu: 'થ્રેશર', icon: 'sack', cats: ['Threshers and shellers'], kw: /thresher|sheller|decorticator|थ्रेशर/i },
+    { key: 'chaff', hi: 'कुट्टी, बेलर, मल्चर', en: 'Chaff cutters, balers & mulchers', gu: 'કુટ્ટી, બેલર', icon: 'sack', cats: ['Chaff cutters and balers'], kw: /chaff|kutti|कुट्टी|baler|mulcher|slasher|shrub/i },
+  ]),
+  dept('haulage', 'ट्रॉली, छोटी मशीनें', 'Trolleys & small machines', 'ટ્રોલી, નાના મશીન', 'box', [
+    { key: 'trolleys', hi: 'ट्रॉली, टैंकर', en: 'Trolleys & tankers', gu: 'ટ્રોલી', icon: 'box', cats: ['Trolleys'], kw: /trolley|tanker|ट्रॉली/i },
+    { key: 'power-tillers', hi: 'पावर टिलर, वीडर', en: 'Power tillers & weeders', gu: 'પાવર ટિલર', icon: 'wrench', cats: ['Power tillers and weeders'], kw: /power tiller|weeder|brush cutter|auger/i },
+  ]),
+  dept('spares', 'पुर्ज़े', 'Spare parts', 'સ્પેર પાર્ટ્સ', 'screw', [
+    { key: 'blades', hi: 'ब्लेड, फाली', en: 'Blades & tines', gu: 'બ્લેડ', icon: 'screw', cats: ['Blades and tines'], kw: /blade|tyne|tine|shovel|फाली/i },
+    { key: 'discs', hi: 'डिस्क, फाल', en: 'Discs & shares', gu: 'ડિસ્ક', icon: 'screw', cats: ['Discs and shares'], kw: /\bdisc\b(?!.*(plough|harrow) \d)|share|mould board/i },
+    { key: 'gearbox', hi: 'गियरबॉक्स, बेयरिंग', en: 'Gearbox & bearings', gu: 'ગિયરબોક્સ', icon: 'screw', cats: ['Gearbox and bearings'], kw: /gear(box| set)|bearing|oil seal|बेयरिंग/i },
+    { key: 'pto', hi: 'PTO, बेल्ट, चेन', en: 'PTO, belts & chains', gu: 'PTO, બેલ્ટ', icon: 'screw', cats: ['Belts, chains and PTO'], kw: /pto|belt|chain|sprocket|shear bolt|link pin/i },
+  ]),
+  dept('agri-service', 'तेल, औज़ार, सर्विस', 'Oil, tools & service', 'તેલ, સાધન, સર્વિસ', 'wrench', [
+    { key: 'oils', hi: 'गियर ऑयल, ग्रीस', en: 'Oils & grease', gu: 'ઓઇલ, ગ્રીસ', icon: 'drop', cats: ['Oils and lubricants'], kw: /oil|grease|ग्रीस/i },
+    { key: 'hand-tools', hi: 'फावड़ा, खुरपी, हँसिया', en: 'Hand tools', gu: 'હાથ સાધનો', icon: 'wrench', cats: ['Hand tools'], kw: /spade|phawda|sickle|khurpi|hoe|kudal|secateur|फावड़ा|खुरपी/i },
+    { key: 'agri-repair', hi: 'सर्विस, रिपेयर', en: 'Service & repair', gu: 'સર્વિસ, રિપેર', icon: 'wrench', cats: ['Service and repair'], kw: /service|repair|labour|welding|calibration|visit/i },
+  ]),
+]
+
 /** Each trade's tree and the one-tap filter its counter asks about first, besides In stock and Offer. */
 export interface TradeMenu { trade: ShopType; tree: Department[]; filter?: 'size' | 'schedule'; names: { hi: string; en: string; gu: string } }
 export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tree'> & { tree: Department[] | null }>> = {
@@ -462,6 +506,7 @@ export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tr
   banquet: { tree: BANQUET, names: { hi: 'बैंक्वेट', en: 'Banquet', gu: 'બેન્ક્વેટ' } },
   lodge: { tree: LODGE, names: { hi: 'लॉज', en: 'Lodge', gu: 'લોજ' } },
   sales_service: { tree: SALES_SERVICE, names: { hi: 'सेल्स, सर्विस', en: 'Sales & service', gu: 'સેલ્સ, સર્વિસ' } },
+  agri_equipment: { tree: AGRI, names: { hi: 'कृषि यंत्र', en: 'Farm machinery', gu: 'ખેતીના સાધનો' } },
 }
 
 /** The shop's trades that have a menu, main trade first, each tree once (hardware and building material share one). */

@@ -8,6 +8,8 @@ import QRCode from 'qrcode'
 import { AttachCustomer } from '../components/AttachCustomer'
 import { Page } from '../components/PrintPage'
 import type { ReceiptRow } from '../lib/escpos'
+const BillSubsidy = lazy(() => import('./SubsidiesScreen').then((m) => ({ default: m.BillSubsidy })))
+const BillDueOn = lazy(() => import('./SubsidiesScreen').then((m) => ({ default: m.BillDueOn })))
 const EwayBill = lazy(() => import('../components/EwayBill').then((m) => ({ default: m.EwayBill })))
 import { stateLabel } from '../lib/states'
 import { navigate } from '../router'
@@ -302,7 +304,7 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
       </table>
       <div className="mt-4 flex flex-col gap-1 border-t-2 border-black pt-2 text-lg">
         <p className="flex justify-between text-xl font-extrabold"><span>{t('print.total')}</span><span>{formatRupees(bill.total)}</span></p>
-        {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · UTR ${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')} ({t(bill.paymentMode)})</span><span>{formatRupees(bill.paidAmount)}</span></p>}
+        {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')} ({t(bill.paymentMode)})</span><span>{formatRupees(bill.paidAmount)}</span></p>}
         {bill.onKhata > 0 && <p className="flex justify-between font-semibold"><span>{t('print.onKhata')}</span><span>{formatRupees(bill.onKhata)}</span></p>}
       </div>
       <p className="mt-6 text-center">{t('print.thanks')}</p>
@@ -357,6 +359,12 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
       <BillDocument shopName={shopName} bill={view.bill} customerName={view.customer?.name ?? null} phone={view.customer?.phone ?? null} link={url} onCancel={() => void cancel()} />
       {!view.bill.customerId && !view.bill.cancelledAt && (
         <div className="mx-auto max-w-2xl bg-white px-4 pb-4"><AttachCustomer shopId={shopId} billId={billId} occurredAt={view.bill.occurredAt} cash={cash} onDone={() => { setAttached(true); void query.refetch() }} /></div>
+      )}
+      {!view.bill.cancelledAt && (
+        <div className="mx-auto flex max-w-2xl flex-col gap-2 px-4 pb-4 print:hidden"><Suspense fallback={null}>
+          {view.bill.onKhata > 0 && <BillDueOn billId={billId} dueOn={view.bill.dueOn ?? null} onSaved={() => void query.refetch()} />}
+          <BillSubsidy shopId={shopId} billId={billId} />
+        </Suspense></div>
       )}
       {/* Just put on their khata: offer to tell them, with the bill's link. */}
       {attached && view.customer && (
@@ -436,7 +444,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     }
     rows.push({ rule: true }, { left: t('print.total'), right: formatRupees(bill.total), big: true }, { text: rupeesInWords(bill.total) })
     if ((bill.exchangeCredit ?? 0) > 0) rows.push({ left: t('exchange.credit', { note: bill.exchangeNoteNo ?? '' }), right: `− ${formatRupees(bill.exchangeCredit!)}` })
-    if ((bill.payments?.length ?? 0) > 0) for (const p of bill.payments!) rows.push({ left: `${t('print.paid')} (${t(p.mode)}${p.reference ? ` · UTR ${p.reference}` : ''})`, right: formatRupees(p.amount) })
+    if ((bill.payments?.length ?? 0) > 0) for (const p of bill.payments!) rows.push({ left: `${t('print.paid')} (${t(p.mode)}${p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''})`, right: formatRupees(p.amount) })
     else rows.push({ left: `${t('print.paid')}${bill.paymentMode ? ` (${t(bill.paymentMode)})` : ''}`, right: formatRupees(bill.paidAmount) })
     if (bill.onKhata > 0) rows.push({ left: t('print.onKhata'), right: formatRupees(bill.onKhata), bold: true })
     if (bill.dueOn && bill.onKhata > 0) rows.push({ left: t('print.dueBy'), right: new Date(`${bill.dueOn}T00:00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric' }), bold: true })
@@ -553,7 +561,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
           })()}
           <p className="print-total flex justify-between rounded-md bg-[#e6f2f0] px-2 py-1 text-xl font-extrabold"><span>{t('print.total')}</span><span>{formatRupees(bill.total)}</span></p>
           {(bill.exchangeCredit ?? 0) > 0 && <p className="flex justify-between text-sm font-semibold"><span>{t('exchange.credit', { note: bill.exchangeNoteNo ?? '' })}</span><span>− {formatRupees(bill.exchangeCredit!)}</span></p>}
-          {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · UTR ${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')}{bill.paymentMode && ` (${t(bill.paymentMode)})`}</span><span>{formatRupees(bill.paidAmount)}</span></p>}
+          {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')}{bill.paymentMode && ` (${t(bill.paymentMode)})`}</span><span>{formatRupees(bill.paidAmount)}</span></p>}
           <p className="flex justify-between font-bold"><span>{t('print.balanceDue')}</span><span>{formatRupees(bill.onKhata)}</span></p>
           {bill.dueOn && bill.onKhata > 0 && <p className="flex justify-between font-semibold"><span>{t('print.dueBy')}</span><span>{new Date(`${bill.dueOn}T00:00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric' })}</span></p>}
         </div>

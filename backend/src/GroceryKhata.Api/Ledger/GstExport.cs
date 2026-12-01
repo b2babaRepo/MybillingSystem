@@ -365,8 +365,8 @@ public static class GstExport
             Ledger(n["home"], "Capital Account");
         }
 
-        if (money.Contains(PaymentMode.Bank) || d.Expenses.Any(e => e.Category == ExpenseCategory.Deposit) || d.CashMoves.Any(m => m.Kind is CashMoveKind.ToBank or CashMoveKind.FromBank) || d.Receipts.Any(e => e.PaymentMode is PaymentMode.Card or PaymentMode.Cheque)
-            || walkIn.Any(m => m is PaymentMode.Card or PaymentMode.Cheque or PaymentMode.Bank))
+        if (money.Contains(PaymentMode.Bank) || money.Contains(PaymentMode.Finance) || d.Expenses.Any(e => e.Category == ExpenseCategory.Deposit) || d.CashMoves.Any(m => m.Kind is CashMoveKind.ToBank or CashMoveKind.FromBank) || d.Receipts.Any(e => e.PaymentMode is PaymentMode.Card or PaymentMode.Cheque)
+            || walkIn.Any(m => m is PaymentMode.Card or PaymentMode.Cheque or PaymentMode.Bank or PaymentMode.Finance))
         {
             Ledger(n["bank"], "Bank Accounts");
         }
@@ -613,7 +613,7 @@ public static class GstExport
     private static string Into(PaymentMode? mode, MonthData d) => mode switch
     {
         PaymentMode.Upi => d.Names["upi"],
-        PaymentMode.Card or PaymentMode.Cheque or PaymentMode.Bank => d.Names["bank"],
+        PaymentMode.Card or PaymentMode.Cheque or PaymentMode.Bank or PaymentMode.Finance => d.Names["bank"],
         // Paid with a gift voucher: it settles what the shop owes the voucher's holder.
         PaymentMode.Voucher => d.Names.GetValueOrDefault("vouchers") ?? "Gift Vouchers",
         _ => d.Names["cash"],

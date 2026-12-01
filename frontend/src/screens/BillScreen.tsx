@@ -1,3 +1,4 @@
+import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
@@ -471,8 +472,13 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const cashPaid = round2(paidAmount - upiPaid)
   const split = upiPart !== null && upiPaid > 0 && cashPaid > 0
   // The other way of a split: UPI or card. And the UPI reference (UTR) the customer's app shows, if typed: proof on the bill.
-  const [splitWith, setSplitWith] = useState<'upi' | 'card'>('upi')
+  const [splitWith, setSplitWith] = useState<'upi' | 'card' | 'finance'>('upi')
   const [utr, setUtr] = useState('')
+  // A loan part (bank or finance company pays the shop): the lender and loan / DO number go in its reference.
+  const [loanRef, setLoanRef] = useState('')
+  const financeOnly = upiPart !== null && splitWith === 'finance' && upiPaid > 0 && cashPaid === 0
+  // Harvest-time credit: when the part left on khata is to be paid ("" none).
+  const [dueOn, setDueOn] = useState('')
   const upiNow = upiPart === null ? mode === 'upi' && paidAmount > 0 : split && splitWith === 'upi'
   const reference = upiNow && utr.length >= 6 ? utr : null
   const schedules = cart.map((l) => products.find((p) => p.id === l.productId)?.schedule).filter((s) => s === 'h' || s === 'h1' || s === 'x')
@@ -586,7 +592,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     // eslint-disable-next-line react/purity
     const savedAt = Date.now()
     // The voucher is one way of paying: it joins the parts, and what is paid includes it.
-    const restParts: { mode: PaymentMode; amount: number; reference?: string | null }[] | undefined = split ? [{ mode: 'cash', amount: cashPaid }, { mode: splitWith, amount: upiPaid, reference: splitWith === 'upi' ? reference : null }]
+    const restParts: { mode: PaymentMode; amount: number; reference?: string | null }[] | undefined = split ? [{ mode: 'cash', amount: cashPaid }, { mode: splitWith, amount: upiPaid, reference: splitWith === 'upi' ? reference : splitWith === 'finance' ? loanRef.trim() || null : null }]
+      : financeOnly ? [{ mode: 'finance', amount: upiPaid, reference: loanRef.trim() || null }]
       : reference ? [{ mode: 'upi', amount: paidAmount, reference }] : undefined
     const payments = voucherAmt > 0
       ? [{ mode: 'voucher' as PaymentMode, amount: voucherAmt, reference: voucherPay!.code }, ...(restParts ?? (paidAmount > 0 ? [{ mode, amount: paidAmount }] : []))]
@@ -600,8 +607,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       payments, placeOfSupply: (picksState && deliveredTo) || null, entrySeconds: billSeconds(startedAt.current, savedAt), withoutGst: picksState && withoutGst, godownId: fromGodown || null,
       prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null } : null,
       fields: billFieldLabels.map((label) => ({ label, value: (fieldValues[label] ?? '').trim() })).filter((f) => f.value),
+      dueOn: customer && round2(due - paidAmount) > 0 && dueOn ? dueOn : null,
     })
     setFieldValues({})
+    setDueOn('')
+    setLoanRef('')
     setCreditAsked(false)
     setRx({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '' })
     setPicked({})
@@ -1306,6 +1316,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               {t('onKhata')}: {formatRupees(round2(due - paidAmount))}
             </p>
           )}
+          {customer && round2(due - paidAmount) > 0 && <DueByPicker value={dueOn} onChange={setDueOn} />}
           {(() => {
             // Selling more than is in stock is allowed (the purchase may not be entered yet), but the counter should know.
             const short = [...cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity) : m, new Map<string, number>())]
@@ -1392,10 +1403,14 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           </div>
           {upiPart !== null && paidAmount > 0 && (
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f1f5f4] p-2 text-sm">
-              <label className="flex flex-col gap-1"><span className="flex gap-1">{(['upi', 'card'] as const).map((m) => (
-                <button key={m} type="button" onClick={() => setSplitWith(m)} aria-pressed={splitWith === m} className={`rounded-md px-2 font-semibold ${splitWith === m ? 'bg-ink text-white' : 'text-muted'}`}>{t(m)}</button>))}</span>
+              <label className="flex flex-col gap-1"><span className="flex gap-1">{(['upi', 'card', 'finance'] as const).map((m) => (
+                <button key={m} type="button" onClick={() => setSplitWith(m)} aria-pressed={splitWith === m} className={`rounded-md px-2 font-semibold ${splitWith === m ? 'bg-ink text-white' : 'text-muted'}`}>{t(m === 'finance' ? 'harvest.finance' : m)}</button>))}</span>
                 <input value={upiPart} onChange={(e) => setUpiPart(e.target.value)} inputMode="decimal" autoFocus placeholder="0" className="h-11 rounded-lg border border-line bg-white px-2 text-lg" /></label>
               <span className="flex flex-col gap-1"><span className="text-muted">{t('cash')}</span><b className="flex h-11 items-center text-lg">{formatRupees(cashPaid)}</b></span>
+              {splitWith === 'finance' && (
+                <input value={loanRef} onChange={(e) => setLoanRef(e.target.value.slice(0, 60))} placeholder={t('harvest.financeRef')} aria-label={t('harvest.financeRef')} title={t('harvest.financeHint')}
+                  className="col-span-2 h-11 rounded-lg border border-line bg-white px-2" />
+              )}
               <span className="col-span-2 text-xs text-muted">{t('split.hint', { total: formatRupees(paidAmount) })}</span>
             </div>
           )}

@@ -100,6 +100,8 @@ const PackagesScreen = lazy(() => import('./screens/PackagesScreen').then((modul
 const StylistEarningsScreen = lazy(() => import('./screens/SalonSetupScreen').then((module) => ({ default: module.StylistEarningsScreen })))
 const AppointmentsScreen = lazy(() => import('./screens/AppointmentsScreen').then((module) => ({ default: module.AppointmentsScreen })))
 const ServiceDeskScreen = lazy(() => import('./screens/ServiceDeskScreen').then((module) => ({ default: module.ServiceDeskScreen })))
+const SubsidiesScreen = lazy(() => import('./screens/SubsidiesScreen').then((module) => ({ default: module.SubsidiesScreen })))
+const LeadsScreen = lazy(() => import('./screens/LeadsScreen').then((module) => ({ default: module.LeadsScreen })))
 const AmcScreen = lazy(() => import('./screens/AmcScreen').then((module) => ({ default: module.AmcScreen })))
 const TripsScreen = lazy(() => import('./screens/TripsScreen').then((module) => ({ default: module.TripsScreen })))
 const ClaimsScreen = lazy(() => import('./screens/ClaimsScreen').then((module) => ({ default: module.ClaimsScreen })))
@@ -558,6 +560,10 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <ClaimsScreen shopId={shopId} />
         ) : path === '/trips' ? (
           <TripsScreen shopId={shopId} isOwner={isOwner} />
+        ) : path === '/leads' ? (
+          <LeadsScreen shopId={shopId} />
+        ) : path === '/subsidies' ? (
+          <SubsidiesScreen shopId={shopId} />
         ) : path === '/amc' ? (
           <AmcScreen shopId={shopId} />
         ) : path === '/service-desk' && isOwner ? (

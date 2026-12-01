@@ -11,6 +11,9 @@ namespace GroceryKhata.Api.Shops;
 /// <summary>One role a person holds: in a shop (owner, staff, accountant), on the platform (admin), as a field agent, or none (customer).</summary>
 public sealed record AccountRole(string Kind, string? Detail, Guid? ShopId = null, bool Active = true);
 
+/// <summary>Where an admin-sent reset code went: "email" or "sms", and the last four characters of that address or number.</summary>
+public sealed record ResetSent(string Via, string Ending);
+
 public sealed record AccountRow(
     Guid Id, string FullName, string Phone, string? Email, bool EmailVerified, bool PhoneVerified, bool IsActive, bool Locked,
     DateTimeOffset CreatedAt, DateTimeOffset? LastSignInAt, IReadOnlyList<AccountRole> Roles);
@@ -183,7 +186,8 @@ public static class PlatformUsers
 
     /// <summary>Sends the person a reset code to their verified email; the admin never sees or sets the password.</summary>
     private static async Task<IResult> SendResetAsync(
-        Guid id, AppDbContext db, IServiceProvider services, IOptions<EmailOptions> options, TimeProvider clock, ILogger<EmailCode> logger, CancellationToken ct)
+        Guid id, AppDbContext db, IServiceProvider services, IOptions<EmailOptions> options, IOptions<OtpOptions> otp, TimeProvider clock,
+        ILogger<EmailCode> logger, ILogger<OtpCode> otpLogger, CancellationToken ct)
     {
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
         if (user is null)
@@ -191,14 +195,22 @@ public static class PlatformUsers
             return TypedResults.NotFound();
         }
 
-        if (user.EmailVerifiedAt is null || user.Email is null)
+        // Support sends it, so the email on the account gets it even if not yet confirmed (typing the code in confirms
+        // it). No email at all: the code goes by SMS to the account's own phone, for "Forgot password" with their number.
+        if (user.Email is not null)
         {
-            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "no-verified-email", detail: "This account has no verified email. Ask them to use 'Forgot password' with an SMS code.");
+            return await EmailCodes.SendCodeAsync(db, services, options.Value, clock, logger, user, user.Email, EmailCodes.Reset, ct)
+                ?? TypedResults.Ok(new ResetSent("email", Ending(user.Email.Split('@')[0])));
         }
 
-        return await EmailCodes.SendCodeAsync(db, services, options.Value, clock, logger, user, user.Email, EmailCodes.Reset, ct)
-            ?? TypedResults.NoContent();
+        var sent = await OtpSignIn.SendAsync(new OtpSendRequest(user.Phone), db, services, otp, clock, otpLogger, ct);
+        return sent is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK }
+            ? TypedResults.Ok(new ResetSent("sms", Ending(user.Phone)))
+            : sent;
     }
+
+    /// <summary>The last four characters, for "sent to ••3784" without showing the whole number or address.</summary>
+    private static string Ending(string value) => value.Length <= 4 ? value : value[^4..];
 
     /// <summary>
     /// Removes a person: switched off and their personal details wiped (name, phone, email, address). Bills and khata

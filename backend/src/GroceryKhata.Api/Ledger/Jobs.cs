@@ -60,6 +60,9 @@ public sealed class Job : Entity, ITenantOwned
 
     /// <summary>A visit under an AMC: covered by the contract fee, so it closes without a bill.</summary>
     public Guid? AmcId { get; set; }
+
+    /// <summary>Which free service after sale this is (1, 2...): the labour is free, parts and oil are still charged.</summary>
+    public int? FreeServiceNo { get; set; }
 }
 
 public enum JobStatus
@@ -109,7 +112,7 @@ public enum JobEntryKind
 }
 
 public sealed record JobRequest(Guid Id, Guid? CustomerId, string? Title, decimal Price, decimal? EstimatedCost, DateOnly? DueOn, string? Note, JobStatus? Status,
-    string? SerialNo = null, string? Complaint = null);
+    string? SerialNo = null, string? Complaint = null, int? FreeServiceNo = null);
 
 public sealed record JobStatusRequest(JobStatus? Status);
 
@@ -128,7 +131,7 @@ public sealed record JobEntryDto(Guid Id, JobEntryKind Kind, string Description,
 public sealed record JobDto(
     Guid Id, int Number, Guid? CustomerId, string? CustomerName, string Title, JobStatus Status, decimal Price, decimal? EstimatedCost,
     DateOnly? DueOn, string? Note, Guid? BillId, decimal Material, decimal Labour, decimal Other, decimal Cost, decimal Advance, decimal Profit,
-    DateTimeOffset CreatedAt, string? CustomerPhone = null, string? SerialNo = null, string? Complaint = null, bool InWarranty = false);
+    DateTimeOffset CreatedAt, string? CustomerPhone = null, string? SerialNo = null, string? Complaint = null, bool InWarranty = false, int? FreeServiceNo = null);
 
 /// <summary>A job's lines, and its estimated share of rent, electricity and repairs (<see cref="Jobs.OverheadShareAsync"/>).</summary>
 public sealed record JobDetail(JobDto Job, IReadOnlyList<JobEntryDto> Entries, decimal Overhead = 0);
@@ -167,7 +170,7 @@ public static class Jobs
             var cost = material + labour + other;
             return new JobDto(j.Id, j.Number, j.CustomerId, j.CustomerId is { } c ? people.GetValueOrDefault(c)?.Name : null, j.Title, j.Status, j.Price, j.EstimatedCost,
                 j.DueOn, j.Note, j.BillId, material, labour, other, cost, Sum(JobEntryKind.Advance), j.Price - cost, j.CreatedAt,
-                j.CustomerId is { } p ? people.GetValueOrDefault(p)?.Phone : null, j.SerialNo, j.Complaint, j.InWarranty);
+                j.CustomerId is { } p ? people.GetValueOrDefault(p)?.Phone : null, j.SerialNo, j.Complaint, j.InWarranty, j.FreeServiceNo);
         }).ToList();
     }
 
@@ -247,6 +250,7 @@ public static class Jobs
         if (request.Complaint?.Length > 300) errors["Complaint"] = ["Keep the complaint under 300 letters."];
         var serialNo = string.IsNullOrWhiteSpace(request.SerialNo) ? null : Serials.Clean(request.SerialNo);
         if (serialNo?.Length > 40) errors["SerialNo"] = ["A serial number is at most 40 letters."];
+        if (request.FreeServiceNo is not (null or (>= 1 and <= 12))) errors["FreeServiceNo"] = ["A free service is number 1 to 12."];
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -256,11 +260,18 @@ public static class Jobs
         var unit = serialNo is null ? null
             : await db.ProductSerials.AsNoTracking().Where(s => s.SerialNo == serialNo).OrderByDescending(s => s.SoldOn).FirstOrDefaultAsync(ct);
         var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(IndiaTime.Offset).DateTime);
+        if (request.FreeServiceNo is { } k)
+        {
+            var free = unit is { Status: SerialStatus.Sold } ? await db.Products.AsNoTracking().Where(p => p.Id == unit.ProductId).Select(p => p.FreeServices).SingleOrDefaultAsync(ct) : null;
+            if (free is null || k > free) return Invalid("FreeServiceNo", "This machine has no such free service.");
+            if (await db.Jobs.AnyAsync(j => j.ProductSerialId == unit!.Id && j.FreeServiceNo == k && j.Status != JobStatus.Cancelled, ct)) return Invalid("FreeServiceNo", "That free service is already done.");
+        }
+
         var number = await db.NextNumberAsync<Job>(ct);
         db.Jobs.Add(new Job
         {
             SerialNo = serialNo, ProductSerialId = unit?.Id, InWarranty = unit?.WarrantyUntil is { } until && until >= today,
-            Complaint = string.IsNullOrWhiteSpace(request.Complaint) ? null : request.Complaint.Trim(),
+            Complaint = string.IsNullOrWhiteSpace(request.Complaint) ? null : request.Complaint.Trim(), FreeServiceNo = request.FreeServiceNo,
             Id = request.Id, Number = number, CustomerId = request.CustomerId ?? unit?.CustomerId, Title = request.Title!.Trim(), Status = request.Status ?? JobStatus.Order,
             Price = request.Price, EstimatedCost = request.EstimatedCost, DueOn = request.DueOn, Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
         });
@@ -451,7 +462,7 @@ public static class Jobs
             return await db.Jobs.AnyAsync(j => j.Id == id && j.BillId == request.BillId, ct) ? await GetAsync(id, db, ct) : TypedResults.NotFound();
         }
 
-        if (job.Price <= 0 && (job.InWarranty || job.AmcId != null))
+        if (job.Price <= 0 && (job.InWarranty || job.AmcId != null || job.FreeServiceNo != null))
         {
             // Repaired free under warranty or an AMC: nothing to bill. Parts and wages stay on the job as its cost.
             (job.Status, job.DeliveredAt) = (JobStatus.Delivered, clock.GetUtcNow());
@@ -465,7 +476,7 @@ public static class Jobs
         }
 
         var result = await ledger.CreateBillAsync(
-            new BillRequest(request.BillId, job.CustomerId, [new BillLineRequest(null, $"{job.Title} (job #{job.Number})", 1, Unit.Piece, job.Price)],
+            new BillRequest(request.BillId, job.CustomerId, [new BillLineRequest(null, job.FreeServiceNo is { } fs ? $"{job.Title} (job #{job.Number}, free service #{fs}: no labour)" : $"{job.Title} (job #{job.Number})", 1, Unit.Piece, job.Price)],
                 request.PaidAmount, request.Mode, null),
             user.UserId()!.Value, ct, isOwner: IsOwner(user));
         if (result.Value is not { } bill)

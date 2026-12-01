@@ -34,7 +34,11 @@ public sealed record ProductRequest(
     Unit? PurchaseUnit = null,
     decimal? WeightKg = null,
     // The price of one whole bag; none: the loose rate times the bag.
-    decimal? BagPrice = null);
+    decimal? BagPrice = null,
+    string? Description = null,
+    bool PriceOnRequest = false,
+    int? FreeServices = null,
+    int? FreeServiceEveryDays = null);
 
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(
@@ -48,7 +52,13 @@ public sealed record ProductUpdate(
     decimal? WholesalePrice = null,
     decimal? WholesaleMinQty = null,
     // The price of one whole bag: null keeps it; 0 clears it.
-    decimal? BagPrice = null);
+    decimal? BagPrice = null,
+    // Null keeps them; an empty description clears it.
+    string? Description = null,
+    bool? PriceOnRequest = null,
+    // Null keeps them; 0 free services clears both.
+    int? FreeServices = null,
+    int? FreeServiceEveryDays = null);
 
 /// <summary><see cref="IsLow"/>: out of stock, or at/below the reorder level.</summary>
 public sealed record ProductDto(
@@ -108,7 +118,11 @@ public sealed record ProductDto(
     // More codes that scan as this item, beside Barcode.
     IReadOnlyList<string>? ExtraBarcodes = null,
     // The price of one whole sealed bag (BagSize of the unit); none: the loose rate times the bag.
-    decimal? BagPrice = null);
+    decimal? BagPrice = null,
+    string? Description = null,
+    bool PriceOnRequest = false,
+    int? FreeServices = null,
+    int? FreeServiceEveryDays = null);
 
 public sealed record OutTodayRequest(bool Out);
 
@@ -155,7 +169,9 @@ public sealed record ImportRow(
     bool IsService = false, int? DurationMinutes = null, DrugSchedule? Schedule = null, int? UnitsPerPack = null, bool TracksSerials = false, int? WarrantyMonths = null,
     int? MasterItemId = null, string? StyleName = null, string? Size = null,
     // Made to order or a service the shop sells (a dish, an extra bed, DJ hire): never counted as stock.
-    bool Uncounted = false);
+    bool Uncounted = false,
+    int? FreeServices = null,
+    int? FreeServiceEveryDays = null);
 
 /// <summary>One item's new rate on the "today's rates" screen.</summary>
 /// <summary><see cref="CostPrice"/>: the buying cost too, when sent (null keeps it).</summary>

@@ -60,7 +60,7 @@ public static class DayReport
             var live = g.Where(b => b.CancelledAt is null).ToList();
             decimal Paid(PaymentMode mode) => live.Sum(b => (b.Parts ?? []).Where(p => p.Mode == mode).Sum(p => p.Amount));
             var gone = g.Where(b => b.CancelledAt is not null).ToList();
-            return new TillDto(g.Key.Counter, g.Key.By, live.Count, live.Sum(b => b.Total), Paid(PaymentMode.Cash), Paid(PaymentMode.Upi), Paid(PaymentMode.Card), Paid(PaymentMode.Bank),
+            return new TillDto(g.Key.Counter, g.Key.By, live.Count, live.Sum(b => b.Total), Paid(PaymentMode.Cash), Paid(PaymentMode.Upi), Paid(PaymentMode.Card), Paid(PaymentMode.Bank) + Paid(PaymentMode.Finance),
                 live.Sum(b => b.OnKhata), gone.Count, gone.Sum(b => b.Total));
         }).OrderByDescending(t => t.Sales).ToList();
         return TypedResults.Ok(new DayReportDto(day, await TotalsAsync(db, day, bills, ct), yesterday, bills, cancelled, items, galla, tills));
@@ -99,6 +99,6 @@ public static class DayReport
         // back on the day a bill was cancelled. So a later cancel changes the day it happened, not the day already closed.
         var book = await CashBookEndpoints.DayAsync(db, day, ct);
         decimal Paid(PaymentMode mode) => book.Lines.Where(l => l.Source is CashBookSource.Bill or CashBookSource.BillCancelled && l.Mode == mode).Sum(l => l.Amount);
-        return new DayTotals(bills.Sum(b => b.Total), bills.Count, Paid(PaymentMode.Cash), Paid(PaymentMode.Upi), Paid(PaymentMode.Bank), bills.Sum(b => b.OnKhata), collected, spent, Paid(PaymentMode.Card));
+        return new DayTotals(bills.Sum(b => b.Total), bills.Count, Paid(PaymentMode.Cash), Paid(PaymentMode.Upi), Paid(PaymentMode.Bank) + Paid(PaymentMode.Finance), bills.Sum(b => b.OnKhata), collected, spent, Paid(PaymentMode.Card));
     }
 }

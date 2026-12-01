@@ -1,16 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
 import { useCustomers, useProducts } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
-import { shopTypes, useShopSettings } from '../lib/reports'
+import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
 import { ExportImportPanel } from './ExportImportPanel'
 import { KarigarPanel, MachinesPanel } from './WorkshopPanels'
 import { confirmAsk } from '../lib/ask'
 import { shownError } from '../lib/notify'
+import { clearJobSerial, peekJobSerial, type Serial } from '../lib/serials'
 
 interface SpeechRec { lang: string; start: () => void; onresult: (e: { results: { [i: number]: { [j: number]: { transcript: string } } } }) => void; onend: () => void }
 type Status = 'quote' | 'order' | 'making' | 'ready' | 'delivered' | 'cancelled'
@@ -19,6 +20,7 @@ interface Job {
   estimatedCost: number | null; dueOn: string | null; note: string | null; billId: string | null
   material: number; labour: number; other: number; cost: number; advance: number; profit: number
   customerPhone: string | null; serialNo: string | null; complaint: string | null; inWarranty: boolean
+  freeServiceNo?: number | null
 }
 interface Entry { id: string; kind: 'material' | 'labour' | 'other' | 'advance'; description: string; quantity: number | null; amount: number; occurredAt: string }
 
@@ -33,7 +35,10 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
   const [tab, setTab] = useState<'jobs' | 'machines' | 'karigar' | 'trade'>('jobs')
   const [done, setDone] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
+  // A serial handed over from the serials screen ("new job card for this unit") opens a new job with it filled in.
+  const [startSerial] = useState(peekJobSerial)
+  const [adding, setAdding] = useState(!!startSerial)
+  useEffect(clearJobSerial, [])
   const jobs = useQuery({ queryKey: [shopId, 'jobs', done], queryFn: () => api<Job[]>(`/v1/jobs${done ? '?done=true' : ''}`) })
 
   if (openId) return <JobPage shopId={shopId} id={openId} onBack={() => setOpenId(null)} />
@@ -54,7 +59,7 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         <button onClick={() => setDone(false)} className={chip(!done)}>{t('jobs.open')}</button>
         <button onClick={() => setDone(true)} className={chip(done)}>{t('jobs.closed')}</button>
       </div>
-      {!done && (adding ? <NewJob shopId={shopId} onDone={(id) => { setAdding(false); if (id) setOpenId(id) }} /> : <Button onClick={() => setAdding(true)}>{t('jobs.new')}</Button>)}
+      {!done && (adding ? <NewJob shopId={shopId} serial={startSerial} onDone={(id) => { setAdding(false); if (id) setOpenId(id) }} /> : <Button onClick={() => setAdding(true)}>{t('jobs.new')}</Button>)}
       {jobs.isLoading && <p className="text-muted">…</p>}
       {jobs.data?.length === 0 && <p className="rounded-card bg-white p-4 text-center text-muted">{t('jobs.empty')}</p>}
       <ul className="flex flex-col gap-2">
@@ -63,7 +68,7 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
             <button onClick={() => setOpenId(j.id)} className="flex w-full items-center gap-3 rounded-card bg-white p-3 text-left">
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">#{j.number} {j.title}{j.serialNo ? ` · S/N ${j.serialNo}` : ''}</span>
-                <span className="block text-xs text-muted">{t(`jobs.status.${j.status}`)}{j.customerName ? ` · ${j.customerName}` : ''}{j.dueOn ? ` · ${t('jobs.due', { date: j.dueOn })}` : ''}{j.inWarranty ? ` · ${t('jobs.inWarranty')}` : ''}</span>
+                <span className="block text-xs text-muted">{t(`jobs.status.${j.status}`)}{j.customerName ? ` · ${j.customerName}` : ''}{j.dueOn ? ` · ${t('jobs.due', { date: j.dueOn })}` : ''}{j.inWarranty ? ` · ${t('jobs.inWarranty')}` : ''}{j.freeServiceNo ? ` · ${t('serials.freeJob', { no: j.freeServiceNo })}` : ''}</span>
               </span>
               <span className="text-right">
                 <span className="block font-bold">{formatRupees(j.price)}</span>
@@ -77,12 +82,25 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
   )
 }
 
-function NewJob({ shopId, onDone }: { shopId: string; onDone: (id?: string) => void }) {
+function NewJob({ shopId, serial = '', onDone }: { shopId: string; serial?: string; onDone: (id?: string) => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { customers } = useCustomers(shopId)
-  const service = shopTypes(useShopSettings(shopId).data).includes('sales_service')
-  const [d, setD] = useState({ title: '', customerId: '', price: '', cost: '', dueOn: '', quote: false, serialNo: '', complaint: '' })
+  const service = servesUnits(shopTypes(useShopSettings(shopId).data))
+  const [d, setD] = useState({ title: '', customerId: '', price: '', cost: '', dueOn: '', quote: false, serialNo: serial, complaint: '' })
+  // The unit's next free service, found from its serial; ticked, the job is that free service (no labour charged).
+  const [free, setFree] = useState<{ no: number; use: boolean } | null>(null)
+  async function findFree(serial: string) {
+    setFree(null)
+    if (!serial.trim()) return
+    try {
+      const units = await api<Serial[]>(`/v1/serials/lookup?serial=${encodeURIComponent(serial.trim())}`)
+      const next = units.find((u) => u.status === 'sold' && u.nextFreeServiceNo)?.nextFreeServiceNo
+      if (next) setFree({ no: next, use: true })
+    } catch {
+      // A unit not sold here: just noted on the job.
+    }
+  }
   const [message, setMessage] = useState('')
   const [note, setNote] = useState('')
   const [parts, setParts] = useState<{ name: string; quantity: number; productId: string | null; productName: string | null; use: boolean }[]>([])
@@ -121,6 +139,7 @@ function NewJob({ shopId, onDone }: { shopId: string; onDone: (id?: string) => v
       await api('/v1/jobs', 'POST', {
         id, title: d.title.trim(), customerId: d.customerId || null, price: Number(d.price) || 0, estimatedCost: d.cost ? Number(d.cost) : null,
         dueOn: d.dueOn || null, status: d.quote ? 'quote' : 'order', serialNo: d.serialNo.trim() || null, complaint: d.complaint.trim() || null,
+        freeServiceNo: free?.use ? free.no : null,
       })
       // Parts the technician confirmed come off stock now (an item without a cost price is refused and shown).
       for (const p of parts.filter((x) => x.use && x.productId)) {
@@ -153,7 +172,13 @@ function NewJob({ shopId, onDone }: { shopId: string; onDone: (id?: string) => v
       )}
       {service && (
         <>
-          <Field label={t('jobs.serial')} value={d.serialNo} onChange={(e) => setD({ ...d, serialNo: e.target.value })} placeholder={t('jobs.serialHint')} />
+          <Field label={t('jobs.serial')} value={d.serialNo} onChange={(e) => setD({ ...d, serialNo: e.target.value })} onBlur={(e) => void findFree(e.target.value)} placeholder={t('jobs.serialHint')} />
+          {free && (
+            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-brand">
+              <input type="checkbox" className="h-5 w-5" checked={free.use} onChange={(e) => setFree({ ...free, use: e.target.checked })} />
+              {t('serials.freeJob', { no: free.no })} · {t('serials.freeJobHint')}
+            </label>
+          )}
           <Field label={t('jobs.complaint')} value={d.complaint} onChange={(e) => setD({ ...d, complaint: e.target.value })} placeholder={t('jobs.complaintHint')} />
         </>
       )}
@@ -229,6 +254,7 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
         {job.serialNo && (
           <p className="mt-1 text-sm">S/N <b>{job.serialNo}</b> · <span className={job.inWarranty ? 'font-semibold text-brand' : 'text-due'}>{t(job.inWarranty ? 'jobs.inWarranty' : 'jobs.outWarranty')}</span></p>
         )}
+        {job.freeServiceNo ? <p className="mt-1 text-sm font-semibold text-brand">{t('serials.freeJob', { no: job.freeServiceNo })} · {t('serials.freeJobHint')}</p> : null}
         {job.complaint && <p className="mt-1 text-sm">{t('jobs.complaint')}: {job.complaint}</p>}
         {job.customerPhone && (
           <a href={whatsAppLink(job.customerPhone, t('jobs.statusMessage', { name: job.customerName ?? '', number: job.number, title: job.title, status: t(`jobs.status.${job.status}`), due: formatRupees(Math.max(0, job.price - job.advance)) }))}

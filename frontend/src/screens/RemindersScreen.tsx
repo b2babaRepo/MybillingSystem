@@ -17,7 +17,8 @@ interface Item {
   balance: number
   oldestDays: number
   lastRemindedAt: string | null
-  hold: 'noPhone' | 'noConsent' | 'moneyWaiting' | 'recent' | 'tooNew' | null
+  hold: 'noPhone' | 'noConsent' | 'moneyWaiting' | 'notDue' | 'recent' | 'tooNew' | null
+  dueOn?: string | null
 }
 
 /**
@@ -50,7 +51,7 @@ export function RemindersScreen({ shopId, shopName }: { shopId: string; shopName
   if (plan.isError) return <p className="p-4 text-due">{plan.error.message}</p>
   if (!plan.data) return <p className="p-4 text-muted">…</p>
   const { ready, held } = plan.data
-  const reasons = ['noConsent', 'moneyWaiting', 'recent', 'tooNew', 'noPhone'] as const
+  const reasons = ['noConsent', 'moneyWaiting', 'notDue', 'recent', 'tooNew', 'noPhone'] as const
 
   return (
     <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">

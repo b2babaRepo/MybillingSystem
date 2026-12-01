@@ -102,15 +102,15 @@ function AccountSheet({ id, can, onClose }: { id: string; can: Can; onClose: () 
   const canChange = can('support')
   const canRemove = can('accounts.remove')
 
-  async function act(path: string, method: 'POST' | 'PUT' | 'DELETE', body: unknown, done: string, confirmText?: string) {
+  async function act(path: string, method: 'POST' | 'PUT' | 'DELETE', body: unknown, done: string | ((result: unknown) => string), confirmText?: string) {
     if (confirmText && !(await confirmAsk(confirmText))) return
     setNote('')
     try {
-      await api(`/v1/platform/users/${id}${path}`, method, body)
+      const result = await api<unknown>(`/v1/platform/users/${id}${path}`, method, body)
       await queryClient.invalidateQueries({ queryKey: ['platform', 'user', id] })
       await queryClient.invalidateQueries({ queryKey: ['platform', 'users'] })
       setNote('')
-      notify.success(done)
+      notify.success(typeof done === 'function' ? done(result) : done)
       setEdit(null)
     } catch (e) {
       notify.error(e)
@@ -154,7 +154,7 @@ function AccountSheet({ id, can, onClose }: { id: string; can: Can; onClose: () 
           ) : canChange && (
             <div className="grid grid-cols-2 gap-2">
               <Button tone="plain" onClick={() => setEdit({ fullName: a.fullName, email: a.email ?? '', preferredLanguage: detail.preferredLanguage })}>{t('accountsAdmin.edit')}</Button>
-              <Button tone="plain" onClick={() => void act('/send-reset', 'POST', {}, t('accountsAdmin.resetSent'))}>{t('accountsAdmin.sendReset')}</Button>
+              <Button tone="plain" onClick={() => void act('/send-reset', 'POST', {}, (r) => { const s = r as { via?: string; ending?: string } | null; return s?.via === 'sms' ? t('accountsAdmin.resetSms', { ending: s.ending }) : t('accountsAdmin.resetSent') })}>{t('accountsAdmin.sendReset')}</Button>
               <Button tone="plain" onClick={() => void act('/sign-out', 'POST', {}, t('accountsAdmin.signedOut'))}>{t('accountsAdmin.signOut')}</Button>
               {a.isActive
                 ? <Button tone="plain" onClick={async () => { const reason = await ask(t('accountsAdmin.suspendWhy')); if (reason !== null) void act('/suspend', 'POST', { reason }, t('accountsAdmin.suspendedDone')) }}>{t('accountsAdmin.suspend')}</Button>

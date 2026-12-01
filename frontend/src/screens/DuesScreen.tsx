@@ -6,15 +6,27 @@ import { Sheet } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
 import { reportFailure } from '../lib/useAction'
-import { formatRupees, whatsAppLink } from '../lib/format'
+import { formatRupees, indiaToday, whatsAppLink } from '../lib/format'
 import { buildReminder, useShopSettings, type Due, type DuesReport } from '../lib/reports'
 import { navigate } from '../router'
 import { shownLocale } from '../i18n'
 
 type Bucket = 'all' | 'd0' | 'd8' | 'd30' | 'd60' | 'd90' | 'd90p' | 'overdue'
 
+/** "Due on 30 Apr (after rabi)": a due date agreed on a bill (harvest-time credit); a past one shows as overdue. */
+function billDueLine(d: Due, t: (key: string, options?: Record<string, unknown>) => string): { text: string; late: boolean } | null {
+  if (!d.billDueOn) return null
+  const day = new Date(`${d.billDueOn}T00:00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
+  if (d.billDueOn < indiaToday()) return { text: t('harvest.overdue', { date: day }), late: true }
+  const md = d.billDueOn.slice(5)
+  const season = md === '04-30' ? t('harvest.rabi') : md === '11-30' ? t('harvest.kharif') : null
+  const text = season ? t('harvest.dueAfter', { date: day, season }) : t('harvest.dueOn', { date: day })
+  return { text: d.notDueYet ? `${text} · ${t('harvest.notDueYet')}` : text, late: false }
+}
+
 /** "Due 5 Dec" or "Overdue since 5 Dec": when the oldest unpaid udhaar falls due under the customer's credit days. */
 function dueLine(d: Due, t: (key: string, options?: Record<string, unknown>) => string): { text: string; late: boolean } | null {
+  if (d.billDueOn) return billDueLine(d, t)
   if (!d.dueOn) return null
   const day = new Date(`${d.dueOn}T00:00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
   return (d.overdue ?? 0) > 0 ? { text: t('dues.overdueSince', { amount: formatRupees(d.overdue!), date: day }), late: true } : { text: t('dues.dueOn', { date: day }), late: false }

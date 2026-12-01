@@ -177,6 +177,12 @@ public enum PaymentMode
 
     /// <summary>A gift voucher the shop sold (GiftVoucher): its code is the payment's reference; not money in the drawer.</summary>
     Voucher,
+
+    /// <summary>
+    /// A bank or NBFC loan: the lender pays the shop against its DO or sanction. The reference names the lender and loan
+    /// number. Counted like a bank receipt, never in the drawer.
+    /// </summary>
+    Finance,
 }
 
 public enum ChequeStatus
@@ -292,6 +298,9 @@ public sealed class Bill : Entity, ITenantOwned
     /// <summary>Place of supply as a two-digit GST state code: the buyer's GSTIN state, else the state delivered to, else the shop's.</summary>
     [System.ComponentModel.DataAnnotations.MaxLength(2)]
     public string? PlaceOfSupply { get; set; }
+
+    /// <summary>When the khata part is to be paid ("after the rabi harvest"). Null: no date agreed; credit days, if any, apply.</summary>
+    public DateOnly? DueOn { get; set; }
 }
 
 public sealed class BillLine : Entity, ITenantOwned

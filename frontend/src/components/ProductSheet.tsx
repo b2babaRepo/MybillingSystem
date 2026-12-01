@@ -26,9 +26,13 @@ export interface SheetItem {
   packSize?: number | null
   packUnit?: Unit | null
   extraPhotos?: string[] | null
+  /** The shop's write-up of the item. */
+  description?: string | null
+  /** The price is not shown online: the customer enquires instead. */
+  priceOnRequest?: boolean
 }
 
-export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, full, hearted, onHeart, onChange, onPick, onClose, deliveryText }: {
+export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, full, hearted, onHeart, onChange, onPick, onClose, deliveryText, onEnquire, onDemo }: {
   shopId: string
   shopName: string
   shopPhone: string | null
@@ -42,6 +46,10 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
   onPick: (item: SheetItem) => void
   onClose: () => void
   deliveryText: string
+  /** Shown for price-on-request items (instead of Add) and, beside Add, where the shop takes enquiries. */
+  onEnquire?: () => void
+  /** An agri machine: "Book demo" opens the enquiry with the demo box ticked. */
+  onDemo?: () => void
 }) {
   const { t } = useTranslation()
   const saver = dataSaver()
@@ -98,7 +106,7 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
           <div className="flex flex-col gap-3 p-4">
             <h2 className="text-xl font-bold leading-tight">{item.name}</h2>
             <div className="flex flex-wrap items-baseline gap-x-2">
-              <span className="text-2xl font-extrabold">{formatRupees(item.price)}</span>
+              <span className="text-2xl font-extrabold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
               <span className="text-sm text-muted">{size}</span>
               {was && <span className="text-muted line-through">{item.mrp && was === item.mrp ? `${t('cust4.mrp')} ` : ''}{formatRupees(was)}</span>}
               {was && <span className="font-bold text-green-700">{Math.round((1 - item.price / was) * 100)}% {t('cust4.off')}</span>}
@@ -121,6 +129,13 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
               </div>
             )}
 
+            {item.description && <p className="whitespace-pre-line rounded-xl bg-white p-3 text-sm">{item.description}</p>}
+            {(onEnquire && !item.priceOnRequest) || onDemo ? (
+              <div className="flex gap-2">
+                {onEnquire && !item.priceOnRequest && <button onClick={onEnquire} className={`h-11 flex-1 rounded-xl ${btn.outline}`}>{t('enquiry.enquire')}</button>}
+                {onDemo && <button onClick={onDemo} className={`h-11 flex-1 rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
+              </div>
+            ) : null}
             <p className="rounded-xl bg-white p-3 text-sm">🛵 {deliveryText}</p>
 
             {more.length > 0 && (
@@ -148,7 +163,9 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
             <a href={whatsAppLink(shopPhone, t('cust4.askText', { item: item.name, shop: shopName }))} target="_blank" rel="noreferrer"
               className="flex h-12 items-center justify-center rounded-xl border border-[#25D366] font-bold text-[#128C7E]">{t('cust4.askWhatsApp')}</a>
           ) : <span />}
-          {out ? (
+          {item.priceOnRequest ? (
+            <button onClick={onEnquire} className={`h-12 rounded-xl text-lg ${btn.solid}`}>{t('enquiry.getPrice')}</button>
+          ) : out ? (
             <span className="flex h-12 items-center justify-center rounded-xl bg-due-soft font-bold text-due">{t('store.out')}</span>
           ) : count === 0 ? (
             <button onClick={() => onChange(item, 1)} className={`h-12 rounded-xl text-lg ${btn.solid}`}>{t('store.add')}</button>

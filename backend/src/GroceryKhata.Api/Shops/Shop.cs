@@ -252,4 +252,7 @@ public enum ShopType
     SalesService,
     /// <summary>Jewellery shop (sarafa): gold and silver sold by weight at the day's rate, tagged pieces, old gold taken in.</summary>
     Jewellery,
+    /// <summary>Farm machinery dealer: ploughs, rotavators, cultivators, harrows, seed drills, sprayers and threshers sold by serial number
+    /// with warranty, spare parts, and a workshop that repairs and services them.</summary>
+    AgriEquipment,
 }

@@ -2,9 +2,14 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
 export interface Serial {
-  id: string; productId: string; productName: string; serialNo: string; status: 'in_stock' | 'sold'; receivedOn: string; billNo: string | null
+  id: string; productId: string; productName: string; serialNo: string; status: 'in_stock' | 'sold'; receivedOn: string; billId?: string | null; billNo: string | null; customerPhone?: string | null
   customerName: string | null; soldOn: string | null; warrantyUntil: string | null; inWarranty: boolean; warrantyRegistered: boolean
+  deliveredOn?: string | null; deliveryChecks?: string[] | null; deliveryNote?: string | null
+  freeServices?: number | null; freeServicesDone?: number; nextFreeServiceNo?: number | null; nextFreeServiceDue?: string | null
 }
+
+/** The handover checklist for a machine (the server has the same keys, in this order). */
+export const deliveryChecks = ['assembled', 'oil', 'greased', 'blades', 'test_run', 'pto', 'explained', 'manual', 'photo'] as const
 
 /** In-stock serials of one item, for the bill's picker. Here, not on the serials screen, so the bill doesn't load that screen. */
 export function useSerialsInStock(shopId: string, productId: string | null) {
@@ -12,4 +17,19 @@ export function useSerialsInStock(shopId: string, productId: string | null) {
     queryKey: [shopId, 'serials', productId, 'in_stock'], enabled: !!productId,
     queryFn: () => api<Serial[]>(`/v1/serials?productId=${productId}&status=in_stock`),
   }).data ?? []
+}
+
+/** A serial search: exact, or near matches (same last digits, or O/0 and I/L/1 mixed up). */
+export interface SerialSearch { exact: boolean; items: Serial[] }
+
+const jobSerialKey = 'gk-job-serial'
+/** Hands a serial to the jobs screen's "new job" form (read once there). */
+export function giveJobSerial(serial: string) {
+  try { sessionStorage.setItem(jobSerialKey, serial) } catch { /* the form just opens empty */ }
+}
+export function peekJobSerial(): string {
+  try { return sessionStorage.getItem(jobSerialKey) ?? '' } catch { return '' }
+}
+export function clearJobSerial() {
+  try { sessionStorage.removeItem(jobSerialKey) } catch { /* nothing kept */ }
 }

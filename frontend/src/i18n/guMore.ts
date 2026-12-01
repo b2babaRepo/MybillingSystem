@@ -61,7 +61,8 @@ const guMoreB = {
     link: 'સર્વિસ તપાસ અને ભાવ યાદી', flagsTitle: 'ક્યાં પૈસા સરકી રહ્યા હોઈ શકે', flagsHint: 'તમારા પોતાના રેકોર્ડમાંથી: કામ, દાવા, ટ્રીપ, વોરંટી અને AMC.',
     allClear: 'અત્યારે પાછળ પડવા જેવું કંઈ નથી.', days: '{{days}} દિવસ',
     flag: { job_not_billed: 'તૈયાર, બિલ નથી બન્યું', job_stuck: 'કામ લાંબા સમયથી ચાલુ', claim_old: 'દાવો જૂનો થઈ રહ્યો છે', claim_part_not_sent: 'ખરાબ પાર્ટ મોકલ્યો નથી',
-      trip_not_settled: 'ટ્રીપની રોકડ ચૂકતે નથી', warranty_not_registered: 'વોરંટી નોંધાઈ નથી', amc_visit_overdue: 'AMC મુલાકાત મોડી' },
+      trip_not_settled: 'ટ્રીપની રોકડ ચૂકતે નથી', warranty_not_registered: 'વોરંટી નોંધાઈ નથી', amc_visit_overdue: 'AMC મુલાકાત મોડી',
+      delivery_not_done: 'મશીન સોંપ્યું નથી', free_service_due: 'ફ્રી સર્વિસ બાકી', warranty_ending: 'વોરંટી પૂરી થાય છે (AMC આપો)' },
     priceTitle: 'કંપનીની ભાવ યાદી વાંચો', priceHint: 'ભાવ યાદીનો ફોટો લો. હરોળ તમારી વસ્તુઓ સાથે જોડાય છે; સુધારવાના ભાવ ટિક કરો અને દરેક તપાસો.',
     pickPhoto: 'ફોટો લો કે પસંદ કરો', nothingRead: 'કંઈ વાંચી ન શકાયું. વધુ સ્પષ્ટ ફોટો અજમાવો.', matched: 'તમારી વસ્તુ: {{name}} (હાલ {{price}})', noMatch: 'તમારી વસ્તુઓ સાથે મેળ નથી',
     dealer: 'ડીલર {{price}}', newPrice: 'નવો ભાવ', saveRates: '{{count}} ભાવ સુધારો', ratesSaved: '{{count}} ભાવ સુધાર્યા.',
@@ -507,6 +508,15 @@ const guMoreB = {
     earningsHint: 'કમિશન દુકાનનો ખર્ચ (પગાર) છે. ટિપ સ્ટાઇલિસ્ટના પૈસા છે, તેથી વેચાણ કે ખર્ચમાં ગણાતા નથી.',
   },
   serials: {
+    openBill: 'બિલ ખોલો', newJob: 'નવું જોબ કાર્ડ', call: 'ફોન કરો', waText: 'નમસ્તે, તમારા {{item}} (S/N {{serial}}) વિશે:', resultCount_one: '{{count}} યુનિટ મળ્યું', resultCount_other: '{{count}} યુનિટ મળ્યા',
+    notFoundAdd: 'મળ્યું નહીં. સ્ટોકમાં ઉમેરવું છે?', addToStock: 'સ્ટોકમાં ઉમેરો', closest: 'સૌથી નજીકનું (પૂરું મેળ નથી):', didYouMean: 'શું તમારો મતલબ…',
+    freeServices: 'ફ્રી સર્વિસ', freeEvery: 'દર (દિવસે)', freeDone: '{{total}} માંથી {{done}} ફ્રી સર્વિસ થઈ', freeNext: 'આગલી {{date}}',
+    freeJob: 'ફ્રી સર્વિસ #{{no}}', freeJobHint: 'મજૂરી નહીં, પાર્ટ્સ અને ઓઇલનું બિલ',
+    notDelivered: 'હજી સોંપ્યું નથી', delivered: '{{date}} એ સોંપ્યું · {{count}}/{{total}} તપાસ', deliveryCheck: 'ડિલિવરી તપાસ',
+    deliveryTitle: 'ડિલિવરી તપાસ · S/N {{serial}}', deliveryNote: 'નોંધ (ટ્રેક્ટર, બાકી કામ)', deliverySave: 'સોંપણી સેવ કરો ({{count}}/{{total}} તપાસ્યું)',
+    check: { assembled: 'પૂરું ફિટ કર્યું, બોલ્ટ ટાઇટ', oil: 'ગિયરબોક્સ / ઓઇલ લેવલ તપાસ્યું', greased: 'ગ્રીસ કરી', blades: 'બ્લેડ / પાંખિયાં / ડિસ્ક બરાબર ફિટ',
+      test_run: 'ટ્રેક્ટર પર ચલાવીને જોયું', pto: 'PTO શાફ્ટ અને સેફ્ટી ગાર્ડ ફિટ', explained: 'ખેડૂતને ચલાવવાનું અને સલામતી સમજાવી',
+      manual: 'મેન્યુઅલ અને વોરંટી કાર્ડ આપ્યાં', photo: 'ખેડૂત સાથે ફોટો લીધો' },
     signUpTitle: 'તમારી વેચાણ અને સર્વિસ દુકાન નોંધાવો', link: 'સીરિયલ નંબર અને વોરંટી', lookupTitle: 'સીરિયલ નંબરથી યુનિટ શોધો', serial: 'સીરિયલ નંબર', find: 'શોધો',
     notFound: 'આ સીરિયલ નંબરવાળું કોઈ યુનિટ નથી.', receiveTitle: 'આવેલા યુનિટના સીરિયલ નંબર નોંધો',
     receiveHint: 'કંપનીના બિલ કે ખોખાં પરથી સીરિયલ નંબર લખો કે સ્કેન કરો, એક લીટીમાં એક. સ્ટોક પોતે ખરીદ બિલમાંથી આવે છે.',
@@ -764,4 +774,43 @@ const guMoreB = {
   },
 }
 
-export const guMore: TextsMore = { ...guMoreA, ...guMoreB }
+const guFarm = {
+  leads: {
+    link: 'પૂછપરછ', hint: 'જે ગ્રાહકોએ મશીન કે માલ વિશે પૂછ્યું: નક્કી દિવસે ફોન કરો, તેમણે શું કહ્યું તે લખો, અને સોદો થયો કે નહીં તે નોંધો.',
+    dueBadge: 'આજે {{count}} ને ફોન કરવાનો', dueToday: 'આજે કરવાનું', open: 'ચાલુ', wonMonth: 'આ મહિને વેચાયા', new: 'નવી પૂછપરછ', save: 'પૂછપરછ સેવ કરો',
+    name: 'નામ', phone: 'મોબાઇલ નંબર', interest: 'શું જોઈએ', interestHint: 'રોટાવેટર 6 ફૂટ', pickProduct: 'અથવા માલ પસંદ કરો', source: 'ક્યાંથી આવ્યા', note: 'નોંધ (જરૂરી નથી)',
+    nextFollowUp: 'આગલો ફોલો-અપ', tomorrow: 'કાલે', in3: '3 દિવસ', in7: '1 અઠવાડિયું', search: 'નામ, ફોન કે માલ શોધો',
+    f_due: 'આજે કરવાનું', f_new: 'નવી', f_follow_up: 'ફોલો-અપ', f_demo: 'ડેમો', f_won: 'વેચાયું', f_lost: 'ન વેચાયું', f_all: 'બધી',
+    src_walkin: 'દુકાને આવ્યા', src_call: 'ફોન', src_whats_app: 'WhatsApp', src_store: 'ઓનલાઇન સ્ટોર', src_mela: 'કિસાન મેળો', src_referral: 'કોઈએ મોકલ્યા', src_other: 'બીજું',
+    empty: 'અહીં કોઈ પૂછપરછ નથી.', overdue: 'ફોલો-અપ {{date}} એ હતો', nextOn: 'ફોલો-અપ {{date}}', waText: 'નમસ્તે {{name}} ભાઈ, ',
+    addNote: 'શું વાત થઈ?', noteHint: 'ફોન કર્યો, રવિવારે આવશે', saveNote: 'નોંધ સેવ કરો', markDemo: 'ડેમો નક્કી', markWon: 'વેચાયું (ખરીદ્યું)', markLost: 'ન વેચાયું',
+    lostReason: 'કેમ ન વેચાયું', lostHint: 'બીજે લીધું, ભાવ', lostBecause: 'ન વેચાયું: {{reason}}', reopen: 'ફરી ખોલો', history: 'ઇતિહાસ', noNotes: 'હજી કોઈ નોંધ નથી.',
+  },
+  subsidy: {
+    link: 'સબસિડી વેચાણ', hint: 'SMAM કે રાજ્યની DBT યોજનામાં વેચેલાં મશીન: તપાસ પછી સબસિડી ખેડૂતના બેંક ખાતામાં આવે છે. ચુકવણી થાય ત્યાં સુધી દરેક અહીં જુઓ.',
+    pending: '{{count}} બાકી', pendingAmount: 'બાકી સબસિડી: {{amount}}', empty: 'અહીં કોઈ સબસિડી વેચાણ નથી.',
+    s_applied: 'અરજી કરી', s_documents_uploaded: 'કાગળો અપલોડ', s_verified: 'તપાસ પૂરી', s_paid: 'ચુકવાયું', s_rejected: 'નામંજૂર', all: 'બધું',
+    scheme: 'યોજના', applicationNo: 'અરજી નંબર (જરૂરી નથી)', amount: 'સબસિડી રકમ (₹, જરૂરી નથી)', farmer: 'ખેડૂતનું નામ (ગ્રાહકથી અલગ હોય તો)', note: 'નોંધ (જરૂરી નથી)', status: 'સ્થિતિ',
+    save: 'સેવ કરો', remove: 'કાઢો', billSection: 'સબસિડી વેચાણ', mark: 'સબસિડી વેચાણ તરીકે નોંધો', serial: 'સીરિયલ {{serial}}', bill: 'બિલ {{no}}',
+    days_one: 'આ તબક્કામાં {{count}} દિવસ', days_other: 'આ તબક્કામાં {{count}} દિવસ', paidToFarmer: 'સબસિડી DBT થી ખેડૂતના ખાતામાં આવે છે; બિલમાંથી બાદ થતી નથી.',
+  },
+  harvest: { saved: 'તારીખ સેવ થઈ',
+    dueBy: 'ક્યાં સુધી', rabi: 'રવી પાક પછી', kharif: 'ખરીફ પાક પછી', in30: '30 દિવસ', pick: 'તારીખ પસંદ કરો', none: 'તારીખ નહીં',
+    dueOn: '{{date}} સુધીમાં આપવાના', dueAfter: '{{date}} સુધીમાં આપવાના ({{season}})', overdue: '{{date}} એ આપવાના હતા', notDueYet: 'હજી તારીખ આવી નથી',
+    finance: 'લોન', financeRef: 'બેંક/ફાઇનાન્સ અને લોન / DO નંબર', financeHint: 'દુકાનને પૈસા આપનાર બેંક કે ફાઇનાન્સ કંપની',
+  },
+  productPage: {
+    description: 'ઓનલાઇન સ્ટોર માટે વિગત (જરૂરી નથી)', descriptionHint: 'ખાસિયતો, સાઇઝ, HP, વોરંટી…', priceOnRequest: "ઓનલાઇન ભાવ છુપાવો — 'ભાવ પૂછો' બતાવો",
+  },
+  enquiry: {
+    getPrice: 'ભાવ પૂછો', bookDemo: 'ડેમો બુક કરો', demoTitle: '{{item}}નો ડેમો બુક કરો', shopTitle: '{{shop}}ને પૂછો', sendShort: 'પૂછપરછ', call: 'ફોન કરો',
+    barLabel: 'દુકાનનો સંપર્ક કરો', mobile: 'મોબાઇલ નંબર (10 અંક)', phoneInvalid: '10 અંકનો મોબાઇલ નંબર લખો.', place: 'ગામ / વિસ્તાર (જરૂરી નથી)',
+    whatNeed: 'તમારે શું જોઈએ છે?', whatNeedHint: 'વસ્તુ, કેટલું, ક્યારે જોઈએ…', whichMachine: 'તમારે કયું મશીન જોઈએ છે? (રોટાવેટર, થ્રેશર, સ્પ્રેયર…)',
+    consent: 'દુકાન આ વિશે તમને ફોન કે WhatsApp કરી શકે છે.', chatNow: 'હમણાં WhatsApp પર વાત કરો', emptyTitle: 'વસ્તુઓની યાદી ઉમેરાઈ રહી છે: અમને કહો તમારે શું જોઈએ છે.',
+    waText: 'નમસ્તે, મારે {{what}} વિશે જાણવું છે ({{link}})',
+    priceOnRequest: 'ભાવ પૂછો', enquire: 'પૂછપરછ કરો', title: '{{item}} વિશે પૂછો', message: 'સંદેશ (જરૂરી નથી)', messageHint: 'ભાવ, EMI, ડિલિવરી…',
+    wantsDemo: 'મારે ડેમો જોઈએ છે', send: 'પૂછપરછ મોકલો', thanks: 'આભાર! દુકાન તમને જલ્દી ફોન કરશે.', close: 'બંધ કરો',
+  },
+}
+
+export const guMore: TextsMore = { ...guFarm, ...guMoreA, ...guMoreB }
