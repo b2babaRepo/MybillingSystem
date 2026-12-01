@@ -247,11 +247,28 @@ public static class EmailCodes
 
         var email = Normalize(request.Email);
         var now = clock.GetUtcNow();
-        var user = email.Length == 0 ? null : await db.Users.SingleOrDefaultAsync(u => u.EmailVerifiedAt != null && u.Email == email, ct);
-        var code = user is null ? null : await MatchAsync(db, user.Id, email, Reset, request.Code, options.Value, now, ct);
+        // The account whose confirmed email this is; or, when support sent a reset code to a not-yet-confirmed email
+        // (the public "forgot password" never does), the account holding it. A right code proves they own the inbox.
+        var holders = email.Length == 0 ? [] : await db.Users.Where(u => u.Email == email).OrderBy(u => u.EmailVerifiedAt == null).Take(5).ToListAsync(ct);
+        User? user = null;
+        EmailCode? code = null;
+        foreach (var candidate in holders)
+        {
+            if (await MatchAsync(db, candidate.Id, email, Reset, request.Code, options.Value, now, ct) is { } match)
+            {
+                (user, code) = (candidate, match);
+                break;
+            }
+        }
+
         if (user is null || code is null)
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Reset failed.", detail: "The code is wrong or has expired. Ask for a new one.");
+        }
+
+        if (user.EmailVerifiedAt is null && !holders.Any(u => u.Id != user.Id && u.EmailVerifiedAt != null))
+        {
+            user.EmailVerifiedAt = now; // they just proved the inbox is theirs
         }
 
         code.UsedAt = now;

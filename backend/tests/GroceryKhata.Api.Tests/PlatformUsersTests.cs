@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Shops;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace GroceryKhata.Api.Tests;
@@ -50,8 +51,20 @@ public sealed class PlatformUsersTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostJsonAsync($"/api/v1/platform/users/{owner.User.Id}/activate", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-in", new { phone, password = "secret123" })).StatusCode);
 
-        // No verified email: the admin is told to point them to the SMS code.
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostJsonAsync($"/api/v1/platform/users/{owner.User.Id}/send-reset", new { })).StatusCode);
+        // Support sends a reset code to the not-yet-confirmed email; typing it in resets the password and confirms the email.
+        var sent = await (await admin.PostJsonAsync($"/api/v1/platform/users/{owner.User.Id}/send-reset", new { })).ReadAsync<GroceryKhata.Api.Shops.ResetSent>();
+        Assert.Equal("email", sent.Via);
+        var code = api.Services.GetRequiredService<GroceryKhata.Api.Identity.DevEmailSender>().LastCodeFor("vikas@example.com");
+        Assert.NotNull(code);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await api.CreateClient().PostJsonAsync("/api/v1/auth/email/reset-password", new { email = "vikas@example.com", code = code == "123456" ? "654321" : "123456", newPassword = "newpass99" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().PostJsonAsync("/api/v1/auth/email/reset-password", new { email = "vikas@example.com", code, newPassword = "newpass99" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-in", new { phone, password = "newpass99" })).StatusCode);
+        Assert.True((await admin.GetJsonAsync<AccountDetail>($"/api/v1/platform/users/{owner.User.Id}")).Account.EmailVerified);
+
+        // No email at all: the code goes by SMS to their phone, for "forgot password" with their number.
+        var (_, noEmailAuth) = await api.SignUpAsync("Sharma Kirana", ApiFactory.NewPhone());
+        var noEmailId = noEmailAuth.User.Id;
+        Assert.Equal("sms", (await (await admin.PostJsonAsync($"/api/v1/platform/users/{noEmailId}/send-reset", new { })).ReadAsync<GroceryKhata.Api.Shops.ResetSent>()).Via);
         // An owner of a working shop can't be removed.
         Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync($"/api/v1/platform/users/{owner.User.Id}")).StatusCode);
     }
