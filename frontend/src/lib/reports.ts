@@ -23,6 +23,9 @@ export interface Due {
   creditDays?: number | null
   overdue?: number
   dueOn?: string | null
+  /** Harvest-time credit: the earliest due date agreed on an unpaid bill, and whether none of it is due yet. */
+  billDueOn?: string | null
+  notDueYet?: boolean
 }
 
 export interface DuesReport {
@@ -127,10 +130,13 @@ export interface ShopSettings {
   requestedTypes?: ShopType[] | null
 }
 
-export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' | 'clothes' | 'building_materials' | 'paint' | 'hardware' | 'electrical' | 'woodwork' | 'banquet' | 'restaurant' | 'lodge' | 'medical' | 'dairy' | 'sales_service' | 'jewellery' | 'other'
-export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'other']
+export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' | 'clothes' | 'building_materials' | 'paint' | 'hardware' | 'electrical' | 'woodwork' | 'banquet' | 'restaurant' | 'lodge' | 'medical' | 'dairy' | 'sales_service' | 'jewellery' | 'agri_equipment' | 'other'
+/** Trades that sell machines by serial number with warranty and repair them: job cards, serials, service due. */
+export const servesUnits = (types: readonly string[]) => types.includes('sales_service') || types.includes('agri_equipment')
+
+export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'agri_equipment', 'other']
 /** Trades with a starter list of common items. */
-export const STARTER_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'sales_service']
+export const STARTER_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'sales_service', 'agri_equipment']
 const TRADE_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'electrical', 'woodwork']
 /** Trades where a fitter (painter, electrician, carpenter) brings customers for a commission. */
 export const COMMISSION_TYPES: ShopType[] = ['paint', 'electrical', 'woodwork']

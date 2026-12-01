@@ -261,7 +261,7 @@ public static class MallFeeds
         var cash = Paid(PaymentMode.Cash);
         var upi = Paid(PaymentMode.Upi);
         var card = Paid(PaymentMode.Card);
-        var bank = Paid(PaymentMode.Bank);
+        var bank = Paid(PaymentMode.Bank) + Paid(PaymentMode.Finance);
         var onKhata = live.Sum(b => b.Total - b.PaidAmount - b.ExchangeCredit);
         var cancelled = made.Where(b => b.CancelledAt != null).ToList();
         var dayTotals = new MallDay(day, live.Count, live.Sum(Gross), live.Sum(Gross) - net, net, gst, net - gst,
@@ -290,7 +290,7 @@ public static class MallFeeds
         new[] { new object?[] { "bill_no", "time", "till", "mall_machine_id", "gross", "discount", "total", "gst", "ex_gst", "cash", "upi", "card", "bank", "on_khata", "cancelled_at", "cancel_reason" } }
             .Concat(bills.Select(b => new object?[] { b.BillNo, b.At, b.Till, b.MallMachineId, b.Gross, b.Discount, b.Total, b.Gst, b.ExGst,
                 b.Payments.Where(p => p.Mode == PaymentMode.Cash).Sum(p => p.Amount), b.Payments.Where(p => p.Mode == PaymentMode.Upi).Sum(p => p.Amount),
-                b.Payments.Where(p => p.Mode == PaymentMode.Card).Sum(p => p.Amount), b.Payments.Where(p => p.Mode == PaymentMode.Bank).Sum(p => p.Amount),
+                b.Payments.Where(p => p.Mode == PaymentMode.Card).Sum(p => p.Amount), b.Payments.Where(p => p.Mode is PaymentMode.Bank or PaymentMode.Finance).Sum(p => p.Amount),
                 b.OnKhata, b.CancelledAt, b.CancelReason })));
 }
 

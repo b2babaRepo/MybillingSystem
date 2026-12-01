@@ -97,6 +97,12 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Amc> Amcs => Set<Amc>();
 
+    public DbSet<Lead> Leads => Set<Lead>();
+
+    public DbSet<LeadNote> LeadNotes => Set<LeadNote>();
+
+    public DbSet<BillSubsidy> BillSubsidies => Set<BillSubsidy>();
+
     public DbSet<TripEntry> TripEntries => Set<TripEntry>();
 
     public DbSet<TripPhoto> TripPhotos => Set<TripPhoto>();

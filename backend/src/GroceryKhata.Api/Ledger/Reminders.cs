@@ -46,8 +46,8 @@ public sealed class ReminderLog : Entity, ITenantOwned
 
 public sealed record ConsentRequest(bool Given);
 
-/// <summary><see cref="Hold"/>: why not today (noPhone, noConsent, moneyWaiting, recent, tooNew); null means ready to send.</summary>
-public sealed record ReminderItem(Guid CustomerId, string Name, string? Phone, decimal Balance, int OldestDays, DateTimeOffset? LastRemindedAt, string? Hold);
+/// <summary><see cref="Hold"/>: why not today (noPhone, noConsent, moneyWaiting, notDue, recent, tooNew); null means ready to send.</summary>
+public sealed record ReminderItem(Guid CustomerId, string Name, string? Phone, decimal Balance, int OldestDays, DateTimeOffset? LastRemindedAt, string? Hold, DateOnly? DueOn = null);
 
 public sealed record ReminderPlan(IReadOnlyList<ReminderItem> Ready, IReadOnlyList<ReminderItem> Held);
 
@@ -75,10 +75,12 @@ public static class Reminders
     }
 
     /// <summary>Why this customer shouldn't be reminded today, or null. Consent and money waiting come first: no schedule overrides them.</summary>
-    public static string? Hold(string? phone, bool consent, bool moneyWaiting, int oldestDays, DateTimeOffset? lastReminded, DateTimeOffset now) =>
+    /// <paramref name="notDueYet"/>: every unpaid bill has an agreed due date still ahead (harvest-time credit).
+    public static string? Hold(string? phone, bool consent, bool moneyWaiting, int oldestDays, DateTimeOffset? lastReminded, DateTimeOffset now, bool notDueYet = false) =>
         phone is null ? "noPhone"
         : !consent ? "noConsent"
         : moneyWaiting ? "moneyWaiting"
+        : notDueYet ? "notDue"
         : lastReminded is { } last && now - last < TimeSpan.FromDays(GapDays) ? "recent"
         : oldestDays < MinAgeDays ? "tooNew"
         : null;
@@ -89,7 +91,7 @@ public static class Reminders
         var consented = (await db.Customers.AsNoTracking().Where(c => c.ReminderConsentAt != null).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
         var now = clock.GetUtcNow();
         var items = dues.Customers.Select(d => new ReminderItem(d.CustomerId, d.Name, d.Phone, d.Balance, d.OldestDays, d.LastRemindedAt,
-            Hold(d.Phone, consented.Contains(d.CustomerId), d.MoneyWaiting, d.OldestDays, d.LastRemindedAt, now))).ToList();
+            Hold(d.Phone, consented.Contains(d.CustomerId), d.MoneyWaiting, d.OldestDays, d.LastRemindedAt, now, d.NotDueYet), d.BillDueOn)).ToList();
         return new ReminderPlan(items.Where(i => i.Hold is null).ToList(), items.Where(i => i.Hold is not null).ToList());
     }
 

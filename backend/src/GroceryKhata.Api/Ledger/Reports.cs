@@ -55,7 +55,10 @@ public sealed record DueDto(
     // With credit days: the udhaar past its due date, and when the oldest unpaid udhaar is (or was) due.
     int? CreditDays = null,
     decimal Overdue = 0,
-    DateOnly? DueOn = null);
+    DateOnly? DueOn = null,
+    // Harvest-time credit: the earliest due date agreed on an unpaid bill, and whether all unpaid bills are still not due.
+    DateOnly? BillDueOn = null,
+    bool NotDueYet = false);
 
 public sealed record DuesReport(decimal Total, decimal Days0To7, decimal Days8To30, decimal Over30, IReadOnlyList<DueDto> Customers,
     decimal Days31To60 = 0, decimal Days61To90 = 0, decimal Over90 = 0, decimal Overdue = 0);
@@ -238,12 +241,15 @@ public static class ReportEndpoints
         var customers = await db.Customers.AsNoTracking().Where(c => c.Balance > 0).ToListAsync(ct);
         var ids = customers.Select(c => c.Id).ToList();
         var entries = (await db.LedgerEntries.AsNoTracking().Where(e => ids.Contains(e.CustomerId))
-                .Select(e => new { e.CustomerId, e.OccurredAt, e.Amount, e.PaymentMode }).ToListAsync(ct))
+                .Select(e => new { e.CustomerId, e.OccurredAt, e.Amount, e.PaymentMode, e.BillId }).ToListAsync(ct))
             .ToLookup(e => e.CustomerId);
         var today = IndiaTime.Today(clock);
         // Money seen lately that may be theirs: chasing someone who just paid is what loses a customer.
         var recent = clock.GetUtcNow().AddHours(-72);
         var waiting = (await Receipts.OpenAsync(db, ct)).Where(x => x.Receipt.ReceivedAt >= recent).ToList();
+        // Due dates agreed on bills (harvest-time credit), for the customers who owe.
+        var billDue = await db.Bills.AsNoTracking().Where(b => b.DueOn != null && b.CancelledAt == null && b.CustomerId != null && ids.Contains(b.CustomerId.Value))
+            .ToDictionaryAsync(b => b.Id, b => b.DueOn!.Value, ct);
 
         var dues = customers.Select(c =>
         {
@@ -254,6 +260,18 @@ public static class ReportEndpoints
             // With credit days, each unpaid udhaar is due that many days after it was taken.
             var overdue = c.CreditDays is { } days ? unpaid.Where(e => Age(e) > days).Sum(e => e.Amount) : 0m;
             DateOnly? dueOn = c.CreditDays is { } d2 && unpaid.Count > 0 ? today.AddDays(d2 - Age(unpaid[0])) : null;
+            // Each unpaid piece of udhaar back to its bill (same moment), and that bill's agreed due date.
+            var billAt = own.Where(e => e.Amount > 0 && e.BillId != null).GroupBy(e => e.OccurredAt).ToDictionary(g => g.Key, g => g.First().BillId!.Value);
+            DateOnly? AgreedDue(Ageing.Entry e) => billAt.TryGetValue(e.At, out var bid) && billDue.TryGetValue(bid, out var on) ? on : null;
+            var agreed = unpaid.Select(AgreedDue).Where(d => d is not null).Select(d => d!.Value).ToList();
+            DateOnly? billDueOn = agreed.Count > 0 ? agreed.Min() : null;
+            var notDueYet = unpaid.Count > 0 && unpaid.All(e => AgreedDue(e) is { } on && on > today);
+            // An agreed date wins over credit days for its bill: past it, the udhaar is overdue; before it, it isn't.
+            if (agreed.Count > 0)
+            {
+                overdue = unpaid.Where(e => AgreedDue(e) is { } on ? on < today : c.CreditDays is { } cd && Age(e) > cd).Sum(e => e.Amount);
+            }
+
             return new DueDto(
                 c.Id, c.Name, c.Phone, c.Balance,
                 unpaid.Where(e => Age(e) <= 7).Sum(e => e.Amount),
@@ -266,10 +284,10 @@ public static class ReportEndpoints
                 unpaid.Where(e => Age(e) is > 30 and <= 60).Sum(e => e.Amount),
                 unpaid.Where(e => Age(e) is > 60 and <= 90).Sum(e => e.Amount),
                 unpaid.Where(e => Age(e) > 90).Sum(e => e.Amount),
-                c.CreditDays, overdue, dueOn);
+                c.CreditDays, overdue, dueOn, billDueOn, notDueYet);
         })
-        // Overdue first (past what was agreed), then the oldest money.
-        .OrderByDescending(d => d.Overdue).ThenByDescending(d => d.Over90).ThenByDescending(d => d.Over30).ThenByDescending(d => d.Days8To30).ThenByDescending(d => d.Balance)
+        // Overdue first (past what was agreed), then the oldest money; credit not due yet last.
+        .OrderBy(d => d.NotDueYet).ThenByDescending(d => d.Overdue).ThenByDescending(d => d.Over90).ThenByDescending(d => d.Over30).ThenByDescending(d => d.Days8To30).ThenByDescending(d => d.Balance)
         .ToList();
 
         return new DuesReport(dues.Sum(d => d.Balance), dues.Sum(d => d.Days0To7), dues.Sum(d => d.Days8To30), dues.Sum(d => d.Over30), dues,

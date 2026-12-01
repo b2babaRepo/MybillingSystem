@@ -2,13 +2,15 @@ import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, Field } from '../components/ui'
+import { Button, Field, Sheet } from '../components/ui'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
-import type { Serial } from '../lib/serials'
+import { deliveryChecks, giveJobSerial, type Serial, type SerialSearch } from '../lib/serials'
+import { whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
 
+const shortDay = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
 const day = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** On a sales & service shop's home. */
@@ -19,7 +21,7 @@ export function ServiceHomeCard({ isOwner }: { isOwner: boolean }) {
       <span>{label}</span><span aria-hidden="true">→</span>
     </button>
   )
-  return <>{link('/serials', `🔌 ${t('serials.link')}`)}{link('/trips', `🚐 ${t('trips.link')}`)}{link('/amc', `📅 ${t('amc.link')}`)}{isOwner && link('/claims', `🧾 ${t('claims.link')}`)}{isOwner && link('/service-desk', `🔎 ${t('desk.link')}`)}</>
+  return <>{link('/serials', `🔌 ${t('serials.link')}`)}{link('/trips', `🚐 ${t('trips.link')}`)}{link('/amc', `📅 ${t('amc.link')}`)}{link('/leads', `📞 ${t('leads.link')}`)}{link('/subsidies', `🌾 ${t('subsidy.link')}`)}{isOwner && link('/claims', `🧾 ${t('claims.link')}`)}{isOwner && link('/service-desk', `🔎 ${t('desk.link')}`)}</>
 }
 
 /** Serial numbers: note them when units come in, and look any unit up (who bought it, warranty till when). */
@@ -31,7 +33,8 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
   const [text, setText] = useState('')
   const [message, setMessage] = useState('')
   const [find, setFind] = useState('')
-  const [found, setFound] = useState<Serial[] | null>(null)
+  const [found, setFound] = useState<SerialSearch | null>(null)
+  const [handover, setHandover] = useState<{ unit: Serial; checks: string[]; note: string } | null>(null)
   const list = useQuery({ queryKey: [shopId, 'serials', productId], enabled: !!productId, queryFn: () => api<Serial[]>(`/v1/serials?productId=${productId}`) }).data ?? []
   const serials = text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
 
@@ -45,7 +48,31 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
       setMessage(shownError(e))
     }
   }
-  const lookup = () => run(async () => setFound(await api<Serial[]>(`/v1/serials/lookup?serial=${encodeURIComponent(find.trim())}`)), '').catch(() => setFound([]))
+  async function lookup(serial = find) {
+    if (!serial.trim()) return
+    setMessage('')
+    try {
+      setFound(await api<SerialSearch>(`/v1/serials/lookup?serial=${encodeURIComponent(serial.trim())}&search=true`))
+    } catch (e) {
+      setFound({ exact: false, items: [] })
+      setMessage(shownError(e))
+    }
+  }
+  // Not found: start noting it as received, with the number typed in.
+  function addToStock() {
+    const serial = find.trim().toUpperCase()
+    setText((x) => (x.trim() ? [x.trim(), serial].join('\n') : serial))
+    document.getElementById('serials-receive')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  const quick = 'inline-flex min-h-11 items-center rounded-xl border border-line bg-white px-3 text-sm font-semibold'
+  const actions = (s: Serial) => (
+    <div className="flex flex-wrap gap-2">
+      {s.billId && <button type="button" className={quick} onClick={() => navigate(`/print/bill/${s.billId}`)}>🧾 {t('serials.openBill')}</button>}
+      <button type="button" className={quick} onClick={() => { giveJobSerial(s.serialNo); navigate('/jobs') }}>🛠 {t('serials.newJob')}</button>
+      {s.customerPhone && <a className={quick} href={`tel:${s.customerPhone}`}>📞 {t('serials.call')}</a>}
+      {s.customerPhone && <a className={quick} href={whatsAppLink(s.customerPhone, t('serials.waText', { item: s.productName, serial: s.serialNo }))} target="_blank" rel="noreferrer">💬 WhatsApp</a>}
+    </div>
+  )
 
   const row = (s: Serial) => (
     <div key={s.id} className="flex flex-col gap-1 border-b border-line py-2 text-sm">
@@ -57,22 +84,54 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
       {s.status === 'sold' && (s.warrantyRegistered
         ? <p className="text-xs text-brand-strong">✓ {t('serials.registered')}</p>
         : <Button tone="plain" className="h-9 self-start px-3 text-xs" onClick={() => void run(() => api(`/v1/serials/${s.id}/registered`, 'POST', {}), t('saved'))}>{t('serials.markRegistered')}</Button>)}
+      {s.status === 'sold' && (
+        <div className="flex flex-wrap items-center gap-2">
+          {s.deliveredOn
+            ? <span className="text-xs text-brand-strong">✓ {t('serials.delivered', { date: day(s.deliveredOn), count: s.deliveryChecks?.length ?? 0, total: deliveryChecks.length })}</span>
+            : <span className="text-xs text-due">{t('serials.notDelivered')}</span>}
+          <Button tone="plain" className="h-9 px-3 text-xs" onClick={() => setHandover({ unit: s, checks: s.deliveryChecks ?? [], note: s.deliveryNote ?? '' })}>{t('serials.deliveryCheck')}</Button>
+        </div>
+      )}
+      {s.freeServices ? (
+        <p className="text-xs">{t('serials.freeDone', { done: s.freeServicesDone ?? 0, total: s.freeServices })}
+          {s.nextFreeServiceDue ? ` · ${t('serials.freeNext', { date: shortDay(s.nextFreeServiceDue) })}` : ''}</p>
+      ) : null}
     </div>
   )
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-28">
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
-        <h3 className="font-bold">{t('serials.lookupTitle')}</h3>
-        <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-          <Field label={t('serials.serial')} value={find} onChange={(e) => setFind(e.target.value)} />
-          <Button className="h-12 px-4" disabled={!find.trim()} onClick={() => void lookup()}>{t('serials.find')}</Button>
-        </div>
-        {found?.length === 0 && <p className="text-sm text-due">{t('serials.notFound')}</p>}
-        {found?.map(row)}
+        <h3 className="font-bold" id="serials-find-title">{t('serials.lookupTitle')}</h3>
+        {/* A real search form: Enter, and a barcode scanner's Enter, find the unit. */}
+        <form role="search" aria-labelledby="serials-find-title" className="grid grid-cols-[1fr_auto] items-end gap-2" onSubmit={(e) => { e.preventDefault(); void lookup() }}>
+          <Field label={t('serials.serial')} value={find} onChange={(e) => setFind(e.target.value)} type="search" name="serial" enterKeyHint="search"
+            autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoComplete="off" />
+          <Button type="submit" className="h-12 px-4" disabled={!find.trim()}>{t('serials.find')}</Button>
+        </form>
+        <p role="status" aria-live="polite" className="sr-only">{found ? t('serials.resultCount', { count: found.items.length }) : ''}</p>
+        {found && found.items.length === 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-semibold text-due">{t('serials.notFoundAdd')}</p>
+            <Button type="button" tone="plain" className="h-11 self-start px-3 text-sm" onClick={addToStock}>{t('serials.addToStock')}</Button>
+          </div>
+        )}
+        {found && found.items.length > 0 && (found.exact || found.items.length === 1
+          ? <>{!found.exact && <p className="text-xs text-muted">{t('serials.closest')}</p>}{found.items.map((s) => <div key={s.id}>{row(s)}{actions(s)}</div>)}</>
+          : (
+            <div className="flex flex-col gap-1">
+              <p className="text-sm font-semibold">{t('serials.didYouMean')}</p>
+              {found.items.map((s) => (
+                <button key={s.id} type="button" className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-line px-3 text-left text-sm"
+                  onClick={() => { setFind(s.serialNo); void lookup(s.serialNo) }}>
+                  <b className="font-mono">{s.serialNo}</b><span className="text-muted">{s.productName}</span>
+                </button>
+              ))}
+            </div>
+          ))}
       </section>
 
-      <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+      <section id="serials-receive" className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold">{t('serials.receiveTitle')}</h3>
         <p className="text-xs text-muted">{t('serials.receiveHint')}</p>
         <select value={productId} onChange={(e) => setProductId(e.target.value)} aria-label={t('serials.item')} className="h-12 w-full rounded-xl border border-line bg-white px-3">
@@ -88,6 +147,25 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
         {message && <p className="text-sm font-semibold text-brand-deep">{message}</p>}
         {productId && list.map(row)}
       </section>
+      {handover && (
+        <Sheet title={t('serials.deliveryTitle', { serial: handover.unit.serialNo })} onClose={() => setHandover(null)}>
+          <div className="flex flex-col gap-2">
+            {deliveryChecks.map((k) => (
+              <label key={k} className="flex min-h-11 items-center gap-2 text-sm">
+                <input type="checkbox" className="h-5 w-5" checked={handover.checks.includes(k)}
+                  onChange={(e) => setHandover({ ...handover, checks: e.target.checked ? [...handover.checks, k] : handover.checks.filter((c) => c !== k) })} />
+                {t(`serials.check.${k}`)}
+              </label>
+            ))}
+            <Field label={t('serials.deliveryNote')} value={handover.note} maxLength={300} onChange={(e) => setHandover({ ...handover, note: e.target.value })} />
+            <Button onClick={() => void run(async () => {
+              await api(`/v1/serials/${handover.unit.id}/delivery`, 'POST', { checks: handover.checks, note: handover.note.trim() || null })
+              setFound(null)
+              setHandover(null)
+            }, t('saved'))}>{t('serials.deliverySave', { count: handover.checks.length, total: deliveryChecks.length })}</Button>
+          </div>
+        </Sheet>
+      )}
     </div>
   )
 }

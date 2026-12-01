@@ -75,7 +75,9 @@ public sealed record BillRequest(
     // Handed out from this godown rather than the shop shelf: the goods move out of the godown with the bill.
     Guid? GodownId = null,
     // The shop's own extra bill fields as filled in (PO no., doctor…).
-    IReadOnlyList<BillFieldValue>? Fields = null);
+    IReadOnlyList<BillFieldValue>? Fields = null,
+    // When the khata part is to be paid (harvest-time credit): not before the bill, at most 400 days ahead.
+    DateOnly? DueOn = null);
 
 /// <summary>For Schedule H, H1 and X medicines: who prescribed them and for whom, as the drug rules ask.</summary>
 public sealed record PrescriptionRequest(string? DoctorName, string? DoctorAddress, string? DoctorRegNo, string? PatientName, string? PatientAddress, DateOnly? PrescribedOn);

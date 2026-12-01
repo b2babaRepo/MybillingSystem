@@ -34,6 +34,16 @@ public sealed class ProductSerial : Entity, ITenantOwned
 
     /// <summary>The warranty card or online registration was done with the company (many ask within days of sale).</summary>
     public bool WarrantyRegistered { get; set; }
+
+    /// <summary>Handed over to the farmer after the pre-delivery inspection.</summary>
+    public DateOnly? DeliveredOn { get; set; }
+
+    /// <summary>The handover checklist ticked, as a JSON array of keys (see <see cref="Serials.DeliveryCheckKeys"/>).</summary>
+    public string? DeliveryChecks { get; set; }
+
+    public string? DeliveryNote { get; set; }
+
+    public Guid? DeliveredByUserId { get; set; }
 }
 
 public enum SerialStatus
@@ -42,11 +52,19 @@ public enum SerialStatus
     Sold,
 }
 
+public sealed record SerialDeliveryRequest(IReadOnlyList<string>? Checks, string? Note, DateOnly? DeliveredOn);
+
 public sealed record SerialReceiveRequest(Guid ProductId, IReadOnlyList<string>? Serials);
 
 public sealed record SerialDto(
     Guid Id, Guid ProductId, string ProductName, string SerialNo, SerialStatus Status, DateOnly ReceivedOn, Guid? BillId, string? BillNo, string? CustomerName,
-    DateOnly? SoldOn, DateOnly? WarrantyUntil, bool InWarranty, bool WarrantyRegistered);
+    DateOnly? SoldOn, DateOnly? WarrantyUntil, bool InWarranty, bool WarrantyRegistered,
+    DateOnly? DeliveredOn = null, IReadOnlyList<string>? DeliveryChecks = null, string? DeliveryNote = null,
+    // Free services after sale: how many the item gives, how many are done (jobs marked as one), and when the next is due.
+    int? FreeServices = null, int FreeServicesDone = 0, int? NextFreeServiceNo = null, DateOnly? NextFreeServiceDue = null, string? CustomerPhone = null);
+
+/// <summary>A serial search: <see cref="Exact"/> when the number matched as typed; otherwise near matches (same last digits, or O/0 and I/L/1 mixed up).</summary>
+public sealed record SerialSearchDto(bool Exact, IReadOnlyList<SerialDto> Items);
 
 /// <summary>A bill line's unit by serial: the counter picks which unit of a serialised item is going out.</summary>
 public sealed record BillSerialRequest(Guid ProductId, string? SerialNo);
@@ -60,7 +78,27 @@ public static class Serials
         group.MapPost("/receive", ReceiveAsync);
         group.MapGet("/lookup", LookupAsync);
         group.MapPost("/{id:guid}/registered", RegisteredAsync);
+        group.MapPost("/{id:guid}/delivery", DeliveryAsync);
         return app;
+    }
+
+    /// <summary>The handover checklist for a machine, in order (the app has the same keys).</summary>
+    public static readonly string[] DeliveryCheckKeys = ["assembled", "oil", "greased", "blades", "test_run", "pto", "explained", "manual", "photo"];
+
+    /// <summary>When free service <paramref name="k"/> falls due: k spacings after the sale.</summary>
+    public static DateOnly FreeServiceDue(DateOnly soldOn, int every, int k) => soldOn.AddDays(k * every);
+
+    private static IReadOnlyList<string>? ReadChecks(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize<List<string>>(json);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Serial numbers as printed: trimmed, upper-case, no inner spaces.</summary>
@@ -71,14 +109,26 @@ public static class Serials
         var today = IndiaTime.Today(clock);
         var rows = await query.AsNoTracking().OrderBy(s => s.Status).ThenByDescending(s => s.ReceivedOn).ThenBy(s => s.SerialNo).Take(500).ToListAsync(ct);
         var productIds = rows.Select(r => r.ProductId).Distinct().ToList();
-        var products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+        var products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.Name, p.FreeServices, p.FreeServiceEveryDays }, ct);
+        var serialIds = rows.Where(r => r.Status == SerialStatus.Sold).Select(r => r.Id).ToList();
+        var freeDone = await db.Jobs.AsNoTracking().Where(j => j.ProductSerialId != null && serialIds.Contains(j.ProductSerialId.Value) && j.FreeServiceNo != null && j.Status != Ledger.JobStatus.Cancelled)
+            .Select(j => new { Serial = j.ProductSerialId!.Value, No = j.FreeServiceNo!.Value }).ToListAsync(ct);
         var billIds = rows.Where(r => r.BillId != null).Select(r => r.BillId!.Value).ToList();
         var bills = await db.Bills.AsNoTracking().Where(b => billIds.Contains(b.Id)).Select(b => new { b.Id, b.Prefix, b.FinancialYear, b.Number }).ToDictionaryAsync(b => b.Id, b => Ledger.Bill.No(b.Prefix, b.FinancialYear, b.Number), ct);
         var customerIds = rows.Where(r => r.CustomerId != null).Select(r => r.CustomerId!.Value).ToList();
-        var customers = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
-        return rows.Select(s => new SerialDto(s.Id, s.ProductId, products.GetValueOrDefault(s.ProductId) ?? "", s.SerialNo, s.Status, s.ReceivedOn, s.BillId,
-            s.BillId is { } b ? bills.GetValueOrDefault(b) : null, s.CustomerId is { } c ? customers.GetValueOrDefault(c) : null, s.SoldOn, s.WarrantyUntil,
-            s.WarrantyUntil is { } until && until >= today, s.WarrantyRegistered)).ToList();
+        var customers = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Phone }, ct);
+        return rows.Select(s =>
+        {
+            var product = products.GetValueOrDefault(s.ProductId);
+            int? free = s.Status == SerialStatus.Sold && product?.FreeServices is > 0 and var f ? f : null;
+            var done = freeDone.Where(d => d.Serial == s.Id).Select(d => d.No).ToHashSet();
+            int? next = free is { } n ? Enumerable.Range(1, n).Cast<int?>().FirstOrDefault(k => !done.Contains(k!.Value)) : null;
+            DateOnly? due = next is { } k && s.SoldOn is { } sold && product?.FreeServiceEveryDays is { } every ? FreeServiceDue(sold, every, k) : null;
+            return new SerialDto(s.Id, s.ProductId, product?.Name ?? "", s.SerialNo, s.Status, s.ReceivedOn, s.BillId,
+                s.BillId is { } b ? bills.GetValueOrDefault(b) : null, s.CustomerId is { } c ? customers.GetValueOrDefault(c)?.Name : null, s.SoldOn, s.WarrantyUntil,
+                s.WarrantyUntil is { } until && until >= today, s.WarrantyRegistered, s.DeliveredOn, ReadChecks(s.DeliveryChecks), s.DeliveryNote,
+                free, free is null ? 0 : done.Count(k => k <= free), next, due, s.CustomerId is { } cp ? customers.GetValueOrDefault(cp)?.Phone : null);
+        }).ToList();
     }
 
     /// <summary>A product's units (or every unit), in stock first.</summary>
@@ -110,13 +160,37 @@ public static class Serials
     }
 
     /// <summary>Any unit by its serial: what it is, who bought it on which bill, and whether it's still in warranty.</summary>
-    private static async Task<IResult> LookupAsync(string? serial, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    /// <remarks>
+    /// With <paramref name="search"/> it returns a <see cref="SerialSearchDto"/>: the exact match first; failing that, units
+    /// whose serial ends with what was typed (staff read the last digits off a label; 4 or more), and then lookalikes
+    /// (O for 0, I or L for 1), up to 10. Hyphens and spaces are ignored on both sides. Without it, exact matches only (404 when none).
+    /// </remarks>
+    private static async Task<IResult> LookupAsync(string? serial, bool? search, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var s = Clean(serial ?? "");
+        var s = Key(serial ?? "");
         if (s.Length is 0 or > 40) return Invalid("serial", "Enter the serial number.");
-        var found = await ToDtosAsync(db, db.ProductSerials.Where(x => x.SerialNo == s), clock, ct);
-        return found.Count == 0 ? TypedResults.NotFound() : TypedResults.Ok(found);
+        var exact = await ToDtosAsync(db, db.ProductSerials.Where(x => x.SerialNo.Replace("-", "") == s), clock, ct);
+        if (search != true) return exact.Count == 0 ? TypedResults.NotFound() : TypedResults.Ok(exact);
+        if (exact.Count > 0) return TypedResults.Ok(new SerialSearchDto(true, exact.Take(10).ToList()));
+        if (s.Length < 4) return TypedResults.Ok(new SerialSearchDto(false, []));
+
+        var near = await ToDtosAsync(db, db.ProductSerials.Where(x => x.SerialNo.Replace("-", "").EndsWith(s)), clock, ct);
+        if (near.Count == 0)
+        {
+            var look = Lookalike(s);
+            near = await ToDtosAsync(db, db.ProductSerials.Where(x =>
+                x.SerialNo.Replace("-", "").Replace("O", "0").Replace("I", "1").Replace("L", "1") == look
+                || x.SerialNo.Replace("-", "").Replace("O", "0").Replace("I", "1").Replace("L", "1").EndsWith(look)), clock, ct);
+        }
+
+        return TypedResults.Ok(new SerialSearchDto(false, near.Take(10).ToList()));
     }
+
+    /// <summary>A serial as typed, for matching: <see cref="Clean"/>, and no hyphens.</summary>
+    public static string Key(string serial) => Clean(serial).Replace("-", "");
+
+    /// <summary>Letters that look like digits read as the digit: O as 0, I and L as 1.</summary>
+    public static string Lookalike(string key) => key.Replace('O', '0').Replace('I', '1').Replace('L', '1');
 
     private static async Task<IResult> RegisteredAsync(Guid id, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
@@ -124,6 +198,26 @@ public static class Serials
         if (s is null) return TypedResults.NotFound();
         if (s.Status != SerialStatus.Sold) return Invalid("Status", "Register the warranty after the unit is sold.");
         s.WarrantyRegistered = true;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok((await ToDtosAsync(db, db.ProductSerials.Where(x => x.Id == id), clock, ct)).Single());
+    }
+
+    /// <summary>The pre-delivery inspection and handover of a sold machine: what was checked, when, and by whom. Saying it again corrects it.</summary>
+    private static async Task<IResult> DeliveryAsync(Guid id, SerialDeliveryRequest request, System.Security.Claims.ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var s = await db.ProductSerials.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (s is null) return TypedResults.NotFound();
+        if (s.Status != SerialStatus.Sold) return Invalid("Status", "Record the handover after the machine is sold.");
+        var checks = (request.Checks ?? []).Select(c => c.Trim().ToLowerInvariant()).Distinct().ToList();
+        if (checks.Any(c => !DeliveryCheckKeys.Contains(c))) return Invalid("Checks", "Unknown checklist item.");
+        if (request.Note?.Trim().Length > 300) return Invalid("Note", "Keep the note under 300 letters.");
+        var today = IndiaTime.Today(clock);
+        var on = request.DeliveredOn ?? today;
+        if (on > today || (s.SoldOn is { } sold && on < sold)) return Invalid("DeliveredOn", "The handover date is between the sale and today.");
+        s.DeliveredOn = on;
+        s.DeliveryChecks = System.Text.Json.JsonSerializer.Serialize(DeliveryCheckKeys.Where(checks.Contains).ToList());
+        s.DeliveryNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        s.DeliveredByUserId = user.UserId();
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok((await ToDtosAsync(db, db.ProductSerials.Where(x => x.Id == id), clock, ct)).Single());
     }
@@ -186,5 +280,7 @@ public static class Serials
     public static Task RestoreAsync(AppDbContext db, Guid billId, CancellationToken ct) =>
         db.ProductSerials.Where(s => s.BillId == billId).ExecuteUpdateAsync(u => u
             .SetProperty(s => s.Status, SerialStatus.InStock).SetProperty(s => s.BillId, (Guid?)null).SetProperty(s => s.CustomerId, (Guid?)null)
-            .SetProperty(s => s.SoldOn, (DateOnly?)null).SetProperty(s => s.WarrantyUntil, (DateOnly?)null).SetProperty(s => s.WarrantyRegistered, false), ct);
+            .SetProperty(s => s.SoldOn, (DateOnly?)null).SetProperty(s => s.WarrantyUntil, (DateOnly?)null).SetProperty(s => s.WarrantyRegistered, false)
+            .SetProperty(s => s.DeliveredOn, (DateOnly?)null).SetProperty(s => s.DeliveryChecks, (string?)null).SetProperty(s => s.DeliveryNote, (string?)null)
+            .SetProperty(s => s.DeliveredByUserId, (Guid?)null), ct);
 }

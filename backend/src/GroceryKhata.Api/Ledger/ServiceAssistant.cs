@@ -229,6 +229,52 @@ public static class ServiceAssistant
             flags.Add(new ServiceFlag("warranty_not_registered", $"S/N {s.SerialNo}", today.DayNumber - s.SoldOn!.Value.DayNumber, null));
         }
 
+        // Machines sold but not handed over after the pre-delivery check.
+        var machines = await db.Products.AsNoTracking().Where(p => p.TracksSerials).Select(p => new { p.Id, p.Name, p.FreeServices, p.FreeServiceEveryDays }).ToDictionaryAsync(p => p.Id, ct);
+        var machineIds = machines.Keys.ToList();
+        var twoDaysAgo = today.AddDays(-2);
+        var undelivered = await db.ProductSerials.AsNoTracking()
+            .Where(s => s.Status == SerialStatus.Sold && s.SoldOn != null && s.SoldOn <= twoDaysAgo && s.DeliveredOn == null && machineIds.Contains(s.ProductId))
+            .OrderBy(s => s.SoldOn).Take(200).ToListAsync(ct);
+        var warrantyEnd = today.AddDays(30);
+        var ending = await db.ProductSerials.AsNoTracking()
+            .Where(s => s.Status == SerialStatus.Sold && s.WarrantyUntil != null && s.WarrantyUntil >= today && s.WarrantyUntil <= warrantyEnd)
+            .OrderBy(s => s.WarrantyUntil).Take(200).ToListAsync(ct);
+        var freeIds = machines.Values.Where(p => p.FreeServices > 0 && p.FreeServiceEveryDays > 0).Select(p => p.Id).ToList();
+        var freeUnits = await db.ProductSerials.AsNoTracking().Where(s => s.Status == SerialStatus.Sold && s.SoldOn != null && freeIds.Contains(s.ProductId))
+            .OrderBy(s => s.SoldOn).Take(500).ToListAsync(ct);
+        var buyerIds = undelivered.Concat(ending).Concat(freeUnits).Where(s => s.CustomerId != null).Select(s => s.CustomerId!.Value).Distinct().ToList();
+        var buyers = await db.Customers.AsNoTracking().Where(c => buyerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Phone }, ct);
+        string Machine(ProductSerial s)
+        {
+            var who = s.CustomerId is { } c && buyers.GetValueOrDefault(c) is { } b ? $" · {b.Name}{(b.Phone is { Length: > 0 } ph ? $" {ph}" : "")}" : "";
+            return $"{machines.GetValueOrDefault(s.ProductId)?.Name} S/N {s.SerialNo}{who}";
+        }
+
+        foreach (var s in undelivered)
+        {
+            flags.Add(new ServiceFlag("delivery_not_done", Machine(s), today.DayNumber - s.SoldOn!.Value.DayNumber, null));
+        }
+
+        var freeUnitIds = freeUnits.Select(s => s.Id).ToList();
+        var freeDone = (await db.Jobs.AsNoTracking().Where(j => j.ProductSerialId != null && freeUnitIds.Contains(j.ProductSerialId.Value) && j.FreeServiceNo != null && j.Status != JobStatus.Cancelled)
+            .Select(j => new { Serial = j.ProductSerialId!.Value, No = j.FreeServiceNo!.Value }).ToListAsync(ct)).Select(x => (x.Serial, x.No)).ToHashSet();
+        foreach (var s in freeUnits)
+        {
+            var p = machines[s.ProductId];
+            var k = Enumerable.Range(1, p.FreeServices!.Value).FirstOrDefault(n => !freeDone.Contains((s.Id, n)));
+            if (k == 0) continue;
+            var due = Serials.FreeServiceDue(s.SoldOn!.Value, p.FreeServiceEveryDays!.Value, k);
+            var late = today.DayNumber - due.DayNumber;
+            // Due within a week, or overdue by up to 60 days (later than that the farmer has moved on).
+            if (late is >= -7 and <= 60) flags.Add(new ServiceFlag("free_service_due", $"Free service #{k} · {Machine(s)} · due {due:dd MMM}", late, null));
+        }
+
+        foreach (var s in ending)
+        {
+            flags.Add(new ServiceFlag("warranty_ending", $"{Machine(s)} · warranty till {s.WarrantyUntil:dd MMM yyyy}", s.WarrantyUntil!.Value.DayNumber - today.DayNumber, null));
+        }
+
         // AMC visits past their date (the same spacing the AMC list uses).
         var amcs = await db.Amcs.AsNoTracking().Where(a => a.RenewedById == null).Take(200).ToListAsync(ct);
         var ids = amcs.Select(a => a.Id).ToList();

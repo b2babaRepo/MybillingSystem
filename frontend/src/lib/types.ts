@@ -6,7 +6,7 @@ export type AdminRole = 'super' | 'approver' | 'support' | 'billing' | 'agent_ma
 
 export type Unit = 'piece' | 'kg' | 'g' | 'litre' | 'ml' | 'packet' | 'pair' | 'dozen' | 'box' | 'jar' | 'bag' | 'tonne' | 'brass' | 'cft' | 'metre' | 'sq_ft' | 'running_ft' | 'quintal' | 'carton' | 'bottle' | 'set' | 'strip'
 /** Card and cheque reach the bank, not the drawer. A cheque is for khata payments, and counts once cleared. */
-export type PaymentMode = 'cash' | 'upi' | 'card' | 'cheque' | 'voucher'
+export type PaymentMode = 'cash' | 'upi' | 'card' | 'cheque' | 'voucher' | 'finance'
 export type LedgerEntryKind = 'credit' | 'payment' | 'reversal' | 'return' | 'opening'
 export type KhataEntryType = 'credit' | 'payment'
 
@@ -90,12 +90,19 @@ export interface Product {
   /** Sales & service: each unit has a serial number, picked on the bill. */
   tracksSerials?: boolean
   warrantyMonths?: number | null
+  /** Free services after sale, one every freeServiceEveryDays days from the sale. */
+  freeServices?: number | null
+  freeServiceEveryDays?: number | null
   mrp?: number | null
   /** From wholesaleMinQty on a bill, the price per unit is wholesalePrice. */
   wholesalePrice?: number | null
   wholesaleMinQty?: number | null
   /** The price of one whole sealed bag (bagSize of the unit); none: the loose rate times the bag. */
   bagPrice?: number | null
+  /** A longer write-up shown on the online store. */
+  description?: string | null
+  /** The online store shows "Price on request" instead of the price. */
+  priceOnRequest?: boolean
   /** Printed on the customer's bill instead of the name ("Innerwear"); see lib/billNames.ts. */
   billName?: string | null
   /** Clothes: the design this item is one size/colour of ("पुरुष जींस"); see lib/styles.ts. */

@@ -14,7 +14,7 @@ import { api, request } from '../lib/api'
 import { addProduct, addStockMovement, useProducts } from '../lib/data'
 import { ask, tell } from '../lib/ask'
 import { notify, shownError, shownDone } from '../lib/notify'
-import { shopTypes, useShopSettings } from '../lib/reports'
+import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
 import { GST_RATES } from '../lib/gst'
 import { formatRupees } from '../lib/format'
 import type { Product, StockReason, Unit } from '../lib/types'
@@ -272,6 +272,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     perPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
     serials: !!product.tracksSerials,
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
+    freeServices: product.freeServices ? String(product.freeServices) : '',
+    freeEvery: product.freeServiceEveryDays ? String(product.freeServiceEveryDays) : '',
     mrp: product.mrp ? String(product.mrp) : '',
     billName: product.billName ?? '',
     styleName: product.styleName ?? '',
@@ -284,10 +286,12 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     weightKg: product.weightKg ? String(product.weightKg) : '',
     wholesale: product.wholesalePrice ? String(product.wholesalePrice) : '',
     wholesaleMin: product.wholesaleMinQty ? String(product.wholesaleMinQty) : '',
+    description: product.description ?? '',
+    priceOnRequest: !!product.priceOnRequest,
   })
   const types = shopTypes(useShopSettings(shopId).data)
   const medical = types.includes('medical')
-  const service = types.includes('sales_service')
+  const service = servesUnits(types)
   const [message, setMessage] = useState('')
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
 
@@ -315,8 +319,10 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     // 0 clears the wholesale price.
     wholesalePrice: Number(form.wholesale) || 0,
     wholesaleMinQty: Number(form.wholesale) ? Number(form.wholesaleMin) || null : null,
+    description: form.description.trim(),
+    priceOnRequest: form.priceOnRequest,
     ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0 } : {}),
-    ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0 } : {}),
+    ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0, freeServices: form.serials ? Number(form.freeServices) || 0 : 0, freeServiceEveryDays: Number(form.freeEvery) || null } : {}),
     isActive,
   })
 
@@ -436,8 +442,17 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <div className="grid grid-cols-2 items-end gap-2">
           <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.serials} onChange={(e) => setForm({ ...form, serials: e.target.checked })} className="h-5 w-5" />{t('serials.tracks')}</label>
           <Field label={t('serials.warrantyMonths')} value={form.warranty} onChange={set('warranty')} inputMode="numeric" placeholder="12" />
+          {form.serials && <>
+            <Field label={t('serials.freeServices')} value={form.freeServices} onChange={set('freeServices')} inputMode="numeric" placeholder="2" />
+            <Field label={t('serials.freeEvery')} value={form.freeEvery} onChange={set('freeEvery')} inputMode="numeric" placeholder="90" />
+          </>}
         </div>
       )}
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium text-muted">{t('productPage.description')}</span>
+        <textarea value={form.description} onChange={set('description')} maxLength={1000} rows={3} placeholder={t('productPage.descriptionHint')} className="rounded-xl border border-line bg-white px-3 py-2" />
+      </label>
+      <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.priceOnRequest} onChange={(e) => setForm({ ...form, priceOnRequest: e.target.checked })} className="h-5 w-5" />{t('productPage.priceOnRequest')}</label>
       {medical && !product.isService && <Field label={t('loose.perPack')} value={form.perPack} onChange={set('perPack')} inputMode="numeric" placeholder="10" />}
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1">

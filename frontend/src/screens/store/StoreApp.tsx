@@ -66,6 +66,8 @@ interface StoreItem {
   addedAt?: string | null
   /** A salon service: how long it takes (set only on services). */
   serviceMinutes?: number | null
+  description?: string | null
+  priceOnRequest?: boolean
 }
 
 interface Store {
@@ -221,6 +223,9 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const [search, setSearch] = useState('')
   const [gallery, setGallery] = useState<StoreItem | null>(null)
   const [open, setOpen] = useState<StoreItem | null>(null)
+  // An item's enquiry, or the shop's own (item: null); demo: the demo box ticked.
+  const [enquiring, setEnquiringState] = useState<{ item: StoreItem | null; demo: boolean } | null>(null)
+  const setEnquiring = (item: StoreItem | null, demo = false) => setEnquiringState({ item, demo })
   const [filters, setFilters] = useState({ open: false, sort: 'relevance' as 'relevance' | 'low' | 'high', inStock: false, max: '' })
   const [popped, setPopped] = useState<string | null>(null)
   const aisles = useAisles().data ?? []
@@ -303,6 +308,10 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const toggleHeart = (id: string) => void heart(data.shopId, id, !hearted(id))
   const kirana = !data.type || data.type === 'kirana'
   const full = !!data.type && fullPageTrades.includes(data.type)
+  const agri = data.type === 'agri_equipment'
+  // Shops that sell by enquiry (machines, price on request, or nothing listed yet) keep Call / WhatsApp / Enquire at hand.
+  const enquiryShop = agri || data.items.length === 0 || data.items.some((i) => i.priceOnRequest)
+  const askLabel = (i: StoreItem) => (i.priceOnRequest ? t('enquiry.getPrice') : t('enquiry.enquire'))
 
   // A kirana store browses by the same category tree as the shop's bill and order menus (lib/categoryTree): one chip
   // per category in department order, so "Atta & rice" and "आटा, चावल, दाल" no longer sit side by side. Other trades,
@@ -352,10 +361,10 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
               {i.imageAt ? <img src={imageUrl(data.shopId, i.id, i.imageAt, 'thumb')} alt="" loading="lazy" className="h-full w-full object-contain" /> : <span aria-hidden className="text-3xl">🛍️</span>}
             </button>
             <span className="line-clamp-2 min-h-[2.4em] text-xs font-semibold">{i.name}</span>
-            <b className="text-sm">{formatRupees(i.price)}</b>
-            <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
+            <b className="text-sm">{i.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(i.price)}</b>
+            {i.priceOnRequest ? <button onClick={() => setEnquiring(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{askLabel(i)}</button> : <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
               {(cart[i.id] ?? 0) > 0 ? `${cart[i.id]} ✓` : t('store.add')}
-            </button>
+            </button>}
           </div>
         ))}
       </div>
@@ -423,7 +432,12 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           {data.phone && <a href={whatsAppLink(data.phone, t('cust4.askForItem', { item: q, shop: data.name }))} target="_blank" rel="noreferrer" className="flex h-11 items-center rounded-xl bg-[#25D366] px-4 font-bold text-white">{t('cust4.askShop')}</a>}
         </div>
       )}
-      {data.items.length === 0 && <p className="p-8 text-center text-muted">{t('store.empty')}</p>}
+      {data.items.length === 0 && (
+        <div className="flex flex-col items-center gap-3 p-8 text-center">
+          <p className="font-semibold">{t('enquiry.emptyTitle')}</p>
+          <button onClick={() => setEnquiring(null)} className={`h-12 rounded-xl px-6 text-lg ${btn.solid}`}>{t('enquiry.send')}</button>
+        </div>
+      )}
       <div className={kirana ? 'lg:grid lg:grid-cols-[180px_1fr] lg:gap-2' : ''}>
       {/* Kirana: a left rail of aisles on wide screens (many aisles, few items each); chips on phones. */}
       {kirana && (
@@ -446,7 +460,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                 photos={allPhotos(data.shopId, item).map((p) => p.thumb)} onPhotoClick={() => setOpen(item)}>
               <div className="mt-0.5 text-[11px] text-muted">{item.packSize && item.packUnit ? `${item.packSize} ${t(`units.${item.packUnit}`, { count: item.packSize })}` : `/${t(`units.${item.unit}`)}`}</div>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-                <span className="text-[15px] font-bold">{formatRupees(item.price)}</span>
+                <span className="text-[15px] font-bold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
                 {signedIn && <button onClick={() => toggleHeart(item.id)} aria-pressed={hearted(item.id)} aria-label={t(hearted(item.id) ? 'cust4.unheart' : 'cust4.heart')} className={`ml-auto h-8 w-8 rounded-full text-lg ${hearted(item.id) ? 'text-due' : 'text-muted'}`}>{hearted(item.id) ? '♥' : '♡'}</button>}
                 {item.regularPrice != null && item.regularPrice > item.price ? (
                   <>
@@ -461,7 +475,12 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                 )}
               </div>
               <div className="mt-auto pt-2">
-              {out ? (
+              {item.priceOnRequest ? (
+                <span className="flex flex-col gap-1">
+                  <button onClick={() => setEnquiring(item)} aria-label={`${askLabel(item)} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.solid}`}>{askLabel(item)}</button>
+                  {agri && <button onClick={() => setEnquiring(item, true)} aria-label={`${t('enquiry.bookDemo')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
+                </span>
+              ) : out ? (
                 <span className="text-sm font-semibold text-due">{t('store.out')}</span>
               ) : inCart === 0 ? (
                 <button onClick={() => change(item, 1)} aria-label={`${t('store.add')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('store.add')}</button>
@@ -484,7 +503,22 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         <ProductSheet shopId={data.shopId} shopName={data.name} shopPhone={data.phone} item={open} all={data.items} inCart={(id) => cart[id] ?? 0} full={full}
           hearted={signedIn ? hearted(open.id) : undefined} onHeart={signedIn ? () => toggleHeart(open.id) : undefined}
           onChange={(i, d) => change(i as StoreItem, d)} onPick={(i) => setOpen(i as StoreItem)} onClose={() => setOpen(null)}
+          onEnquire={open.priceOnRequest || agri ? () => { setEnquiring(open); setOpen(null) } : undefined}
+          onDemo={agri ? () => { setEnquiring(open, true); setOpen(null) } : undefined}
           deliveryText={settings.deliveryFee ? `${t('cust4.homeDelivery')} · ${t('cust2.delivery')} ${formatRupees(settings.deliveryFee)}${settings.freeDeliveryAbove ? ` · ${t('cust4.freeAbove', { amount: formatRupees(settings.freeDeliveryAbove) })}` : ''} · ${t('cust4.orPickup')}` : `${t('cust4.homeDelivery')} · ${t('cust4.orPickup')}`} />
+      )}
+      {enquiring && <EnquiryForm slug={data.slug} item={enquiring.item} demo={enquiring.demo} agri={agri} shopName={data.name} shopPhone={data.phone} onClose={() => setEnquiringState(null)} />}
+      {enquiryShop && lines.length === 0 && !checkingOut && !enquiring && !open && (
+        <div className={`fixed inset-x-0 ${signedIn ? 'bottom-[64px]' : 'bottom-0'} z-10 mx-auto grid max-w-[576px] grid-cols-3 gap-2 border-t border-line bg-white p-3 pb-[max(12px,env(safe-area-inset-bottom))] lg:inset-x-auto lg:right-6 lg:bottom-6 lg:w-[440px] lg:rounded-2xl lg:border`}
+          role="region" aria-label={t('enquiry.barLabel')}>
+          {data.phone
+            ? <a href={`tel:${data.phone}`} className={`flex h-12 items-center justify-center rounded-xl font-bold ${btn.outline}`}>{t('enquiry.call')}</a>
+            : <span />}
+          {data.phone
+            ? <a href={whatsAppLink(data.phone, shopWaText(t, data.name))} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center rounded-xl bg-[#25D366] font-bold text-white">WhatsApp</a>
+            : <span />}
+          <button onClick={() => setEnquiring(null)} className={`h-12 rounded-xl text-sm font-bold ${btn.solid}`}>{t('enquiry.sendShort')}</button>
+        </div>
       )}
       {filters.open && (
         <Drawer title={t('cust4.filters')} onClose={() => setFilters({ ...filters, open: false })}>
@@ -770,5 +804,76 @@ function ShopTerms({ settings, khata }: { settings: StoreSettings; khata: KhataA
         </span>
       ))}
     </div>
+  )
+}
+
+/** The WhatsApp opener for a shop: what they want to know about, with the store link. */
+function shopWaText(t: (k: string, o?: Record<string, unknown>) => string, shop: string, item?: string | null) {
+  return t('enquiry.waText', { what: item ?? shop, link: window.location.href })
+}
+
+/**
+ * A question about an item, a demo request, or (no item) a question to the shop itself: the shop gets it as a lead
+ * to call back. The hidden "website" box is for bots: a person never sees it, and the server drops what fills it.
+ */
+function EnquiryForm({ slug, item, demo, agri, shopName, shopPhone, onClose }: {
+  slug: string; item: StoreItem | null; demo: boolean; agri: boolean; shopName: string; shopPhone: string | null; onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const [f, setF] = useState({ name: '', phone: '', place: '', message: '', wantsDemo: demo, website: '' })
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState('')
+  const digits = f.phone.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
+  const phoneOk = /^[6-9]\d{9}$/.test(digits)
+  async function send(e: FormEvent) {
+    e.preventDefault()
+    if (!phoneOk) { setError(t('enquiry.phoneInvalid')); return }
+    setBusy(true)
+    setError('')
+    try {
+      await storeApi(`${slug}/enquiries`, 'POST', {
+        name: f.name.trim(), phone: digits, productId: item?.id ?? null, message: f.message.trim() || null, wantsDemo: f.wantsDemo,
+        place: f.place.trim() || null, website: f.website || null,
+      })
+      setSent(true)
+    } catch (err) {
+      setError(shownError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const input = 'h-12 w-full rounded-xl border border-line bg-white px-3 text-lg'
+  return (
+    <Drawer title={item ? t(f.wantsDemo ? 'enquiry.demoTitle' : 'enquiry.title', { item: item.name }) : t('enquiry.shopTitle', { shop: shopName })} onClose={onClose}>
+      {sent ? (
+        <div className="flex flex-col gap-3 text-center" role="status">
+          <p className="text-lg font-bold text-brand">{t('enquiry.thanks')}</p>
+          {shopPhone && <a href={whatsAppLink(shopPhone, shopWaText(t, shopName, item?.name))} target="_blank" rel="noreferrer"
+            className="flex h-12 items-center justify-center rounded-xl bg-[#25D366] font-bold text-white">{t('enquiry.chatNow')}</a>}
+          <button onClick={onClose} className={`h-12 rounded-xl ${btn.outline}`}>{t('enquiry.close')}</button>
+        </div>
+      ) : (
+        <form className="relative flex flex-col gap-3" onSubmit={(e) => void send(e)} noValidate>
+          <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('store.yourName')}</span>
+            <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} required autoComplete="name" className={input} /></label>
+          <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('enquiry.mobile')}</span>
+            <input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} type="tel" inputMode="numeric" maxLength={14} required autoComplete="tel"
+              aria-invalid={f.phone.length >= 10 && !phoneOk} className={input} /></label>
+          <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('enquiry.place')}</span>
+            <input value={f.place} onChange={(e) => setF({ ...f, place: e.target.value })} maxLength={80} autoComplete="address-level2" className={input} /></label>
+          <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{item ? t('enquiry.message') : t('enquiry.whatNeed')}</span>
+            <textarea value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} maxLength={500} rows={3}
+              placeholder={item ? t('enquiry.messageHint') : agri ? t('enquiry.whichMachine') : t('enquiry.whatNeedHint')} className="w-full rounded-xl border border-line bg-white px-3 py-2" /></label>
+          {(agri || item) && <label className="flex min-h-11 items-center gap-2 font-semibold"><input type="checkbox" checked={f.wantsDemo} onChange={(e) => setF({ ...f, wantsDemo: e.target.checked })} className="h-5 w-5" />{t('enquiry.wantsDemo')}</label>}
+          {/* For bots only: people never see or reach it. */}
+          <input type="text" name="website" value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} tabIndex={-1} autoComplete="off" aria-hidden="true"
+            className="absolute -left-[9999px] h-px w-px opacity-0" />
+          <p className="text-xs text-muted">{t('enquiry.consent')}</p>
+          {error && <p className="text-sm font-semibold text-due" role="alert">{error}</p>}
+          <button type="submit" disabled={busy || f.name.trim().length < 2 || digits.length < 10} className={`h-12 rounded-xl text-lg disabled:opacity-50 ${btn.solid}`}>{t('enquiry.send')}</button>
+        </form>
+      )}
+    </Drawer>
   )
 }

@@ -207,6 +207,8 @@ app.MapPurchaseOrders();
 app.MapWarrantyClaims();
 app.MapTrips();
 app.MapAmcs();
+app.MapLeads();
+app.MapSubsidies();
 app.MapServiceAssistant();
 app.MapPhotoSources();
 app.MapMasterPhotos();

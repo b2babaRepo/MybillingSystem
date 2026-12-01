@@ -112,6 +112,17 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>The company's warranty on one unit, in months; printed on the bill from the day of sale.</summary>
     public int? WarrantyMonths { get; set; }
 
+    /// <summary>Free services the dealer gives after sale (0..12), one every <see cref="FreeServiceEveryDays"/> days from the sale.</summary>
+    public int? FreeServices { get; set; }
+
+    public int? FreeServiceEveryDays { get; set; }
+
+    /// <summary>A longer write-up for the online store (features, specs), at most 1000 letters.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>The online store hides the price and asks the customer to enquire instead.</summary>
+    public bool PriceOnRequest { get; set; }
+
     /// <summary>The printed MRP, when the shop sells below it: the store shows it struck through with the % off.</summary>
     public decimal? Mrp { get; set; }
 

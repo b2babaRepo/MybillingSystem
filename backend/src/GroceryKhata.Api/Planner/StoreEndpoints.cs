@@ -20,7 +20,12 @@ public sealed record StoreRateDto(string Metal, int Purity, decimal PerGram, Dat
 public sealed record StoreItemDto(
     Guid Id, string Name, string? Category, Unit Unit, decimal Price, decimal Available, int? CatalogueItemId = null, DateTimeOffset? ImageAt = null,
     decimal? Mrp = null, decimal? PackSize = null, Unit? PackUnit = null, string? ImageCredit = null,
-    decimal? RegularPrice = null, string? OfferName = null, IReadOnlyList<Guid>? ExtraPhotos = null, DateTimeOffset? AddedAt = null, int? ServiceMinutes = null);
+    decimal? RegularPrice = null, string? OfferName = null, IReadOnlyList<Guid>? ExtraPhotos = null, DateTimeOffset? AddedAt = null, int? ServiceMinutes = null,
+    string? Description = null, bool PriceOnRequest = false);
+
+/// <summary>A customer's question about an item from the online store; it becomes a lead for the shop to follow up.</summary>
+/// <see cref="Place"/>: village or area (optional). <see cref="Website"/>: a field people never see; bots fill it, and such an enquiry is dropped.
+public sealed record StoreEnquiryRequest(string? Name, string? Phone, Guid? ProductId, string? Message, bool WantsDemo, string? Place = null, string? Website = null);
 
 public static class StoreStock
 {
@@ -62,6 +67,7 @@ public static class StoreEndpoints
         group.MapPost("/orders", PlaceAsync);
         group.MapGet("/orders/{id:guid}", GetOrderAsync);
         group.MapGet("/pay", GetPayAsync);
+        group.MapPost("/enquiries", EnquireAsync);
         return app;
     }
 
@@ -87,12 +93,12 @@ public static class StoreEndpoints
 
         // Only priced, active items: an item without a price can't be ordered online.
         var items = await db.Products.AsNoTracking()
-            .Where(p => p.IsActive && p.SellingPrice > 0)
+            .Where(p => p.IsActive && (p.SellingPrice > 0 || p.PriceOnRequest))
             .OrderBy(p => p.Category).ThenBy(p => p.Name)
             .Select(p => new StoreItemDto(p.Id, p.Name, p.Category, p.Unit, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted ? StoreStock.Uncounted : p.Stock - p.Reserved, p.CatalogueItemId,
                 p.ImageAt ?? (p.MasterItem != null ? p.MasterItem.ImageAt : null), p.Mrp, p.PackSize, p.PackUnit,
                 p.ImageAt != null ? p.ImageCredit : p.MasterItem != null && p.MasterItem.ImageAt != null ? p.MasterItem.ImageCredit ?? Catalogue.MasterPhotos.Representative : null,
-                null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null))
+                null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest))
             .ToListAsync(ct);
         items = items.Select(i => i.CatalogueItemId is null ? i with { CatalogueItemId = Catalogue.CommonCatalogue.Match(i.Name) } : i).ToList();
         // The gallery: every photo of an item beyond its main one.
@@ -108,6 +114,9 @@ public static class StoreEndpoints
             items = items.Select(i => onSale.TryGetValue(i.Id, out var product) && Ledger.SaleOffers.Best(running, product, now) is { } best && best.Price < i.Price
                 ? i with { Price = best.Price, RegularPrice = i.Price, OfferName = best.Offer.Name } : i).ToList();
         }
+
+        // Price on request: the price never leaves the server.
+        items = items.Select(i => i.PriceOnRequest ? i with { Price = 0, RegularPrice = null, OfferName = null, Mrp = null } : i).ToList();
 
         var row = await db.Shops.AsNoTracking().SingleAsync(s => s.Id == shop.Id, ct);
         // A jewellery shop's rates of the day, as customers check them before coming in: 24K, 22K, 18K and silver.
@@ -207,7 +216,7 @@ public static class StoreEndpoints
         var wanted = request.Lines!.GroupBy(l => l.ProductId).Select(g => (ProductId: g.Key, Quantity: g.Sum(l => l.Quantity))).ToList();
         var ids = wanted.Select(w => w.ProductId).ToList();
         // The tenant filter limits this to the shop from the slug: another shop's product ID simply isn't found.
-        var products = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id) && p.IsActive && p.SellingPrice > 0).ToDictionaryAsync(p => p.Id, ct);
+        var products = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id) && p.IsActive && p.SellingPrice > 0 && !p.PriceOnRequest).ToDictionaryAsync(p => p.Id, ct);
         if (products.Count != ids.Count)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Some items are no longer sold. Please refresh the store."] });
@@ -304,6 +313,88 @@ public static class StoreEndpoints
         await transaction.CommitAsync(ct);
         OrderSignals.Notify(order.ShopId);
         return TypedResults.Created($"/api/v1/store/{slug}/orders/{order.Id}", new StoreOrderPlaced(OrderDto.From(order, shop.Name), token));
+    }
+
+    /// <summary>A question or demo request about an item: a new lead from the store, with the message as its first note.</summary>
+    private static async Task<IResult> EnquireAsync(string slug, StoreEnquiryRequest request, AppDbContext db, TenantContext tenant, Billing.Entitlements entitlements, TimeProvider clock, CancellationToken ct)
+    {
+        if (await OpenShopAsync(db, tenant, slug, ct) is not { } shop || !(await entitlements.ForShopAsync(shop.Id, ct)).Has(Billing.Features.Store))
+        {
+            return TypedResults.NotFound();
+        }
+
+        // A bot filled the hidden field: look accepted, keep nothing.
+        if (!string.IsNullOrWhiteSpace(request.Website))
+        {
+            return TypedResults.Accepted((string?)null, new { received = true });
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        var name = request.Name?.Trim();
+        var phone = PhoneNumber.Normalize(request.Phone);
+        if (name is not { Length: >= 2 and <= 80 })
+        {
+            errors[nameof(request.Name)] = ["Enter your name."];
+        }
+
+        if (phone is null)
+        {
+            errors[nameof(request.Phone)] = ["Enter a valid mobile number."];
+        }
+
+        if (request.Message?.Trim().Length > 500)
+        {
+            errors[nameof(request.Message)] = ["Keep the message under 500 letters."];
+        }
+
+        if (request.Place?.Trim().Length > 80)
+        {
+            errors[nameof(request.Place)] = ["Keep the village or area under 80 letters."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        // Another shop's or an unknown item is simply left out.
+        var product = request.ProductId is { } pid ? await db.Products.AsNoTracking().Where(p => p.Id == pid && p.IsActive).Select(p => new { p.Id, p.Name }).SingleOrDefaultAsync(ct) : null;
+        // No item picked (a shop-wide enquiry): what they typed, cut to a line, is what they want.
+        var typed = request.Message?.Trim() is { Length: > 0 } m ? (m.Length > 80 ? m[..80].TrimEnd() + "…" : m) : null;
+        var interest = product?.Name ?? typed ?? (request.WantsDemo ? "Demo" : null);
+        if (interest is not null && request.WantsDemo && interest != "Demo")
+        {
+            interest += " — demo wanted";
+        }
+
+        if (interest?.Length > 120)
+        {
+            interest = interest[..120];
+        }
+
+        // Sent twice (a double tap, a retry): one lead.
+        var since = clock.GetUtcNow().AddMinutes(-10);
+        var productId = product?.Id;
+        if (await db.Leads.AnyAsync(l => l.Source == Ledger.LeadSource.Store && l.Phone == phone && l.ProductId == productId && l.CreatedAt >= since, ct))
+        {
+            return TypedResults.Accepted((string?)null, new { received = true });
+        }
+
+        var message = string.IsNullOrWhiteSpace(request.Message) ? null : request.Message.Trim();
+        var place = request.Place?.Trim();
+        if (!string.IsNullOrEmpty(place))
+        {
+            message = message is null ? $"Village/area: {place}" : $"{message} · Village/area: {place}";
+        }
+
+        if (message?.Length > 500)
+        {
+            message = message[..500];
+        }
+
+        await Ledger.Leads.AddAsync(db, clock, Guid.CreateVersion7(), name!, phone!, product?.Id, interest, Ledger.LeadSource.Store, IndiaTime.Today(clock), message, null, ct);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Accepted((string?)null, new { received = true });
     }
 
     /// <summary>The guest's status page. Needs the token from the link; a wrong or missing one looks like no order.</summary>

@@ -161,6 +161,9 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         // "बोरी" is the plain bag: kept as no purchase unit, as an edit does (else the bill treats it like a carton).
         product.PurchaseUnit = product.BagSize is null || request.PurchaseUnit == product.Unit || request.PurchaseUnit == Unit.Bag ? null : request.PurchaseUnit;
         product.WeightKg = request.WeightKg is > 0 and <= 100_000 && !request.IsService ? request.WeightKg : null;
+        product.Description = Short(request.Description, 1000);
+        product.PriceOnRequest = request.PriceOnRequest;
+        (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, request.FreeServices, request.FreeServiceEveryDays);
         product.BagPrice = product.BagSize is not null && request.BagPrice is > 0 and var bp && Money.IsValidAmount(bp) ? bp : null;
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);
@@ -234,6 +237,14 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         // Null keeps them (older apps don't send them); 0 months clears the warranty.
         product.TracksSerials = !product.IsService && (request.TracksSerials ?? product.TracksSerials);
         product.WarrantyMonths = request.WarrantyMonths is { } months ? (months is > 0 and <= 240 && !product.IsService ? months : null) : product.WarrantyMonths;
+        if (request.FreeServices is not null)
+        {
+            (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, request.FreeServices, request.FreeServiceEveryDays ?? product.FreeServiceEveryDays);
+        }
+        else if (!product.TracksSerials)
+        {
+            (product.FreeServices, product.FreeServiceEveryDays) = (null, null);
+        }
         // Null keeps the MRP; 0 clears it.
         product.Mrp = request.Mrp is { } mrp ? CleanMrp(mrp, product.SellingPrice) : product.Mrp;
         // Null keeps it (older apps); an empty string clears it.
@@ -247,6 +258,8 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         // Null keeps it; 0 clears it.
         product.WeightKg = request.WeightKg is { } kg ? (kg is > 0 and <= 100_000 && !product.IsService ? kg : null) : product.WeightKg;
         // Null keeps it; 0 clears it; gone with the bag.
+        product.Description = request.Description is null ? product.Description : Short(request.Description, 1000);
+        product.PriceOnRequest = request.PriceOnRequest ?? product.PriceOnRequest;
         product.BagPrice = product.BagSize is null ? null : request.BagPrice is { } bagPrice ? (bagPrice > 0 && Money.IsValidAmount(bagPrice) ? bagPrice : null) : product.BagPrice;
         if (request.WholesalePrice is { } wholesale)
         {
@@ -515,6 +528,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             product.Schedule = product.IsService ? null : row.Schedule;
             product.UnitsPerPack = product.IsService ? null : row.UnitsPerPack;
             (product.TracksSerials, product.WarrantyMonths) = product.IsService ? (false, null) : (row.TracksSerials, row.WarrantyMonths);
+            (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, row.FreeServices, row.FreeServiceEveryDays);
             db.Products.Add(product);
             if (row.OpeningStock is > 0 and var opening)
             {
@@ -728,6 +742,10 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
+    /// <summary>Free services after sale: only for items sold by serial, 1..12 of them, 7..365 days apart (90 when not said).</summary>
+    private static (int?, int?) FreeServicesOf(bool tracksSerials, int? count, int? every) =>
+        tracksSerials && count is > 0 and <= 12 ? (count, every is >= 7 and <= 365 ? every : 90) : (null, null);
+
     /// <summary>A stable ID from two others (same inputs, same ID), for idempotent batch operations.</summary>
     private static Guid DerivedId(Guid batch, Guid item) =>
         new(MD5.HashData(Encoding.UTF8.GetBytes($"{batch:N}:{item:N}")));
@@ -742,7 +760,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.PhotoReports, p.PhotoReportNote, p.BillName, p.StyleName, p.Size, p.Colour, p.Uncounted, p.OutOn, null, p.BagSize, 0, 0, p.PurchaseUnit, p.WeightKg,
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
-        p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice);
+        p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays);
 
     /// <summary>An MRP below the selling price is a typing slip. At the price it stays: it's what stops a bill going above it.</summary>
     private static decimal? CleanMrp(decimal? mrp, decimal sellingPrice) =>

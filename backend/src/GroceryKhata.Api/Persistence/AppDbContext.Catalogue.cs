@@ -74,6 +74,7 @@ public sealed partial class AppDbContext
             b.Property(p => p.PackSize).HasPrecision(12, 3);
             b.Property(p => p.GstRate).HasPrecision(5, 2);
             b.Property(p => p.HsnCode).HasMaxLength(8);
+            b.Property(p => p.Description).HasMaxLength(1000);
             b.Property(p => p.Category).HasMaxLength(60);
             b.Property(p => p.IsActive).HasDefaultValue(true);
             b.Property(p => p.Stock).HasPrecision(12, 3);
@@ -144,6 +145,8 @@ public sealed partial class AppDbContext
             b.ToTable("product_serials");
             b.HasTenantKey();
             b.Property(s => s.SerialNo).HasMaxLength(40);
+            b.Property(s => s.DeliveryChecks).HasMaxLength(1000);
+            b.Property(s => s.DeliveryNote).HasMaxLength(300);
             b.HasIndex(s => new { s.ShopId, s.ProductId, s.SerialNo }).IsUnique();
             b.HasIndex(s => new { s.ShopId, s.SerialNo });
             b.HasIndex(s => new { s.ShopId, s.BillId });
