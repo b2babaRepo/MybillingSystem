@@ -102,7 +102,7 @@ export async function enqueue(op: Omit<OutboxOp, 'seq' | 'createdAt' | 'attempts
 export async function cancelPending(shopId: string, id: string): Promise<boolean> {
   const database = await db()
   const op = (await listOps(shopId)).find((o) => o.id === id)
-  if (!op || flushing) {
+  if (!op || flushing.has(shopId)) {
     // While a flush runs the op may be in flight; let it land and undo with a reversal instead.
     return false
   }

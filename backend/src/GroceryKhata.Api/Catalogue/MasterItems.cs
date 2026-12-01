@@ -230,6 +230,12 @@ public static class MasterItems
                     // Already there (a starter item, or added before): fill only what it lacks, never overwrite an admin's edit.
                     if (existing.GetValueOrDefault(item.ToLower()) is { } old)
                     {
+                        // 12% and 28% ended in Sept 2025: a row still on one takes the list's current rate.
+                        if (old.GstRate is 12m or 28m && decimal.TryParse(f[4], System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var current) && current is not (12m or 28m))
+                        {
+                            (old.GstRate, old.UpdatedAt) = (current, now);
+                        }
+
                         if (old.NameHi is null && f[1].Length > 0)
                         {
                             (old.NameHi, old.UpdatedAt) = (f[1], now);
@@ -708,7 +714,7 @@ public static class MasterItems
         if (r.Name?.Trim() is not { Length: >= 2 and <= 120 }) errors["Name"] = ["Enter the item's name."];
         if (r.Category?.Trim() is not { Length: >= 2 and <= 60 }) errors["Category"] = ["Enter its category."];
         if (r.Unit is null) errors["Unit"] = ["Choose the unit."];
-        if (r.GstRate is { } rate && rate is not (0m or 0.25m or 3m or 5m or 12m or 18m or 28m or 40m)) errors["GstRate"] = ["Choose a GST rate: 0, 5, 18 or 40%."];
+        if (r.GstRate is { } rate && rate is not (0m or 0.25m or 3m or 5m or 18m or 40m)) errors["GstRate"] = ["Choose a GST rate: 0, 5, 18 or 40%."];
         if (!string.IsNullOrWhiteSpace(r.HsnCode) && (r.HsnCode.Trim().Length is < 4 or > 8 || !r.HsnCode.Trim().All(char.IsAsciiDigit))) errors["HsnCode"] = ["An HSN or SAC code is 4 to 8 digits."];
         if (Sizes(r.PackSizes) is { } sizes && (sizes.Count > 10 || sizes.Any(s => s.Length > 20))) errors["PackSizes"] = ["Up to 10 pack sizes, each up to 20 letters."];
         return errors;

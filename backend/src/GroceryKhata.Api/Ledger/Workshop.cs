@@ -324,7 +324,7 @@ public static class Workshop
         // Postgres takes UTC times only.
         (start, end) = (start.ToUniversalTime(), end.ToUniversalTime());
         var rows = await ListAsync(db, clock, db.KarigarChallans.Where(c => (c.SentAt >= start && c.SentAt < end) || (c.ReceivedAt >= start && c.ReceivedAt < end)), ct);
-        static string Cell(string? s) => s is null ? "" : $"\"{s.Replace("\"", "\"\"")}\"";
+        static string Cell(string? s) => CsvCell.Text(s);
         static string Num(decimal d) => d.ToString("0.###", CultureInfo.InvariantCulture);
         var csv = new StringBuilder("Challan,Karigar,Karigar GSTIN,Item,Unit,Sent on,Quantity sent,Value sent,Received on,Quantity received,Used up,Out over a year\n");
         foreach (var r in rows.OrderBy(r => r.Number))
