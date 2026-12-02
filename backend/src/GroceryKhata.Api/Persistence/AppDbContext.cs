@@ -147,6 +147,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<HandoverProof> HandoverProofs => Set<HandoverProof>();
 
+    public DbSet<GodownCount> GodownCounts => Set<GodownCount>();
+
     public DbSet<OrderFollowUp> OrderFollowUps => Set<OrderFollowUp>();
 
     public DbSet<Estimate> Estimates => Set<Estimate>();

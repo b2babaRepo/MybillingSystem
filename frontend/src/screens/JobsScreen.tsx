@@ -212,7 +212,9 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
   const detail = useQuery({ queryKey: [shopId, 'job', id], queryFn: () => api<{ job: Job; entries: Entry[]; overhead: number }>(`/v1/jobs/${id}`) })
   const { products } = useProducts(shopId)
   const [form, setForm] = useState<'advance' | 'material' | 'labour' | 'other' | 'deliver' | null>(null)
-  const [f, setF] = useState({ amount: '', text: '', productId: '', qty: '', mode: 'cash' })
+  const [f, setF] = useState({ amount: '', text: '', productId: '', qty: '', mode: 'cash', bagId: '' })
+  // Technicians' bags: a part used on the job can come out of one (it then holds that much less).
+  const bags = useQuery({ queryKey: [shopId, 'godowns'], queryFn: () => api<{ id: string; name: string; isActive: boolean; technicianUserId: string | null }[]>('/v1/godowns'), retry: false }).data?.filter((g) => g.isActive && g.technicianUserId) ?? []
   const [message, setMessage] = useState('')
   const job = detail.data?.job
   if (!job) return <p className="p-4 text-muted">…</p>
@@ -223,7 +225,7 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
     try {
       await api(`/v1/jobs/${id}${path}`, path === '/status' ? 'PUT' : 'POST', body)
       setForm(null)
-      setF({ amount: '', text: '', productId: '', qty: '', mode: 'cash' })
+      setF({ amount: '', text: '', productId: '', qty: '', mode: 'cash', bagId: '' })
       void queryClient.invalidateQueries({ queryKey: [shopId] })
     } catch (e) {
       setMessage(shownError(e))
@@ -232,7 +234,7 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
   const submit = () => {
     const key = crypto.randomUUID()
     if (form === 'advance') return run('/advance', { id: key, amount: Number(f.amount), mode: f.mode })
-    if (form === 'material') return run('/material', { id: key, productId: f.productId, quantity: Number(f.qty) })
+    if (form === 'material') return run('/material', { id: key, productId: f.productId, quantity: Number(f.qty), bagId: f.bagId || null })
     if (form === 'labour' || form === 'other') return run(`/${form}`, { id: key, description: f.text.trim(), amount: Number(f.amount), mode: f.mode })
     if (form === 'deliver') return run('/deliver', { billId: key, paidAmount: Number(f.amount) || 0, mode: f.mode })
   }
@@ -306,6 +308,12 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
                 {products.map((p) => <option key={p.id} value={p.id}>{p.name} ({t(`units.${p.unit}`)}{p.costPrice != null ? `, ${formatRupees(p.costPrice)}` : ''})</option>)}
               </select>
               <Field label={t('jobs.qty')} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} inputMode="decimal" />
+              {bags.length > 0 && (
+                <select value={f.bagId} onChange={(e) => setF({ ...f, bagId: e.target.value })} aria-label={t('techBag.takenFrom')} className="h-12 rounded-xl border border-line bg-white px-3">
+                  <option value="">{t('techBag.fromShop')}</option>
+                  {bags.map((b) => <option key={b.id} value={b.id}>🎒 {b.name}</option>)}
+                </select>
+              )}
             </>
           )}
           {(form === 'labour' || form === 'other') && (

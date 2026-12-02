@@ -8,10 +8,18 @@ import { Button, control } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
-import { formatRupees } from '../lib/format'
+import { formatDateTime, formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 
-interface Godown { id: string; name: string; address: string | null; isActive: boolean; items: number; units: number; value: number }
+interface Godown {
+  id: string; name: string; address: string | null; isActive: boolean; items: number; units: number; value: number
+  technicianUserId: string | null; technicianName: string | null; lastCountedAt: string | null; lastShortItems: number
+}
+interface CountResult { id: string; countedAt: string; by: string | null; shortItems: number; shortValue: number; lines: { productId: string; name: string; expected: number; counted: number; difference: number }[] }
+interface StaffRow { userId: string; name: string; isActive: boolean }
+
+/** Counted today on this phone's calendar. */
+const today = (iso: string | null) => !!iso && new Date(iso).toDateString() === new Date().toDateString()
 interface PlaceStock { productId: string; name: string; category: string; unit: string; total: number; shelf: number; godowns: Record<string, number> }
 interface Transfer { id: string; number: number; from: string; to: string; occurredAt: string; note: string | null; cancelled: boolean; by: string | null; lines: { productId: string; name: string; quantity: number; bags: number | null }[] }
 interface Row { text: string; productId: string; qty: string }
@@ -38,6 +46,10 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
   const [note, setNote] = useState('')
   const [search, setSearch] = useState('')
   const [message, setMessage] = useState('')
+  // A new godown can be a technician's bag: who carries it.
+  const staff = useQuery({ queryKey: [shopId, 'staff'], queryFn: () => api<StaffRow[]>('/v1/shop/staff'), enabled: isOwner, retry: false }).data ?? []
+  const [carrier, setCarrier] = useState('')
+  const [counting, setCounting] = useState<string | null>(null)
   const active = godowns.filter((g) => g.isActive)
   const place = (id: string) => (id === SHOP ? t('godown.shop') : godowns.find((g) => g.id === id)?.name ?? '')
   const thereOf = (productId: string) => {
@@ -58,7 +70,7 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
     }
   }
 
-  const addGodown = () => run(async () => { await api('/v1/godowns', 'POST', { id: crypto.randomUUID(), name: name.trim() }); setName('') })
+  const addGodown = () => run(async () => { await api('/v1/godowns', 'POST', { id: crypto.randomUUID(), name: name.trim(), technicianUserId: carrier || null }); setName(''); setCarrier('') })
   const move = () => run(async () => {
     await api('/v1/godowns/transfers', 'POST', { id: crypto.randomUUID(), fromGodownId: from || null, toGodownId: to || null, note: note.trim() || null, lines: valid.map((r) => ({ productId: r.productId, quantity: Number(r.qty) })) })
     setRows(null)
@@ -77,21 +89,38 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {active.map((g) => (
           <div key={g.id} className="flex flex-col gap-1 rounded-card bg-white p-3 shadow-sm">
-            <p className="font-bold">🏬 {g.name}</p>
+            <p className="font-bold">{g.technicianUserId ? '🎒' : '🏬'} {g.name}</p>
+            {g.technicianName && <p className="text-xs">{t('techBag.carriedBy', { name: g.technicianName })}</p>}
             <p className="text-xs text-muted">{t('godown.holds', { items: g.items })}{isOwner ? ` · ${formatRupees(g.value)}` : ''}</p>
-            <div className="mt-1 flex gap-2 text-xs font-semibold text-brand">
+            {/* A technician's bag is counted every day: shortages show here until the next count. */}
+            {g.technicianUserId && (
+              <p className={`text-xs font-semibold ${!today(g.lastCountedAt) ? 'text-warn-ink' : g.lastShortItems > 0 ? 'text-due' : 'text-brand-strong'}`}>
+                {!today(g.lastCountedAt) ? `⚠ ${t('techBag.notCounted')}` : g.lastShortItems > 0 ? `⚠ ${t('techBag.short', { count: g.lastShortItems })}` : `✓ ${t('techBag.countedOk')}`}
+              </p>
+            )}
+            <div className="mt-1 flex flex-wrap gap-2 text-xs font-semibold text-brand">
               <button onClick={() => startMove(SHOP, g.id)} className="min-h-9">{t('godown.sendHere')}</button>
               <button onClick={() => startMove(g.id, SHOP)} className="min-h-9">{t('godown.bringToShop')}</button>
+              <button onClick={() => setCounting(counting === g.id ? null : g.id)} className="min-h-9">{t('techBag.count')}</button>
             </div>
           </div>
         ))}
         {isOwner && (
           <div className="flex flex-col gap-2 rounded-card border border-dashed border-line p-3">
             <input aria-label={t('godown.name')} placeholder={t('godown.name')} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={input} />
+            <select aria-label={t('techBag.carrier')} value={carrier} onChange={(e) => setCarrier(e.target.value)} className={input}>
+              <option value="">{t('techBag.storeRoom')}</option>
+              {staff.filter((x) => x.isActive).map((x) => <option key={x.userId} value={x.userId}>{t('techBag.bagOf', { name: x.name })}</option>)}
+            </select>
             <Button disabled={!name.trim()} onClick={() => void addGodown()}>+ {t('godown.add')}</Button>
           </div>
         )}
       </section>
+
+      {counting && godowns.find((g) => g.id === counting) && (
+        <BagCount shopId={shopId} godown={godowns.find((g) => g.id === counting)!} stock={stock} isOwner={isOwner}
+          onDone={() => void queryClient.invalidateQueries({ queryKey: [shopId, 'godowns'] })} onClose={() => setCounting(null)} />
+      )}
 
       {active.length > 0 && !rows && <Button onClick={() => startMove(SHOP, active[0].id)}>⇄ {t('godown.move')}</Button>}
 
@@ -168,5 +197,68 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
         </section>
       )}
     </div>
+  )
+}
+
+/**
+ * Count what is really in a godown or technician's bag: each item it should hold, with the number found. Anything left
+ * blank counts as not there. Shortages (and their value, for the owner) are saved with who counted.
+ */
+function BagCount({ shopId, godown, stock, isOwner, onDone, onClose }: { shopId: string; godown: Godown; stock: PlaceStock[]; isOwner: boolean; onDone: () => void; onClose: () => void }) {
+  const { t } = useTranslation()
+  const held = stock.filter((s) => (s.godowns[godown.id] ?? 0) !== 0)
+  const [counts, setCounts] = useState<Record<string, string>>({})
+  const [result, setResult] = useState<CountResult | null>(null)
+  const [error, setError] = useState('')
+  const history = useQuery({ queryKey: [shopId, 'godowns', 'counts', godown.id], queryFn: () => api<CountResult[]>(`/v1/godowns/${godown.id}/counts`) }).data ?? []
+
+  async function save() {
+    setError('')
+    try {
+      const lines = held.map((s) => ({ productId: s.productId, counted: Number(counts[s.productId] || 0) }))
+      setResult(await api<CountResult>(`/v1/godowns/${godown.id}/counts`, 'POST', { id: crypto.randomUUID(), lines }))
+      onDone()
+    } catch (e) { setError(shownError(e)) }
+  }
+
+  return (
+    <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm" aria-label={t('techBag.countOf', { name: godown.name })}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-bold">{t('techBag.countOf', { name: godown.name })}</h2>
+        <button onClick={onClose} className="min-h-9 text-sm text-muted">✕</button>
+      </div>
+      {!result && (
+        <>
+          {held.length === 0 && <p className="text-sm text-muted">{t('techBag.empty')}</p>}
+          {held.map((s) => (
+            <label key={s.productId} className="grid grid-cols-[1fr_6rem] items-center gap-2 text-sm">
+              <span>{s.name} <span className="text-xs text-muted">({t('techBag.shouldHave', { qty: s.godowns[godown.id] })})</span></span>
+              <input inputMode="decimal" value={counts[s.productId] ?? ''} onChange={(e) => setCounts({ ...counts, [s.productId]: e.target.value })} placeholder="0"
+                aria-label={t('techBag.found', { name: s.name })} className={input} />
+            </label>
+          ))}
+          <Button onClick={() => void save()}>{t('techBag.saveCount')}</Button>
+        </>
+      )}
+      {result && (
+        <div className="flex flex-col gap-1 text-sm">
+          <p className={`font-semibold ${result.shortItems > 0 ? 'text-due' : 'text-brand-strong'}`}>
+            {result.shortItems > 0 ? `⚠ ${t('techBag.short', { count: result.shortItems })}${isOwner ? ` · ${formatRupees(result.shortValue)}` : ''}` : `✓ ${t('techBag.allThere')}`}
+          </p>
+          {result.lines.filter((l) => l.difference !== 0).map((l) => (
+            <p key={l.productId} className={l.difference < 0 ? 'text-due' : 'text-muted'}>{l.name}: {t('techBag.diff', { expected: l.expected, counted: l.counted })}</p>
+          ))}
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-due">{error}</p>}
+      {history.length > 0 && (
+        <details className="text-xs text-muted">
+          <summary className="cursor-pointer">{t('techBag.history')}</summary>
+          <ul className="mt-1 flex flex-col gap-0.5">
+            {history.map((c) => <li key={c.id}>{formatDateTime(c.countedAt)} · {c.by ?? ''} · {c.shortItems > 0 ? t('techBag.short', { count: c.shortItems }) : t('techBag.allThere')}</li>)}
+          </ul>
+        </details>
+      )}
+    </section>
   )
 }
