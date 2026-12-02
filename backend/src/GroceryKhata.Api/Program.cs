@@ -168,6 +168,7 @@ app.MapInvoicePhotos();
 app.MapBillItems();
 app.MapLabelPhotos();
 app.MapDistributorFiles();
+app.MapItemRequests();
 app.MapPurchaseUploads();
 GroceryKhata.Api.Ledger.PartyImport.MapPartyImport(app);
 GroceryKhata.Api.Ledger.Receipts.MapReceipts(app);

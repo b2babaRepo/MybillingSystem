@@ -1,6 +1,7 @@
 import { itemName, nameMatches } from '../lib/itemName'
 import { CategoryInput } from '../components/CategoryInput'
-import { LabelPhoto } from '../components/LabelPhoto'
+import { LabelPhoto, type LabelDraft } from '../components/LabelPhoto'
+import { ItemRequestsCard, type RequestStart } from '../components/ItemRequests'
 import { orderedNames, useCategories } from '../lib/categories'
 import { useShopSettings } from '../lib/reports'
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
@@ -32,6 +33,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const { t } = useTranslation()
   const { products, isLoading } = useProducts(shopId)
   const [adding, setAdding] = useState(false)
+  // A customer's request being added: the form starts from it, and saving closes the request.
+  const [fromRequest, setFromRequest] = useState<RequestStart | null>(null)
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'low' | 'out' | 'suggested'>('all')
@@ -94,6 +97,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         <h1 className="mr-auto text-xl font-extrabold">{t('items')}</h1>
         <Button className="hidden h-12 px-5 text-base lg:block" onClick={() => setAdding(true)}>+ {t('addItem')}</Button>
       </div>
+
+      {isOwner && <ItemRequestsCard onAdd={setFromRequest} />}
 
       <div className={`grid grid-cols-2 gap-2 ${actions.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
         {actions.map((a) => (
@@ -292,6 +297,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         + {t('addItem')}
       </Button>
       {adding && <AddProductSheet shopId={shopId} onClose={() => setAdding(false)} />}
+      {fromRequest && <AddProductSheet key={fromRequest.requestId} shopId={shopId} start={fromRequest} onClose={() => setFromRequest(null)} />}
       {receiving && <ReceiveSizesSheet shopId={shopId} styleName={receiving} items={sortVariants(products.filter((p) => p.styleName?.trim() === receiving))} onClose={() => setReceiving(null)} />}
       {zoom && (
         <div role="dialog" aria-modal="true" aria-label={zoom.name} onClick={() => setZoom(null)} onKeyDown={(e) => e.key === 'Escape' && setZoom(null)} tabIndex={-1} ref={(el) => el?.focus()}
@@ -348,9 +354,10 @@ function Chip({ selected, onClick, children, tone = 'plain' }: { selected: boole
   )
 }
 
-function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => void }) {
+function AddProductSheet({ shopId, start, onClose }: { shopId: string; start?: RequestStart; onClose: () => void }) {
   const { t } = useTranslation()
-  const [name, setName] = useState('')
+  const queryClient = useQueryClient()
+  const [name, setName] = useState(start?.name ?? '')
   const [unit, setUnit] = useState<Unit>('piece')
   const [price, setPrice] = useState('')
   const [cost, setCost] = useState('')
@@ -365,9 +372,27 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
   const [barcode, setBarcode] = useState<string | null>(null)
   const [mrp, setMrp] = useState<number | null>(null)
 
+  // The customer's photo read by the AI fills the form once, like a label photo does.
+  const [filledFrom, setFilledFrom] = useState<LabelDraft | null>(null)
+  const fill = (d: LabelDraft) => {
+    setName(d.name)
+    setUnit(d.unit)
+    if (d.category) setCategory(d.category)
+    if (d.gstRate != null) setGst(String(d.gstRate))
+    if (d.hsnCode) setHsn(d.hsnCode)
+    // The price is the shop's: it starts at the printed MRP, to change.
+    if (d.mrp != null) setPrice((p) => p || String(d.mrp))
+    setBarcode(d.sameBarcode ? null : d.barcode)
+    setMrp(d.mrp)
+  }
+  if (start?.draft && filledFrom !== start.draft) {
+    setFilledFrom(start.draft)
+    fill(start.draft)
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
-    await addProduct(shopId, {
+    const productId = await addProduct(shopId, {
       name: name.trim(),
       unit,
       sellingPrice: Number(price),
@@ -381,6 +406,13 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
       durationMinutes: service && Number(minutes) > 0 ? Number(minutes) : null,
       barcode, mrp,
     })
+    if (start) {
+      // Added for a customer: their request leaves the box. Reply to them from WhatsApp.
+      await api(`/v1/item-requests/${start.requestId}/close`, 'POST', { productId }).catch(() => undefined)
+      void queryClient.invalidateQueries({ queryKey: ['item-requests'] })
+      onClose()
+      return
+    }
     setBarcode(null)
     setMrp(null)
     setName('')
@@ -394,17 +426,12 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
     <Sheet title={t('addItem')} onClose={onClose}>
       {/* Stays open after saving, so a shop can add many items in a row. */}
       <form onSubmit={submit} className="space-y-3">
-        <LabelPhoto onDraft={(d) => {
-          setName(d.name)
-          setUnit(d.unit)
-          if (d.category) setCategory(d.category)
-          if (d.gstRate != null) setGst(String(d.gstRate))
-          if (d.hsnCode) setHsn(d.hsnCode)
-          // The price is the shop's: it starts at the printed MRP, to change.
-          if (d.mrp != null && price === '') setPrice(String(d.mrp))
-          setBarcode(d.sameBarcode ? null : d.barcode)
-          setMrp(d.mrp)
-        }} />
+        <LabelPhoto onDraft={fill} />
+        {start?.draft && start.draft.existing.length > 0 && (
+          <p className="rounded-lg bg-warn-soft p-2 text-xs font-semibold">
+            {start.draft.sameBarcode ? t('labelPhoto.sameBarcode', { name: start.draft.existing[0].name }) : t('labelPhoto.similar', { names: start.draft.existing.map((x) => x.name).join(', ') })}
+          </p>
+        )}
         <Field label={t('itemName')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />

@@ -138,6 +138,12 @@ public static class LabelPhotos
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["ImageDataUrl"] = ["Send a JPEG, PNG or WebP photo under 1.5 MB."] });
         }
 
+        return await DraftAsync(reader, mediaType, base64, db, tenant, logger, ct);
+    }
+
+    /// <summary>Reads a label photo and drafts the item against this shop's items and its trades' common list.</summary>
+    internal static async Task<IResult> DraftAsync(ILabelReader reader, string mediaType, string base64, Persistence.AppDbContext db, ITenantContext tenant, ILogger logger, CancellationToken ct)
+    {
         LabelGuess guess;
         try
         {

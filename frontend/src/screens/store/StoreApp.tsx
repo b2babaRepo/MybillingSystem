@@ -1,4 +1,5 @@
 import { CustIcon } from '../../components/CustIcons'
+import { AskForItem } from '../../components/AskForItem'
 import { SalonBooking } from '../../components/SalonBooking'
 import { StartDeliverySheet } from '../../components/DeliveryPlans'
 import { DELIVERY_TRADES } from '../../lib/deliveries'
@@ -423,6 +424,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         <div className="m-4 flex flex-col items-center gap-2 rounded-card bg-white p-6 text-center">
           <p className="text-muted">{t('store.noMatch')}</p>
           {data.phone && <a href={whatsAppLink(data.phone, t('cust4.askForItem', { item: q, shop: data.name }))} target="_blank" rel="noreferrer" className="flex h-11 items-center rounded-xl bg-[#25D366] px-4 font-bold text-white">{t('cust4.askShop')}</a>}
+          <AskForItem slug={slug} text={q} />
         </div>
       )}
       {data.items.length === 0 && <p className="p-8 text-center text-muted">{t('store.empty')}</p>}

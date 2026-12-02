@@ -67,6 +67,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Ledger.SupplierItemLink> SupplierItemLinks => Set<Ledger.SupplierItemLink>();
 
+    public DbSet<Catalogue.ItemRequest> ItemRequests => Set<Catalogue.ItemRequest>();
+
     public DbSet<Planner.SavedShop> SavedShops => Set<Planner.SavedShop>();
 
     public DbSet<Planner.CustomerPushDevice> CustomerPushDevices => Set<Planner.CustomerPushDevice>();

@@ -334,6 +334,15 @@ public sealed partial class AppDbContext
             b.HasIndex(e => new { e.ShopId, e.UpiRef }).HasFilter("upi_ref IS NOT NULL");
         });
 
+        modelBuilder.Entity<Catalogue.ItemRequest>(b =>
+        {
+            b.ToTable("item_requests");
+            b.HasTenantKey();
+            b.Property(r => r.Phone).HasMaxLength(20);
+            b.Property(r => r.Note).HasMaxLength(200);
+            b.HasIndex(r => new { r.ShopId, r.ClosedAt, r.Phone });
+        });
+
         modelBuilder.Entity<Ledger.SupplierItemLink>(b =>
         {
             b.ToTable("supplier_item_links");

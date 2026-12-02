@@ -447,6 +447,8 @@ export const enMore = {
     noPhone: 'Add the distributor’s phone on their page to send from here.', message: 'Order from {{shop}}:\n{{lines}}\nPlease send with the bill. Thank you.',
   },
   labelPhoto: { button: '📷 Fill from a label photo', reading: 'Reading the label…', check: 'Filled from the photo: check each field and set your price.', sameBarcode: '{{name}} already has this barcode: open it instead of adding again.', similar: 'Already in your list? {{names}}' },
+  askItem: { open: '📷 Ask the shop for it', note: 'What do you need?', phone: 'Your mobile number', photo: 'Add a photo of the pack (optional)', photoAdded: 'Photo added ✓', send: 'Send to the shop', sent: 'Sent. The shop will tell you when they have it.' },
+  itemRequests: { title_one: 'Customers asked for ({{count}})', title_other: 'Customers asked for ({{count}})', photoOnly: 'A photo', reply: 'Hello, about {{item}} you asked for: ', seePhoto: 'See photo', read: 'Read photo with AI', add: 'Add as item', turnDown: 'Turn down' },
   invoicePhoto: {
     file: 'Import the distributor’s file (CSV)', fileTooBig: 'The file is over 1 MB. Send only this bill’s lines.',
     button: 'Read the bill photo', reading: 'Reading the bill…', nothing: 'No item lines could be read. Try a flat, well-lit photo.',
