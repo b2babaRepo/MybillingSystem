@@ -14,7 +14,7 @@ namespace GroceryKhata.Api.Ledger;
 /// <summary>One line as read off a supplier's bill. Anything unreadable is null.</summary>
 public sealed record InvoiceLineGuess(
     string Name, string? BatchNo, string? ExpiryMonth, decimal? Mrp, decimal? Quantity, decimal? FreeQuantity, decimal? Rate, decimal? DiscountPercent, decimal? GstRate,
-    string? Hsn = null, Unit? Unit = null, DrugSchedule? Schedule = null);
+    string? Hsn = null, Unit? Unit = null, DrugSchedule? Schedule = null, string? Size = null, string? Colour = null);
 
 public sealed record InvoiceGuess(string? SupplierName, string? BillNo, decimal? GrandTotal, IReadOnlyList<InvoiceLineGuess> Lines);
 
@@ -49,6 +49,7 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
         - unit: what one billed pack is: "strip" for tablets and capsules, "bottle" for syrups and drops, "box", "piece"
           (tubes, injections, devices) or "packet"; null if unsure.
         - schedule: "H", "H1" or "X" only when the bill marks the line with that schedule, else null.
+        - size and colour: always null.
         Use null for anything you cannot read clearly. Do not guess numbers. Skip rows that are not products
         (totals, taxes, round-off, notes). Numbers are plain decimals, no currency signs.
         """;
@@ -68,6 +69,8 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
         - unit: what one billed unit is: piece, kg, g, litre, ml, packet, bag, box, carton, bottle, metre, pair, dozen,
           set or strip; null if unsure.
         - schedule: always null.
+        - size and colour: for clothes and footwear, the size (S, M, XL, 32, 8) and colour if the row says, else null.
+          When one row is a set of sizes with each size's quantity printed, give one line per size.
         Use null for anything you cannot read clearly. Do not guess numbers, least of all on handwriting. Skip rows that
         are not items (totals, taxes, round-off, freight, notes). Numbers are plain decimals, no currency signs.
         """;
@@ -95,9 +98,11 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
                   "gstRate": { "type": ["number", "null"] },
                   "hsn": { "type": ["string", "null"] },
                   "unit": { "type": ["string", "null"], "enum": ["piece", "kg", "g", "litre", "ml", "packet", "bag", "box", "carton", "bottle", "metre", "pair", "dozen", "set", "strip", null] },
-                  "schedule": { "type": ["string", "null"], "enum": ["H", "H1", "X", null] }
+                  "schedule": { "type": ["string", "null"], "enum": ["H", "H1", "X", null] },
+                  "size": { "type": ["string", "null"] },
+                  "colour": { "type": ["string", "null"] }
                 },
-                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate", "hsn", "unit", "schedule"],
+                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate", "hsn", "unit", "schedule", "size", "colour"],
                 "additionalProperties": false
               }
             }
@@ -144,7 +149,8 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
                 Number(l, "discountPercent", 99), Number(l, "gstRate", 40),
                 Text(l, "hsn", 12) is { } hsn && new string(hsn.Where(char.IsDigit).ToArray()) is { Length: >= 4 and <= 8 } digits ? digits : null,
                 UnitOf(Text(l, "unit", 10)),
-                Text(l, "schedule", 2) switch { "H" => DrugSchedule.H, "H1" => DrugSchedule.H1, "X" => DrugSchedule.X, _ => null }));
+                Text(l, "schedule", 2) switch { "H" => DrugSchedule.H, "H1" => DrugSchedule.H1, "X" => DrugSchedule.X, _ => null },
+                Text(l, "size", 20)?.ToUpperInvariant(), Text(l, "colour", 30)));
         }
 
         return new InvoiceGuess(Text(root, "supplierName", 120), Text(root, "billNo", 40), Number(root, "grandTotal", Money.MaxAmount), lines);
@@ -169,7 +175,7 @@ public sealed record SimilarItem(Guid Id, string Name);
 /// <summary>A new item the read line could be. <see cref="MasterItemId"/>: the common-list item it matched, if any.</summary>
 /// <see cref="UnitsPerPack"/>: tablets in a strip, from the bill's pack ("15'S", "10x10"). <see cref="Schedule"/>: as the bill marks it.
 public sealed record NewItemSuggestion(string Name, Unit Unit, string? Category, decimal? GstRate, string? HsnCode, decimal? Mrp, int? MasterItemId,
-    int? UnitsPerPack = null, DrugSchedule? Schedule = null);
+    int? UnitsPerPack = null, DrugSchedule? Schedule = null, string? StyleName = null, string? Size = null, string? Colour = null);
 
 /// <summary>A common-list item the shop's trades carry, for suggesting new items.</summary>
 public sealed record MasterPick(int Id, string Name, string Category, Unit Unit, decimal? GstRate, string? HsnCode);
@@ -265,7 +271,7 @@ public static class InvoicePhotos
     /// <param name="remembered">This supplier's bill words (<see cref="Key"/>) the shop saved as an item before: matched first.</param>
     /// <param name="master">The common-list items of the shop's trades: what an unknown line is suggested as.</param>
     public static InvoiceDraft Draft(InvoiceGuess guess, IReadOnlyList<(Guid Id, string Name, decimal? Mrp)> products, IReadOnlyList<(Guid Id, string Name)> suppliers, DateOnly today, bool medical = true,
-        IReadOnlyDictionary<string, Guid>? remembered = null, IReadOnlyList<MasterPick>? master = null)
+        IReadOnlyDictionary<string, Guid>? remembered = null, IReadOnlyList<MasterPick>? master = null, bool clothes = false)
     {
         var lines = guess.Lines.Select(l =>
         {
@@ -292,7 +298,7 @@ public static class InvoicePhotos
             if (l.Quantity is null or 0) problems.Add("noQuantity");
             if (l.Rate is { } rate && l.Mrp is { } mrp && rate > mrp) problems.Add("rateAboveMrp");
             if (match is { } m && l.Mrp is { } newMrp && products.First(p => p.Id == m.Id).Mrp is { } oldMrp && oldMrp > 0 && newMrp != oldMrp) problems.Add("mrpChanged");
-            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? Suggest(l, master ?? [], medical) : null,
+            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? Suggest(l, master ?? [], medical, clothes) : null,
                 match is null ? Similar(l.Name, products.Select(p => (p.Id, p.Name))) : null);
         }).ToList();
         var linesTotal = guess.Lines.Sum(l =>
@@ -319,7 +325,9 @@ public static class InvoicePhotos
     /// What an unknown line could be added as: the common-list item it matches (its name, unit, category, HSN), else the
     /// bill's own words. The bill's GST and HSN win when they are valid now; the selling price is never guessed.
     /// </summary>
-    public static NewItemSuggestion Suggest(InvoiceLineGuess line, IReadOnlyList<MasterPick> master, bool medical)
+    /// <param name="clothes">A clothes or footwear shop: the item is a style with this size and colour, and its GST
+    /// follows the piece's price (5% up to ₹2,500 a piece, 18% above, since 22 September 2025).</param>
+    public static NewItemSuggestion Suggest(InvoiceLineGuess line, IReadOnlyList<MasterPick> master, bool medical, bool clothes = false)
     {
         var pick = Match(line.Name, master.Select(m => (Id: new Guid(m.Id, 0, 0, new byte[8]), m.Name)), medical) is { } hit
             ? master.First(m => new Guid(m.Id, 0, 0, new byte[8]) == hit.Id) : null;
@@ -328,8 +336,26 @@ public static class InvoicePhotos
         var name = pick?.Name ?? System.Text.RegularExpressions.Regex.Replace(
             System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(line.Name.ToLowerInvariant()).Trim(), @"(\d)([A-Za-z]+)", m => m.Groups[1].Value + m.Groups[2].Value.ToLowerInvariant());
         var unit = line.Unit ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece);
+        string? style = null;
+        if (clothes)
+        {
+            // The style is the name without its size and colour; the item's own name carries them, as variants do.
+            style = StyleOf(name, line.Size, line.Colour);
+            name = string.Join(' ', new[] { style, line.Colour, line.Size }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            if (line.Mrp is { } price) gst = price <= 2500 ? 5m : 18m;
+        }
+
         return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], unit, pick?.Category,
-            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id, medical && unit == Unit.Strip ? TabletsPerStrip(line.Name) : null, medical ? line.Schedule : null);
+            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id, medical && unit == Unit.Strip ? TabletsPerStrip(line.Name) : null, medical ? line.Schedule : null,
+            style is null ? null : style[..Math.Min(style.Length, 120)], clothes ? line.Size : null, clothes ? line.Colour : null);
+    }
+
+    /// <summary>A garment's name without its size and colour words: "Polo T-Shirt Navy XL" → "Polo T-Shirt".</summary>
+    public static string StyleOf(string name, string? size, string? colour)
+    {
+        var drop = new[] { size, colour }.Where(x => !string.IsNullOrWhiteSpace(x)).SelectMany(x => x!.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var style = string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !drop.Contains(w)));
+        return style.Length > 0 ? style : name;
     }
 
     /// <summary>
@@ -415,6 +441,11 @@ public static class InvoicePhotos
         var trades = shop.ExtraTypes.Append(Shops.ShopTypes.Name(shop.Type)).ToList();
         var master = await db.MasterItems.AsNoTracking().Where(i => i.IsActive && trades.Contains(i.Trade))
             .Select(i => new MasterPick(i.Id, i.Name, i.Category, i.Unit, i.GstRate, i.HsnCode)).ToListAsync(ct);
-        return TypedResults.Ok(Draft(guess, products, suppliers, IndiaTime.Today(clock), medical, remembered, master));
+        var clothes = trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Clothes));
+        var draft = Draft(guess, products, suppliers, IndiaTime.Today(clock), medical, remembered, master, clothes);
+        // A jewellery piece is made on the Pieces page with its own HUID and weights, never from a read line.
+        return TypedResults.Ok(trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Jewellery))
+            ? draft with { Lines = draft.Lines.Select(l => l with { NewItem = null }).ToList() }
+            : draft);
     }
 }

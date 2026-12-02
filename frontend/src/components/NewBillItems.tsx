@@ -6,7 +6,7 @@ import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 
 /** What the server suggests adding an unknown bill line as: from the common list when it matched one. */
-export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null; unitsPerPack?: number | null; schedule?: string | null }
+export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null; unitsPerPack?: number | null; schedule?: string | null; styleName?: string | null; size?: string | null; colour?: string | null }
 
 /** One line of the read bill with no item yet. */
 export interface UnknownLine { index: number; read: string; suggestion: NewItemSuggestion; similar: { id: string; name: string }[] }
@@ -40,6 +40,7 @@ export function NewBillItems({ lines, supplierId, onAdded }: { lines: UnknownLin
           id: ids[l.index], read: l.read, name: choices[l.index].name.trim(), unit: l.suggestion.unit, sellingPrice: Number(choices[l.index].price),
           mrp: l.suggestion.mrp, gstRate: l.suggestion.gstRate, hsnCode: l.suggestion.hsnCode, category: l.suggestion.category, masterItemId: l.suggestion.masterItemId,
           unitsPerPack: l.suggestion.unitsPerPack ?? null, schedule: l.suggestion.schedule ?? null,
+          styleName: l.suggestion.styleName ?? null, size: l.suggestion.size ?? null, colour: l.suggestion.colour ?? null,
         })),
       })
       for (const l of picked) if (result.added.some((a) => a.id === ids[l.index])) onAdded(l.index, ids[l.index])

@@ -28,7 +28,8 @@ public sealed class SupplierItemLink : Entity, ITenantOwned
 /// it once. <see cref="Read"/>: the words on the bill, remembered for this supplier.
 /// </summary>
 public sealed record NewBillItem(Guid Id, string? Read, string? Name, Unit? Unit, decimal SellingPrice, decimal? Mrp = null, decimal? GstRate = null, string? HsnCode = null,
-    string? Category = null, int? MasterItemId = null, int? UnitsPerPack = null, DrugSchedule? Schedule = null);
+    string? Category = null, int? MasterItemId = null, int? UnitsPerPack = null, DrugSchedule? Schedule = null,
+    string? StyleName = null, string? Size = null, string? Colour = null);
 
 public sealed record NewBillItemsRequest(Guid? SupplierId, IReadOnlyList<NewBillItem>? Items);
 
@@ -100,7 +101,7 @@ public static class BillItems
             var category = string.IsNullOrWhiteSpace(item.Category) ? masterId is { } mid ? master[mid] : null : item.Category.Trim();
             var (product, problems, _) = await stock.CreateAsync(
                 new ProductRequest(item.Id, item.Name?.Trim(), item.Unit ?? Unit.Piece, item.SellingPrice, null, category, GstRate: item.GstRate, HsnCode: item.HsnCode, Mrp: item.Mrp,
-                    Schedule: item.Schedule, UnitsPerPack: item.UnitsPerPack), userId, ct);
+                    Schedule: item.Schedule, UnitsPerPack: item.UnitsPerPack, StyleName: item.StyleName, Size: item.Size, Colour: item.Colour), userId, ct);
             if (product is null)
             {
                 errors[item.Id] = problems?.Values.SelectMany(v => v).FirstOrDefault() ?? "This item couldn't be added.";

@@ -87,6 +87,21 @@ public sealed class BillItemsTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public void A_garment_becomes_a_style_with_its_size_and_colour_and_gst_follows_the_piece_price()
+    {
+        var cheap = new InvoiceLineGuess("POLO T-SHIRT NAVY XL", null, null, 899m, 4, 0, 450m, 0, 5, "6109", Unit.Piece, null, "XL", "Navy");
+        var s = InvoicePhotos.Suggest(cheap, [], medical: false, clothes: true);
+        Assert.Equal(("Polo T-Shirt", "XL", "Navy", "Polo T-Shirt Navy XL", 5m), (s.StyleName, s.Size, s.Colour, s.Name, s.GstRate));
+
+        // Over ₹2,500 a piece is 18%, whatever the bill printed.
+        var dear = cheap with { Name = "WOOL BLAZER BLACK 40", Mrp = 4999m, GstRate = 5m, Size = "40", Colour = "Black" };
+        Assert.Equal(("Wool Blazer", 18m), (InvoicePhotos.Suggest(dear, [], medical: false, clothes: true).StyleName, InvoicePhotos.Suggest(dear, [], medical: false, clothes: true).GstRate));
+
+        // Not a clothes shop: no style, the bill's rate stays.
+        Assert.Equal((null, 5m), (InvoicePhotos.Suggest(dear, [], medical: false).StyleName, InvoicePhotos.Suggest(dear, [], medical: false).GstRate));
+    }
+
+    [Fact]
     public void A_quick_read_with_missing_rates_or_a_wrong_total_asks_for_a_careful_one()
     {
         InvoiceLineGuess Line(decimal? rate) => new("X", null, null, null, 2, 0, rate, 0, 5);
