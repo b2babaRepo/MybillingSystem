@@ -32,12 +32,12 @@ interface Entry { id: string; amount: number; purchaseId: string | null; note: s
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[]; newItem?: NewItemSuggestion }
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[]; newItem?: NewItemSuggestion; similar?: { id: string; name: string }[] }
 
 /** What the AI read off a distributor's bill photo, matched and checked by the server. Nothing is saved from it directly. */
 export interface InvoiceDraft {
   supplierName: string | null; supplierId: string | null; billNo: string | null; grandTotal: number | null; linesTotal: number; totalDiffers: boolean
-  lines: { read: { name: string; batchNo: string | null; expiryMonth: string | null; mrp: number | null; quantity: number | null; freeQuantity: number | null; rate: number | null; discountPercent: number | null; gstRate: number | null }; productId: string | null; problems: string[]; newItem?: NewItemSuggestion | null }[]
+  lines: { read: { name: string; batchNo: string | null; expiryMonth: string | null; mrp: number | null; quantity: number | null; freeQuantity: number | null; rate: number | null; discountPercent: number | null; gstRate: number | null }; productId: string | null; problems: string[]; newItem?: NewItemSuggestion | null; similar?: { id: string; name: string }[] | null }[]
 }
 
 /** Where the Uploaded bills page leaves a read bill for its supplier's page: read once, then cleared. */
@@ -236,10 +236,10 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [reading, setReading] = useState(false)
   // Counts read bills, so the new-items card starts afresh for each one.
   const [draftNo, setDraftNo] = useState(0)
-  const unknown = rows.flatMap((r, index) => (!r.productId && r.newItem && r.read ? [{ index, read: r.read, suggestion: r.newItem }] : []))
+  const unknown = rows.flatMap((r, index) => (!r.productId && r.newItem && r.read ? [{ index, read: r.read, suggestion: r.newItem, similar: r.similar ?? [] }] : []))
   // An item added from the bill fills its line; the item list reloads so the line shows its name.
   const addedFromBill = (index: number, productId: string) => {
-    setRows((now) => now.map((r, x) => (x === index ? { ...r, productId, text: undefined, newItem: undefined, problems: r.problems?.filter((p) => p !== 'noMatch') } : r)))
+    setRows((now) => now.map((r, x) => (x === index ? { ...r, productId, text: undefined, newItem: undefined, similar: undefined, problems: r.problems?.filter((p) => p !== 'noMatch') } : r)))
     void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
   }
   // The AI only drafts the rows; the owner checks each one (flagged rows first) and saves the bill as usual.
@@ -261,7 +261,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       setRows(draft.lines.map((l) => ({
         productId: l.productId ?? '', quantity: n(l.read.quantity), unitCost: n(l.read.rate), batchNo: l.read.batchNo ?? '', expiry: l.read.expiryMonth ?? '', mrp: n(l.read.mrp),
         free: l.read.freeQuantity ? String(l.read.freeQuantity) : '', discount: l.read.discountPercent ? String(l.read.discountPercent) : '', gst: n(l.read.gstRate), read: l.read.name, problems: l.problems,
-        newItem: l.productId ? undefined : l.newItem ?? undefined,
+        newItem: l.productId ? undefined : l.newItem ?? undefined, similar: l.similar ?? undefined,
       })))
       setDraftNo((n) => n + 1)
       if (draft.billNo) setBillNo(draft.billNo)

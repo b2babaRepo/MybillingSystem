@@ -155,7 +155,12 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
 /// <see cref="NewItem"/>: for a line with no item, what to add it as (from the common list when it is there). The
 /// owner sets the selling price and adds it: nothing is created from a read alone.
 /// </summary>
-public sealed record InvoiceDraftLine(InvoiceLineGuess Read, Guid? ProductId, string? ProductName, IReadOnlyList<string> Problems, string? Via = null, NewItemSuggestion? NewItem = null);
+/// <see cref="Similar"/>: for a line with no item, up to 3 of the shop's items that share a real word with it, so the
+/// owner can pick one instead of adding the same thing twice.
+public sealed record InvoiceDraftLine(InvoiceLineGuess Read, Guid? ProductId, string? ProductName, IReadOnlyList<string> Problems, string? Via = null, NewItemSuggestion? NewItem = null,
+    IReadOnlyList<SimilarItem>? Similar = null);
+
+public sealed record SimilarItem(Guid Id, string Name);
 
 /// <summary>A new item the read line could be. <see cref="MasterItemId"/>: the common-list item it matched, if any.</summary>
 public sealed record NewItemSuggestion(string Name, Unit Unit, string? Category, decimal? GstRate, string? HsnCode, decimal? Mrp, int? MasterItemId);
@@ -281,7 +286,8 @@ public static class InvoicePhotos
             if (l.Quantity is null or 0) problems.Add("noQuantity");
             if (l.Rate is { } rate && l.Mrp is { } mrp && rate > mrp) problems.Add("rateAboveMrp");
             if (match is { } m && l.Mrp is { } newMrp && products.First(p => p.Id == m.Id).Mrp is { } oldMrp && oldMrp > 0 && newMrp != oldMrp) problems.Add("mrpChanged");
-            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? Suggest(l, master ?? [], medical) : null);
+            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? Suggest(l, master ?? [], medical) : null,
+                match is null ? Similar(l.Name, products.Select(p => (p.Id, p.Name))) : null);
         }).ToList();
         var linesTotal = guess.Lines.Sum(l =>
         {
@@ -317,6 +323,17 @@ public static class InvoicePhotos
             System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(line.Name.ToLowerInvariant()).Trim(), @"(\d)([A-Za-z]+)", m => m.Groups[1].Value + m.Groups[2].Value.ToLowerInvariant());
         return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], line.Unit ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece), pick?.Category,
             gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id);
+    }
+
+    /// <summary>The shop's items sharing the most real words (3+ letters, not sizes) with the line: up to 3, best first.</summary>
+    public static IReadOnlyList<SimilarItem> Similar(string read, IEnumerable<(Guid Id, string Name)> products)
+    {
+        var words = Words(read).Where(w => w.Length >= 3 && !w.All(char.IsDigit)).ToHashSet();
+        return products
+            .Select(p => (p, Shared: Words(p.Name).Where(words.Contains).Distinct().Count()))
+            .Where(x => x.Shared > 0)
+            .OrderByDescending(x => x.Shared).ThenBy(x => x.p.Name.Length)
+            .Take(3).Select(x => new SimilarItem(x.p.Id, x.p.Name)).ToList();
     }
 
     /// <summary>The quick read needs a second, careful one: nothing read, or the lines miss quantities or rates, or don't add up to the bill.</summary>

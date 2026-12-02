@@ -453,6 +453,7 @@ export const enMore = {
     totalDiffers: 'The bill says {{printed}} but the lines add up to {{lines}}. A line was misread or missed: check against the bill.',
     problem: { noMatch: 'pick the item', noBatch: 'batch missing', noExpiry: 'expiry missing', expired: 'already expired', nearExpiry: 'expires within 3 months', noRate: 'rate missing', noQuantity: 'quantity missing', rateAboveMrp: 'rate above MRP', mrpChanged: 'MRP changed', oldGst: '12% or 28% GST is gone since Sept 2025: check the rate' },
     newItems: {
+      maybe: 'Already in your list?', useThis: 'Use {{name}}',
       title_one: '{{count}} item on this bill is not in your list', title_other: '{{count}} items on this bill are not in your list',
       hint: 'Tick the ones to add, check the name and set your selling price. Next time this supplier’s bill matches them by itself.',
       name: 'Item name', price: 'Selling price', pick: 'Add {{name}}', fromList: 'from the common list',

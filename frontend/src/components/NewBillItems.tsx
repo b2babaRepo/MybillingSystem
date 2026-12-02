@@ -9,7 +9,7 @@ import { shownError } from '../lib/notify'
 export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null }
 
 /** One line of the read bill with no item yet. */
-export interface UnknownLine { index: number; read: string; suggestion: NewItemSuggestion }
+export interface UnknownLine { index: number; read: string; suggestion: NewItemSuggestion; similar: { id: string; name: string }[] }
 
 interface Choice { on: boolean; name: string; price: string }
 
@@ -62,6 +62,14 @@ export function NewBillItems({ lines, supplierId, onAdded }: { lines: UnknownLin
             <input type="checkbox" aria-label={t('invoicePhoto.newItems.pick', { name: l.read })} checked={c.on} onChange={(e) => set(l.index, { on: e.target.checked })} className="h-5 w-5" />
             <input aria-label={t('invoicePhoto.newItems.name')} value={c.name} maxLength={120} onChange={(e) => set(l.index, { name: e.target.value })} className="h-11 min-w-0 rounded-lg border border-line px-2" />
             <input aria-label={t('invoicePhoto.newItems.price')} placeholder={t('invoicePhoto.newItems.price')} value={c.price} inputMode="decimal" onChange={(e) => set(l.index, { price: e.target.value })} className="h-11 min-w-0 rounded-lg border border-line px-2" />
+            {l.similar.length > 0 && (
+              <div className="col-span-3 flex flex-wrap items-center gap-1 text-xs">
+                <span className="text-muted">{t('invoicePhoto.newItems.maybe')}</span>
+                {l.similar.map((s) => (
+                  <button key={s.id} type="button" onClick={() => onAdded(l.index, s.id)} className="min-h-9 rounded-lg border border-brand bg-white px-2 font-semibold text-brand">{t('invoicePhoto.newItems.useThis', { name: s.name })}</button>
+                ))}
+              </div>
+            )}
             <p className="col-span-3 text-xs text-muted">
               {t('invoicePhoto.read', { name: l.read })}
               {l.suggestion.masterItemId ? ` · ${t('invoicePhoto.newItems.fromList')}` : ''}

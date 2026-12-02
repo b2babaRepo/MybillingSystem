@@ -58,6 +58,16 @@ public sealed class BillItemsTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public void An_unknown_line_lists_similar_items_so_the_owner_need_not_add_it_twice()
+    {
+        var white = (Guid.NewGuid(), "Apcolite Emulsion White 20L");
+        var cement = (Guid.NewGuid(), "Cement");
+        var similar = InvoicePhotos.Similar("APCOLITE EMULSION BRILLIANT WHITE 10L", [cement, white]);
+        Assert.Equal([new SimilarItem(white.Item1, white.Item2)], similar);
+        Assert.Empty(InvoicePhotos.Similar("10 KG", [cement, white]));
+    }
+
+    [Fact]
     public void A_quick_read_with_missing_rates_or_a_wrong_total_asks_for_a_careful_one()
     {
         InvoiceLineGuess Line(decimal? rate) => new("X", null, null, null, 2, 0, rate, 0, 5);
