@@ -35,7 +35,7 @@ import { WorkQueuePanel } from './WorkQueuePanel'
 import { SavedViews } from '../components/SavedViews'
 import { ReplyTemplatesPanel } from './ReplyTemplatesPanel'
 import { AiWorkPanel } from './AiHelper'
-import { ShopAttention, ShopTimeline } from './ShopCockpit'
+import { ShopAttention, ShopPicturesAdmin, ShopTimeline } from './ShopCockpit'
 import { SHOP_TYPES, type ShopType } from '../lib/reports'
 
 const AccountMenu = lazy(() => import('../components/AccountMenu').then((module) => ({ default: module.AccountMenu })))
@@ -509,6 +509,7 @@ function ShopDetail({ id, can }: { id: string; can: Can }) {
       <ShopAttention id={id} />
       <ShopFacts id={id} d={d} />
       <ShopTimeline id={id} canMessage={canSupport} />
+      {canSupport && <ShopPicturesAdmin id={id} />}
       <SupportViewPanel id={id} until={d.supportUntil} />
       <ShopTradesAdmin key={`${d.type}-${(d.extraTypes ?? []).join()}-${(d.requestedTypes ?? []).join()}`} id={id} d={d} canEdit={canApprove} />
 

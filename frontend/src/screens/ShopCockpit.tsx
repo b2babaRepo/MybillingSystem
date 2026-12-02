@@ -72,3 +72,40 @@ export function ShopTimeline({ id, canMessage }: { id: string; canMessage: boole
     </div>
   )
 }
+
+/**
+ * The shop's own menu photos (category tiles and departments), with a way to put any one back to the platform's
+ * default, e.g. a wrong or unsuitable photo. Loaded only when opened, since each look is logged.
+ */
+export function ShopPicturesAdmin({ id }: { id: string }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const pictures = useQuery({ queryKey: ['platform', 'shop-pictures', id], queryFn: () => api<{ key: string; updatedAt: string }[]>(`/v1/platform/shops/${id}/pictures`), enabled: open })
+
+  async function revert(key: string) {
+    try {
+      await api(`/v1/platform/shops/${id}/pictures/${encodeURIComponent(key)}`, 'DELETE')
+      notify.success(t('shopPictures.reverted'))
+      await queryClient.invalidateQueries({ queryKey: ['platform', 'shop-pictures', id] })
+    } catch (e) { notify.error(e) }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} className="self-start text-sm font-bold text-brand">{open ? '▾' : '▸'} {t('shopPictures.title')}</button>
+      {open && (pictures.data?.length === 0
+        ? <p className="text-sm text-muted">{t('shopPictures.none')}</p>
+        : <ul className="grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-2">
+            {(pictures.data ?? []).map((p) => (
+              <li key={p.key} className="flex flex-col gap-1 rounded-xl border border-line p-1.5 text-xs">
+                <img src={`/api/v1/pictures/${id}/${p.key}?v=${Date.parse(p.updatedAt)}`} alt="" loading="lazy" className="aspect-square w-full rounded-lg object-cover" />
+                <span className="truncate font-semibold" title={p.key}>{p.key.replace(/^cat:/, '')}</span>
+                <span className="text-muted">{formatDateTime(p.updatedAt)}</span>
+                <button onClick={() => void revert(p.key)} className="min-h-9 rounded-lg border border-line font-semibold">↺ {t('shopPictures.revert')}</button>
+              </li>
+            ))}
+          </ul>)}
+    </div>
+  )
+}

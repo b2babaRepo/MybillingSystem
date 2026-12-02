@@ -8,16 +8,19 @@ import { itemName } from '../lib/itemName'
 import { expand, rank as rankBy, score } from '../lib/search'
 import { imageUrl, shrinkPhoto } from '../lib/images'
 import { getSession } from '../lib/session'
-import { useMenuTree, useTradeTrees } from '../lib/menuConfig'
+import { applyShopPrefs, useMenuTree, useShopMenuPrefs, useTradeTrees } from '../lib/menuConfig'
 import { shopTypes, useShopSettings } from '../lib/reports'
 import { compareSizes } from '../lib/styles'
 import { TRADE_MENUS, tradeMenusFor } from '../lib/tradeMenus'
 import type { Product } from '../lib/types'
+import { PhotoCropper } from './PhotoCropper'
 
 /** The shop's own photo of an item (thumbnail), if it has added one. */
 const photoOf = (p: Product) => imageUrl(getSession()?.shopId ?? '', p.id, p.imageAt, 'thumb')
 /** A tile's picture: the shop's photo of its best-selling photographed item; none: the drawn icon. */
 const tilePhoto = (items: Product[]) => { const p = items.find((x) => x.imageAt); return p ? photoOf(p) : undefined }
+
+type Crop = { x: number; y: number; side: number }
 
 const Icon = ({ name, size = 22, stroke = 'currentColor', width = 1.8 }: { name: string; size?: number; stroke?: string; width?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -64,12 +67,16 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   const { t, i18n } = useTranslation()
   const lang = i18n.language
   const sellable = useMemo(() => products.filter((p) => (mode === 'order' ? !p.isService : !p.isService || p.sellingPrice > 0)), [products, mode])
-  const tree = useMenuTree()
+  // The shop's own choices (hidden or renamed tiles) go on top of the platform's menu.
+  const prefsData = useShopMenuPrefs(getSession()?.shopId ?? '').data
+  const prefs = useMemo(() => prefsData ?? [], [prefsData])
+  const platformTree = useMenuTree()
+  const tree = useMemo(() => applyShopPrefs(platformTree, prefs), [platformTree, prefs])
   // Every trade of the shop with a tree gets its own menu (clothes, medical, beauty, hardware, paint, electrical…).
   const settings = useShopSettings(getSession()?.shopId ?? '').data
   const types = settings ? shopTypes(settings) : null
   const applied = useTradeTrees(types ?? [])
-  const trades = useMemo(() => tradeMenusFor(types ?? [], tree, applied), [types?.join(','), tree, applied]) // eslint-disable-line react-hooks/exhaustive-deps
+  const trades = useMemo(() => tradeMenusFor(types ?? [], tree, applied).map((m) => ({ ...m, tree: applyShopPrefs(m.tree, prefs) })), [types?.join(','), tree, applied, prefs]) // eslint-disable-line react-hooks/exhaustive-deps
   const built = useMemo(() => (trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree])
   const [tradePicked, setTrade] = useState('')
   const current = built.find((b) => b.trade === tradePicked) ?? built[0]
@@ -120,11 +127,14 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   const queryClient = useQueryClient()
   const pictures = useQuery({ queryKey: [shopId, 'shop-pictures'], queryFn: () => api<{ key: string; updatedAt: string }[]>('/v1/shop/pictures'), staleTime: 300_000, retry: false }).data ?? []
   const ownPicture = (key: string) => { const p = pictures.find((x) => x.key === key); return p ? `/api/v1/pictures/${shopId}/${key}?v=${Date.parse(p.updatedAt)}` : undefined }
+  // A category tile's picture: the shop's own ("cat:" + key, so it never clashes with a department of the same key),
+  // else the platform admin's, else the shop's best-selling photographed item, else the drawn icon.
+  const catKey = (c: Category) => `cat:${c.key}`
+  const catPicture = (e: MenuCategory) => ownPicture(catKey(e.category)) ?? e.category.picture ?? tilePhoto(e.items)
   const fileInput = useRef<HTMLInputElement>(null)
   const uploadFor = useRef<string | null>(null)
   const [pictureError, setPictureError] = useState('')
-  async function upload(file: File | undefined) {
-    const key = uploadFor.current
+  async function upload(file: File | undefined, key = uploadFor.current) {
     if (!file || !key) return
     setPictureError('')
     try {
@@ -133,6 +143,25 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
     } catch {
       setPictureError(t('catMenu.pictureFailed'))
     }
+  }
+  /** Hide a tile from this shop, give it the shop's own name, or (neither) put the platform's tile back. */
+  async function savePref(key: string, hidden: boolean, name: string | null) {
+    setPictureError('')
+    try {
+      await api(`/v1/shop/menu-prefs/${key}`, 'PUT', { hidden, name })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'menu-prefs'] })
+    } catch {
+      setPictureError(t('catMenu.pictureFailed'))
+    }
+  }
+  // The platform's names of the tiles this shop hid, to show them again.
+  const allTiles = [platformTree, ...Object.values(applied)].flatMap((d) => d ?? []).flatMap((d) => d.categories)
+  const hiddenHere = owner ? prefs.filter((p) => p.hidden).map((p) => ({ p, c: allTiles.find((c) => c.key === p.key) })) : []
+  /** A tile's own picture, cropped as chosen; throws when it does not go through, so the strip can offer Try again. */
+  async function saveTile(file: File, crop: Crop, key: string) {
+    setPictureError('')
+    await api(`/v1/shop/pictures/${key}`, 'PUT', { dataUrl: await shrinkPhoto(file, 512, 140_000, true, crop) })
+    await queryClient.invalidateQueries({ queryKey: [shopId, 'shop-pictures'] })
   }
   async function removePicture(key: string) {
     try {
@@ -205,7 +234,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
         <div className="flex flex-col gap-2">
           {found.tiles.map((e) => (
             <button key={e.category.key} onClick={() => setOpen(e)} className="flex items-center gap-3 rounded-2xl border border-line bg-white p-2 text-left">
-              <span data-light className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl" style={{ background: e.category.tint }}>{(e.category.picture ?? tilePhoto(e.items)) ? <img src={e.category.picture ?? tilePhoto(e.items)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon name={e.category.icon} stroke={e.category.ink} />}</span>
+              <span data-light className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl" style={{ background: e.category.tint }}>{catPicture(e) ? <img src={catPicture(e)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon name={e.category.icon} stroke={e.category.ink} />}</span>
               <span className="flex flex-1 flex-col leading-tight">
                 <span className="font-semibold">{t('catMenu.seeCategory', { name: nameIn(e.category, lang) })}</span>
                 <span className="text-xs text-muted">{subName(e.category, lang)} · {t('catMenu.count', { count: e.items.length })}</span>
@@ -235,8 +264,21 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
           <span className="text-[12.5px] font-normal text-muted">{subName(dept.department, lang)}</span>
         </h2>
         <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(96px,1fr))]">
-          {dept.categories.map((entry) => <Tile key={entry.category.key} c={entry.category} count={entry.items.length} photo={entry.category.picture ?? tilePhoto(entry.items)} lang={lang} onOpen={() => setOpen(entry)} />)}
+          {dept.categories.map((entry) => <Tile key={entry.category.key} c={entry.category} count={entry.items.length} photo={catPicture(entry)} lang={lang} onOpen={() => setOpen(entry)} />)}
         </div>
+        {hiddenHere.length > 0 && (
+          <details className="rounded-xl border border-line bg-white p-2 text-sm">
+            <summary className="cursor-pointer font-semibold text-muted">{t('catMenu.hiddenTiles', { count: hiddenHere.length })}</summary>
+            <ul className="mt-2 flex flex-col gap-1.5">
+              {hiddenHere.map(({ p, c }) => (
+                <li key={p.key} className="flex items-center justify-between gap-2">
+                  <span>{p.name ?? (c ? nameIn(c, lang) : p.key)}</span>
+                  <button onClick={() => void savePref(p.key, false, p.name)} className="h-9 rounded-lg border border-brand-line px-2.5 font-semibold text-brand-strong">{t('catMenu.showAgain')}</button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {best.length > 0 && <>
           <h3 className="m-0 mt-1 text-[15px] font-bold">{t('catMenu.bestSellers', { name: nameIn(dept.department, lang) })}</h3>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
@@ -260,12 +302,12 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
             {railNav}
             <div className="flex min-w-0 flex-1 flex-col">
               {open
-                ? <Listing entry={open} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
+                ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
                 : searching ? resultsPane : deptPane}
             </div>
           </div>
         : open
-        ? <Listing entry={open} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)}
+        ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)}
             onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
         : searching
           ? <>
@@ -300,7 +342,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
                         <span className="text-[12.5px] font-normal text-muted">{subName(d, lang)}</span>
                       </h2>
                       <div className="grid grid-cols-3 gap-2.5">
-                        {categories.map((entry) => <Tile key={entry.category.key} c={entry.category} count={entry.items.length} photo={entry.category.picture ?? tilePhoto(entry.items)} lang={lang} onOpen={() => setOpen(entry)} />)}
+                        {categories.map((entry) => <Tile key={entry.category.key} c={entry.category} count={entry.items.length} photo={catPicture(entry)} lang={lang} onOpen={() => setOpen(entry)} />)}
                       </div>
                     </section>
                   ))}
@@ -327,7 +369,7 @@ function Tile({ c, count, photo, lang, onOpen }: { c: Category; count: number; p
         <span className="absolute right-1 top-1 rounded-lg bg-white px-[5px] text-[10.5px] font-semibold text-muted">{count}</span>
       </span>
       <span className="text-center text-[13px] font-semibold leading-[1.1]">{nameIn(c, lang)}</span>
-      <span className="text-center text-[11px] leading-[1.1] text-muted">{subName(c, lang)}</span>
+      {subName(c, lang) !== nameIn(c, lang) && <span className="text-center text-[11px] leading-[1.1] text-muted">{subName(c, lang)}</span>}
     </button>
   )
 }
@@ -380,8 +422,13 @@ function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, bags = 0, onAddBag
   )
 }
 
-function Listing({ entry, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag }: {
-  entry: MenuCategory; filterKind?: 'size' | 'schedule'; lang: string; mode: Mode; quantities: Map<string, number>; onAdd: (p: Product) => void; onLess: (p: Product) => void; onBack: () => void
+function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag }: {
+  entry: MenuCategory; picture?: string
+  /** The owner's photo controls: whether the shop has its own photo, set one, go back to the default. */
+  own?: { has: boolean; set: (file: File, crop: Crop) => Promise<void>; reset: () => Promise<void>; error: string
+    /** The shop's choice so far, its own name for the tile, and hiding it from the shop. */
+    pref?: { hidden: boolean; name: string | null }; rename: (name: string | null) => Promise<void>; hide: () => Promise<void> }
+  filterKind?: 'size' | 'schedule'; lang: string; mode: Mode; quantities: Map<string, number>; onAdd: (p: Product) => void; onLess: (p: Product) => void; onBack: () => void
   onSearchAll: (text: string) => void
   bagCounts?: Map<string, number>; onAddBag?: (p: Product) => void
 }) {
@@ -398,6 +445,14 @@ function Listing({ entry, filterKind, lang, mode, quantities, onAdd, onLess, onB
   const hasRx = filterKind === 'schedule' && items.some((p) => p.schedule)
   const [text, setText] = useState<string | null>(null)
   const typed = useDeferredValue(text ?? '').trim()
+  // The photo strip: a picked photo waits on the crop screen, then saves; a failed save keeps it for Try again.
+  const [cropping, setCropping] = useState<File | null>(null)
+  const [saving, setSaving] = useState<{ file: File; crop: Crop; failed: boolean } | null>(null)
+  const [naming, setNaming] = useState<string | null>(null)
+  async function save(file: File, crop: Crop) {
+    setSaving({ file, crop, failed: false })
+    try { await own!.set(file, crop); setSaving(null) } catch { setSaving({ file, crop, failed: true }) }
+  }
   const kinds = (c.kinds ?? []).map((kd) => ({ kd, count: items.filter((p) => kindOf(p, c) === kd.key).length })).filter((x) => x.count > 0)
   const filtered = items.filter((p) => (!kind || kindOf(p, c) === kind) && (!inStock || p.uncounted || p.isService || p.stock > 0) && (!onOffer || (p.mrp ?? 0) > p.sellingPrice) && (!low || p.isLow) && (!size || p.size?.trim() === size) && (rx === null || !!p.schedule === rx))
   // Typing ranks by match; ordering puts what runs out first on top.
@@ -424,6 +479,40 @@ function Listing({ entry, filterKind, lang, mode, quantities, onAdd, onLess, onB
             onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setText(null) } }}
             className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-[16px] outline-none focus:border-brand-line" />}
     </header>
+    {own && (
+      // The owner's own photo for this tile; customers and the bill screen see it in place of the default.
+      <div className="flex flex-wrap items-center gap-2 bg-white px-3 pb-2.5">
+        <span data-light className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl" style={{ background: c.tint }}>
+          {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Icon name={c.icon} stroke={c.ink} />}
+        </span>
+        <span className={`rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold ${own.has ? 'bg-brand-soft text-brand-strong' : 'bg-line/60 text-muted'}`}>{t(own.has ? 'catMenu.ownPhoto' : 'catMenu.defaultPhoto')}</span>
+        <label className="flex h-9 cursor-pointer items-center gap-1 rounded-[10px] border border-brand-line px-2.5 text-[13px] font-semibold text-brand-strong">
+          📷 {t('catMenu.takePhoto')}
+          <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCropping(f) }} />
+        </label>
+        <label className="flex h-9 cursor-pointer items-center gap-1 rounded-[10px] border border-brand-line px-2.5 text-[13px] font-semibold text-brand-strong">
+          🖼️ {t('catMenu.fromGallery')}
+          <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setCropping(f) }} />
+        </label>
+        {own.has && <button onClick={() => void own.reset()} className="flex h-9 items-center gap-1 rounded-[10px] border border-line px-2.5 text-[13px] font-semibold text-muted">↺ {t('catMenu.useDefault')}</button>}
+        {saving && !saving.failed && <span role="status" className="flex items-center gap-1.5 text-[13px] text-muted"><span aria-hidden className="h-4 w-4 animate-spin rounded-full border-2 border-brand border-t-transparent" />{t('crop.saving')}</span>}
+        {saving?.failed && <span role="alert" className="flex w-full items-center gap-2 text-[13px] text-due">{t('catMenu.pictureFailed')}
+          <button onClick={() => void save(saving.file, saving.crop)} className="h-8 rounded-lg border border-due px-2.5 font-semibold">{t('crop.retry')}</button></span>}
+        {naming === null
+          ? <>
+              <button onClick={() => setNaming(own.pref?.name ?? '')} className="flex h-9 items-center gap-1 rounded-[10px] border border-line px-2.5 text-[13px] font-semibold">✏️ {t('catMenu.rename')}</button>
+              {own.pref?.name && <button onClick={() => void own.rename(null)} className="flex h-9 items-center gap-1 rounded-[10px] border border-line px-2.5 text-[13px] font-semibold text-muted">↺ {t('catMenu.usualName')}</button>}
+              <button onClick={() => void own.hide()} className="flex h-9 items-center gap-1 rounded-[10px] border border-line px-2.5 text-[13px] font-semibold text-muted">🙈 {t('catMenu.hideTile')}</button>
+            </>
+          : <form className="flex w-full gap-2" onSubmit={(e) => { e.preventDefault(); const n = naming.trim(); setNaming(null); void own.rename(n || null) }}>
+              <input autoFocus value={naming} maxLength={60} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setNaming(null) } }}
+                aria-label={t('catMenu.rename')} placeholder={name} className="h-9 min-w-0 flex-1 rounded-[10px] border border-line px-2.5 text-[15px]" />
+              <button className="h-9 rounded-[10px] bg-brand px-3 text-[13px] font-semibold text-white">{t('catMenu.saveName')}</button>
+            </form>}
+        {own.error && <p role="alert" className="w-full text-[12px] text-due">{own.error}</p>}
+      </div>
+    )}
+    {cropping && <PhotoCropper file={cropping} onCancel={() => setCropping(null)} onDone={(crop) => { const f = cropping; setCropping(null); void save(f, crop) }} />}
     {kinds.length > 0 && (
       <div role="tablist" aria-label={name} className="flex gap-2 overflow-x-auto bg-white px-3 pb-2.5 pt-1">
         <button role="tab" aria-selected={!kind} onClick={() => setKind(null)} className={chip(!kind)}>{t('catMenu.all')} <span className="font-normal opacity-70">{items.length}</span></button>

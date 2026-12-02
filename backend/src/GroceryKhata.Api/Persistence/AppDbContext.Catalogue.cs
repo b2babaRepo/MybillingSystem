@@ -215,6 +215,14 @@ public sealed partial class AppDbContext
             b.Property(p => p.ContentType).HasMaxLength(20);
         });
 
+        modelBuilder.Entity<ShopMenuPref>(b =>
+        {
+            b.ToTable("shop_menu_prefs");
+            b.HasKey(p => new { p.ShopId, p.Key });
+            b.Property(p => p.Key).HasMaxLength(40);
+            b.Property(p => p.Name).HasMaxLength(ShopMenuPrefEndpoints.MaxName);
+        });
+
         modelBuilder.Entity<ProductImage>(b =>
         {
             b.Property(i => i.ThumbType).HasMaxLength(20);

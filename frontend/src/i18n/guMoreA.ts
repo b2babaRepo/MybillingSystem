@@ -32,7 +32,7 @@ export const guMoreA = {
   myStore: { hint: 'આ લિંક અથવા QR કોડ શેર કરો. ગ્રાહકો એપ કે ખાતા વગર ઓર્ડર કરે છે; ઓર્ડર તમારા ઓર્ડર ટેબમાં આવે છે.', copy: 'લિંક કોપી કરો', copied: 'કોપી થઈ', share: 'WhatsApp પર શેર કરો', shareText: '{{shop}} માંથી ઓનલાઇન ઓર્ડર કરો: {{url}}', alerts: 'નવા ઓર્ડરની સૂચના', alertsOn: 'આ ફોન માટે સૂચના ચાલુ', alertsHint: 'એપ ખુલ્લી હોય ત્યારે નવો ઓર્ડર આવે તો સૂચના બતાવે છે અને વાઇબ્રેટ કરે છે.', online: 'ઓનલાઇન સ્ટોર', printQr: 'QR પોસ્ટર છાપો', scanToOrder: 'ઓર્ડર માટે સ્કેન કરો' },
   gallery: { count: '{{count}} ફોટા · જોવા દબાવો', previous: 'પાછલો ફોટો', next: 'આગલો ફોટો', photo: 'ફોટો {{n}}' },
   orders2: { online: 'ઓનલાઇન ઓર્ડર', sendTitle: 'દુકાનને મોકલો', savedAddress: 'સાચવેલું સરનામું વાપરો' },
-  cust4: {
+  cust4: { shopByCategory: 'શ્રેણી પ્રમાણે ખરીદો',
     heart: 'આ વસ્તુ સાચવો', unheart: 'સાચવેલામાંથી કાઢો', mrp: 'MRP', off: 'છૂટ', onlyLeft_one: 'ફક્ત {{count}} બાકી', onlyLeft_other: 'ફક્ત {{count}} બાકી', options: 'આ દુકાને વિકલ્પો',
     moreFromShop: 'આ દુકાનમાંથી વધુ', askText: 'નમસ્તે {{shop}}, {{item}} વિશે:', askWhatsApp: 'WhatsApp પર પૂછો', homeDelivery: 'ઘરે ડિલિવરી', orPickup: 'અથવા દુકાનેથી લઈ જાઓ', freeAbove: '{{amount}}થી ઉપર મફત',
     usual: 'તમારો રોજનો માલ', offers: 'આજની ઑફર', newArrivals: 'નવું આવ્યું', aisles: 'વિભાગ', filters: 'ફિલ્ટર', sort: 'ક્રમ', sort_relevance: 'સૌથી યોગ્ય', sort_low: 'ભાવ: ઓછાથી વધુ', sort_high: 'ભાવ: વધુથી ઓછા',

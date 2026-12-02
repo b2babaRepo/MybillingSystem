@@ -206,6 +206,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<ShopPicture> ShopPictures => Set<ShopPicture>();
 
+    public DbSet<ShopMenuPref> ShopMenuPrefs => Set<ShopMenuPref>();
+
     public DbSet<MenuNode> MenuNodes => Set<MenuNode>();
 
     public DbSet<ProductExtraPhoto> ProductExtraPhotos => Set<ProductExtraPhoto>();

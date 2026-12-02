@@ -30,9 +30,9 @@ export async function itemPhotos(file: File): Promise<{ dataUrl: string; thumbDa
  * quality steps down until it fits. `square` crops the centre (item photos, white behind, like shopping apps);
  * otherwise the whole photo is kept (a list or screenshot for the AI to read).
  */
-export async function shrinkPhoto(file: File, size = 512, maxBytes = 140_000, square = true): Promise<string> {
+export async function shrinkPhoto(file: File, size = 512, maxBytes = 140_000, square = true, crop?: { x: number; y: number; side: number }): Promise<string> {
   const bitmap = await createImageBitmap(file)
-  const side = Math.min(bitmap.width, bitmap.height)
+  const side = crop ? crop.side : Math.min(bitmap.width, bitmap.height)
   const scale = Math.min(1, size / (square ? side : Math.max(bitmap.width, bitmap.height)))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round((square ? side : bitmap.width) * scale)
@@ -41,7 +41,8 @@ export async function shrinkPhoto(file: File, size = 512, maxBytes = 140_000, sq
   context.fillStyle = '#ffffff'
   context.fillRect(0, 0, canvas.width, canvas.height)
   if (square) {
-    context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height)
+    // A chosen square (the crop screen), else the centre.
+    context.drawImage(bitmap, crop ? crop.x : (bitmap.width - side) / 2, crop ? crop.y : (bitmap.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height)
   } else {
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   }

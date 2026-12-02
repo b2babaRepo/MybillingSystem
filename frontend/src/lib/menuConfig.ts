@@ -122,3 +122,27 @@ export function useTradeTrees(trades: string[]): Partial<Record<string, Departme
     return out
   }, [trades.join(','), stamp]) // eslint-disable-line react-hooks/exhaustive-deps
 }
+
+/** A shop's own choice for one category tile (backend Catalogue/ShopMenuPrefs.cs): hidden in this shop, or its own name. */
+export interface ShopMenuPref { key: string; hidden: boolean; name: string | null }
+
+/**
+ * A tree with one shop's choices on top: its hidden tiles marked hidden (left out like the admin's hidden ones), its
+ * renamed tiles under the shop's name in every language. The same tree when the shop has made no choices.
+ */
+export function applyShopPrefs(tree: Department[], prefs: ShopMenuPref[]): Department[] {
+  if (prefs.length === 0) return tree
+  const byKey = new Map(prefs.map((p) => [p.key, p]))
+  return tree.map((d) => ({
+    ...d,
+    categories: d.categories.map((c: Category) => {
+      const p = byKey.get(c.key)
+      if (!p) return c
+      return { ...c, ...(p.name ? { hi: p.name, en: p.name, gu: p.name } : {}), ...(p.hidden ? { hidden: true } : {}) }
+    }),
+  }))
+}
+
+/** This shop's own choices (signed-in shop screens). */
+export const useShopMenuPrefs = (shopId: string) =>
+  useQuery({ queryKey: [shopId, 'menu-prefs'], queryFn: () => api<ShopMenuPref[]>('/v1/shop/menu-prefs'), enabled: !!shopId, staleTime: 300_000, retry: false })
