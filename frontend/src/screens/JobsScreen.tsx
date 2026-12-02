@@ -319,6 +319,7 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
                   <option value="">{t('techBag.fromShop')}</option>
                   {bags.map((b) => <option key={b.id} value={b.id}>🎒 {b.name}</option>)}
                 </select>
+              )}
               {/* A part fitted on a repair: its serial, the old part's, the shop's warranty on it, and whether the company wants the old one back. */}
               {job.serialNo && (
                 <>
