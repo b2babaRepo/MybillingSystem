@@ -456,6 +456,7 @@ export const hiMore: TextsMore = {
     totalDiffers: 'बिल पर {{printed}} है पर लाइनें {{lines}} बनती हैं। कोई लाइन गलत पढ़ी या छूटी: बिल से मिलाएँ।',
     problem: { noMatch: 'सामान चुनें', noBatch: 'बैच नहीं', noExpiry: 'एक्सपायरी नहीं', expired: 'एक्सपायर हो चुकी', nearExpiry: '3 महीने में एक्सपायर', noRate: 'रेट नहीं', noQuantity: 'मात्रा नहीं', rateAboveMrp: 'रेट MRP से ज़्यादा', mrpChanged: 'MRP बदला', oldGst: '12% या 28% GST सितंबर 2025 से नहीं है: रेट जाँचें' },
     newItems: {
+      perStrip: 'एक स्ट्रिप में {{count}}', schedule: 'शेड्यूल {{schedule}}',
       maybe: 'पहले से लिस्ट में है?', useThis: '{{name}} लें',
       title_one: 'इस बिल का {{count}} सामान आपकी लिस्ट में नहीं है', title_other: 'इस बिल के {{count}} सामान आपकी लिस्ट में नहीं हैं',
       hint: 'जो जोड़ने हैं उन पर टिक करें, नाम जाँचें और अपना बिक्री रेट डालें। अगली बार इस सप्लायर का बिल इन्हें खुद मिला लेगा।',

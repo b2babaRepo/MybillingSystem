@@ -43,7 +43,7 @@ public sealed class BillItemsTests(ApiFactory api) : IClassFixture<ApiFactory>
         var dolo = draft.Lines[0];
         Assert.Contains("oldGst", dolo.Problems);
         // 12% is gone since GST 2.0: the common list's 5% is suggested instead of the bill's old rate.
-        Assert.Equal(new NewItemSuggestion("Dolo 650 Tablet", Unit.Strip, "Fever and pain", 5m, "30049099", 34m, 7), dolo.NewItem);
+        Assert.Equal(new NewItemSuggestion("Dolo 650 Tablet", Unit.Strip, "Fever and pain", 5m, "30049099", 34m, 7, UnitsPerPack: 15), dolo.NewItem);
         Assert.Equal(new NewItemSuggestion("New Syrup 100ml", Unit.Bottle, null, 5m, "3004", 90m, null), draft.Lines[1].NewItem);
     }
 
@@ -65,6 +65,25 @@ public sealed class BillItemsTests(ApiFactory api) : IClassFixture<ApiFactory>
         var similar = InvoicePhotos.Similar("APCOLITE EMULSION BRILLIANT WHITE 10L", [cement, white]);
         Assert.Equal([new SimilarItem(white.Item1, white.Item2)], similar);
         Assert.Empty(InvoicePhotos.Similar("10 KG", [cement, white]));
+    }
+
+    [Theory]
+    [InlineData("DOLO 650 TAB 15'S", 15)]
+    [InlineData("AZITHRAL 500 TAB 3S", 3)]
+    [InlineData("PAN 40 TAB 10X10", 10)]
+    [InlineData("CROCIN ADVANCE 1 x 20", 20)]
+    [InlineData("Augmentin 625 strip of 6", 6)]
+    [InlineData("BENADRYL SYP 100ML", null)]
+    [InlineData("DOLO 650", null)]
+    public void Tablets_per_strip_come_from_the_pack_on_the_bill(string name, int? tablets) => Assert.Equal(tablets, InvoicePhotos.TabletsPerStrip(name));
+
+    [Fact]
+    public void A_new_medicine_keeps_its_strip_size_and_schedule()
+    {
+        var line = new InvoiceLineGuess("TAXIM-O 200 TAB 10'S", "B9", "2028-03", 120m, 5, 0, 90m, 0, 5, null, Unit.Strip, DrugSchedule.H1);
+        var s = InvoicePhotos.Suggest(line, [], medical: true);
+        Assert.Equal((10, DrugSchedule.H1), (s.UnitsPerPack, s.Schedule));
+        Assert.Equal((null, null), (InvoicePhotos.Suggest(line, [], medical: false).UnitsPerPack, InvoicePhotos.Suggest(line, [], medical: false).Schedule));
     }
 
     [Fact]

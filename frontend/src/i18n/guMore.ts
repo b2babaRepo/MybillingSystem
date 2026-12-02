@@ -114,6 +114,7 @@ const guMoreB = {
     totalDiffers: 'બિલમાં {{printed}} લખ્યું છે પણ લીટીઓનો સરવાળો {{lines}} છે. કોઈ લીટી ખોટી વંચાઈ કે રહી ગઈ: બિલ સાથે તપાસો.',
     problem: { noMatch: 'વસ્તુ પસંદ કરો', noBatch: 'બેચ નથી', noExpiry: 'એક્સપાયરી નથી', expired: 'પહેલેથી એક્સપાયર', nearExpiry: '3 મહિનામાં એક્સપાયર', noRate: 'ભાવ નથી', noQuantity: 'જથ્થો નથી', rateAboveMrp: 'ભાવ MRP થી વધુ', mrpChanged: 'MRP બદલાઈ', oldGst: '12% કે 28% GST સપ્ટેમ્બર 2025 થી નથી: દર તપાસો' },
     newItems: {
+      perStrip: 'એક સ્ટ્રીપમાં {{count}}', schedule: 'શેડ્યૂલ {{schedule}}',
       maybe: 'પહેલેથી યાદીમાં છે?', useThis: '{{name}} લો',
       title_one: 'આ બિલની {{count}} વસ્તુ તમારી યાદીમાં નથી', title_other: 'આ બિલની {{count}} વસ્તુઓ તમારી યાદીમાં નથી',
       hint: 'ઉમેરવાની વસ્તુઓ પર ટિક કરો, નામ તપાસો અને તમારો વેચાણ ભાવ નાખો. આગલી વખતે આ સપ્લાયરનું બિલ તેને જાતે મેળવશે.',

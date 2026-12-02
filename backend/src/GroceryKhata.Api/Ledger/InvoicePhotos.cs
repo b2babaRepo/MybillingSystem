@@ -14,7 +14,7 @@ namespace GroceryKhata.Api.Ledger;
 /// <summary>One line as read off a supplier's bill. Anything unreadable is null.</summary>
 public sealed record InvoiceLineGuess(
     string Name, string? BatchNo, string? ExpiryMonth, decimal? Mrp, decimal? Quantity, decimal? FreeQuantity, decimal? Rate, decimal? DiscountPercent, decimal? GstRate,
-    string? Hsn = null, Unit? Unit = null);
+    string? Hsn = null, Unit? Unit = null, DrugSchedule? Schedule = null);
 
 public sealed record InvoiceGuess(string? SupplierName, string? BillNo, decimal? GrandTotal, IReadOnlyList<InvoiceLineGuess> Lines);
 
@@ -48,6 +48,7 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
         - hsn: the HSN code column, digits only, else null.
         - unit: what one billed pack is: "strip" for tablets and capsules, "bottle" for syrups and drops, "box", "piece"
           (tubes, injections, devices) or "packet"; null if unsure.
+        - schedule: "H", "H1" or "X" only when the bill marks the line with that schedule, else null.
         Use null for anything you cannot read clearly. Do not guess numbers. Skip rows that are not products
         (totals, taxes, round-off, notes). Numbers are plain decimals, no currency signs.
         """;
@@ -66,6 +67,7 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
         - hsn: the HSN code column, digits only, else null.
         - unit: what one billed unit is: piece, kg, g, litre, ml, packet, bag, box, carton, bottle, metre, pair, dozen,
           set or strip; null if unsure.
+        - schedule: always null.
         Use null for anything you cannot read clearly. Do not guess numbers, least of all on handwriting. Skip rows that
         are not items (totals, taxes, round-off, freight, notes). Numbers are plain decimals, no currency signs.
         """;
@@ -92,9 +94,10 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
                   "discountPercent": { "type": ["number", "null"] },
                   "gstRate": { "type": ["number", "null"] },
                   "hsn": { "type": ["string", "null"] },
-                  "unit": { "type": ["string", "null"], "enum": ["piece", "kg", "g", "litre", "ml", "packet", "bag", "box", "carton", "bottle", "metre", "pair", "dozen", "set", "strip", null] }
+                  "unit": { "type": ["string", "null"], "enum": ["piece", "kg", "g", "litre", "ml", "packet", "bag", "box", "carton", "bottle", "metre", "pair", "dozen", "set", "strip", null] },
+                  "schedule": { "type": ["string", "null"], "enum": ["H", "H1", "X", null] }
                 },
-                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate", "hsn", "unit"],
+                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate", "hsn", "unit", "schedule"],
                 "additionalProperties": false
               }
             }
@@ -140,7 +143,8 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickMode
                 Number(l, "mrp", Money.MaxAmount), Number(l, "quantity", Money.MaxQuantity), Number(l, "freeQuantity", Money.MaxQuantity), Number(l, "rate", Money.MaxAmount),
                 Number(l, "discountPercent", 99), Number(l, "gstRate", 40),
                 Text(l, "hsn", 12) is { } hsn && new string(hsn.Where(char.IsDigit).ToArray()) is { Length: >= 4 and <= 8 } digits ? digits : null,
-                UnitOf(Text(l, "unit", 10))));
+                UnitOf(Text(l, "unit", 10)),
+                Text(l, "schedule", 2) switch { "H" => DrugSchedule.H, "H1" => DrugSchedule.H1, "X" => DrugSchedule.X, _ => null }));
         }
 
         return new InvoiceGuess(Text(root, "supplierName", 120), Text(root, "billNo", 40), Number(root, "grandTotal", Money.MaxAmount), lines);
@@ -163,7 +167,9 @@ public sealed record InvoiceDraftLine(InvoiceLineGuess Read, Guid? ProductId, st
 public sealed record SimilarItem(Guid Id, string Name);
 
 /// <summary>A new item the read line could be. <see cref="MasterItemId"/>: the common-list item it matched, if any.</summary>
-public sealed record NewItemSuggestion(string Name, Unit Unit, string? Category, decimal? GstRate, string? HsnCode, decimal? Mrp, int? MasterItemId);
+/// <see cref="UnitsPerPack"/>: tablets in a strip, from the bill's pack ("15'S", "10x10"). <see cref="Schedule"/>: as the bill marks it.
+public sealed record NewItemSuggestion(string Name, Unit Unit, string? Category, decimal? GstRate, string? HsnCode, decimal? Mrp, int? MasterItemId,
+    int? UnitsPerPack = null, DrugSchedule? Schedule = null);
 
 /// <summary>A common-list item the shop's trades carry, for suggesting new items.</summary>
 public sealed record MasterPick(int Id, string Name, string Category, Unit Unit, decimal? GstRate, string? HsnCode);
@@ -321,8 +327,22 @@ public static class InvoicePhotos
         // "NEW SYRUP 100ML" → "New Syrup 100ml": title case, with sizes kept in small letters.
         var name = pick?.Name ?? System.Text.RegularExpressions.Regex.Replace(
             System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(line.Name.ToLowerInvariant()).Trim(), @"(\d)([A-Za-z]+)", m => m.Groups[1].Value + m.Groups[2].Value.ToLowerInvariant());
-        return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], line.Unit ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece), pick?.Category,
-            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id);
+        var unit = line.Unit ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece);
+        return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], unit, pick?.Category,
+            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id, medical && unit == Unit.Strip ? TabletsPerStrip(line.Name) : null, medical ? line.Schedule : null);
+    }
+
+    /// <summary>
+    /// Tablets in one strip from a medicine's pack as bills print it: "15'S", "10S", "1x15", "10x10" (ten strips of
+    /// ten), "strip of 15". Null when the name doesn't say: the owner fills it.
+    /// </summary>
+    public static int? TabletsPerStrip(string name)
+    {
+        var text = name.ToUpperInvariant();
+        var match = System.Text.RegularExpressions.Regex.Match(text, @"\b\d+\s*[X\*]\s*(\d+)\b");
+        if (!match.Success) match = System.Text.RegularExpressions.Regex.Match(text, @"STRIP\s+OF\s+(\d+)");
+        if (!match.Success) match = System.Text.RegularExpressions.Regex.Match(text, @"\b(\d+)\s*'?\s*S\b");
+        return match.Success && int.TryParse(match.Groups[1].Value, out var n) && n is >= 2 and <= 100 ? n : null;
     }
 
     /// <summary>The shop's items sharing the most real words (3+ letters, not sizes) with the line: up to 3, best first.</summary>

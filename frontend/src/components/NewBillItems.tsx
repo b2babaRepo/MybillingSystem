@@ -6,7 +6,7 @@ import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 
 /** What the server suggests adding an unknown bill line as: from the common list when it matched one. */
-export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null }
+export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null; unitsPerPack?: number | null; schedule?: string | null }
 
 /** One line of the read bill with no item yet. */
 export interface UnknownLine { index: number; read: string; suggestion: NewItemSuggestion; similar: { id: string; name: string }[] }
@@ -39,6 +39,7 @@ export function NewBillItems({ lines, supplierId, onAdded }: { lines: UnknownLin
         items: picked.map((l) => ({
           id: ids[l.index], read: l.read, name: choices[l.index].name.trim(), unit: l.suggestion.unit, sellingPrice: Number(choices[l.index].price),
           mrp: l.suggestion.mrp, gstRate: l.suggestion.gstRate, hsnCode: l.suggestion.hsnCode, category: l.suggestion.category, masterItemId: l.suggestion.masterItemId,
+          unitsPerPack: l.suggestion.unitsPerPack ?? null, schedule: l.suggestion.schedule ?? null,
         })),
       })
       for (const l of picked) if (result.added.some((a) => a.id === ids[l.index])) onAdded(l.index, ids[l.index])
@@ -75,6 +76,8 @@ export function NewBillItems({ lines, supplierId, onAdded }: { lines: UnknownLin
               {l.suggestion.masterItemId ? ` · ${t('invoicePhoto.newItems.fromList')}` : ''}
               {l.suggestion.mrp ? ` · MRP ${formatRupees(l.suggestion.mrp)}` : ''}
               {l.suggestion.gstRate != null ? ` · GST ${l.suggestion.gstRate}%` : ''}
+              {l.suggestion.unitsPerPack ? ` · ${t('invoicePhoto.newItems.perStrip', { count: l.suggestion.unitsPerPack })}` : ''}
+              {l.suggestion.schedule ? ` · ${t('invoicePhoto.newItems.schedule', { schedule: l.suggestion.schedule.toUpperCase() })}` : ''}
             </p>
           </div>
         )
