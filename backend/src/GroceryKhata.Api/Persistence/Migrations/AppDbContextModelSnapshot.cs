@@ -2770,6 +2770,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("delivery_note");
 
+                    b.Property<DateOnly?>("InstalledOn")
+                        .HasColumnType("date")
+                        .HasColumnName("installed_on");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
@@ -7671,9 +7675,31 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("ledger_entry_id");
 
+                    b.Property<string>("NewPartSerial")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("new_part_serial");
+
                     b.Property<DateTimeOffset>("OccurredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
+
+                    b.Property<string>("OldPartSerial")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("old_part_serial");
+
+                    b.Property<string>("OldPartStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("None")
+                        .HasColumnName("old_part_status");
+
+                    b.Property<DateOnly?>("PartWarrantyUntil")
+                        .HasColumnType("date")
+                        .HasColumnName("part_warranty_until");
 
                     b.Property<Guid?>("ProductId")
                         .HasColumnType("uuid")
@@ -7699,6 +7725,138 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.HasIndex("ShopId", "JobId");
 
                     b.ToTable("job_entries", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.JobIntake", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BroughtByPhone")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("brought_by_phone");
+
+                    b.Property<bool>("BurnMarks")
+                        .HasColumnType("boolean")
+                        .HasColumnName("burn_marks");
+
+                    b.Property<bool?>("BuyerMatched")
+                        .HasColumnType("boolean")
+                        .HasColumnName("buyer_matched");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_user_id");
+
+                    b.Property<string>("Decision")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("decision");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("decision_reason");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<bool>("LiquidDamage")
+                        .HasColumnType("boolean")
+                        .HasColumnName("liquid_damage");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<bool>("OpenedElsewhere")
+                        .HasColumnType("boolean")
+                        .HasColumnName("opened_elsewhere");
+
+                    b.Property<bool>("PhysicalDamage")
+                        .HasColumnType("boolean")
+                        .HasColumnName("physical_damage");
+
+                    b.Property<bool?>("SealIntact")
+                        .HasColumnType("boolean")
+                        .HasColumnName("seal_intact");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<bool?>("StickerIntact")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sticker_intact");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "JobId")
+                        .IsUnique();
+
+                    b.ToTable("job_intakes", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.JobIntakePhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("data");
+
+                    b.Property<Guid>("IntakeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("intake_id");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("IntakeId");
+
+                    b.ToTable("job_intake_photos", (string)null);
                 });
 
             modelBuilder.Entity("GroceryKhata.Api.Ledger.KarigarChallan", b =>
@@ -10580,6 +10738,58 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("scheme_plans", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.SerialEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid>("ByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("detail");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("ProductSerialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_serial_id");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "ProductSerialId");
+
+                    b.ToTable("serial_events", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Ledger.ServiceProduct", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11694,6 +11904,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("parts");
+
+                    b.Property<Guid?>("ProductSerialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_serial_id");
 
                     b.Property<DateTimeOffset>("RaisedAt")
                         .HasColumnType("timestamp with time zone")
@@ -14346,6 +14560,15 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.JobIntakePhoto", b =>
+                {
+                    b.HasOne("GroceryKhata.Api.Ledger.JobIntake", null)
+                        .WithMany("Photos")
+                        .HasForeignKey("IntakeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Ledger.LedgerEntry", b =>
                 {
                     b.HasOne("GroceryKhata.Api.Ledger.Bill", null)
@@ -14661,6 +14884,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
             modelBuilder.Entity("GroceryKhata.Api.Ledger.Dispute", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.JobIntake", b =>
+                {
+                    b.Navigation("Photos");
                 });
 
             modelBuilder.Entity("GroceryKhata.Api.Ledger.Purchase", b =>

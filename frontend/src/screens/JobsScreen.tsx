@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HandoverProof } from '../components/HandoverProof'
+import { OldPartControl, WarrantyIntake, type OldPartStatus } from '../components/MachineRecords'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
@@ -23,7 +24,10 @@ interface Job {
   customerPhone: string | null; serialNo: string | null; complaint: string | null; inWarranty: boolean
   freeServiceNo?: number | null
 }
-interface Entry { id: string; kind: 'material' | 'labour' | 'other' | 'advance'; description: string; quantity: number | null; amount: number; occurredAt: string }
+interface Entry {
+  id: string; kind: 'material' | 'labour' | 'other' | 'advance'; description: string; quantity: number | null; amount: number; occurredAt: string
+  newPartSerial?: string | null; oldPartSerial?: string | null; partWarrantyUntil?: string | null; oldPartStatus?: OldPartStatus
+}
 
 const NEXT: Partial<Record<Status, Status>> = { quote: 'order', order: 'making', making: 'ready' }
 
@@ -212,9 +216,9 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
   const detail = useQuery({ queryKey: [shopId, 'job', id], queryFn: () => api<{ job: Job; entries: Entry[]; overhead: number }>(`/v1/jobs/${id}`) })
   const { products } = useProducts(shopId)
   const [form, setForm] = useState<'advance' | 'material' | 'labour' | 'other' | 'deliver' | null>(null)
-  const [f, setF] = useState({ amount: '', text: '', productId: '', qty: '', mode: 'cash', bagId: '' })
   // Technicians' bags: a part used on the job can come out of one (it then holds that much less).
   const bags = useQuery({ queryKey: [shopId, 'godowns'], queryFn: () => api<{ id: string; name: string; isActive: boolean; technicianUserId: string | null }[]>('/v1/godowns'), retry: false }).data?.filter((g) => g.isActive && g.technicianUserId) ?? []
+  const [f, setF] = useState({ amount: '', text: '', productId: '', qty: '', mode: 'cash', bagId: '', newSerial: '', oldSerial: '', partWarranty: '', returnOld: false })
   const [message, setMessage] = useState('')
   const job = detail.data?.job
   if (!job) return <p className="p-4 text-muted">…</p>
@@ -225,7 +229,7 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
     try {
       await api(`/v1/jobs/${id}${path}`, path === '/status' ? 'PUT' : 'POST', body)
       setForm(null)
-      setF({ amount: '', text: '', productId: '', qty: '', mode: 'cash', bagId: '' })
+      setF({ amount: '', text: '', productId: '', qty: '', mode: 'cash', bagId: '', newSerial: '', oldSerial: '', partWarranty: '', returnOld: false })
       void queryClient.invalidateQueries({ queryKey: [shopId] })
     } catch (e) {
       setMessage(shownError(e))
@@ -234,7 +238,7 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
   const submit = () => {
     const key = crypto.randomUUID()
     if (form === 'advance') return run('/advance', { id: key, amount: Number(f.amount), mode: f.mode })
-    if (form === 'material') return run('/material', { id: key, productId: f.productId, quantity: Number(f.qty), bagId: f.bagId || null })
+    if (form === 'material') return run('/material', { id: key, productId: f.productId, quantity: Number(f.qty), bagId: f.bagId || null, newPartSerial: f.newSerial || null, oldPartSerial: f.oldSerial || null, partWarrantyMonths: Number(f.partWarranty) || null, returnOldPart: f.returnOld })
     if (form === 'labour' || form === 'other') return run(`/${form}`, { id: key, description: f.text.trim(), amount: Number(f.amount), mode: f.mode })
     if (form === 'deliver') return run('/deliver', { billId: key, paidAmount: Number(f.amount) || 0, mode: f.mode })
   }
@@ -297,6 +301,8 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
       {!embedded && job.status !== 'cancelled' && (job.status === 'ready' || job.status === 'delivered') && (
         <HandoverProof kind="job" id={job.id} phone={job.customerPhone} />
       )}
+      {/* A machine in for repair: the warranty checks and decision before work starts. */}
+      {job.serialNo && !embedded && job.status !== 'cancelled' && <WarrantyIntake jobId={job.id} onDecided={() => void detail.refetch()} />}
 
       {form && (
         <div className="flex flex-col gap-2 rounded-card bg-white p-3">
@@ -313,6 +319,14 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
                   <option value="">{t('techBag.fromShop')}</option>
                   {bags.map((b) => <option key={b.id} value={b.id}>🎒 {b.name}</option>)}
                 </select>
+              {/* A part fitted on a repair: its serial, the old part's, the shop's warranty on it, and whether the company wants the old one back. */}
+              {job.serialNo && (
+                <>
+                  <Field label={t('parts.newSerial')} value={f.newSerial} onChange={(e) => setF({ ...f, newSerial: e.target.value })} autoCapitalize="characters" />
+                  <Field label={t('parts.oldSerial')} value={f.oldSerial} onChange={(e) => setF({ ...f, oldSerial: e.target.value })} autoCapitalize="characters" />
+                  <Field label={t('parts.warrantyMonths')} value={f.partWarranty} onChange={(e) => setF({ ...f, partWarranty: e.target.value })} inputMode="numeric" />
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.returnOld} onChange={(e) => setF({ ...f, returnOld: e.target.checked })} className="h-5 w-5" /> {t('parts.returnOld')}</label>
+                </>
               )}
             </>
           )}
@@ -337,9 +351,17 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
 
       <ul className="flex flex-col gap-1 rounded-card bg-white p-2">
         {detail.data?.entries.map((e) => (
-          <li key={e.id} className="flex min-h-11 items-center justify-between px-2 text-sm">
+          <li key={e.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 px-2 text-sm">
             <span>{t(`jobs.kind.${e.kind}`)} · {e.description}{e.quantity != null ? ` × ${e.quantity}` : ''}</span>
             <span className={e.kind === 'advance' ? 'font-semibold text-brand' : ''}>{formatRupees(e.amount)}</span>
+            {(e.newPartSerial || e.oldPartSerial || e.partWarrantyUntil) && (
+              <span className="flex w-full flex-wrap items-center gap-2 text-xs text-muted">
+                {e.newPartSerial && <span>{t('parts.newShort', { serial: e.newPartSerial })}</span>}
+                {e.oldPartSerial && <span>{t('parts.oldShort', { serial: e.oldPartSerial })}</span>}
+                {e.partWarrantyUntil && <span>{t('parts.warrantyTill', { date: e.partWarrantyUntil })}</span>}
+                <OldPartControl jobId={job.id} entryId={e.id} status={e.oldPartStatus ?? 'none'} onChanged={() => void detail.refetch()} />
+              </span>
+            )}
           </li>
         ))}
       </ul>

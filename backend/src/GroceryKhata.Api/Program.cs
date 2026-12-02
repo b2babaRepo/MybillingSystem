@@ -264,6 +264,7 @@ app.MapKhataView();
 app.MapDisputes();
 app.MapProductImages();
 app.MapShopPictures();
+app.MapServiceRecords();
 app.MapShopMenuPrefs();
 app.MapSaleDispatches();
 app.MapHandoverProofs();

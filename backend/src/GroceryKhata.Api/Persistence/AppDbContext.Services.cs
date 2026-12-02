@@ -421,8 +421,39 @@ public sealed partial class AppDbContext
             b.HasIndex(c => new { c.ShopId, c.Number }).IsUnique();
         });
 
+        modelBuilder.Entity<SerialEvent>(b =>
+        {
+            b.ToTable("serial_events");
+            b.HasTenantKey();
+            b.Property(e => e.Kind).HasMaxLength(20);
+            b.Property(e => e.Detail).HasMaxLength(300);
+            b.HasIndex(e => new { e.ShopId, e.ProductSerialId });
+        });
+
+        modelBuilder.Entity<JobIntake>(b =>
+        {
+            b.ToTable("job_intakes");
+            b.HasTenantKey();
+            b.Property(i => i.Note).HasMaxLength(300);
+            b.Property(i => i.BroughtByPhone).HasMaxLength(16);
+            b.Property(i => i.Decision).HasConversion<string>().HasMaxLength(12);
+            b.Property(i => i.DecisionReason).HasMaxLength(200);
+            b.HasIndex(i => new { i.ShopId, i.JobId }).IsUnique();
+            b.HasMany(i => i.Photos).WithOne().HasForeignKey(p => p.IntakeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<JobIntakePhoto>(b =>
+        {
+            b.ToTable("job_intake_photos");
+            b.HasTenantKey();
+            b.Property(p => p.ContentType).HasMaxLength(20);
+        });
+
         modelBuilder.Entity<JobEntry>(b =>
         {
+            b.Property(e => e.NewPartSerial).HasMaxLength(40);
+            b.Property(e => e.OldPartSerial).HasMaxLength(40);
+            b.Property(e => e.OldPartStatus).HasConversion<string>().HasMaxLength(16).HasDefaultValue(OldPartStatus.None).HasSentinel(OldPartStatus.None);
             b.ToTable("job_entries");
             b.HasTenantKey();
             b.Property(e => e.Description).HasMaxLength(120);

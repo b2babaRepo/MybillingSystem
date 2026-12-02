@@ -2,12 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 
 export interface Serial {
-  id: string; productId: string; productName: string; serialNo: string; status: 'in_stock' | 'sold'; receivedOn: string; billId?: string | null; billNo: string | null; customerPhone?: string | null
+  id: string; productId: string; productName: string; serialNo: string; status: 'in_stock' | 'sold' | 'defective' | 'returned_to_supplier' | 'replaced' | 'scrapped'; receivedOn: string; billId?: string | null; billNo: string | null; customerPhone?: string | null
   customerName: string | null; soldOn: string | null; warrantyUntil: string | null; inWarranty: boolean; warrantyRegistered: boolean
   deliveredOn?: string | null; deliveryChecks?: string[] | null; deliveryNote?: string | null
   freeServices?: number | null; freeServicesDone?: number; nextFreeServiceNo?: number | null; nextFreeServiceDue?: string | null
   /** Who it was bought from, on which purchase bill (when its serial was entered on the bill). */
   supplierName?: string | null; purchaseId?: string | null; purchaseBillNo?: string | null
+  installedOn?: string | null
 }
 
 /** The handover checklist for a machine (the server has the same keys, in this order). */

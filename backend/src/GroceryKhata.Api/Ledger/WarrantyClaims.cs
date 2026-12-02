@@ -27,6 +27,9 @@ public sealed class WarrantyClaim : Entity, ITenantOwned
 
     public string? SerialNo { get; set; }
 
+    /// <summary>The shop's record of that machine, so the claim shows in its history.</summary>
+    public Guid? ProductSerialId { get; set; }
+
     /// <summary>What was replaced or done ("Capacitor 36 mfd, PCB").</summary>
     public required string Description { get; set; }
 
@@ -137,6 +140,9 @@ public static class WarrantyClaims
             SerialNo = request.SerialNo is { } s && !string.IsNullOrWhiteSpace(s) ? Catalogue.Serials.Clean(s) : job?.SerialNo, Description = description,
             Parts = parts, Labour = request.Labour, RaisedAt = clock.GetUtcNow(), CreatedByUserId = user.UserId()!.Value,
         };
+        // Linked to the machine: from the job, else by its serial number.
+        claim.ProductSerialId = job?.ProductSerialId
+            ?? (claim.SerialNo is { } no ? await db.ProductSerials.AsNoTracking().Where(x => x.SerialNo == no).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct) : null);
         db.WarrantyClaims.Add(claim);
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok((await ToDtosAsync(db, db.WarrantyClaims.AsNoTracking().Where(c => c.Id == claim.Id), clock, ct))[0]);
