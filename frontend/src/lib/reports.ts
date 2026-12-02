@@ -131,8 +131,11 @@ export interface ShopSettings {
 }
 
 export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' | 'clothes' | 'building_materials' | 'paint' | 'hardware' | 'electrical' | 'woodwork' | 'banquet' | 'restaurant' | 'lodge' | 'medical' | 'dairy' | 'sales_service' | 'jewellery' | 'agri_equipment' | 'other'
-/** Trades that sell machines by serial number with warranty and repair them: job cards, serials, service due. */
-export const servesUnits = (types: readonly string[]) => types.includes('sales_service') || types.includes('agri_equipment')
+/**
+ * Trades that sell machines by serial number with warranty and repair them: job cards, serials, warranty claims,
+ * service due. Electrical shops are in too: fans, coolers, inverters and stabilisers are sold with a serial and warranty.
+ */
+export const servesUnits = (types: readonly string[]) => types.includes('sales_service') || types.includes('agri_equipment') || types.includes('electrical')
 
 export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'agri_equipment', 'other']
 /** Trades with a starter list of common items. */

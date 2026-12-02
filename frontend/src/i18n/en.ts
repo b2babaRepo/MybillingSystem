@@ -199,7 +199,7 @@ export const en = {
     lodge: 'Hotel / lodge / guest house',
     medical: 'Medical shop / chemist',
     dairy: 'Milk collection centre (dairy)',
-    sales_service: 'Sales & service (pumps, inverters, ACs, solar)',
+    sales_service: 'Sales & service (pumps, inverters, ACs, solar, cash counting machines, gold testers, POS, safes)',
     agri_equipment: 'Farm machinery & implements (rotavator, plough, thresher)',
     jewellery: 'Jewellery shop (gold and silver)',
     water_supply: 'Water supply (jars)',
