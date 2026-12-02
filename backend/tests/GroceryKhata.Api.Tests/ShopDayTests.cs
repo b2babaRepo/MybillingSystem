@@ -600,7 +600,8 @@ public sealed class ShopDayTests(ApiFactory api)
     {
         var admin = await AdminAsync();
         // Starts with a letter: an all-digit tag would read as a phone search, which needs the reveal permission.
-        var tag = "T" + Guid.NewGuid().ToString("N")[..5];
+        // Long enough that no other master item (seeded or added by another test) can contain it.
+        var tag = "T" + Guid.NewGuid().ToString("N")[..12];
         var result = await (await admin.PostJsonAsync("/api/v1/platform/master-items/import", new
         {
             trade = "clothes",
@@ -615,7 +616,7 @@ public sealed class ShopDayTests(ApiFactory api)
         })).ReadAsync<MasterImportResult>();
         Assert.Equal((1, 1), (result.Added, result.Updated));
         var rows = await admin.GetJsonAsync<List<MasterItemDto>>($"/api/v1/platform/master-items?trade=clothes&q={tag}");
-        Assert.Equal(18m, Assert.Single(rows, r => r.Name.StartsWith("Dupatta")).GstRate);
+        Assert.Equal(18m, Assert.Single(rows, r => r.Name == $"Dupatta {tag}").GstRate);
         Assert.Contains(rows, r => r.Name == $"Kurta, cotton {tag}");
 
         // A short paste (no GST column filled) updates the item without wiping the GST it had.

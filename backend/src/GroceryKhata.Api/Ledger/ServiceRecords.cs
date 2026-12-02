@@ -210,9 +210,12 @@ public static class ServiceRecords
         items.Add(new(start, "received", supplier is null ? "Came into stock" : $"Bought from {supplier}", purchaseNo is null ? null : $"Bill {purchaseNo}", unit.PurchaseId));
         if (unit.BillId is { } billId && unit.SoldOn is { } soldOn)
         {
-            var bill = await db.Bills.AsNoTracking().Where(b => b.Id == billId).Select(b => new { b.Prefix, b.FinancialYear, b.Number, b.CustomerId }).SingleOrDefaultAsync(ct);
+            var bill = await db.Bills.AsNoTracking().Where(b => b.Id == billId).Select(b => new { b.Prefix, b.FinancialYear, b.Number, b.CustomerId, b.OccurredAt }).SingleOrDefaultAsync(ct);
             var customer = unit.CustomerId is { } c ? await db.Customers.AsNoTracking().Where(x => x.Id == c).Select(x => x.Name).SingleOrDefaultAsync(ct) : null;
-            items.Add(new(new DateTimeOffset(soldOn.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).AddHours(12), "sold", customer is null ? "Sold" : $"Sold to {customer}",
+            // The bill's own time when we have it, so a machine sold and installed the same morning reads in that order.
+            var soldAt = bill is not null && DateOnly.FromDateTime(bill.OccurredAt.ToOffset(IndiaTime.Offset).DateTime) == soldOn
+                ? bill.OccurredAt : new DateTimeOffset(soldOn.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).AddHours(12);
+            items.Add(new(soldAt, "sold", customer is null ? "Sold" : $"Sold to {customer}",
                 (bill is null ? "" : $"Bill {Bill.No(bill.Prefix, bill.FinancialYear, bill.Number)}") + (unit.WarrantyUntil is { } w ? $" · warranty till {w:dd MMM yyyy}" : ""), billId));
         }
 
