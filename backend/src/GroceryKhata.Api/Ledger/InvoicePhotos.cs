@@ -335,7 +335,9 @@ public static class InvoicePhotos
         // "NEW SYRUP 100ML" → "New Syrup 100ml": title case, with sizes kept in small letters.
         var name = pick?.Name ?? System.Text.RegularExpressions.Regex.Replace(
             System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(line.Name.ToLowerInvariant()).Trim(), @"(\d)([A-Za-z]+)", m => m.Groups[1].Value + m.Groups[2].Value.ToLowerInvariant());
-        var unit = line.Unit ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece);
+        // A medicine line with a strip pack ("3'S", "10x10") is sold by the strip, whatever the common list says.
+        var tablets = medical ? TabletsPerStrip(line.Name) : null;
+        var unit = line.Unit ?? (tablets is not null ? Unit.Strip : (Unit?)null) ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece);
         string? style = null;
         if (clothes)
         {
@@ -346,7 +348,7 @@ public static class InvoicePhotos
         }
 
         return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], unit, pick?.Category,
-            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id, medical && unit == Unit.Strip ? TabletsPerStrip(line.Name) : null, medical ? line.Schedule : null,
+            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id, unit == Unit.Strip ? tablets : null, medical ? line.Schedule : null,
             style is null ? null : style[..Math.Min(style.Length, 120)], clothes ? line.Size : null, clothes ? line.Colour : null);
     }
 

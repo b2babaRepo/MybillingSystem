@@ -232,7 +232,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const bill = useQuery({ queryKey: [shopId, 'suppliers', 'bill', openBill], queryFn: () => api<BillDetail>(`/v1/suppliers/purchases/${openBill}`), enabled: !!openBill }).data
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api<{ consentedAt: string | null; canReadPhotos: boolean }>('/v1/me/ai') }).data
   const [askConsent, setAskConsent] = useState(false)
-  const [photoNote, setPhotoNote] = useState<{ printed: number | null; lines: number; differs: boolean } | null>(null)
+  const [photoNote, setPhotoNote] = useState<{ printed: number | null; lines: number; differs: boolean; file?: boolean } | null>(null)
   const [reading, setReading] = useState(false)
   // Counts read bills, so the new-items card starts afresh for each one.
   const [draftNo, setDraftNo] = useState(0)
@@ -259,7 +259,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     if (file.size > 1_000_000) { setMessage(t('invoicePhoto.fileTooBig')); return }
     setReading(true)
     try {
-      applyDraft(await api<InvoiceDraft>('/v1/suppliers/purchases/file', 'POST', { supplierId: id, text: await file.text() }))
+      applyDraft(await api<InvoiceDraft>('/v1/suppliers/purchases/file', 'POST', { supplierId: id, text: await file.text() }), true)
     } catch (e) {
       setMessage(shownError(e))
     } finally {
@@ -267,7 +267,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     }
   }
   /** The read bill's lines into the rows, for the owner to check. */
-  function applyDraft(draft: InvoiceDraft) {
+  function applyDraft(draft: InvoiceDraft, fromFile = false) {
       if (draft.lines.length === 0) throw new Error(t('invoicePhoto.nothing'))
       const n = (v: number | null) => (v == null ? '' : String(v))
       setRows(draft.lines.map((l) => ({
@@ -277,7 +277,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       })))
       setDraftNo((n) => n + 1)
       if (draft.billNo) setBillNo(draft.billNo)
-      setPhotoNote({ printed: draft.grandTotal, lines: draft.linesTotal, differs: draft.totalDiffers })
+      setPhotoNote({ printed: draft.grandTotal, lines: draft.linesTotal, differs: draft.totalDiffers, file: fromFile })
   }
   // A bill uploaded from the computer or a phone, already read on the Uploaded bills page: fill this supplier's bill with it.
   const [fromUpload, setFromUpload] = useState<string | null>(null)
@@ -634,7 +634,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       )}
       {photoNote && (
         <p className={`rounded-xl p-2 text-sm ${photoNote.differs ? 'bg-due-soft font-semibold text-due' : 'bg-brand-soft text-brand-deep'}`}>
-          {photoNote.differs && photoNote.printed != null ? t('invoicePhoto.totalDiffers', { printed: formatRupees(photoNote.printed), lines: formatRupees(photoNote.lines) }) : t('invoicePhoto.check')}
+          {photoNote.differs && photoNote.printed != null ? t('invoicePhoto.totalDiffers', { printed: formatRupees(photoNote.printed), lines: formatRupees(photoNote.lines) }) : t(photoNote.file ? 'invoicePhoto.checkFile' : 'invoicePhoto.check')}
         </p>
       )}
       {unknown.length > 0 && <NewBillItems key={draftNo} lines={unknown} supplierId={id} onAdded={addedFromBill} />}

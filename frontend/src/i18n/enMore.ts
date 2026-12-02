@@ -450,6 +450,7 @@ export const enMore = {
   askItem: { open: '📷 Ask the shop for it', note: 'What do you need?', phone: 'Your mobile number', photo: 'Add a photo of the pack (optional)', photoAdded: 'Photo added ✓', send: 'Send to the shop', sent: 'Sent. The shop will tell you when they have it.' },
   itemRequests: { title_one: 'Customers asked for ({{count}})', title_other: 'Customers asked for ({{count}})', photoOnly: 'A photo', reply: 'Hello, about {{item}} you asked for: ', seePhoto: 'See photo', read: 'Read photo with AI', add: 'Add as item', turnDown: 'Turn down' },
   invoicePhoto: {
+    checkFile: 'Read from the distributor’s file. Check every line, especially the yellow ones, before saving.',
     file: 'Import the distributor’s file (CSV)', fileTooBig: 'The file is over 1 MB. Send only this bill’s lines.',
     button: 'Read the bill photo', reading: 'Reading the bill…', nothing: 'No item lines could be read. Try a flat, well-lit photo.',
     consent: 'The bill photo is sent to an AI service (Anthropic) to read the lines. The photo isn’t kept. You check every line before saving.',
