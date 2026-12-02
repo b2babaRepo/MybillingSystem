@@ -13,7 +13,14 @@ import { shownError } from '../lib/notify'
 
 interface Refill { customerId: string; customerName: string; phone: string | null; productId: string; medicine: string; lastQuantity: number; lastBought: string; everyDays: number; dueOn: string; daysLate: number }
 interface ReorderOption { supplierId: string; name: string; phone: string | null; lastRate: number | null; leadDays: number | null; fillRate: number | null; preferred: boolean }
-interface ReorderGroup { supplierId: string | null; supplierName: string | null; phone: string | null; lines: { productId: string; medicine: string; stock: number; soldLast30Days: number; suggested: number; lastRate: number | null; daysLeft?: number | null; leadDays?: number; options?: ReorderOption[]; needed?: number | null; caseQty?: number | null; minQty?: number | null }[] }
+interface ReorderGroup { supplierId: string | null; supplierName: string | null; phone: string | null; lines: { productId: string; medicine: string; stock: number; soldLast30Days: number; suggested: number; lastRate: number | null; daysLeft?: number | null; leadDays?: number; options?: ReorderOption[]; needed?: number | null; caseQty?: number | null; minQty?: number | null; why?: ReorderWhy[] | null }[] }
+/** Why an item is on the list (see ReorderWhy on the server). */
+interface ReorderWhy { code: 'out' | 'level' | 'runsOut' | 'faster' | 'requested' | 'festival' | 'cases'; days?: number | null; lead?: number | null; count?: number | null; name?: string | null }
+function whyText(t: (k: string, o?: Record<string, unknown>) => string, w: ReorderWhy) {
+  if (w.code === 'festival') return w.count ? t('reorderWhy.festivalSold', { name: w.name, days: w.days, count: w.count }) : t('reorderWhy.festival', { name: w.name, days: w.days })
+  return t(`reorderWhy.${w.code}`, { days: w.days, lead: w.lead, count: w.count })
+}
+
 interface Part { supplierId: string | null; qty: string }
 
 /** Why the order is more than the sales call for: the supplier's case size or minimum order. */
@@ -184,7 +191,8 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
                     <Fragment key={`${l.productId}-${part}`}>
                       <tr className={l.stock <= 0 ? 'bg-due-soft/40' : ''}>
                         <td className="px-2 py-2 text-muted">{n + 1}</td>
-                        <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}</td>
+                        <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}
+                          {l.why && l.why.length > 0 && <span className="block text-xs font-normal text-muted">{l.why.map((w) => whyText(t, w)).join(' · ')}</span>}</td>
                         <td className={`px-2 py-2 text-right ${l.stock <= 0 ? 'font-semibold text-due' : ''}`}>{l.stock}</td>
                         <td className="px-2 py-2 text-right">{l.soldLast30Days}</td>
                         <td className="px-2 py-2 text-right">{l.daysLeft != null ? Math.floor(l.daysLeft) : '—'}</td>

@@ -14,7 +14,17 @@ public sealed record ReorderLineDto(Guid ProductId, string Medicine, decimal Sto
     // Days the stock lasts at the 30-day sale rate; the supplier's delivery days; and the level at which to order.
     decimal? DaysLeft = null, int LeadDays = 0, decimal? ReorderPoint = null, IReadOnlyList<ReorderOption>? Options = null,
     // What the sales call for, before rounding up to the supplier's case size and minimum order (null when not rounded).
-    decimal? Needed = null, decimal? CaseQty = null, decimal? MinQty = null);
+    decimal? Needed = null, decimal? CaseQty = null, decimal? MinQty = null,
+    // Why it is on the list, most important first, for the owner to trust (or change) the number.
+    IReadOnlyList<ReorderWhy>? Why = null);
+
+/// <summary>
+/// One reason an item is on the order list. <see cref="Code"/>: out, level (at its reorder level), runsOut (lasts
+/// <see cref="Days"/> days, delivery takes <see cref="Lead"/>), faster (selling faster this week), requested
+/// (<see cref="Count"/> customers asked in 30 days), festival (<see cref="Name"/> in <see cref="Days"/> days;
+/// <see cref="Count"/> sold last year when known), cases (rounded up to whole cases or the minimum order).
+/// </summary>
+public sealed record ReorderWhy(string Code, int? Days = null, int? Lead = null, decimal? Count = null, string? Name = null);
 
 /// <summary>A supplier who has delivered the item: their last rate, delivery days and 90-day fill rate, to split an order.</summary>
 public sealed record ReorderOption(Guid SupplierId, string Name, string? Phone, decimal? LastRate, int? LeadDays, decimal? FillRate, bool Preferred);
@@ -100,6 +110,7 @@ public static class PharmacyAssist
     private static async Task<IReadOnlyList<ReorderGroupDto>> ReorderAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var (needs, last) = await NeedsAsync(db, clock, ct);
+        needs = await WithDemandAsync(db, clock, needs, ct);
         var suppliers = await db.Suppliers.AsNoTracking().ToDictionaryAsync(s => s.Id, s => new { s.Name, s.Phone }, ct);
         // Everyone who has delivered each item, with what helps choose between them.
         var productIds = needs.Select(n => n.ProductId).ToList();
@@ -179,12 +190,47 @@ public static class PharmacyAssist
             // Up to the supplier's minimum, then up to whole cases: never down, which would leave the shelf short.
             var (caseQty, minQty) = from.SupplierId != Guid.Empty && packs.TryGetValue((p.Id, from.SupplierId), out var pack) ? pack : (null, null);
             var rounded = PackRound(suggested, caseQty, minQty);
+            var why = new List<ReorderWhy>();
+            if (free <= 0) why.Add(new("out"));
+            else if (p.ReorderLevel is { } lv && free <= lv) why.Add(new("level", Count: lv));
+            else if (timing > 0) why.Add(new("runsOut", (int)Math.Floor(Math.Max(0, free) / timing), leadDays));
+            if (daily > 0 && timing > daily * 1.3m) why.Add(new("faster"));
+            if (rounded != suggested) why.Add(new("cases"));
             lines.Add(new ReorderLineDto(p.Id, p.Name, p.Stock, soldMonth, rounded, last.TryGetValue(p.Id, out var l) ? l.UnitCost : null, onOrder,
                 timing > 0 ? decimal.Round(Math.Max(0, p.Stock) / timing, 1) : null, leadDays, point,
-                Needed: rounded != suggested ? suggested : null, CaseQty: caseQty, MinQty: minQty));
+                Needed: rounded != suggested ? suggested : null, CaseQty: caseQty, MinQty: minQty, Why: why));
         }
 
         return (lines, last);
+    }
+
+    /// <summary>
+    /// Adds what plain stock rules don't see: customers asking for the item (open or answered requests in 30 days), and a
+    /// festival within three weeks that needs more than the list says (the quantity goes up to the festival's suggestion).
+    /// </summary>
+    internal static async Task<List<ReorderLineDto>> WithDemandAsync(AppDbContext db, TimeProvider clock, List<ReorderLineDto> needs, CancellationToken ct)
+    {
+        var since = clock.GetUtcNow().AddDays(-30);
+        var asked = await db.ItemRequests.AsNoTracking().Where(r => r.ProductId != null && r.CreatedAt >= since)
+            .GroupBy(r => r.ProductId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        var festivals = (await Catalogue.Festivals.ListAsync(db, clock, false, ct)).Where(f => f.DaysLeft <= 21).ToList();
+        return needs.Select(n =>
+        {
+            var why = (n.Why ?? []).ToList();
+            var suggested = n.Suggested;
+            if (asked.TryGetValue(n.ProductId, out var count)) why.Add(new("requested", Count: count));
+            foreach (var f in festivals)
+            {
+                if (f.Items.FirstOrDefault(i => i.ProductId == n.ProductId && i.Suggest > 0) is { } item)
+                {
+                    why.Insert(0, new("festival", f.DaysLeft, Count: item.LastYear, Name: f.Name));
+                    suggested = Math.Max(suggested, PackRound(item.Suggest, n.CaseQty, n.MinQty));
+                    break;
+                }
+            }
+
+            return n with { Suggested = suggested, Why = why };
+        }).ToList();
     }
 
     /// <summary>A quantity raised to the supplier's minimum order and then to whole cases (as given when not set).</summary>
