@@ -177,7 +177,7 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null);
+    decimal? GstRate = null, decimal? Bags = null, string? ReadName = null);
 
 /// <summary><see cref="Id"/> is made by the app, so a repeated tap saves once.</summary>
 public sealed record PurchaseRequest(Guid Id, Guid SupplierId, string? BillNo, IReadOnlyList<PurchaseLineRequest>? Lines, decimal PaidAmount, PaymentMode? PaymentMode, DateOnly? BillDate = null, decimal Extra = 0, Guid? OrderId = null,
@@ -864,6 +864,8 @@ public static class SupplierEndpoints
 
         await Bardana.CameWithGoodsAsync(db, request.Id, request.SupplierId,
             db.StockMovements.Local.Where(m => m.RefId == request.Id && m.Kind == StockMovementKind.Purchase).Sum(m => m.Bags ?? 0), userId, now, ct);
+        // A line read off the supplier's bill photo and saved as this item: next time the same words match it straight away.
+        await BillItems.RememberAsync(db, request.SupplierId, lines.Where(l => !string.IsNullOrWhiteSpace(l.ReadName)).Select(l => (l.ReadName!, l.ProductId)), now, ct);
         await db.SaveChangesAsync(ct);
         var ids = added.Keys.Order().ToArray();
         var quantities = ids.Select(i => added[i]).ToArray();

@@ -82,7 +82,8 @@ public sealed class InvoicePhotoTests(ApiFactory api) : IClassFixture<ApiFactory
         Assert.Equal(supplier, draft.SupplierId);
         Assert.Equal(["mrpChanged"], draft.Lines[0].Problems);
         Assert.Equal(dolo, draft.Lines[0].ProductId);
-        Assert.Equal(["noMatch", "noBatch", "nearExpiry", "rateAboveMrp"], draft.Lines[1].Problems);
+        // 12% on the syrup: gone since GST 2.0, so the rate is flagged too.
+        Assert.Equal(["noMatch", "oldGst", "noBatch", "nearExpiry", "rateAboveMrp"], draft.Lines[1].Problems);
         Assert.Contains("expired", draft.Lines[2].Problems);
         // 20 × 24.8 + 5% = 520.80; 5 × 60 + 12% = 336; 2 × 24.8 + 5% = 52.08: ₹908.88, not the ₹900 printed.
         Assert.Equal((908.88m, true), (draft.LinesTotal, draft.TotalDiffers));

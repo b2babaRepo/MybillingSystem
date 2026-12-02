@@ -10486,8 +10486,6 @@ namespace GroceryKhata.Api.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasAlternateKey("ShopId", "Id");
-
                     b.ToTable("suppliers", (string)null);
                 });
 
@@ -10620,6 +10618,51 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("supplier_items", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.SupplierItemLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("ReadKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("read_key");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "ProductId");
+
+                    b.HasIndex("ShopId", "SupplierId", "ReadKey")
+                        .IsUnique();
+
+                    b.ToTable("supplier_item_links", (string)null);
                 });
 
             modelBuilder.Entity("GroceryKhata.Api.Ledger.SupplierReturn", b =>
@@ -13894,6 +13937,23 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .WithMany("Charges")
                         .HasForeignKey("StayId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.SupplierItemLink", b =>
+                {
+                    b.HasOne("GroceryKhata.Api.Catalogue.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId", "ProductId")
+                        .HasPrincipalKey("ShopId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GroceryKhata.Api.Ledger.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId", "SupplierId")
+                        .HasPrincipalKey("ShopId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

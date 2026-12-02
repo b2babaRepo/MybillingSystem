@@ -24,6 +24,7 @@ import { confirmAsk } from '../lib/ask'
 import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownDone, shownError } from '../lib/notify'
+import { NewBillItems, type NewItemSuggestion } from '../components/NewBillItems'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled'
@@ -31,12 +32,12 @@ interface Entry { id: string; amount: number; purchaseId: string | null; note: s
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[] }
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[]; newItem?: NewItemSuggestion }
 
 /** What the AI read off a distributor's bill photo, matched and checked by the server. Nothing is saved from it directly. */
 export interface InvoiceDraft {
   supplierName: string | null; supplierId: string | null; billNo: string | null; grandTotal: number | null; linesTotal: number; totalDiffers: boolean
-  lines: { read: { name: string; batchNo: string | null; expiryMonth: string | null; mrp: number | null; quantity: number | null; freeQuantity: number | null; rate: number | null; discountPercent: number | null; gstRate: number | null }; productId: string | null; problems: string[] }[]
+  lines: { read: { name: string; batchNo: string | null; expiryMonth: string | null; mrp: number | null; quantity: number | null; freeQuantity: number | null; rate: number | null; discountPercent: number | null; gstRate: number | null }; productId: string | null; problems: string[]; newItem?: NewItemSuggestion | null }[]
 }
 
 /** Where the Uploaded bills page leaves a read bill for its supplier's page: read once, then cleared. */
@@ -233,6 +234,14 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [askConsent, setAskConsent] = useState(false)
   const [photoNote, setPhotoNote] = useState<{ printed: number | null; lines: number; differs: boolean } | null>(null)
   const [reading, setReading] = useState(false)
+  // Counts read bills, so the new-items card starts afresh for each one.
+  const [draftNo, setDraftNo] = useState(0)
+  const unknown = rows.flatMap((r, index) => (!r.productId && r.newItem && r.read ? [{ index, read: r.read, suggestion: r.newItem }] : []))
+  // An item added from the bill fills its line; the item list reloads so the line shows its name.
+  const addedFromBill = (index: number, productId: string) => {
+    setRows((now) => now.map((r, x) => (x === index ? { ...r, productId, text: undefined, newItem: undefined, problems: r.problems?.filter((p) => p !== 'noMatch') } : r)))
+    void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
+  }
   // The AI only drafts the rows; the owner checks each one (flagged rows first) and saves the bill as usual.
   const readPhoto = async (file: File) => {
     setMessage('')
@@ -252,7 +261,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       setRows(draft.lines.map((l) => ({
         productId: l.productId ?? '', quantity: n(l.read.quantity), unitCost: n(l.read.rate), batchNo: l.read.batchNo ?? '', expiry: l.read.expiryMonth ?? '', mrp: n(l.read.mrp),
         free: l.read.freeQuantity ? String(l.read.freeQuantity) : '', discount: l.read.discountPercent ? String(l.read.discountPercent) : '', gst: n(l.read.gstRate), read: l.read.name, problems: l.problems,
+        newItem: l.productId ? undefined : l.newItem ?? undefined,
       })))
+      setDraftNo((n) => n + 1)
       if (draft.billNo) setBillNo(draft.billNo)
       setPhotoNote({ printed: draft.grandTotal, lines: draft.linesTotal, differs: draft.totalDiffers })
   }
@@ -359,6 +370,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       lines: valid.map((r) => ({
         productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
+        // The words read off the bill: saved as this item for this supplier, so the next bill matches by itself.
+        readName: r.read ?? null,
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
       })),
@@ -606,6 +619,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           {photoNote.differs && photoNote.printed != null ? t('invoicePhoto.totalDiffers', { printed: formatRupees(photoNote.printed), lines: formatRupees(photoNote.lines) }) : t('invoicePhoto.check')}
         </p>
       )}
+      {unknown.length > 0 && <NewBillItems key={draftNo} lines={unknown} supplierId={id} onAdded={addedFromBill} />}
       <Field label={t('suppliers.billNo')} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
       <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.billDate')}</span><input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={input} /></label>
       {rows.map((r, i) => (

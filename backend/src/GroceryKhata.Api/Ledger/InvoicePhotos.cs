@@ -13,14 +13,18 @@ namespace GroceryKhata.Api.Ledger;
 
 /// <summary>One line as read off a supplier's bill. Anything unreadable is null.</summary>
 public sealed record InvoiceLineGuess(
-    string Name, string? BatchNo, string? ExpiryMonth, decimal? Mrp, decimal? Quantity, decimal? FreeQuantity, decimal? Rate, decimal? DiscountPercent, decimal? GstRate);
+    string Name, string? BatchNo, string? ExpiryMonth, decimal? Mrp, decimal? Quantity, decimal? FreeQuantity, decimal? Rate, decimal? DiscountPercent, decimal? GstRate,
+    string? Hsn = null, Unit? Unit = null);
 
 public sealed record InvoiceGuess(string? SupplierName, string? BillNo, decimal? GrandTotal, IReadOnlyList<InvoiceLineGuess> Lines);
 
-/// <summary>Reads a photo of a supplier's bill into lines for the shop to check. <c>medical</c>: read it as a distributor's medicine bill.</summary>
+/// <summary>
+/// Reads a photo of a supplier's bill into lines for the shop to check. <c>medical</c>: read it as a distributor's
+/// medicine bill. <c>careful</c>: the stronger (dearer) model, for a bill the quick read got wrong.
+/// </summary>
 public interface IInvoiceReader
 {
-    Task<InvoiceGuess> ReadAsync(string mediaType, string base64, bool medical, CancellationToken ct);
+    Task<InvoiceGuess> ReadAsync(string mediaType, string base64, bool medical, bool careful, CancellationToken ct);
 }
 
 /// <summary>
@@ -28,7 +32,7 @@ public interface IInvoiceReader
 /// checks it (expiry passed, rate above MRP, totals that don't add up), and the owner corrects and saves. The photo
 /// isn't kept.
 /// </summary>
-public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, ILogger? logger = null) : IInvoiceReader
+public sealed class ClaudeInvoiceReader(AnthropicClient client, string quickModel, string carefulModel, ILogger? logger = null) : IInvoiceReader
 {
     private const string Instructions = """
         You read photos or PDFs of printed purchase bills that Indian pharmaceutical distributors give a medical shop.
@@ -41,6 +45,9 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
         - mrp: MRP per pack. rate: the rate (PTR) per pack before GST. quantity: packs billed (paid).
         - freeQuantity: free packs on a scheme (columns like "Free", "Sch", "F.Qty", or "10+1"), else 0.
         - discountPercent: trade discount % on the line, else 0. gstRate: the GST % on the line (5, 12, 18 or 0).
+        - hsn: the HSN code column, digits only, else null.
+        - unit: what one billed pack is: "strip" for tablets and capsules, "bottle" for syrups and drops, "box", "piece"
+          (tubes, injections, devices) or "packet"; null if unsure.
         Use null for anything you cannot read clearly. Do not guess numbers. Skip rows that are not products
         (totals, taxes, round-off, notes). Numbers are plain decimals, no currency signs.
         """;
@@ -56,6 +63,9 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
         - rate: the rate per unit before GST. If the bill only shows rates that include GST, give that rate and use null for gstRate.
         - discountPercent: trade discount % on the line, else 0. gstRate: the GST % on the line, else null.
         - mrp: MRP per unit only if printed. batchNo and expiryMonth (YYYY-MM): only if printed, else null.
+        - hsn: the HSN code column, digits only, else null.
+        - unit: what one billed unit is: piece, kg, g, litre, ml, packet, bag, box, carton, bottle, metre, pair, dozen,
+          set or strip; null if unsure.
         Use null for anything you cannot read clearly. Do not guess numbers, least of all on handwriting. Skip rows that
         are not items (totals, taxes, round-off, freight, notes). Numbers are plain decimals, no currency signs.
         """;
@@ -80,9 +90,11 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
                   "freeQuantity": { "type": ["number", "null"] },
                   "rate": { "type": ["number", "null"] },
                   "discountPercent": { "type": ["number", "null"] },
-                  "gstRate": { "type": ["number", "null"] }
+                  "gstRate": { "type": ["number", "null"] },
+                  "hsn": { "type": ["string", "null"] },
+                  "unit": { "type": ["string", "null"], "enum": ["piece", "kg", "g", "litre", "ml", "packet", "bag", "box", "carton", "bottle", "metre", "pair", "dozen", "set", "strip", null] }
                 },
-                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate"],
+                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate", "hsn", "unit"],
                 "additionalProperties": false
               }
             }
@@ -92,10 +104,17 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
         }
         """)!;
 
-    public async Task<InvoiceGuess> ReadAsync(string mediaType, string base64, bool medical, CancellationToken ct)
+    public async Task<InvoiceGuess> ReadAsync(string mediaType, string base64, bool medical, bool careful, CancellationToken ct) =>
+        Parse(await ClaudeJson.AskAsync(client, careful ? carefulModel : quickModel, logger, careful ? "invoice photo (careful)" : "invoice photo",
+            medical ? Instructions : GeneralInstructions, Schema, "Read this supplier's bill.", (mediaType, base64), careful ? Effort.Medium : Effort.Low, 6000, ct));
+
+    /// <summary>A unit word the reader may give, as the app's unit.</summary>
+    public static Unit? UnitOf(string? word) => word switch
     {
-return Parse(await ClaudeJson.AskAsync(client, model, logger, "invoice photo", medical ? Instructions : GeneralInstructions, Schema, "Read this supplier's bill.", (mediaType, base64), Effort.Medium, 6000, ct));
-    }
+        "piece" => Unit.Piece, "kg" => Unit.Kg, "g" => Unit.G, "litre" => Unit.Litre, "ml" => Unit.Ml, "packet" => Unit.Packet, "bag" => Unit.Bag,
+        "box" => Unit.Box, "carton" => Unit.Carton, "bottle" => Unit.Bottle, "metre" => Unit.Metre, "pair" => Unit.Pair, "dozen" => Unit.Dozen,
+        "set" => Unit.Set, "strip" => Unit.Strip, _ => null,
+    };
 
     /// <summary>The model's JSON to bounded values: sane numbers only (anything else becomes null), short text, at most 60 lines.</summary>
     public static InvoiceGuess Parse(string json)
@@ -119,7 +138,9 @@ return Parse(await ClaudeJson.AskAsync(client, model, logger, "invoice photo", m
             lines.Add(new InvoiceLineGuess(
                 name, Text(l, "batchNo", 30)?.ToUpperInvariant(), expiry is not null && Batches.ParseExpiry(expiry) is not null ? expiry : null,
                 Number(l, "mrp", Money.MaxAmount), Number(l, "quantity", Money.MaxQuantity), Number(l, "freeQuantity", Money.MaxQuantity), Number(l, "rate", Money.MaxAmount),
-                Number(l, "discountPercent", 99), Number(l, "gstRate", 40)));
+                Number(l, "discountPercent", 99), Number(l, "gstRate", 40),
+                Text(l, "hsn", 12) is { } hsn && new string(hsn.Where(char.IsDigit).ToArray()) is { Length: >= 4 and <= 8 } digits ? digits : null,
+                UnitOf(Text(l, "unit", 10))));
         }
 
         return new InvoiceGuess(Text(root, "supplierName", 120), Text(root, "billNo", 40), Number(root, "grandTotal", Money.MaxAmount), lines);
@@ -128,9 +149,19 @@ return Parse(await ClaudeJson.AskAsync(client, model, logger, "invoice photo", m
 
 /// <summary>
 /// A read line, matched to the shop's medicine (or none), with what to check before saving. <see cref="Problems"/>:
-/// noMatch, noBatch, noExpiry, expired, nearExpiry (under 3 months), noRate, noQuantity, rateAboveMrp, mrpChanged.
+/// noMatch, noBatch, noExpiry, expired, nearExpiry (under 3 months), noRate, noQuantity, rateAboveMrp, mrpChanged,
+/// oldGst (12% or 28%: gone since GST 2.0, 22 September 2025, so the bill is old or the rate misread).
+/// <see cref="Via"/>: how the item was found: "memory" (this supplier's same words were saved as it before) or "name".
+/// <see cref="NewItem"/>: for a line with no item, what to add it as (from the common list when it is there). The
+/// owner sets the selling price and adds it: nothing is created from a read alone.
 /// </summary>
-public sealed record InvoiceDraftLine(InvoiceLineGuess Read, Guid? ProductId, string? ProductName, IReadOnlyList<string> Problems);
+public sealed record InvoiceDraftLine(InvoiceLineGuess Read, Guid? ProductId, string? ProductName, IReadOnlyList<string> Problems, string? Via = null, NewItemSuggestion? NewItem = null);
+
+/// <summary>A new item the read line could be. <see cref="MasterItemId"/>: the common-list item it matched, if any.</summary>
+public sealed record NewItemSuggestion(string Name, Unit Unit, string? Category, decimal? GstRate, string? HsnCode, decimal? Mrp, int? MasterItemId);
+
+/// <summary>A common-list item the shop's trades carry, for suggesting new items.</summary>
+public sealed record MasterPick(int Id, string Name, string Category, Unit Unit, decimal? GstRate, string? HsnCode);
 
 /// <summary><see cref="TotalDiffers"/>: the lines don't add up to the bill's grand total (by more than ₹2), so a line was misread or missed.</summary>
 public sealed record InvoiceDraft(string? SupplierName, Guid? SupplierId, string? BillNo, decimal? GrandTotal, decimal LinesTotal, bool TotalDiffers, IReadOnlyList<InvoiceDraftLine> Lines);
@@ -142,7 +173,9 @@ public static class InvoicePhotos
         var key = configuration["Ai:ApiKey"] ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY");
         if (configuration.GetValue("Ai:Enabled", true) && !string.IsNullOrWhiteSpace(key))
         {
-            services.AddSingleton<IInvoiceReader>(provider => new ClaudeInvoiceReader(new AnthropicClient { ApiKey = key }, configuration["Ai:PhotoModel"] ?? "claude-sonnet-5-5", provider.GetRequiredService<ILogger<ClaudeInvoiceReader>>()));
+            // The quick model reads every bill; the careful one only re-reads a bill whose lines don't add up.
+            services.AddSingleton<IInvoiceReader>(provider => new ClaudeInvoiceReader(new AnthropicClient { ApiKey = key },
+                configuration["Ai:QuickPhotoModel"] ?? "claude-haiku-5-5", configuration["Ai:PhotoModel"] ?? "claude-sonnet-5-5", provider.GetRequiredService<ILogger<ClaudeInvoiceReader>>()));
         }
 
         return services;
@@ -154,6 +187,13 @@ public static class InvoicePhotos
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000))
             .RequireFeature(Features.BillPhoto);
         return app;
+    }
+
+    /// <summary>The words of a bill line as a key for remembering it: "DOLO-650 TAB 15'S" and "Dolo 650 tab 15s" are the same.</summary>
+    public static string Key(string read)
+    {
+        var key = string.Join(' ', Words(read));
+        return key[..Math.Min(key.Length, 120)];
     }
 
     /// <summary>Lower-case letters and digits only, split into words: "DOLO-650 Tab 15's" → dolo, 650, tab, 15s.</summary>
@@ -211,13 +251,24 @@ public static class InvoicePhotos
     }
 
     /// <summary>Builds the draft: each line matched and checked, the supplier found by name, and the total compared. Batch and expiry only matter to a medical shop.</summary>
-    public static InvoiceDraft Draft(InvoiceGuess guess, IReadOnlyList<(Guid Id, string Name, decimal? Mrp)> products, IReadOnlyList<(Guid Id, string Name)> suppliers, DateOnly today, bool medical = true)
+    /// <param name="remembered">This supplier's bill words (<see cref="Key"/>) the shop saved as an item before: matched first.</param>
+    /// <param name="master">The common-list items of the shop's trades: what an unknown line is suggested as.</param>
+    public static InvoiceDraft Draft(InvoiceGuess guess, IReadOnlyList<(Guid Id, string Name, decimal? Mrp)> products, IReadOnlyList<(Guid Id, string Name)> suppliers, DateOnly today, bool medical = true,
+        IReadOnlyDictionary<string, Guid>? remembered = null, IReadOnlyList<MasterPick>? master = null)
     {
         var lines = guess.Lines.Select(l =>
         {
-            var match = Match(l.Name, products.Select(p => (p.Id, p.Name)), medical);
+            var via = "name";
+            (Guid Id, string Name)? match = null;
+            if (remembered?.GetValueOrDefault(Key(l.Name)) is { } known && products.FirstOrDefault(p => p.Id == known) is { Id: var id } p0 && id != Guid.Empty)
+            {
+                (match, via) = ((p0.Id, p0.Name), "memory");
+            }
+
+            match ??= Match(l.Name, products.Select(p => (p.Id, p.Name)), medical);
             var problems = new List<string>();
             if (match is null) problems.Add("noMatch");
+            if (l.GstRate is 12 or 28) problems.Add("oldGst");
             if (medical)
             {
                 if (l.BatchNo is null) problems.Add("noBatch");
@@ -230,17 +281,51 @@ public static class InvoicePhotos
             if (l.Quantity is null or 0) problems.Add("noQuantity");
             if (l.Rate is { } rate && l.Mrp is { } mrp && rate > mrp) problems.Add("rateAboveMrp");
             if (match is { } m && l.Mrp is { } newMrp && products.First(p => p.Id == m.Id).Mrp is { } oldMrp && oldMrp > 0 && newMrp != oldMrp) problems.Add("mrpChanged");
-            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems);
+            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? Suggest(l, master ?? [], medical) : null);
         }).ToList();
         var linesTotal = guess.Lines.Sum(l =>
         {
             var taxable = (l.Quantity ?? 0) * (l.Rate ?? 0) * (100 - (l.DiscountPercent ?? 0)) / 100;
             return decimal.Round(taxable * (100 + (l.GstRate ?? 0)) / 100, 2);
         });
-        var supplierWords = guess.SupplierName is { } s ? Words(s) : [];
-        var supplier = suppliers.FirstOrDefault(x => supplierWords.Length > 0 && Words(x.Name).Take(2).SequenceEqual(supplierWords.Take(2)));
-        return new InvoiceDraft(guess.SupplierName, supplier == default ? null : supplier.Id, guess.BillNo, guess.GrandTotal, linesTotal,
+        return new InvoiceDraft(guess.SupplierName, FindSupplier(guess.SupplierName, suppliers), guess.BillNo, guess.GrandTotal, linesTotal,
             guess.GrandTotal is { } total && Math.Abs(total - linesTotal) > 2, lines);
+    }
+
+    /// <summary>The shop's supplier with the same first two words as the name on the bill, or null.</summary>
+    public static Guid? FindSupplier(string? name, IReadOnlyList<(Guid Id, string Name)> suppliers)
+    {
+        var words = name is { } s ? Words(s) : [];
+        var supplier = suppliers.FirstOrDefault(x => words.Length > 0 && Words(x.Name).Take(2).SequenceEqual(words.Take(2)));
+        return supplier == default ? null : supplier.Id;
+    }
+
+    /// <summary>GST rates an item can carry now (GST 2.0). 12% and 28% on a bill are left for the owner to set.</summary>
+    private static readonly decimal[] CurrentRates = [0m, 0.25m, 3m, 5m, 18m, 40m];
+
+    /// <summary>
+    /// What an unknown line could be added as: the common-list item it matches (its name, unit, category, HSN), else the
+    /// bill's own words. The bill's GST and HSN win when they are valid now; the selling price is never guessed.
+    /// </summary>
+    public static NewItemSuggestion Suggest(InvoiceLineGuess line, IReadOnlyList<MasterPick> master, bool medical)
+    {
+        var pick = Match(line.Name, master.Select(m => (Id: new Guid(m.Id, 0, 0, new byte[8]), m.Name)), medical) is { } hit
+            ? master.First(m => new Guid(m.Id, 0, 0, new byte[8]) == hit.Id) : null;
+        var gst = line.GstRate is { } rate && CurrentRates.Contains(rate) ? rate : pick?.GstRate;
+        // "NEW SYRUP 100ML" → "New Syrup 100ml": title case, with sizes kept in small letters.
+        var name = pick?.Name ?? System.Text.RegularExpressions.Regex.Replace(
+            System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(line.Name.ToLowerInvariant()).Trim(), @"(\d)([A-Za-z]+)", m => m.Groups[1].Value + m.Groups[2].Value.ToLowerInvariant());
+        return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], line.Unit ?? pick?.Unit ?? (medical ? Unit.Strip : Unit.Piece), pick?.Category,
+            gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id);
+    }
+
+    /// <summary>The quick read needs a second, careful one: nothing read, or the lines miss quantities or rates, or don't add up to the bill.</summary>
+    public static bool NeedsCareful(InvoiceGuess guess)
+    {
+        if (guess.Lines.Count == 0) return true;
+        if (guess.Lines.Count(l => l.Quantity is null or 0 || l.Rate is null) * 4 > guess.Lines.Count) return true;
+        var total = guess.Lines.Sum(l => decimal.Round((l.Quantity ?? 0) * (l.Rate ?? 0) * (100 - (l.DiscountPercent ?? 0)) / 100 * (100 + (l.GstRate ?? 0)) / 100, 2));
+        return guess.GrandTotal is { } printed && Math.Abs(printed - total) > 2;
     }
 
     private static async Task<IResult> ReadAsync(
@@ -267,7 +352,16 @@ public static class InvoicePhotos
         InvoiceGuess guess;
         try
         {
-            guess = await reader.ReadAsync(mediaType, base64, medical, ct);
+            // The quick model first (a fraction of a rupee); the careful one only when its read doesn't hold together.
+            guess = await reader.ReadAsync(mediaType, base64, medical, careful: false, ct);
+            if (NeedsCareful(guess))
+            {
+                var second = await reader.ReadAsync(mediaType, base64, medical, careful: true, ct);
+                if (second.Lines.Count > 0)
+                {
+                    guess = second;
+                }
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -278,6 +372,12 @@ public static class InvoicePhotos
         var products = (await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService).Select(p => new { p.Id, p.Name, p.Mrp }).ToListAsync(ct))
             .Select(p => (p.Id, p.Name, p.Mrp)).ToList();
         var suppliers = (await db.Suppliers.AsNoTracking().Select(s => new { s.Id, s.Name }).ToListAsync(ct)).Select(s => (s.Id, s.Name)).ToList();
-        return TypedResults.Ok(Draft(guess, products, suppliers, IndiaTime.Today(clock), medical));
+        var remembered = FindSupplier(guess.SupplierName, suppliers) is { } supplierId
+            ? await db.SupplierItemLinks.AsNoTracking().Where(k => k.SupplierId == supplierId).ToDictionaryAsync(k => k.ReadKey, k => k.ProductId, ct)
+            : null;
+        var trades = shop.ExtraTypes.Append(Shops.ShopTypes.Name(shop.Type)).ToList();
+        var master = await db.MasterItems.AsNoTracking().Where(i => i.IsActive && trades.Contains(i.Trade))
+            .Select(i => new MasterPick(i.Id, i.Name, i.Category, i.Unit, i.GstRate, i.HsnCode)).ToListAsync(ct);
+        return TypedResults.Ok(Draft(guess, products, suppliers, IndiaTime.Today(clock), medical, remembered, master));
     }
 }

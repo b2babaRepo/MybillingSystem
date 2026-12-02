@@ -451,7 +451,15 @@ export const enMore = {
     consent: 'The bill photo is sent to an AI service (Anthropic) to read the lines. The photo isn’t kept. You check every line before saving.',
     check: 'Read from the photo. Check every line, especially the yellow ones, before saving.', read: 'Read: {{name}}',
     totalDiffers: 'The bill says {{printed}} but the lines add up to {{lines}}. A line was misread or missed: check against the bill.',
-    problem: { noMatch: 'pick the item', noBatch: 'batch missing', noExpiry: 'expiry missing', expired: 'already expired', nearExpiry: 'expires within 3 months', noRate: 'rate missing', noQuantity: 'quantity missing', rateAboveMrp: 'rate above MRP', mrpChanged: 'MRP changed' },
+    problem: { noMatch: 'pick the item', noBatch: 'batch missing', noExpiry: 'expiry missing', expired: 'already expired', nearExpiry: 'expires within 3 months', noRate: 'rate missing', noQuantity: 'quantity missing', rateAboveMrp: 'rate above MRP', mrpChanged: 'MRP changed', oldGst: '12% or 28% GST is gone since Sept 2025: check the rate' },
+    newItems: {
+      title_one: '{{count}} item on this bill is not in your list', title_other: '{{count}} items on this bill are not in your list',
+      hint: 'Tick the ones to add, check the name and set your selling price. Next time this supplier’s bill matches them by itself.',
+      name: 'Item name', price: 'Selling price', pick: 'Add {{name}}', fromList: 'from the common list',
+      add_one: 'Add {{count}} new item', add_other: 'Add {{count}} new items',
+      added_one: '{{count}} item added and filled in below.', added_other: '{{count}} items added and filled in below.',
+      failed_one: '{{count}} not added: {{why}}', failed_other: '{{count}} not added: {{why}}',
+    },
   },
   returns: {
     link: 'Expiry returns to distributors', discount: 'Trade discount %', title: 'Return to a distributor', hint: 'Pick near-expiry or expired batches to send back. Stock leaves now; what you owe the distributor comes down when their credit note arrives.',
