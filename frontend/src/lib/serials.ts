@@ -6,6 +6,8 @@ export interface Serial {
   customerName: string | null; soldOn: string | null; warrantyUntil: string | null; inWarranty: boolean; warrantyRegistered: boolean
   deliveredOn?: string | null; deliveryChecks?: string[] | null; deliveryNote?: string | null
   freeServices?: number | null; freeServicesDone?: number; nextFreeServiceNo?: number | null; nextFreeServiceDue?: string | null
+  /** Who it was bought from, on which purchase bill (when its serial was entered on the bill). */
+  supplierName?: string | null; purchaseId?: string | null; purchaseBillNo?: string | null
 }
 
 /** The handover checklist for a machine (the server has the same keys, in this order). */

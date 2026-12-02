@@ -24,6 +24,11 @@ public sealed class ProductSerial : Entity, ITenantOwned
 
     public DateOnly ReceivedOn { get; set; }
 
+    /// <summary>Who the unit was bought from, and on which purchase bill: a company's warranty claim asks for both.</summary>
+    public Guid? SupplierId { get; set; }
+
+    public Guid? PurchaseId { get; set; }
+
     public Guid? BillId { get; set; }
 
     public Guid? CustomerId { get; set; }
@@ -61,7 +66,9 @@ public sealed record SerialDto(
     DateOnly? SoldOn, DateOnly? WarrantyUntil, bool InWarranty, bool WarrantyRegistered,
     DateOnly? DeliveredOn = null, IReadOnlyList<string>? DeliveryChecks = null, string? DeliveryNote = null,
     // Free services after sale: how many the item gives, how many are done (jobs marked as one), and when the next is due.
-    int? FreeServices = null, int FreeServicesDone = 0, int? NextFreeServiceNo = null, DateOnly? NextFreeServiceDue = null, string? CustomerPhone = null);
+    int? FreeServices = null, int FreeServicesDone = 0, int? NextFreeServiceNo = null, DateOnly? NextFreeServiceDue = null, string? CustomerPhone = null,
+    // Where the unit came from: the supplier and their bill number.
+    string? SupplierName = null, Guid? PurchaseId = null, string? PurchaseBillNo = null);
 
 /// <summary>A serial search: <see cref="Exact"/> when the number matched as typed; otherwise near matches (same last digits, or O/0 and I/L/1 mixed up).</summary>
 public sealed record SerialSearchDto(bool Exact, IReadOnlyList<SerialDto> Items);
@@ -117,6 +124,10 @@ public static class Serials
         var bills = await db.Bills.AsNoTracking().Where(b => billIds.Contains(b.Id)).Select(b => new { b.Id, b.Prefix, b.FinancialYear, b.Number }).ToDictionaryAsync(b => b.Id, b => Ledger.Bill.No(b.Prefix, b.FinancialYear, b.Number), ct);
         var customerIds = rows.Where(r => r.CustomerId != null).Select(r => r.CustomerId!.Value).ToList();
         var customers = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Phone }, ct);
+        var supplierIds = rows.Where(r => r.SupplierId != null).Select(r => r.SupplierId!.Value).Distinct().ToList();
+        var suppliers = await db.Suppliers.AsNoTracking().Where(x => supplierIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        var purchaseIds = rows.Where(r => r.PurchaseId != null).Select(r => r.PurchaseId!.Value).Distinct().ToList();
+        var purchases = await db.Purchases.AsNoTracking().Where(x => purchaseIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.BillNo, ct);
         return rows.Select(s =>
         {
             var product = products.GetValueOrDefault(s.ProductId);
@@ -127,7 +138,8 @@ public static class Serials
             return new SerialDto(s.Id, s.ProductId, product?.Name ?? "", s.SerialNo, s.Status, s.ReceivedOn, s.BillId,
                 s.BillId is { } b ? bills.GetValueOrDefault(b) : null, s.CustomerId is { } c ? customers.GetValueOrDefault(c)?.Name : null, s.SoldOn, s.WarrantyUntil,
                 s.WarrantyUntil is { } until && until >= today, s.WarrantyRegistered, s.DeliveredOn, ReadChecks(s.DeliveryChecks), s.DeliveryNote,
-                free, free is null ? 0 : done.Count(k => k <= free), next, due, s.CustomerId is { } cp ? customers.GetValueOrDefault(cp)?.Phone : null);
+                free, free is null ? 0 : done.Count(k => k <= free), next, due, s.CustomerId is { } cp ? customers.GetValueOrDefault(cp)?.Phone : null,
+                s.SupplierId is { } sup ? suppliers.GetValueOrDefault(sup) : null, s.PurchaseId, s.PurchaseId is { } pu ? purchases.GetValueOrDefault(pu) : null);
         }).ToList();
     }
 

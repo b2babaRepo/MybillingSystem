@@ -80,6 +80,7 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
       {s.status === 'in_stock'
         ? <p className="text-brand-strong">{t('serials.inStock', { date: day(s.receivedOn) })}</p>
         : <p>{t('serials.sold', { date: s.soldOn ? day(s.soldOn) : '', bill: s.billNo ?? '', customer: s.customerName ?? t('walkIn') })}</p>}
+      {s.supplierName && <p className="text-muted">{t('purchaseSerials.boughtFrom', { supplier: s.supplierName, bill: s.purchaseBillNo ?? '—', date: day(s.receivedOn) })}</p>}
       {s.warrantyUntil && <p className={s.inWarranty ? 'text-brand-strong' : 'text-due'}>{t(s.inWarranty ? 'serials.warrantyTill' : 'serials.warrantyOver', { date: day(s.warrantyUntil) })}</p>}
       {s.status === 'sold' && (s.warrantyRegistered
         ? <p className="text-xs text-brand-strong">✓ {t('serials.registered')}</p>
