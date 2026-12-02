@@ -11,15 +11,16 @@ import { reportFailure } from '../../lib/useAction'
 import { aisleName } from '../../lib/aisleNames'
 import { btn } from '../../lib/buttonStyles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAisles } from '../../lib/aisles'
 import { ItemCard } from '../../components/ItemCard'
 import { allPhotos, imageUrl } from '../../lib/images'
 import { PhotoGallery } from '../../components/PhotoGallery'
 import { aisleOf } from '../../lib/itemArt'
-import { categoryOf, nameIn, shownTree } from '../../lib/categoryTree'
-import { useMenuTree } from '../../lib/menuConfig'
+import { categoryOf, ICONS, nameIn, shownTree, type Category } from '../../lib/categoryTree'
+import { TRADE_MENUS } from '../../lib/tradeMenus'
+import { applyShopPrefs, useMenuTree, type ShopMenuPref } from '../../lib/menuConfig'
 import { nextLanguage, setLanguage } from '../../i18n'
 import { formatRupees, whatsAppLink } from '../../lib/format'
 import { uuidv7 } from '../../lib/ids'
@@ -212,12 +213,20 @@ function SignedInAs({ shopId }: { shopId: string }) {
 }
 
 function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?: boolean }) {
-  // The category tree as the platform admin has set it.
-  const tree = useMenuTree()
   const nowMs = useNow()
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const store = useQuery({ queryKey: ['store', slug], queryFn: () => storeApi<Store>(slug), retry: false })
+  // The shop's own trade's category tree as the platform admin has set it (a jewellery store gets chains, rings…);
+  // a trade without its own tree uses kirana's.
+  const type = store.data?.type
+  const ownTree = !!type && type !== 'kirana' && !!TRADE_MENUS[type as keyof typeof TRADE_MENUS]?.tree
+  const platformTree = useMenuTree(ownTree ? type! : 'kirana')
+  // The shop's own choices: tiles it hid are left out online too, renamed ones show the shop's name.
+  const prefsData = useQuery({ queryKey: ['store-menu-prefs', store.data?.shopId], queryFn: () => apiCall<ShopMenuPref[]>(`/v1/menu-prefs/${store.data!.shopId}`), enabled: !!store.data?.shopId, staleTime: 300_000, retry: false }).data
+  const tree = useMemo(() => applyShopPrefs(platformTree, prefsData ?? []), [platformTree, prefsData])
+  // The shop's own tile pictures: customers see this shop's photos, not the default, where it has set one.
+  const shopPictures = useQuery({ queryKey: ['store-pictures', store.data?.shopId], queryFn: () => apiCall<{ key: string; updatedAt: string }[]>(`/v1/pictures/${store.data!.shopId}`), enabled: !!store.data?.shopId, staleTime: 300_000, retry: false }).data ?? []
   const [cart, setCartState] = useState<Cart>(() => remembered(`store.${slug}.cart`, {}))
   const [category, setCategory] = useState('all')
   const [search, setSearch] = useState('')
@@ -320,12 +329,22 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const treeKey = (i: StoreItem) => { const c = categoryOf({ name: i.name, category: i.category }, tree); return c.key === 'other' ? 'other' : `tree:${c.key}` }
   // A category the platform admin hid is hidden online too, with its items.
   const visibleItems = data.items.filter((i) => !categoryOf({ name: i.name, category: i.category }, tree).hidden)
-  const byTree = kirana && visibleItems.filter((i) => treeKey(i) !== 'other').length >= visibleItems.length / 2
+  const byTree = (kirana || ownTree) && visibleItems.filter((i) => treeKey(i) !== 'other').length >= visibleItems.length / 2
   const aisleOfItem = (i: StoreItem) => (byTree ? treeKey(i) : aisleOf(i.catalogueItemId) ?? (i.category ? `cat:${i.category}` : 'other'))
   const stocked = new Set(visibleItems.map(aisleOfItem))
   const ownCategories = [...stocked].filter((a) => a.startsWith('cat:')).sort().map((a) => ({ code: a, name: a.slice(4), count: visibleItems.filter((i) => aisleOfItem(i) === a).length }))
   // Like the big shopping apps: every item shows at once as a photo card; chips narrow it, search finds by name.
   const treeChips = shownTree(tree).flatMap((d) => d.categories).map((c) => ({ code: `tree:${c.key}`, name: nameIn(c, i18n.language), count: visibleItems.filter((i) => aisleOfItem(i) === `tree:${c.key}`).length })).filter((c) => c.count > 0)
+  // "Shop by category" tiles on the front page: the shop's own picture, else the admin's, else a photo of one of its
+  // items in that category, else the drawn icon.
+  const tilePicture = (c: Category) => {
+    const own = shopPictures.find((p) => p.key === `cat:${c.key}`)
+    if (own) return `/api/v1/pictures/${data.shopId}/cat:${c.key}?v=${Date.parse(own.updatedAt)}`
+    if (c.picture) return c.picture
+    const withPhoto = visibleItems.find((i) => i.imageAt && aisleOfItem(i) === `tree:${c.key}`)
+    return withPhoto ? imageUrl(data.shopId, withPhoto.id, withPhoto.imageAt, 'thumb') : undefined
+  }
+  const tiles = byTree ? shownTree(tree).flatMap((d) => d.categories).filter((c) => visibleItems.some((i) => aisleOfItem(i) === `tree:${c.key}`)) : []
   const chips = byTree ? [
     { code: 'all', name: t('store.all'), count: visibleItems.length },
     ...treeChips,
@@ -424,6 +443,25 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         </div>
       </div>
 
+      {front && tiles.length > 1 && (
+        <section className="mx-4 mt-3" aria-label={t('cust4.shopByCategory')}>
+          <h2 className="mb-2 font-bold">{t('cust4.shopByCategory')}</h2>
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+            {tiles.map((c) => {
+              const picture = tilePicture(c)
+              return (
+                <button key={c.key} onClick={() => setCategory(`tree:${c.key}`)} className="flex flex-col items-center gap-1 text-ink">
+                  <span className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl" style={{ background: c.tint }}>
+                    {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      : <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke={c.ink} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[c.icon as keyof typeof ICONS] ?? ICONS.box} /></svg>}
+                  </span>
+                  <span className="line-clamp-2 text-center text-[12px] font-semibold leading-[1.15]">{nameIn(c, i18n.language)}</span>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      )}
       {front && rail(t('cust4.usual'), usual)}
       {front && rail(t('cust4.offers'), offers)}
       {front && rail(t('cust4.newArrivals'), fresh)}

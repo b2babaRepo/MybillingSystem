@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildMenu, categoryOf, KIRANA, shownTree } from './categoryTree'
-import { applyMenu, type MenuNode, wordsRule } from './menuConfig'
+import { applyMenu, applyShopPrefs, type MenuNode, wordsRule } from './menuConfig'
 import type { Product } from './types'
 
 const node = (key: string, kind: 'dept' | 'cat', extra: Partial<MenuNode> = {}): MenuNode =>
@@ -59,5 +59,24 @@ describe('applyMenu', () => {
     expect(categoryOf(diapers, tree).key).toBe('baby')
     const shown = buildMenu([diapers, item('Tata Salt 1 kg', 'चीनी, नमक, गुड़')] as Product[], new Map(), tree).flatMap((d) => d.categories).flatMap((c) => c.items)
     expect(shown.map((p) => p.name)).toEqual(['Tata Salt 1 kg'])
+  })
+})
+
+describe('applyShopPrefs', () => {
+  const first = KIRANA[0].categories[0]
+  const second = KIRANA[0].categories[1]
+
+  it('leaves the tree alone when the shop has made no choices', () => {
+    expect(applyShopPrefs(KIRANA, [])).toBe(KIRANA)
+  })
+
+  it("hides one shop's hidden tile and shows its own name on a renamed one", () => {
+    const tree = applyShopPrefs(KIRANA, [{ key: first.key, hidden: true, name: null }, { key: second.key, hidden: false, name: 'Our dal' }])
+    const shown = shownTree(tree)[0].categories
+    expect(shown.some((c) => c.key === first.key)).toBe(false)
+    const renamed = shown.find((c) => c.key === second.key)!
+    expect([renamed.hi, renamed.en, renamed.gu]).toEqual(['Our dal', 'Our dal', 'Our dal'])
+    // The platform's tree is untouched for other shops.
+    expect(KIRANA[0].categories[0].hidden).toBeFalsy()
   })
 })

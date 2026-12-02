@@ -2766,6 +2766,35 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("product_serials", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Catalogue.ShopMenuPref", b =>
+                {
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("key");
+
+                    b.Property<bool>("Hidden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hidden");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ShopId", "Key");
+
+                    b.ToTable("shop_menu_prefs", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Catalogue.ShopPicture", b =>
                 {
                     b.Property<Guid>("ShopId")

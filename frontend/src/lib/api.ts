@@ -178,7 +178,7 @@ export async function request(path: string, method = 'GET', body?: unknown, head
   // A risky admin change was held for a second admin or 24 hours: not done yet, so it isn't treated as a success.
   if (response.status === 202 && ADMIN_CHANGE.test(path)) {
     const held = (await response.clone().json().catch(() => null)) as { code?: string; title?: string } | null
-    if (held?.code === 'admin.held') throw new HeldError(held.title ?? i18n.t('pending.held'))
+    if (held?.code === 'admin.held') throw new HeldError(held.title ?? i18n.t('pendingReq.held'))
   }
   return response
 }
