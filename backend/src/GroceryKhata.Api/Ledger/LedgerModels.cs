@@ -77,7 +77,9 @@ public sealed record BillRequest(
     // The shop's own extra bill fields as filled in (PO no., doctor…).
     IReadOnlyList<BillFieldValue>? Fields = null,
     // When the khata part is to be paid (harvest-time credit): not before the bill, at most 400 days ahead.
-    DateOnly? DueOn = null);
+    DateOnly? DueOn = null,
+    // Why the price was cut (old stock, a regular customer…): kept on the bill when it carries a discount.
+    string? DiscountReason = null);
 
 /// <summary>For Schedule H, H1 and X medicines: who prescribed them and for whom, as the drug rules ask.</summary>
 public sealed record PrescriptionRequest(string? DoctorName, string? DoctorAddress, string? DoctorRegNo, string? PatientName, string? PatientAddress, DateOnly? PrescribedOn);
@@ -134,7 +136,8 @@ public sealed record BillDto(
     // The khata part of the bill is due on this day (the customer's credit days after the bill). Null: no terms.
     DateOnly? DueOn = null,
     // The shop's own extra fields as filled on this bill.
-    IReadOnlyList<BillFieldValue>? Fields = null);
+    IReadOnlyList<BillFieldValue>? Fields = null,
+    string? DiscountReason = null);
 
 public sealed record CancelBillRequest(string? Reason);
 

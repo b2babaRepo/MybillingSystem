@@ -304,6 +304,7 @@ public sealed partial class LedgerService
                     BillOfferId = billOffer?.Id,
                     TerminalId = till?.Id,
                     ApprovedByUserId = approvedBy,
+                    DiscountReason = string.IsNullOrWhiteSpace(request.DiscountReason) ? null : request.DiscountReason.Trim()[..Math.Min(request.DiscountReason.Trim().Length, 200)],
                     LoyaltyPoints = loyaltyValue > 0 ? request.LoyaltyPoints!.Value : 0,
                     LoyaltyValue = loyaltyValue,
                     ShiftId = request.ShiftId is { } shiftId && await db.CashierShifts.AnyAsync(s => s.Id == shiftId, cancellationToken) ? shiftId : null,
@@ -686,7 +687,7 @@ public sealed partial class LedgerService
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),
             bill.ExchangeCredit,
             bill.ExchangeNoteId is { } exchangeId ? (await db.CreditNotes.AsNoTracking().Where(n => n.Id == exchangeId).Select(n => new { n.FinancialYear, n.Number, n.TaxFree }).SingleOrDefaultAsync(cancellationToken)) is { } x ? CreditNote.No(x.FinancialYear, x.Number, x.TaxFree) : null : null,
-            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn);
+            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, DiscountReason: bill.DiscountReason);
     }
 
     /// <summary>

@@ -10,7 +10,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field, Select } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
-import { api, request } from '../lib/api'
+import { api, request, withChangeReason } from '../lib/api'
 import { addProduct, addStockMovement, useProducts } from '../lib/data'
 import { ask, tell } from '../lib/ask'
 import { notify, shownError, shownDone } from '../lib/notify'
@@ -343,7 +343,11 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
   async function save() {
     setMessage('')
     try {
-      await api(`/v1/products/${product.id}`, 'PUT', body())
+      // A price change says why: kept with the change in the audit log.
+      const repriced = (Number(form.price) || 0) !== product.sellingPrice
+      const reason = repriced ? await ask(t('discountReason.price', { from: product.sellingPrice, to: Number(form.price) || 0 })) : null
+      if (repriced && reason === null) return
+      await withChangeReason(reason, () => api(`/v1/products/${product.id}`, 'PUT', body()))
       setMessage(shownDone(t('saved')))
       notify.success(t('notice.itemSaved', { name: product.name }))
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })

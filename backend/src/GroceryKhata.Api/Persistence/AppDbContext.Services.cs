@@ -421,6 +421,19 @@ public sealed partial class AppDbContext
             b.HasIndex(c => new { c.ShopId, c.Number }).IsUnique();
         });
 
+        modelBuilder.Entity<Shops.ShopApproval>(b =>
+        {
+            b.ToTable("shop_approvals");
+            b.HasTenantKey();
+            b.Property(a => a.Limit).HasMaxLength(20);
+            b.Property(a => a.Method).HasMaxLength(10);
+            b.Property(a => a.Path).HasMaxLength(300);
+            b.Property(a => a.BodyHash).HasMaxLength(64);
+            b.Property(a => a.Reason).HasMaxLength(200);
+            b.Property(a => a.Status).HasConversion<string>().HasMaxLength(10);
+            b.HasIndex(a => new { a.ShopId, a.Status, a.CreatedAt });
+        });
+
         modelBuilder.Entity<SerialEvent>(b =>
         {
             b.ToTable("serial_events");

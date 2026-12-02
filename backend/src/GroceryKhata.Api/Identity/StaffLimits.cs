@@ -26,7 +26,19 @@ public static partial class StaffLimits
     /// <summary>Cancelling bills and taking goods back (credit notes).</summary>
     public const string Cancel = "cancel";
 
-    public static readonly string[] All = [Udhaar, Reports, Purchases, Items, Expenses, Cancel];
+    /// <summary>
+    /// A technician: works only on service jobs (their own, as assigned), proof of handover, serial lookups and their
+    /// bag's count. Everything else that changes data is stopped, and the shop's money pages are not shown.
+    /// </summary>
+    public const string Technician = "technician";
+
+    public static readonly string[] All = [Udhaar, Reports, Purchases, Items, Expenses, Cancel, Technician];
+
+    [GeneratedRegex(@"^/api/v1/(jobs|handover|serials|godowns/[0-9a-f-]{36}/counts|auth|me|push|shop/approvals)(/|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex TechnicianPaths();
+
+    [GeneratedRegex(@"^/api/v1/(reports|cash-book|cash-ledger|bank-book|gst|customers/[0-9a-f-]{36}/(ledger|statement)|suppliers|expenses|bills)(/|$)", RegexOptions.IgnoreCase)]
+    private static partial Regex MoneyPaths();
 
     [GeneratedRegex(@"^/api/v1/(reports|cash-book|cash-ledger|bank-book|gst)(/|$)", RegexOptions.IgnoreCase)]
     private static partial Regex ReportPaths();
@@ -52,6 +64,11 @@ public static partial class StaffLimits
         }
 
         var write = !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method);
+        if (blocked.Contains(Technician) && (write ? !TechnicianPaths().IsMatch(path) : MoneyPaths().IsMatch(path)))
+        {
+            return Technician;
+        }
+
         return blocked.Contains(Reports) && ReportPaths().IsMatch(path) ? Reports
             : blocked.Contains(Purchases) && write && PurchasePaths().IsMatch(path) ? Purchases
             : blocked.Contains(Items) && write && ItemPaths().IsMatch(path) ? Items
@@ -67,6 +84,7 @@ public static partial class StaffLimits
         Purchases => "The shop owner has not allowed you to enter supplier bills or payments.",
         Items => "The shop owner has not allowed you to change items, prices or stock.",
         Expenses => "The shop owner has not allowed you to write kharcha.",
+        Technician => "Technicians work on their service jobs only. Ask the owner or the counter.",
         _ => "The shop owner has not allowed you to cancel bills or take goods back.",
     };
 }

@@ -54,9 +54,24 @@ public sealed class TenantMiddleware(RequestDelegate next)
         // A helper the owner has limited: stop what they may not do before it runs.
         var limits = role == ShopRole.Owner ? [] : blocked;
         tenant.SetBlocked(limits);
+        var reasonHeader = context.Request.Headers["X-Change-Reason"].ToString();
+        tenant.SetChangeReason(reasonHeader.Length == 0 ? null : Uri.UnescapeDataString(reasonHeader));
         if (StaffLimits.Blocks(limits, context.Request.Method, context.Request.Path.Value ?? "") is { } limit)
         {
-            await Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Not allowed", detail: StaffLimits.Message(limit)).ExecuteAsync(context);
+            // Not for a technician's limit: the rest can be sent to the owner, and run once approved.
+            if (limit != StaffLimits.Technician && await Shops.ShopApprovals.GateAsync(context, db, userId, limit, context.RequestAborted))
+            {
+                await next(context);
+                return;
+            }
+
+            if (context.Response.HasStarted)
+            {
+                return;
+            }
+
+            await Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Not allowed", detail: StaffLimits.Message(limit),
+                extensions: new Dictionary<string, object?> { ["code"] = "staff.limit", ["limit"] = limit, ["canAsk"] = limit != StaffLimits.Technician }).ExecuteAsync(context);
             return;
         }
 

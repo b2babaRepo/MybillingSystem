@@ -23,6 +23,7 @@ const WeekSummaryCard = lazy(() => import('./SalesInsightsScreens').then((module
 const SalonHomeCard = lazy(() => import('./SalonSetupScreen').then((module) => ({ default: module.SalonHomeCard })))
 const MedicalHomeCard = lazy(() => import('./MedicalScreen').then((module) => ({ default: module.MedicalHomeCard })))
 const DairyHomeCard = lazy(() => import('./DairyScreen').then((module) => ({ default: module.DairyHomeCard })))
+const ShopApprovalsCard = lazy(() => import('../components/ShopApprovals').then((module) => ({ default: module.ShopApprovalsCard })))
 const ServiceHomeCard = lazy(() => import('./SerialsScreen').then((module) => ({ default: module.ServiceHomeCard })))
 
 /**
@@ -150,6 +151,8 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
       </section>
 
       <Suspense fallback={null}>
+        {/* A helper's request the owner has to approve, or the helper's own, approved and ready to run. */}
+        <ShopApprovalsCard isOwner={isOwner} />
         {types.includes('medical') && <MedicalHomeCard shopId={shopId} />}
         {types.includes('dairy') && <DairyHomeCard shopId={shopId} />}
         {servesUnits(types) && <ServiceHomeCard isOwner={isOwner} />}

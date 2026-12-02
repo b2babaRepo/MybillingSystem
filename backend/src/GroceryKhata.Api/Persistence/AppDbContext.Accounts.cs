@@ -259,6 +259,7 @@ public sealed partial class AppDbContext
             b.Property(a => a.Table).HasMaxLength(40);
             b.Property(a => a.Action).HasMaxLength(10);
             b.Property(a => a.Changes).HasColumnType("jsonb");
+            b.Property(a => a.Reason).HasMaxLength(200);
             b.HasIndex(a => new { a.ShopId, a.RecordId, a.CreatedAt });
             b.HasIndex(a => new { a.ShopId, a.CreatedAt });
         });

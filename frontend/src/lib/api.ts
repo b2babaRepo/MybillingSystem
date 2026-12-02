@@ -1,7 +1,7 @@
 import i18n from 'i18next'
 import { getSession, savedSession, setSession } from './session'
 import type { AuthResponse, ProblemDetails } from './types'
-import { askReason } from './ask'
+import { ask, askReason } from './ask'
 
 /** Platform-admin changes (not typing the admin code itself). */
 const ADMIN_CHANGE = /^\/v1\/platform\/(?!two-step)/
@@ -101,6 +101,7 @@ async function fetchOrThrow(path: string, method: string, body: unknown, token?:
         'X-Client-Time': new Date().toISOString(),
         ...(billPasscode ? { 'X-Bill-Passcode': billPasscode } : {}),
         ...(supervisorPin ? { 'X-Supervisor-Pin': supervisorPin } : {}),
+        ...(changeReason ? { 'X-Change-Reason': encodeURIComponent(changeReason) } : {}),
         ...extra,
       },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
@@ -175,6 +176,21 @@ export async function request(path: string, method = 'GET', body?: unknown, head
   if (response.status === 401 && session && (await refreshSession())) {
     response = await send(path, method, body, getSession()?.accessToken, headers)
   }
+  // A helper stopped by the owner's limit can send it to the owner instead (approved, it is run once from Home).
+  if (response.status === 403 && !headers?.['X-Ask-Owner'] && !headers?.['X-Shop-Approval']) {
+    const stopped = (await response.clone().json().catch(() => null)) as { code?: string; canAsk?: boolean; detail?: string } | null
+    if (stopped?.code === 'staff.limit' && stopped.canAsk) {
+      const why = await ask(`${stopped.detail ?? ''}\n\n${i18n.t('askOwner.prompt')}`)
+      if (why !== null) {
+        const asked = await send(path, method, body, getSession()?.accessToken, { ...headers, 'X-Ask-Owner': encodeURIComponent(why.trim() || '-') })
+        if (asked.status === 202) {
+          const held = (await asked.clone().json().catch(() => null)) as { title?: string } | null
+          throw new HeldError(held?.title ?? i18n.t('askOwner.sent'))
+        }
+        return asked
+      }
+    }
+  }
   // A risky admin change was held for a second admin or 24 hours: not done yet, so it isn't treated as a success.
   if (response.status === 202 && ADMIN_CHANGE.test(path)) {
     const held = (await response.clone().json().catch(() => null)) as { code?: string; title?: string } | null
@@ -203,6 +219,19 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   // 204 No Content: nothing to read (an action done, or nothing there yet).
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
+}
+
+/** Why a change is being made (a price cut, a stock fix): sent with it while {@link withChangeReason} runs, and kept in the audit log. */
+let changeReason: string | null = null
+
+/** Runs the save with a reason attached to every request it sends (header X-Change-Reason). */
+export async function withChangeReason<T>(reason: string | null, run: () => Promise<T>): Promise<T> {
+  changeReason = reason?.trim() || null
+  try {
+    return await run()
+  } finally {
+    changeReason = null
+  }
 }
 
 /** The bill passcode typed for the action being sent: only while {@link withBillPasscode} retries it. */
