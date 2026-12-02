@@ -8,6 +8,7 @@ import { formatRupees, whatsAppLink } from '../lib/format'
 import { buildReminder, useShopSettings } from '../lib/reports'
 import { navigate } from '../router'
 import { DataTable } from '../components/DataTable'
+import { CollectHelper } from '../components/CollectHelper'
 import { shownError } from '../lib/notify'
 
 interface Item {
@@ -57,6 +58,10 @@ export function RemindersScreen({ shopId, shopName }: { shopId: string; shopName
       <h1 className="text-lg font-bold">{t('reminders.title')}</h1>
       <p className="text-sm text-muted">{t('reminders.hint')}</p>
       {message && <p className="text-sm font-semibold text-due">{message}</p>}
+      {ready.length > 0 && (
+        <CollectHelper shopId={shopId} onSent={(customerId) => { void api(`/v1/customers/${customerId}/reminded`, 'POST').then(refresh).catch(reportFailure) }}
+          fill={(template, d) => buildReminder(template, { name: d.name, amount: d.balance, shop: shopName, upi: settings.data?.upiId ?? null, slug: settings.data?.slug })} />
+      )}
       {/* A computer: everyone owing in one table, ready to send first, the rest with why they are left alone. */}
       {ready.length + held.length > 0 && (
         <div className="hidden lg:block">

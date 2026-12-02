@@ -10,6 +10,7 @@ import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
 import { downloadCsv, type MonthReport } from '../lib/reports'
+import { AskShop } from '../components/AskShop'
 import { MonthStatementCard } from './MonthStatement'
 import { Delta, ReportShell, Sparkline, UpDownBars } from '../components/ReportShell'
 import { change, useReportView } from '../lib/reportShell'
@@ -76,6 +77,7 @@ export function ReportsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
 
   return (
     <ReportShell page="reports" title={t('rv.reportsTitle')} isOwner={isOwner} view={view} onView={setView} ticks={ticks}>
+      {isOwner && <AskShop shopId={shopId} />}
       <div className="flex items-center justify-between rounded-card bg-white p-2 shadow-sm print:shadow-none">
         <button onClick={() => setMonth(shiftMonth(month, -1))} aria-label={t('reports.previous')} className="h-11 w-11 rounded-xl text-xl">‹</button>
         <span className="text-lg font-bold">{label}</span>
