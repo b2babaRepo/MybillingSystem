@@ -277,6 +277,7 @@ public sealed partial class AppDbContext
 
         modelBuilder.Entity<Bill>(b =>
         {
+            b.Property(x => x.DiscountReason).HasMaxLength(200);
             b.ToTable("bills");
             b.Property(x => x.Payments).HasColumnType("jsonb");
             b.Property(x => x.Prefix).HasMaxLength(3);

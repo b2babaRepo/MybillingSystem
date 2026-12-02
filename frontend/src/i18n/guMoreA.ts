@@ -141,7 +141,7 @@ export const guMoreA = {
     occasion: { none: 'રાતનું / બપોરનું જમણ', birthday: 'જન્મદિવસ', anniversary: 'લગ્નતિથિ', other: 'બીજી પાર્ટી' },
     status: { booked: 'બુક', seated: 'આવ્યા', no_show: 'ન આવ્યા', cancelled: 'રદ' },
   },
-  jobs: {
+  jobs: { technician: 'ટેક્નિશિયન', nobody: 'કોઈને આપ્યું નથી', assignedTo: 'ટેક્નિશિયન: {{name}}',
     link: 'કામ: ફર્નિચર અને ઓર્ડરનું કામ', title: 'કામ', hint: 'ભાવથી ડિલિવરી સુધી દરેક ઓર્ડર: તેમાં શું વપરાયું અને શું કમાયા.', open: 'ચાલુ', closed: 'પહોંચાડ્યું / રદ',
     new: 'નવું કામ', name: 'શું બની રહ્યું છે', empty: 'હજી કોઈ કામ નથી.', due: '{{date}} એ આપવાનું', profitShort: 'નફો {{amount}}', all: 'બધાં કામ',
     customer: 'ગ્રાહક', noCustomer: 'ગ્રાહક નથી (રોકડ)', price: 'નક્કી કરેલો ભાવ', estimate: 'અંદાજિત ખર્ચ', dueOn: 'ડિલિવરી તારીખ',

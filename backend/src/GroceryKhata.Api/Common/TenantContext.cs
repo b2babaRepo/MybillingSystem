@@ -15,6 +15,9 @@ public interface ITenantContext
     IReadOnlyCollection<string> Blocked => [];
 
     bool IsBlocked(string limit) => Blocked.Contains(limit);
+
+    /// <summary>Why the change is being made (header X-Change-Reason), kept on the audit entries it writes.</summary>
+    string? ChangeReason => null;
 }
 
 /// <summary>
@@ -47,4 +50,8 @@ public sealed class TenantContext : ITenantContext
     public IReadOnlyCollection<string> Blocked { get; private set; } = [];
 
     public void SetBlocked(IReadOnlyCollection<string> blocked) => Blocked = blocked;
+
+    public string? ChangeReason { get; private set; }
+
+    public void SetChangeReason(string? reason) => ChangeReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()[..Math.Min(reason.Trim().Length, 200)];
 }

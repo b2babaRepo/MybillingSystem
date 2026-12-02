@@ -262,6 +262,9 @@ public sealed class Bill : Entity, ITenantOwned
     /// <summary>The supervisor who approved it for a cashier: a price below their limit, or its cancelling.</summary>
     public Guid? ApprovedByUserId { get; set; }
 
+    /// <summary>Why the bill's prices were cut below the usual, as the biller said.</summary>
+    public string? DiscountReason { get; set; }
+
     /// <summary>The registered till it was made on (Shops.Terminal).</summary>
     public Guid? TerminalId { get; set; }
 

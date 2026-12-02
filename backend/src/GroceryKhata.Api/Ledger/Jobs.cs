@@ -63,7 +63,12 @@ public sealed class Job : Entity, ITenantOwned
 
     /// <summary>Which free service after sale this is (1, 2...): the labour is free, parts and oil are still charged.</summary>
     public int? FreeServiceNo { get; set; }
+
+    /// <summary>The technician doing it; a technician login sees only the jobs given to them.</summary>
+    public Guid? AssignedToUserId { get; set; }
 }
+
+public sealed record JobAssignRequest(Guid? UserId);
 
 public enum JobStatus
 {
@@ -145,7 +150,8 @@ public sealed record JobEntryDto(Guid Id, JobEntryKind Kind, string Description,
 public sealed record JobDto(
     Guid Id, int Number, Guid? CustomerId, string? CustomerName, string Title, JobStatus Status, decimal Price, decimal? EstimatedCost,
     DateOnly? DueOn, string? Note, Guid? BillId, decimal Material, decimal Labour, decimal Other, decimal Cost, decimal Advance, decimal Profit,
-    DateTimeOffset CreatedAt, string? CustomerPhone = null, string? SerialNo = null, string? Complaint = null, bool InWarranty = false, int? FreeServiceNo = null);
+    DateTimeOffset CreatedAt, string? CustomerPhone = null, string? SerialNo = null, string? Complaint = null, bool InWarranty = false, int? FreeServiceNo = null,
+    Guid? AssignedToUserId = null, string? AssignedToName = null);
 
 /// <summary>A job's lines, and its estimated share of rent, electricity and repairs (<see cref="Jobs.OverheadShareAsync"/>).</summary>
 public sealed record JobDetail(JobDto Job, IReadOnlyList<JobEntryDto> Entries, decimal Overhead = 0);
@@ -156,7 +162,8 @@ public static class Jobs
     {
         var group = app.MapGroup("/api/v1/jobs").WithTags("Jobs").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("", ListAsync);
-        group.MapGet("/{id:guid}", GetAsync);
+        group.MapGet("/{id:guid}", (Guid id, AppDbContext db, ITenantContext tenant, CancellationToken ct) => GetAsync(id, db, tenant, ct));
+        group.MapPut("/{id:guid}/assign", AssignAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPost("", CreateAsync);
         group.MapPut("/{id:guid}/status", StatusAsync);
         group.MapPost("/{id:guid}/advance", AdvanceAsync);
@@ -169,6 +176,17 @@ public static class Jobs
 
     private static bool IsOwner(ClaimsPrincipal user) => user.HasClaim(AppClaims.Role, RoleNames.ToName(ShopRole.Owner));
 
+    /// <summary>Gives the job to a technician (someone working in the shop), or takes it off them (null).</summary>
+    private static async Task<IResult> AssignAsync(Guid id, JobAssignRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var job = await db.Jobs.SingleOrDefaultAsync(j => j.Id == id, ct);
+        if (job is null) return TypedResults.NotFound();
+        if (request.UserId is { } u && !await db.Memberships.AnyAsync(m => m.UserId == u && m.IsActive, ct)) return Invalid("UserId", "Choose someone who works in this shop.");
+        job.AssignedToUserId = request.UserId;
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(id, db, ct);
+    }
+
     private static async Task<IReadOnlyList<JobDto>> ToDtosAsync(AppDbContext db, IQueryable<Job> jobs, CancellationToken ct)
     {
         var list = await jobs.AsNoTracking().ToListAsync(ct);
@@ -177,6 +195,8 @@ public static class Jobs
             .GroupBy(e => new { e.JobId, e.Kind }).Select(g => new { g.Key.JobId, g.Key.Kind, Total = g.Sum(e => e.Amount) }).ToListAsync(ct);
         var customerIds = list.Where(j => j.CustomerId != null).Select(j => j.CustomerId!.Value).Distinct().ToList();
         var people = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Phone }, ct);
+        var techIds = list.Where(j => j.AssignedToUserId != null).Select(j => j.AssignedToUserId!.Value).Distinct().ToList();
+        var techs = await db.Users.AsNoTracking().Where(u => techIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         return list.Select(j =>
         {
             decimal Sum(JobEntryKind k) => sums.Where(s => s.JobId == j.Id && s.Kind == k).Sum(s => s.Total);
@@ -184,23 +204,35 @@ public static class Jobs
             var cost = material + labour + other;
             return new JobDto(j.Id, j.Number, j.CustomerId, j.CustomerId is { } c ? people.GetValueOrDefault(c)?.Name : null, j.Title, j.Status, j.Price, j.EstimatedCost,
                 j.DueOn, j.Note, j.BillId, material, labour, other, cost, Sum(JobEntryKind.Advance), j.Price - cost, j.CreatedAt,
-                j.CustomerId is { } p ? people.GetValueOrDefault(p)?.Phone : null, j.SerialNo, j.Complaint, j.InWarranty, j.FreeServiceNo);
+                j.CustomerId is { } p ? people.GetValueOrDefault(p)?.Phone : null, j.SerialNo, j.Complaint, j.InWarranty, j.FreeServiceNo,
+                j.AssignedToUserId, j.AssignedToUserId is { } a ? techs.GetValueOrDefault(a) : null);
         }).ToList();
     }
 
     /// <summary>Open jobs first (quotes and orders being made), then delivered and cancelled, newest first.</summary>
-    private static async Task<IReadOnlyList<JobDto>> ListAsync(bool? done, AppDbContext db, CancellationToken ct)
+    private static async Task<IReadOnlyList<JobDto>> ListAsync(bool? done, AppDbContext db, ITenantContext tenant, CancellationToken ct)
     {
         var query = db.Jobs.AsQueryable();
+        // A technician sees only the jobs given to them.
+        if (tenant.IsBlocked(StaffLimits.Technician))
+        {
+            var me = tenant.UserId;
+            query = query.Where(j => j.AssignedToUserId == me);
+        }
+
         query = done == true
             ? query.Where(j => j.Status == JobStatus.Delivered || j.Status == JobStatus.Cancelled)
             : query.Where(j => j.Status != JobStatus.Delivered && j.Status != JobStatus.Cancelled);
         return await ToDtosAsync(db, query.OrderByDescending(j => j.Number).Take(300), ct);
     }
 
-    private static async Task<IResult> GetAsync(Guid id, AppDbContext db, CancellationToken ct)
+    private static Task<IResult> GetAsync(Guid id, AppDbContext db, CancellationToken ct) => GetAsync(id, db, null, ct);
+
+    private static async Task<IResult> GetAsync(Guid id, AppDbContext db, ITenantContext? tenant, CancellationToken ct)
     {
-        if ((await ToDtosAsync(db, db.Jobs.Where(j => j.Id == id), ct)).SingleOrDefault() is not { } job)
+        var me = tenant?.UserId;
+        var onlyMine = tenant?.IsBlocked(StaffLimits.Technician) == true;
+        if ((await ToDtosAsync(db, db.Jobs.Where(j => j.Id == id && (!onlyMine || j.AssignedToUserId == me)), ct)).SingleOrDefault() is not { } job)
         {
             return TypedResults.NotFound();
         }

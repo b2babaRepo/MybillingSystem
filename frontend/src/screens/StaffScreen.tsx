@@ -20,7 +20,7 @@ interface Staff {
   blocked?: string[] | null
 }
 
-const LIMITS = ['udhaar', 'cancel', 'items', 'purchases', 'expenses', 'reports'] as const
+const LIMITS = ['udhaar', 'cancel', 'items', 'purchases', 'expenses', 'reports', 'technician'] as const
 
 /** What the owner can stop one helper doing. Nothing is stopped until ticked; the server enforces it. */
 function Limits({ staff, onSaved }: { staff: Staff; onSaved: () => void }) {

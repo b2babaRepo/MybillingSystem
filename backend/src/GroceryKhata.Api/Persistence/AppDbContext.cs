@@ -215,6 +215,7 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<SerialEvent> SerialEvents => Set<SerialEvent>();
 
     public DbSet<AccuracyCheck> AccuracyChecks => Set<AccuracyCheck>();
+    public DbSet<Shops.ShopApproval> ShopApprovals => Set<Shops.ShopApproval>();
 
     public DbSet<JobIntake> JobIntakes => Set<JobIntake>();
 

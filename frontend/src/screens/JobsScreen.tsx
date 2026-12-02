@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { notify } from '../lib/notify'
+import { getSession } from '../lib/session'
 import { HandoverProof } from '../components/HandoverProof'
 import { OldPartControl, WarrantyIntake, type OldPartStatus } from '../components/MachineRecords'
 import { Button, Field } from '../components/ui'
@@ -23,6 +25,7 @@ interface Job {
   material: number; labour: number; other: number; cost: number; advance: number; profit: number
   customerPhone: string | null; serialNo: string | null; complaint: string | null; inWarranty: boolean
   freeServiceNo?: number | null
+  assignedToUserId?: string | null; assignedToName?: string | null
 }
 interface Entry {
   id: string; kind: 'material' | 'labour' | 'other' | 'advance'; description: string; quantity: number | null; amount: number; occurredAt: string
@@ -258,6 +261,8 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
       <div className="rounded-card bg-white p-4">
         <h2 className="text-lg font-bold">#{job.number} {job.title}</h2>
         <p className="text-sm text-muted">{t(`jobs.status.${job.status}`)}{job.customerName ? ` · ${job.customerName}` : ''}{job.dueOn ? ` · ${t('jobs.due', { date: job.dueOn })}` : ''}</p>
+        {/* Who is doing it: the owner gives it to a technician, who then sees it in their own job list. */}
+        <AssignTechnician shopId={shopId} job={job} onSaved={() => void detail.refetch()} />
         {job.serialNo && (
           <p className="mt-1 text-sm">S/N <b>{job.serialNo}</b> · <span className={job.inWarranty ? 'font-semibold text-brand' : 'text-due'}>{t(job.inWarranty ? 'jobs.inWarranty' : 'jobs.outWarranty')}</span></p>
         )}
@@ -368,5 +373,23 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
       </ul>
       {open && !embedded && <button onClick={async () => { if ((await confirmAsk(t('jobs.cancelConfirm')))) void run('/status', { status: 'cancelled' }) }} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('jobs.cancelJob')}</button>}
     </div>
+  )
+}
+
+/** The technician doing the job; the owner can give it to someone in the shop (a technician sees only their own jobs). */
+function AssignTechnician({ shopId, job, onSaved }: { shopId: string; job: Job; onSaved: () => void }) {
+  const { t } = useTranslation()
+  const owner = getSession()?.role === 'owner'
+  const staff = useQuery({ queryKey: [shopId, 'staff'], queryFn: () => api<{ userId: string; name: string; isActive: boolean }[]>('/v1/shop/staff'), enabled: owner, retry: false }).data ?? []
+  if (!owner) return job.assignedToName ? <p className="mt-1 text-sm">{t('jobs.assignedTo', { name: job.assignedToName })}</p> : null
+  return (
+    <label className="mt-1 flex items-center gap-2 text-sm">
+      <span>{t('jobs.technician')}</span>
+      <select value={job.assignedToUserId ?? ''} onChange={(e) => void api(`/v1/jobs/${job.id}/assign`, 'PUT', { userId: e.target.value || null }).then(onSaved, notify.error)}
+        className="h-10 rounded-lg border border-line bg-white px-2">
+        <option value="">{t('jobs.nobody')}</option>
+        {staff.filter((x) => x.isActive).map((x) => <option key={x.userId} value={x.userId}>{x.name}</option>)}
+      </select>
+    </label>
   )
 }

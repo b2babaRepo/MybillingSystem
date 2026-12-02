@@ -31,9 +31,12 @@ public sealed class AuditEntry : Entity, ITenantOwned
 
     /// <summary>JSON: {"selling_price": [44, 46], ...}, old value then new.</summary>
     public required string Changes { get; set; }
+
+    /// <summary>Why it was changed, as the person said (a price cut for a festival, a count correction…).</summary>
+    public string? Reason { get; set; }
 }
 
-public sealed record AuditEntryDto(Guid Id, DateTimeOffset At, Guid UserId, string? UserName, string Table, Guid RecordId, string Action, JsonElement Changes);
+public sealed record AuditEntryDto(Guid Id, DateTimeOffset At, Guid UserId, string? UserName, string Table, Guid RecordId, string Action, JsonElement Changes, string? Reason = null);
 
 /// <summary>Writes an <see cref="AuditEntry"/> in the same save as every edit or delete of an audited record.</summary>
 public sealed class AuditInterceptor(ITenantContext tenant) : SaveChangesInterceptor
@@ -101,6 +104,7 @@ public sealed class AuditInterceptor(ITenantContext tenant) : SaveChangesInterce
             {
                 ShopId = tenant.ShopId,
                 UserId = tenant.UserId,
+                Reason = tenant.ChangeReason,
                 Table = Audited[entry.Entity.GetType()],
                 RecordId = (Guid)entry.Property(nameof(Entity.Id)).CurrentValue!,
                 Action = entry.State == EntityState.Deleted ? "delete" : "update",
@@ -143,6 +147,6 @@ public static class AuditEndpoints
                           select new { a, Name = u == null ? null : u.FullName })
             .Take(200).ToListAsync(ct);
         return rows.Select(r => new AuditEntryDto(r.a.Id, r.a.CreatedAt, r.a.UserId, r.Name, r.a.Table, r.a.RecordId, r.a.Action,
-            JsonDocument.Parse(r.a.Changes).RootElement.Clone())).ToList();
+            JsonDocument.Parse(r.a.Changes).RootElement.Clone(), r.a.Reason)).ToList();
     }
 }

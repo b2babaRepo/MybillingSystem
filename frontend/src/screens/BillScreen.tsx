@@ -385,7 +385,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     const pin = (await askSecret(t('super.ask')))?.trim()
     if (pin) setApproval(pin)
   }
-  const [billOff, setBillOff] = useState<{ before: CartLine[]; amount: number } | null>(null)
+  const [billOff, setBillOff] = useState<{ before: CartLine[]; amount: number; reason?: string | null } | null>(null)
   const [offForm, setOffForm] = useState<{ value: string; percent: boolean } | null>(null)
   // Promotions over the whole cart (buy-get, slabs, combos, bill offers), as the server prices them: the cart stays as
   // typed; the bill is billed as these lines. A whole-bill discount typed by hand replaces them.
@@ -419,7 +419,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // GST and the helper's limit all stay right. "remove" puts the prices back as they were.
   // A line added or taken off ends the whole-bill discount (its spread no longer fits): decided while rendering, not after.
   if (billOff && cart.length !== billOff.before.length) setBillOff(null)
-  function applyBillOff() {
+  async function applyBillOff() {
     if (!offForm) return
     const value = Number(offForm.value)
     const off = round2(offForm.percent ? (cartTotal * value) / 100 : value)
@@ -430,7 +430,10 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     const gap = round2(cartTotal - off - next.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
     const big = next.reduce((best, l, i) => (round2(l.quantity * l.unitPrice) > round2(next[best].quantity * next[best].unitPrice) ? i : best), 0)
     if (gap !== 0 && next[big].quantity === 1) next[big] = { ...next[big], unitPrice: round2(next[big].unitPrice + gap) }
-    setBillOff({ before: cart, amount: round2(cartTotal - next.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0)) })
+    // Why the bill is cut (kept on the bill, for the owner to see later).
+    const reason = await ask(t('discountReason.ask'))
+    if (reason === null) return
+    setBillOff({ before: cart, amount: round2(cartTotal - next.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0)), reason: reason.trim() || null })
     setCart(next)
     setOffForm(null)
   }
@@ -618,7 +621,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       : restParts
     const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
       billOfferId: billed.billOfferId,
-      loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval,
+      loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval, discountReason: billOff?.reason ?? null,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null, painterId: extras.painterId || null,
       serials: Object.entries(picked).flatMap(([productId, list]) => list.map((serialNo) => ({ productId, serialNo }))),
       exchangeNoteId: exchange?.noteId ?? null, exchangeCredit,
