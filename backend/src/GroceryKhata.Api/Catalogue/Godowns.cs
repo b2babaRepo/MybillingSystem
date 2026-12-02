@@ -21,7 +21,44 @@ public sealed class Godown : Entity, ITenantOwned
     public string? Address { get; set; }
 
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// A technician's bag (or van): the staff member who carries it. Parts used on their jobs come out of it, and it is
+    /// counted each day against what it should hold. Null: a store room or godown.
+    /// </summary>
+    public Guid? TechnicianUserId { get; set; }
 }
+
+/// <summary>
+/// A count of what is actually in a godown or technician's bag against what it should hold (moves in less moves out).
+/// Differences are kept, not fixed: the owner sees the shortage and who counted.
+/// </summary>
+public sealed class GodownCount : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid GodownId { get; set; }
+
+    public DateTimeOffset CountedAt { get; set; }
+
+    public Guid CountedByUserId { get; set; }
+
+    /// <summary>The lines (JSON): product, name, expected, counted.</summary>
+    public required string Lines { get; set; }
+
+    /// <summary>Items found short, and their value at cost.</summary>
+    public int ShortItems { get; set; }
+
+    public decimal ShortValue { get; set; }
+}
+
+public sealed record CountLineRequest(Guid ProductId, decimal Counted);
+
+public sealed record CountRequest(Guid Id, IReadOnlyList<CountLineRequest>? Lines);
+
+public sealed record CountLineDto(Guid ProductId, string Name, decimal Expected, decimal Counted, decimal Difference);
+
+public sealed record CountDto(Guid Id, DateTimeOffset CountedAt, string? By, int ShortItems, decimal ShortValue, IReadOnlyList<CountLineDto> Lines);
 
 /// <summary>Goods moved between the shop shelf (null) and a godown, or between two godowns. Moves no money.</summary>
 public sealed class StockTransfer : Entity, ITenantOwned
@@ -58,10 +95,11 @@ public sealed class StockTransferLine : Entity, ITenantOwned
     public decimal? Bags { get; set; }
 }
 
-public sealed record GodownRequest(Guid Id, string? Name, string? Address = null, bool IsActive = true);
+public sealed record GodownRequest(Guid Id, string? Name, string? Address = null, bool IsActive = true, Guid? TechnicianUserId = null);
 
 /// <summary><see cref="Units"/>: everything held there, all items added; <see cref="Items"/>: how many items have some.</summary>
-public sealed record GodownDto(Guid Id, string Name, string? Address, bool IsActive, int Items, decimal Units, decimal Value);
+public sealed record GodownDto(Guid Id, string Name, string? Address, bool IsActive, int Items, decimal Units, decimal Value,
+    Guid? TechnicianUserId = null, string? TechnicianName = null, DateTimeOffset? LastCountedAt = null, int LastShortItems = 0);
 
 public sealed record TransferLineRequest(Guid ProductId, decimal Quantity, decimal? Bags = null);
 
@@ -86,6 +124,8 @@ public static class Godowns
         group.MapGet("/transfers", TransfersAsync);
         group.MapPost("/transfers", TransferAsync);
         group.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapGet("/{id:guid}/counts", CountsAsync);
+        group.MapPost("/{id:guid}/counts", CountAsync);
         return app;
     }
 
@@ -115,15 +155,22 @@ public static class Godowns
 
     private static async Task<IReadOnlyList<GodownDto>> ListAsync(AppDbContext db, CancellationToken ct)
     {
-        var godowns = await db.Godowns.AsNoTracking().OrderBy(g => g.Name).ToListAsync(ct);
+        var godowns = await db.Godowns.AsNoTracking().OrderBy(g => g.TechnicianUserId != null).ThenBy(g => g.Name).ToListAsync(ct);
         var held = await HeldAsync(db, ct);
         var ids = held.Keys.Select(k => k.Product).Distinct().ToList();
         var costs = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.CostPrice ?? 0, ct);
+        var techIds = godowns.Select(g => g.TechnicianUserId).OfType<Guid>().ToList();
+        var techs = await db.Users.AsNoTracking().Where(u => techIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        // Each godown's latest count, so a bag not counted today stands out.
+        var lastCounts = (await db.GodownCounts.AsNoTracking().Select(c => new { c.GodownId, c.CountedAt, c.ShortItems }).ToListAsync(ct))
+            .GroupBy(c => c.GodownId).ToDictionary(x => x.Key, x => x.MaxBy(c => c.CountedAt)!);
         return godowns.Select(g =>
         {
             var mine = held.Where(h => h.Key.Godown == g.Id && h.Value != 0).ToList();
+            var last = lastCounts.GetValueOrDefault(g.Id);
             return new GodownDto(g.Id, g.Name, g.Address, g.IsActive, mine.Count, mine.Sum(h => h.Value),
-                decimal.Round(mine.Sum(h => h.Value * costs.GetValueOrDefault(h.Key.Product)), 2));
+                decimal.Round(mine.Sum(h => h.Value * costs.GetValueOrDefault(h.Key.Product)), 2),
+                g.TechnicianUserId, g.TechnicianUserId is { } t ? techs.GetValueOrDefault(t) : null, last?.CountedAt, last?.ShortItems ?? 0);
         }).ToList();
     }
 
@@ -147,11 +194,19 @@ public static class Godowns
             return Invalid("IsActive", "This godown still holds goods: move them out first.");
         }
 
+        // A technician's bag belongs to someone who works in this shop.
+        if (request.TechnicianUserId is { } tech && !await db.Memberships.AnyAsync(m => m.UserId == tech && m.IsActive, ct))
+        {
+            return Invalid("TechnicianUserId", "Choose someone who works in this shop.");
+        }
+
         if (godown is null)
         {
             godown = new Godown { Id = request.Id, Name = name };
             db.Godowns.Add(godown);
         }
+
+        godown.TechnicianUserId = request.TechnicianUserId;
 
         godown.Name = name;
         godown.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim()[..Math.Min(200, request.Address.Trim().Length)];
@@ -305,6 +360,67 @@ public static class Godowns
 
     /// <summary>A godown of this shop that is in use.</summary>
     internal static Task<bool> IsActiveAsync(AppDbContext db, Guid id, CancellationToken ct) => db.Godowns.AnyAsync(g => g.Id == id && g.IsActive, ct);
+
+    private static readonly System.Text.Json.JsonSerializerOptions CountJson = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private static async Task<IReadOnlyList<CountDto>> CountsAsync(Guid id, AppDbContext db, CancellationToken ct)
+    {
+        var counts = await db.GodownCounts.AsNoTracking().Where(c => c.GodownId == id).OrderByDescending(c => c.CountedAt).Take(30).ToListAsync(ct);
+        var userIds = counts.Select(c => c.CountedByUserId).Distinct().ToList();
+        var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        return counts.Select(c => new CountDto(c.Id, c.CountedAt, users.GetValueOrDefault(c.CountedByUserId), c.ShortItems, c.ShortValue,
+            System.Text.Json.JsonSerializer.Deserialize<List<CountLineDto>>(c.Lines, CountJson) ?? [])).ToList();
+    }
+
+    /// <summary>
+    /// Counts a godown or technician's bag: every item it should hold, plus any counted that it shouldn't. An item it holds
+    /// but left out of the count is taken as not there (counted 0), so nothing missing goes unseen.
+    /// </summary>
+    private static async Task<IResult> CountAsync(Guid id, CountRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (await db.GodownCounts.AsNoTracking().AnyAsync(c => c.Id == request.Id, ct))
+        {
+            return TypedResults.Ok((await CountsAsync(id, db, ct)).First(c => c.Id == request.Id));
+        }
+
+        if (!await IsActiveAsync(db, id, ct))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var lines = request.Lines ?? [];
+        if (request.Id == Guid.Empty || lines.Count > 500 || lines.Select(l => l.ProductId).Distinct().Count() != lines.Count || lines.Any(l => l.Counted < 0 || !decimal.IsInteger(l.Counted * 1000)))
+        {
+            return Invalid("Lines", "Write each item once, with how many are there.");
+        }
+
+        var held = (await HeldAsync(db, ct)).Where(h => h.Key.Godown == id && h.Value != 0).ToDictionary(h => h.Key.Product, h => h.Value);
+        var counted = lines.ToDictionary(l => l.ProductId, l => l.Counted);
+        var ids = held.Keys.Union(counted.Keys).ToList();
+        var products = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.Name, Cost = p.CostPrice ?? 0 }, ct);
+        if (counted.Keys.Any(k => !products.ContainsKey(k)))
+        {
+            return Invalid("Lines", "An item wasn't found.");
+        }
+
+        var result = ids.Select(pid =>
+        {
+            var expected = held.GetValueOrDefault(pid);
+            var there = counted.GetValueOrDefault(pid);
+            return new CountLineDto(pid, products[pid].Name, expected, there, there - expected);
+        }).OrderBy(l => l.Difference).ThenBy(l => l.Name).ToList();
+        var shorts = result.Where(l => l.Difference < 0).ToList();
+        var count = new GodownCount
+        {
+            Id = request.Id, GodownId = id, CountedAt = clock.GetUtcNow(), CountedByUserId = user.UserId()!.Value,
+            Lines = System.Text.Json.JsonSerializer.Serialize(result, CountJson), ShortItems = shorts.Count,
+            ShortValue = decimal.Round(shorts.Sum(l => -l.Difference * products[l.ProductId].Cost), 2),
+        };
+        db.GodownCounts.Add(count);
+        await db.SaveChangesAsync(ct);
+        var users = await db.Users.AsNoTracking().Where(u => u.Id == count.CountedByUserId).Select(u => u.FullName).SingleOrDefaultAsync(ct);
+        return TypedResults.Ok(new CountDto(count.Id, count.CountedAt, users, count.ShortItems, count.ShortValue, result));
+    }
 
     /// <summary>Undoes a move, if the goods are still where it put them.</summary>
     private static async Task<IResult> CancelAsync(Guid id, AppDbContext db, TimeProvider clock, CancellationToken ct)

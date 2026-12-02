@@ -133,6 +133,15 @@ public sealed partial class AppDbContext
             b.HasIndex(d => new { d.ShopId, d.Status });
         });
 
+        modelBuilder.Entity<GodownCount>(b =>
+        {
+            b.ToTable("godown_counts");
+            b.HasTenantKey();
+            b.Property(c => c.Lines).HasColumnType("jsonb");
+            b.Property(c => c.ShortValue).HasPrecision(12, 2);
+            b.HasIndex(c => new { c.ShopId, c.GodownId, c.CountedAt });
+        });
+
         modelBuilder.Entity<HandoverProof>(b =>
         {
             b.ToTable("handover_proofs");

@@ -118,7 +118,8 @@ public sealed record JobStatusRequest(JobStatus? Status);
 
 public sealed record JobAdvanceRequest(Guid Id, decimal Amount, PaymentMode? Mode);
 
-public sealed record JobMaterialRequest(Guid Id, Guid ProductId, decimal Quantity);
+/// <param name="BagId">The technician's bag (a godown) the part came out of; null: from the shop.</param>
+public sealed record JobMaterialRequest(Guid Id, Guid ProductId, decimal Quantity, Guid? BagId = null);
 
 /// <summary>Karigar wages (Labour) or any other spending on the job (Other): written in the kharcha book too.</summary>
 public sealed record JobSpendRequest(Guid Id, string? Description, decimal Amount, PaymentMode? Mode);
@@ -376,9 +377,24 @@ public static class Jobs
             return Invalid("ProductId", "Set this item's cost price first, so the job's cost is right.");
         }
 
+        if (request.BagId is { } bagId && !await Catalogue.Godowns.IsActiveAsync(db, bagId, ct))
+        {
+            return Invalid("BagId", "That bag wasn't found.");
+        }
+
         var now = clock.GetUtcNow();
         var userId = user.UserId()!.Value;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.BagId is { } bag)
+        {
+            // Out of the technician's bag: it holds that much less. Only what is in the bag can come out of it.
+            var moved = await Catalogue.Godowns.MoveForAsync(db, request.Id, bag, null, [(request.ProductId, request.Quantity)], $"Used on job #{job.Number}", userId, now, ct);
+            if (moved < request.Quantity)
+            {
+                return Invalid("Quantity", "The bag doesn't have that many. Move more into it first, or take it from the shop.");
+            }
+        }
+
         db.StockMovements.Add(new StockMovement
         {
             RefType = "job", RefId = job.Id, ProductId = request.ProductId, Kind = StockMovementKind.UsedOnJob, Quantity = -request.Quantity, CostPrice = unitCost,
