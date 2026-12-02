@@ -510,7 +510,7 @@ const guMoreB = {
     payOut: '{{amount}} ચૂકવો', payConfirm: '{{name}} ને હમણાં {{amount}} ચૂકવવા છે? કમિશન પગાર તરીકે ખર્ચમાં જાય છે; ટિપ સોંપાય છે.', paid: '{{name}} ને ચૂકવી દીધા.',
     earningsHint: 'કમિશન દુકાનનો ખર્ચ (પગાર) છે. ટિપ સ્ટાઇલિસ્ટના પૈસા છે, તેથી વેચાણ કે ખર્ચમાં ગણાતા નથી.',
   },
-  serials: {
+  serials: { scanHere: 'સીરિયલ સ્કેન કરો અથવા લખો', pickIt: 'પસંદ કરો', notInStock: '{{serial}} આ વસ્તુના સ્ટોકમાં નથી', allPicked: 'બધા {{count}} પસંદ થઈ ગયા',
     openBill: 'બિલ ખોલો', newJob: 'નવું જોબ કાર્ડ', call: 'ફોન કરો', waText: 'નમસ્તે, તમારા {{item}} (S/N {{serial}}) વિશે:', resultCount_one: '{{count}} યુનિટ મળ્યું', resultCount_other: '{{count}} યુનિટ મળ્યા',
     notFoundAdd: 'મળ્યું નહીં. સ્ટોકમાં ઉમેરવું છે?', addToStock: 'સ્ટોકમાં ઉમેરો', closest: 'સૌથી નજીકનું (પૂરું મેળ નથી):', didYouMean: 'શું તમારો મતલબ…',
     freeServices: 'ફ્રી સર્વિસ', freeEvery: 'દર (દિવસે)', freeDone: '{{total}} માંથી {{done}} ફ્રી સર્વિસ થઈ', freeNext: 'આગલી {{date}}',

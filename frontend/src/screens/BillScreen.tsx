@@ -43,7 +43,7 @@ import { round2 } from '../lib/local'
 import type { BillPrint, BillView, PaymentMode, Product, Unit } from '../lib/types'
 import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri } from '../lib/reports'
 import { navigate } from '../router'
-import { useSerialsInStock } from '../lib/serials'
+import { useSerialsInStock, type Serial } from '../lib/serials'
 import { ask, askSecret, tell } from '../lib/ask'
 import { notify, shownError } from '../lib/notify'
 
@@ -127,6 +127,24 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     }
     if (!p) return false
     add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: p.sellingPrice })
+    setSearch('')
+    setScanMiss(null)
+    return true
+  }
+  /**
+   * A machine's serial number scanned off its box (or typed) in the item search: adds its item with that unit already
+   * picked. Only a unit in stock, matched exactly. False: no such unit.
+   */
+  async function addBySerial(code: string) {
+    const serial = code.replace(/\s+/g, '').toUpperCase()
+    if (serial.length < 4) return false
+    const found = await api<{ exact: boolean; items: Serial[] }>(`/v1/serials/lookup?serial=${encodeURIComponent(serial)}&search=true`).catch(() => null)
+    const unit = found?.exact ? found.items.find((x) => x.serialNo === serial && x.status === 'in_stock') : undefined
+    const p = unit ? products.find((x) => x.id === unit.productId) : undefined
+    if (!unit || !p) return false
+    if ((picked[p.id] ?? []).includes(unit.serialNo)) { setSearch(''); return true }
+    add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: p.sellingPrice })
+    setPicked((now) => ({ ...now, [p.id]: [...(now[p.id] ?? []), unit.serialNo] }))
     setSearch('')
     setScanMiss(null)
     return true
@@ -776,6 +794,18 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             // A scanner's code (digits) that matches no item says so, instead of leaving the code sitting in the box.
             const code = searchText.trim()
             if (addByBarcode(code)) return
+            // Not an item's barcode: it may be a machine's serial number (letters and digits) scanned off its box.
+            if (products.some((x) => x.tracksSerials) && /^[A-Za-z0-9][A-Za-z0-9 /-]{3,39}$/.test(code)) {
+              const top = query ? groups[0] : undefined
+              void addBySerial(code).then((ok) => {
+                if (ok) return
+                if (/^\d{8,14}$/.test(code)) { setScanMiss(code); return }
+                // Not a serial either: Enter adds the best match by name, as before.
+                if (top?.kind === 'style') setStylePick(top.name)
+                else if (top) { add({ productId: top.product.id, name: top.product.name, quantity: 1, unit: top.product.unit, unitPrice: top.product.sellingPrice }); setSearch('') }
+              })
+              return
+            }
             if (/^\d{8,14}$/.test(code)) { setScanMiss(code); return }
             // A name typed: Enter adds the best match (a style opens its sizes).
             const top = query ? groups[0] : undefined
@@ -806,7 +836,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       {/* Scanning stays open for the next item; a code no item has waits below, to be put on an item or made one. */}
       {scanning && (
         <Suspense fallback={null}>
-          <ScanSheet continuous onCode={(code) => { const ok = addByBarcode(code); if (!ok) setScanMiss(normBarcode(code)); return ok }} onClose={() => setScanning(false)} />
+          <ScanSheet continuous onCode={(code) => { const ok = addByBarcode(code); if (!ok) void addBySerial(code).then((found) => { if (!found) setScanMiss(normBarcode(code)) }); return ok }} onClose={() => setScanning(false)} />
         </Suspense>
       )}
       {scanMiss && (
@@ -1136,6 +1166,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           </div>
         ))}
         {cart.length > 0 && (<>
+          {/* Which units are going out, by serial number: right under the items, so it isn't missed. */}
+          {serialLines.map((l) => (
+            <SerialPicker key={l.productId} shopId={shopId} productId={l.productId!} name={l.name} quantity={l.quantity}
+              chosen={picked[l.productId!] ?? []} onChange={(list) => setPicked((now) => ({ ...now, [l.productId!]: list }))} />
+          ))}
           {sellers.length > 1 && (
             <label className="mt-2 flex items-center justify-between gap-2 text-sm">
               <span className="font-semibold text-muted">{t('sales.soldBy')}</span>
@@ -1366,10 +1401,6 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               )}
             </section>
           )}
-          {serialLines.map((l) => (
-            <SerialPicker key={l.productId} shopId={shopId} productId={l.productId!} name={l.name} quantity={l.quantity}
-              chosen={picked[l.productId!] ?? []} onChange={(list) => setPicked({ ...picked, [l.productId!]: list })} />
-          ))}
           {schedules.length > 0 && (
             <div className="flex flex-col gap-2 rounded-xl bg-due-soft p-2">
               <p className="text-sm font-semibold text-due">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
@@ -1632,10 +1663,33 @@ function SerialPicker({ shopId, productId, name, quantity, chosen, onChange }: {
   const { t } = useTranslation()
   const inStock = useSerialsInStock(shopId, productId)
   const toggle = (serial: string) => onChange(chosen.includes(serial) ? chosen.filter((s) => s !== serial) : chosen.length < quantity ? [...chosen, serial] : chosen)
+  const [typed, setTyped] = useState('')
+  const [miss, setMiss] = useState('')
+  // A scanner (or typing) picks the unit: the serial as printed, spaces and case ignored.
+  function pickTyped() {
+    const serial = typed.replace(/\s+/g, '').toUpperCase()
+    if (!serial) return
+    const unit = inStock.find((x) => x.serialNo === serial)
+    if (!unit) { setMiss(t('serials.notInStock', { serial })); return }
+    if (!chosen.includes(unit.serialNo)) {
+      if (chosen.length >= quantity) { setMiss(t('serials.allPicked', { count: quantity })); return }
+      onChange([...chosen, unit.serialNo])
+    }
+    setTyped('')
+    setMiss('')
+  }
   return (
     <div className={`flex flex-col gap-1 rounded-xl p-2 ${chosen.length === quantity ? 'bg-brand-soft' : 'bg-warn-soft'}`}>
       <p className="text-sm font-semibold">{t('serials.pick', { name, count: quantity, picked: chosen.length })}</p>
       {inStock.length === 0 && <p className="text-xs text-due">{t('serials.noneInStock')}</p>}
+      {inStock.length > 0 && chosen.length < quantity && (
+        <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); pickTyped() }}>
+          <input value={typed} onChange={(e) => { setTyped(e.target.value); setMiss('') }} placeholder={t('serials.scanHere')} aria-label={t('serials.scanHere')}
+            className="h-10 min-w-0 flex-1 rounded-lg border border-line bg-white px-2 font-mono text-sm uppercase" />
+          <button className="h-10 rounded-lg border border-brand px-3 text-sm font-semibold text-brand-strong">{t('serials.pickIt')}</button>
+        </form>
+      )}
+      {miss && <p role="alert" className="text-xs font-semibold text-due">{miss}</p>}
       <div className="flex flex-wrap gap-1">
         {inStock.map((s) => (
           <button key={s.id} onClick={() => toggle(s.serialNo)} className={`min-h-10 rounded-lg px-2 font-mono text-sm ${chosen.includes(s.serialNo) ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{s.serialNo}</button>
