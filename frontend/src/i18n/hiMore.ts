@@ -890,7 +890,7 @@ export const hiMore: TextsMore = {
     payOut: '{{amount}} दें', payConfirm: '{{name}} को अभी {{amount}} दें? कमीशन खर्च (वेतन) में जाएगा; टिप सौंप दी जाएगी।', paid: '{{name}} को दे दिया।',
     earningsHint: 'कमीशन दुकान का खर्च (वेतन) है। टिप स्टाइलिस्ट का पैसा है, इसलिए बिक्री या खर्च में नहीं गिनी जाती।',
   },
-  serials: {
+  serials: { scanHere: 'सीरियल स्कैन करें या लिखें', pickIt: 'चुनें', notInStock: '{{serial}} इस सामान के स्टॉक में नहीं है', allPicked: 'सभी {{count}} चुन लिए',
     openBill: 'बिल खोलें', newJob: 'नया जॉब कार्ड', call: 'कॉल करें', waText: 'नमस्ते, आपके {{item}} (S/N {{serial}}) के बारे में:', resultCount_one: '{{count}} यूनिट मिला', resultCount_other: '{{count}} यूनिट मिले',
     notFoundAdd: 'नहीं मिला। स्टॉक में जोड़ें?', addToStock: 'स्टॉक में जोड़ें', closest: 'सबसे मिलता-जुलता (पूरा मेल नहीं):', didYouMean: 'क्या आपका मतलब…',
     freeServices: 'फ़्री सर्विस', freeEvery: 'हर (दिन)', freeDone: '{{total}} में से {{done}} फ़्री सर्विस हुईं', freeNext: 'अगली {{date}} को',

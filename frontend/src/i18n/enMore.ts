@@ -888,7 +888,7 @@ export const enMore = {
     payOut: 'Pay {{amount}}', payConfirm: 'Pay {{name}} {{amount}} now? Commission goes in kharcha as wages; tips are handed over.', paid: '{{name}} is paid.',
     earningsHint: 'Commission is a shop cost (wages). Tips are the stylist\u2019s money, so they are not counted as sales or cost.',
   },
-  serials: {
+  serials: { scanHere: 'Scan or type the serial', pickIt: 'Pick', notInStock: '{{serial}} is not in stock for this item', allPicked: 'All {{count}} already picked',
     openBill: 'Open bill', newJob: 'New job card', call: 'Call', waText: 'Namaste, about your {{item}} (S/N {{serial}}):', resultCount_one: '{{count}} unit found', resultCount_other: '{{count}} units found',
     notFoundAdd: 'Not found. Add it to stock?', addToStock: 'Add to stock', closest: 'Closest match (not exact):', didYouMean: 'Did you mean…',
     freeServices: 'Free services', freeEvery: 'Every (days)', freeDone: '{{done}} of {{total}} free services done', freeNext: 'next due {{date}}',
