@@ -15,6 +15,7 @@ import { WhatsAppBusinessPanel } from './WhatsAppBusinessPanel'
 import { StoreOrderSettings } from '../components/StoreOrderSettings'
 import { ShopLocation } from '../components/ShopLocation'
 import { SupportAccessCard } from '../components/SupportAccessCard'
+import { ShopAiPrivacyCard } from '../components/ShopAiPrivacyCard'
 import { notify, shownError, shownDone } from '../lib/notify'
 
 export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
@@ -23,7 +24,7 @@ export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
   return (
     <>
       <SettingsForm shopId={shopId} isOwner={isOwner} initial={settings.data} />
-      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}</div>
+      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}{isOwner && <ShopAiPrivacyCard shopId={shopId} />}</div>
     </>
   )
 }

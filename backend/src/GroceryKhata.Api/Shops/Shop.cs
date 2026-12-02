@@ -186,6 +186,9 @@ public sealed class Shop : Entity
     /// <summary>The owner let the Apna Kaarobar team look at the shop's bills, items and dues (read-only) until then. Null or past: no look.</summary>
     public DateTimeOffset? SupportAccessUntil { get; set; }
 
+    /// <summary>The owner switched AI off for the whole shop (set when): no photo, voice or text goes to an AI company.</summary>
+    public DateTimeOffset? AiOffAt { get; set; }
+
     /// <summary>The team asked to look (report C8): when, who and why. The owner answers by switching support access on (which clears it) or declining; unanswered, it lapses after a day.</summary>
     public DateTimeOffset? AccessAskedAt { get; set; }
 

@@ -88,8 +88,14 @@ public static class AiAddOn
             }
 
             var ct = context.HttpContext.RequestAborted;
-            var entitlement = await services.GetRequiredService<Entitlements>().ForShopAsync(tenant.ShopId, ct);
             var db = services.GetRequiredService<AppDbContext>();
+            if (await db.Shops.AsNoTracking().AnyAsync(s => s.Id == tenant.ShopId && s.AiOffAt != null, ct))
+            {
+                return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "AI is switched off for this shop.",
+                    detail: "The owner can switch it on again in Settings → AI and privacy.", extensions: new Dictionary<string, object?> { ["aiOff"] = true });
+            }
+
+            var entitlement = await services.GetRequiredService<Entitlements>().ForShopAsync(tenant.ShopId, ct);
             if (entitlement.AiCallsPerMonth <= 0)
             {
                 return await NeedsAddOnAsync(db, "The AI assistant is an add-on.", "Open My plan to add it: it reads bills, labels, lists and voice for you.", ct);

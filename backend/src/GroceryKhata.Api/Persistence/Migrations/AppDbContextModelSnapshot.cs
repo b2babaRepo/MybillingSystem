@@ -12894,6 +12894,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("admin_notices_seen_seq");
 
+                    b.Property<DateTimeOffset?>("AiOffAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ai_off_at");
+
                     b.Property<DateTimeOffset?>("ApprovedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("approved_at");
