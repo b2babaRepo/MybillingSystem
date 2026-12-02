@@ -110,6 +110,11 @@ public sealed record ApplyChangesRequest(IReadOnlyList<Guid>? ProductIds);
 public sealed record MasterItemDto(int Id, string Trade, string Category, string Name, string? NameHi, Unit Unit, decimal? GstRate, string? HsnCode, bool IsActive, IReadOnlyList<string> PackSizes,
     DateTimeOffset? ImageAt = null, string? ImageCredit = null, bool Popular = false);
 
+/// <summary>An item many shops added on their own: <see cref="Shops"/> is how many, <see cref="SuggestionIds"/> their notes.</summary>
+public sealed record CandidateDto(string Trade, string Name, string Category, Unit Unit, int Shops, IReadOnlyList<int> SuggestionIds);
+
+public sealed record ApproveCandidateRequest(IReadOnlyList<int>? SuggestionIds, MasterItemRequest? Item);
+
 public sealed record MasterItemRequest(string? Trade, string? Category, string? Name, string? NameHi, Unit? Unit, decimal? GstRate, string? HsnCode, bool? IsActive = null, IReadOnlyList<string>? PackSizes = null);
 
 /// <summary><see cref="Sizes"/>: for an item with pack sizes, the sizes the shop sells (by master id); none listed = every size.</summary>
@@ -140,6 +145,8 @@ public static class MasterItems
         admin.MapGet("/suggestions", SuggestionsAsync);
         admin.MapPost("/suggestions/{id:int}/approve", ApproveAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         admin.MapPost("/suggestions/{id:int}/reject", RejectAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
+        admin.MapGet("/candidates", CandidatesAsync);
+        admin.MapPost("/candidates/approve", ApproveCandidateAsync).RequireAuthorization(AppPolicies.PlatformCatalogue);
         return app;
     }
 
@@ -628,7 +635,8 @@ public static class MasterItems
     }
 
     private static async Task<IReadOnlyList<SuggestionDto>> SuggestionsAsync(SuggestionStatus? status, AppDbContext db, CancellationToken ct) =>
-        await db.MasterSuggestions.AsNoTracking().Where(s => s.Status == (status ?? SuggestionStatus.Pending))
+        // Items noted from supplier bills show only as candidates, once many shops have them, not one by one.
+        await db.MasterSuggestions.AsNoTracking().Where(s => s.Status == (status ?? SuggestionStatus.Pending) && s.Note != FromBillNote)
             .OrderBy(s => s.CreatedAt).Take(500).Select(s => ToDto(s)).ToListAsync(ct);
 
     /// <summary>Puts the suggested item on the master list, with the admin's corrections (name, Hindi name, GST, HSN, sizes).</summary>
@@ -647,6 +655,76 @@ public static class MasterItems
         }
 
         (suggestion.Status, suggestion.MasterItemId, suggestion.DecidedAt) = (SuggestionStatus.Approved, ok.Value!.Id, DateTimeOffset.UtcNow);
+        await db.SaveChangesAsync(ct);
+        return added;
+    }
+
+    /// <summary>
+    /// An item a shop added from a supplier bill or a label that isn't on its trade's list: noted for the admins, once
+    /// per shop and name. Many shops adding the same thing makes it a candidate (<see cref="CandidatesAsync"/>).
+    /// </summary>
+    public const string FromBillNote = "Added from a supplier bill";
+
+    public static async Task NoteNewItemAsync(AppDbContext db, Guid shopId, string name, string? category, Unit unit, string note, CancellationToken ct)
+    {
+        var shop = await db.Shops.AsNoTracking().Where(s => s.Id == shopId).Select(s => new { s.Name, s.Type }).SingleAsync(ct);
+        var trade = ShopTypes.Name(shop.Type);
+        var clean = name.Trim();
+        if (clean.Length < 2 || await db.MasterSuggestions.AnyAsync(s => s.ShopId == shopId && s.Trade == trade && s.Name.ToLower() == clean.ToLower(), ct))
+        {
+            return;
+        }
+
+        db.MasterSuggestions.Add(new MasterSuggestion
+        {
+            ShopId = shopId, ShopName = shop.Name, Trade = trade, Category = string.IsNullOrWhiteSpace(category) ? "Other" : category.Trim()[..Math.Min(category.Trim().Length, 60)],
+            Name = clean[..Math.Min(clean.Length, 120)], Unit = unit, Note = note, CreatedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Pending suggestions grouped by trade and name words (<see cref="Ledger.InvoicePhotos.Key"/>): a group from at
+    /// least <paramref name="minShops"/> shops (default 3) is a candidate for the list. Its name, category and unit
+    /// are the ones most shops used; the admin corrects them on approving.
+    /// </summary>
+    public static IReadOnlyList<CandidateDto> Candidates(IEnumerable<MasterSuggestion> pending, int minShops) =>
+        pending.GroupBy(s => (s.Trade, Key: Ledger.InvoicePhotos.Key(s.Name)))
+            .Where(g => g.Key.Key.Length > 0)
+            .Select(g => (g, Shops: g.Select(s => s.ShopId).Distinct().Count()))
+            .Where(x => x.Shops >= minShops)
+            .OrderByDescending(x => x.Shops)
+            .Select(x => new CandidateDto(x.g.Key.Trade, Most(x.g.Select(s => s.Name)), Most(x.g.Select(s => s.Category)), x.g.GroupBy(s => s.Unit).OrderByDescending(u => u.Count()).First().Key,
+                x.Shops, x.g.Select(s => s.Id).ToList()))
+            .ToList();
+
+    private static string Most(IEnumerable<string> values) => values.GroupBy(v => v).OrderByDescending(v => v.Count()).ThenBy(v => v.Key).First().Key;
+
+    private static async Task<IReadOnlyList<CandidateDto>> CandidatesAsync(int? minShops, AppDbContext db, CancellationToken ct) =>
+        Candidates(await db.MasterSuggestions.AsNoTracking().Where(s => s.Status == SuggestionStatus.Pending).OrderBy(s => s.CreatedAt).Take(5000)
+            .ToListAsync(ct), Math.Clamp(minShops ?? 3, 1, 50));
+
+    /// <summary>Adds a candidate to the list (with the admin's corrections) and closes every suggestion in its group.</summary>
+    private static async Task<IResult> ApproveCandidateAsync(ApproveCandidateRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var ids = request.SuggestionIds?.Distinct().ToList() ?? [];
+        var group = await db.MasterSuggestions.Where(s => ids.Contains(s.Id) && s.Status == SuggestionStatus.Pending).ToListAsync(ct);
+        if (group.Count == 0 || request.Item is null || group.Select(s => s.Trade).Distinct().Count() != 1)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var added = await AddAsync(request.Item with { Trade = group[0].Trade }, db, ct);
+        if (added is not Microsoft.AspNetCore.Http.HttpResults.Ok<MasterItemDto> ok)
+        {
+            return added;
+        }
+
+        foreach (var s in group)
+        {
+            (s.Status, s.MasterItemId, s.DecidedAt) = (SuggestionStatus.Approved, ok.Value!.Id, DateTimeOffset.UtcNow);
+        }
+
         await db.SaveChangesAsync(ct);
         return added;
     }

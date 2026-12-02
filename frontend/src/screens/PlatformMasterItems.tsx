@@ -48,6 +48,54 @@ function SuggestionsQueue({ onDone }: { onDone: () => void }) {
   )
 }
 
+interface CandidateRow { trade: string; name: string; category: string; unit: string; shops: number; suggestionIds: number[] }
+
+/**
+ * Items many shops added on their own from supplier bills, not on their trade's list yet. The admin corrects the
+ * name or category and adds it: every shop's note closes, and new shops can pick it from the list.
+ */
+function CandidatesQueue({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const rows = useQuery({ queryKey: ['platform', 'candidates'], queryFn: () => api<CandidateRow[]>('/v1/platform/master-items/candidates') }).data ?? []
+  const [edits, setEdits] = useState<Record<string, { name: string; category: string }>>({})
+  const [message, setMessage] = useState<string | null>(null)
+  const keyOf = (r: CandidateRow) => r.suggestionIds.join('-')
+  const add = async (r: CandidateRow) => {
+    setMessage(null)
+    const e = edits[keyOf(r)] ?? { name: r.name, category: r.category }
+    try {
+      await api('/v1/platform/master-items/candidates/approve', 'POST', { suggestionIds: r.suggestionIds, item: { trade: r.trade, name: e.name.trim(), category: e.category.trim(), unit: r.unit } })
+      void queryClient.invalidateQueries({ queryKey: ['platform', 'candidates'] })
+      onDone()
+    } catch (err) {
+      setMessage(shownError(err))
+    }
+  }
+  if (rows.length === 0) return null
+  return (
+    <div className="rounded-xl bg-brand-soft p-3">
+      <h3 className="font-bold">{t('masterItems.candidates', { count: rows.length })}</h3>
+      <p className="text-xs text-muted">{t('masterItems.candidatesHint')}</p>
+      {message && <p className="text-sm text-due">{message}</p>}
+      <ul className="mt-2 flex flex-col gap-1">
+        {rows.map((r) => {
+          const e = edits[keyOf(r)] ?? { name: r.name, category: r.category }
+          const set = (change: Partial<typeof e>) => setEdits({ ...edits, [keyOf(r)]: { ...e, ...change } })
+          return (
+            <li key={keyOf(r)} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 rounded-xl bg-white p-2">
+              <input aria-label={t('masterItems.name')} value={e.name} onChange={(x) => set({ name: x.target.value })} className="h-11 min-w-0 rounded-lg border border-line px-2" />
+              <input aria-label={t('masterItems.category')} value={e.category} onChange={(x) => set({ category: x.target.value })} className="h-11 min-w-0 rounded-lg border border-line px-2" />
+              <button onClick={() => void add(r)} disabled={e.name.trim().length < 2 || !e.category.trim()} className="min-h-11 px-2 font-semibold text-brand">{t('masterItems.approve')}</button>
+              <span className="col-span-3 text-xs text-muted">{t(`shopType.${r.trade}`)} · {t(`units.${r.unit}`)} · {t('masterItems.byShops', { count: r.shops })}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 /** The master item lists every shop picks from, one per trade: add, edit, or turn an item off (never deleted). */
 export function MasterItemsPanel() {
   const { t } = useTranslation()
@@ -147,6 +195,7 @@ export function MasterItemsPanel() {
         <Button className="col-span-2" disabled={draft.name.trim().length < 2 || draft.category.trim().length < 2} onClick={() => void save()}>{editing ? t('save') : t('masterItems.add')}</Button>
       </div>}
       <SuggestionsQueue onDone={() => void queryClient.invalidateQueries({ queryKey: ['platform', 'master'] })} />
+      <CandidatesQueue onDone={() => void queryClient.invalidateQueries({ queryKey: ['platform', 'master'] })} />
       {importing && <div className="flex flex-col gap-2 rounded-xl bg-ground p-3 ring-2 ring-brand/30">
         <b>{t('masterItems.import')}</b>
         <p className="text-xs text-muted">{t('masterItems.importHint')}</p>

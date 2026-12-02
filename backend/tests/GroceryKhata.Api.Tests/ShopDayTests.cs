@@ -1472,6 +1472,37 @@ public sealed class ShopDayTests(ApiFactory api)
     private static Task<ProductDto> Item(HttpClient shop, Guid id) => shop.GetJsonAsync<ProductDto>($"/api/v1/products/{id}");
 
     /// <summary>A new account given the Approver platform role directly in the database, then signed in.</summary>
+    [Fact]
+    public async Task An_item_three_shops_add_from_bills_becomes_a_candidate_for_the_list()
+    {
+        var name = $"Toy Drone {Guid.NewGuid():N}"[..18];
+        async Task AddFromBill(string spelling)
+        {
+            var shop = await SignUpAsync("toys");
+            var supplier = Guid.NewGuid();
+            (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Khilona Traders" })).EnsureSuccessStatusCode();
+            var result = await (await shop.PostJsonAsync("/api/v1/suppliers/purchases/photo/new-items", new
+            {
+                supplierId = supplier, items = new[] { new { id = Guid.NewGuid(), read = spelling, name = spelling, unit = "piece", sellingPrice = 999m, category = "Remote control" } },
+            })).ReadAsync<System.Text.Json.JsonElement>();
+            Assert.Equal(1, result.GetProperty("added").GetArrayLength());
+        }
+
+        await AddFromBill(name);
+        await AddFromBill(name.ToUpperInvariant());
+        var admin = await AdminAsync();
+        // Two shops: not yet a candidate, and bill notes stay out of the one-by-one queue.
+        Assert.DoesNotContain(await admin.GetJsonAsync<List<CandidateDto>>("/api/v1/platform/master-items/candidates"), c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(await admin.GetJsonAsync<List<SuggestionDto>>("/api/v1/platform/master-items/suggestions"), s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+        await AddFromBill(name);
+        var candidate = Assert.Single(await admin.GetJsonAsync<List<CandidateDto>>("/api/v1/platform/master-items/candidates"), c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(("toys", 3, "Remote control"), (candidate.Trade, candidate.Shops, candidate.Category));
+
+        (await admin.PostJsonAsync("/api/v1/platform/master-items/candidates/approve", new { suggestionIds = candidate.SuggestionIds, item = new { trade = "toys", name, category = "Remote control", unit = "piece", gstRate = 18m } })).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(await admin.GetJsonAsync<List<CandidateDto>>("/api/v1/platform/master-items/candidates"), c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+    }
+
     private async Task<HttpClient> AdminAsync()
     {
         var phone = ApiFactory.NewPhone();

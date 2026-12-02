@@ -114,6 +114,11 @@ public static class BillItems
             }
 
             added.Add(new NewBillItemAdded(product.Id, product.Name));
+            if (masterId is null)
+            {
+                // Not on the common list: the admins hear of it, and many shops adding it makes it a candidate.
+                await MasterItems.NoteNewItemAsync(db, tenant.ShopId, product.Name, category, item.Unit ?? Unit.Piece, MasterItems.FromBillNote, ct);
+            }
             if (!string.IsNullOrWhiteSpace(item.Read))
             {
                 remember.Add((item.Read, product.Id));
