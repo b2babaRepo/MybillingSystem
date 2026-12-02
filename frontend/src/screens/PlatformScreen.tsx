@@ -20,6 +20,7 @@ import { navigate } from '../router'
 import { getSession, setSession } from '../lib/session'
 import { MasterItemsPanel } from './PlatformMasterItems'
 import { PlatformMenuPanel } from './PlatformMenu'
+import { AiQualityPanel } from './PlatformAiQuality'
 import { PlatformReferralsPanel } from './PlatformReferrals'
 import { PlatformAccountsPanel } from './PlatformAccounts'
 import { RolesGrid, useRoles } from './PlatformRolesGrid'
@@ -329,7 +330,7 @@ function PlatformHome() {
             </div>
             {can('agents.money') && <PerformancePanel can={can} />}
           </>}
-          {section === 'ai' && <><AgentPanel can={can} /><CustomerUsagePanel /></>}
+          {section === 'ai' && <><AgentPanel can={can} /><AiQualityPanel /><CustomerUsagePanel /></>}
           {section === 'admins' && <><ManageAdmins /><RolesGrid /><ActivityPanel />{can('admins.manage') && <AdminReviewPanel />}</>}
         </main>
       </div>

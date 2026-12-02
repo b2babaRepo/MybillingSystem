@@ -10,6 +10,7 @@ import { shownError } from '../lib/notify'
 import type { Unit } from '../lib/types'
 import { Sheet } from './ui'
 import { VoiceButton } from './VoiceButton'
+import { AiThumbs } from './AiThumbs'
 
 /** One line of the customer's list, matched to the shop's own item (its price is the shop's, never the AI's). */
 interface CounterLine { said: string; productId: string | null; name: string; quantity: number; unit: Unit; price: number | null; confidence: 'high' | 'medium' | 'low'; choices: { id: string; name: string }[] }
@@ -141,6 +142,7 @@ export function CounterListSheet({ shopId, products, onAdd, onClose }: {
           </ul>
         )}
 
+        {rows && rows.length > 0 && <AiThumbs key={heard ?? rows.length} feature="counter" />}
         {message && <p role="status" className="rounded-lg bg-brand-soft p-2 text-sm">{message}</p>}
 
         {rows && ready.length > 0 && (

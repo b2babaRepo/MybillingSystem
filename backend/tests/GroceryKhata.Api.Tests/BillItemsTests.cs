@@ -43,8 +43,8 @@ public sealed class BillItemsTests(ApiFactory api) : IClassFixture<ApiFactory>
         var dolo = draft.Lines[0];
         Assert.Contains("oldGst", dolo.Problems);
         // 12% is gone since GST 2.0: the common list's 5% is suggested instead of the bill's old rate.
-        Assert.Equal(new NewItemSuggestion("Dolo 650 Tablet", Unit.Strip, "Fever and pain", 5m, "30049099", 34m, 7, UnitsPerPack: 15), dolo.NewItem);
-        Assert.Equal(new NewItemSuggestion("New Syrup 100ml", Unit.Bottle, null, 5m, "3004", 90m, null), draft.Lines[1].NewItem);
+        Assert.Equal(new NewItemSuggestion("Dolo 650 Tablet", Unit.Strip, "Fever and pain", 5m, "30049099", 34m, 7, UnitsPerPack: 15, SellingPrice: 34m), dolo.NewItem);
+        Assert.Equal(new NewItemSuggestion("New Syrup 100ml", Unit.Bottle, null, 5m, "3004", 90m, null, SellingPrice: 90m), draft.Lines[1].NewItem);
     }
 
     [Fact]

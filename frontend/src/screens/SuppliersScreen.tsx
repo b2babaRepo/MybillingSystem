@@ -1,4 +1,5 @@
 import { BrandSchemes } from '../components/BrandSchemes'
+import { AiThumbs } from '../components/AiThumbs'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { SupplierItemsCard } from '../components/SupplierPanels'
@@ -632,6 +633,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
             : <a href={uploaded.imageDataUrl} target="_blank" rel="noreferrer"><img src={uploaded.imageDataUrl} alt={t('upload.billBeside')} className="max-h-[28rem] w-full rounded-lg border border-line bg-white object-contain" /></a>}
         </div>
       )}
+      {photoNote && !photoNote.file && <AiThumbs key={draftNo} feature="purchaseBill" />}
       {photoNote && (
         <p className={`rounded-xl p-2 text-sm ${photoNote.differs ? 'bg-due-soft font-semibold text-due' : 'bg-brand-soft text-brand-deep'}`}>
           {photoNote.differs && photoNote.printed != null ? t('invoicePhoto.totalDiffers', { printed: formatRupees(photoNote.printed), lines: formatRupees(photoNote.lines) }) : t(photoNote.file ? 'invoicePhoto.checkFile' : 'invoicePhoto.check')}

@@ -5,6 +5,7 @@ import { api, request } from '../lib/api'
 import { btn } from '../lib/buttonStyles'
 import { useAiUsage } from '../lib/billing'
 import { shownError } from '../lib/notify'
+import { AiThumbs } from './AiThumbs'
 
 /**
  * "Ask your shop" (the AI add-on, owners): a question in the owner's words, answered from the shop's own figures.
@@ -64,6 +65,7 @@ export function AskShop({ shopId }: { shopId: string }) {
         </>
       )}
       {answer && <p role="status" className="whitespace-pre-line rounded-lg bg-ground p-3 text-sm">{answer}</p>}
+      {answer && <AiThumbs key={answer} feature="ask" />}
       {message && <p className="text-sm text-due">{message}</p>}
     </section>
   )

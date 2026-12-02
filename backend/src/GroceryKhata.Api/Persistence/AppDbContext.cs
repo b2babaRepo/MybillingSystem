@@ -41,6 +41,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Billing.AiUsageMonth> AiUsageMonths => Set<Billing.AiUsageMonth>();
 
+    public DbSet<Billing.AiFeedback> AiFeedbacks => Set<Billing.AiFeedback>();
+
     public DbSet<Ledger.IncomingReceipt> IncomingReceipts => Set<Ledger.IncomingReceipt>();
 
     public DbSet<Ledger.CustomerConsent> CustomerConsents => Set<Ledger.CustomerConsent>();

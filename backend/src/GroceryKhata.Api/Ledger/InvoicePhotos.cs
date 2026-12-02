@@ -175,7 +175,24 @@ public sealed record SimilarItem(Guid Id, string Name);
 /// <summary>A new item the read line could be. <see cref="MasterItemId"/>: the common-list item it matched, if any.</summary>
 /// <see cref="UnitsPerPack"/>: tablets in a strip, from the bill's pack ("15'S", "10x10"). <see cref="Schedule"/>: as the bill marks it.
 public sealed record NewItemSuggestion(string Name, Unit Unit, string? Category, decimal? GstRate, string? HsnCode, decimal? Mrp, int? MasterItemId,
-    int? UnitsPerPack = null, DrugSchedule? Schedule = null, string? StyleName = null, string? Size = null, string? Colour = null);
+    int? UnitsPerPack = null, DrugSchedule? Schedule = null, string? StyleName = null, string? Size = null, string? Colour = null,
+    decimal? SellingPrice = null, decimal? MarginPercent = null);
+
+/// <summary>The shop's usual margin over cost (median of its own items), by category and over all, for pricing new items.</summary>
+public sealed record ShopMargins(IReadOnlyDictionary<string, decimal> ByCategory, decimal? Overall)
+{
+    public static readonly ShopMargins None = new(new Dictionary<string, decimal>(), null);
+
+    /// <summary>Margins from (category, cost, selling price) of the shop's items; a category needs 3 items, the shop 5.</summary>
+    public static ShopMargins From(IEnumerable<(string? Category, decimal Cost, decimal Price)> items)
+    {
+        var list = items.Where(i => i.Cost > 0 && i.Price >= i.Cost && i.Price <= i.Cost * 5).Select(i => (i.Category, Margin: (i.Price - i.Cost) / i.Cost)).ToList();
+        static decimal Median(IEnumerable<decimal> v) { var s = v.OrderBy(x => x).ToList(); return s[s.Count / 2]; }
+        var by = list.Where(i => !string.IsNullOrWhiteSpace(i.Category)).GroupBy(i => i.Category!.Trim().ToLowerInvariant())
+            .Where(g => g.Count() >= 3).ToDictionary(g => g.Key, g => Median(g.Select(x => x.Margin)));
+        return new ShopMargins(by, list.Count >= 5 ? Median(list.Select(x => x.Margin)) : null);
+    }
+}
 
 /// <summary>A common-list item the shop's trades carry, for suggesting new items.</summary>
 public sealed record MasterPick(int Id, string Name, string Category, Unit Unit, decimal? GstRate, string? HsnCode);
@@ -271,7 +288,7 @@ public static class InvoicePhotos
     /// <param name="remembered">This supplier's bill words (<see cref="Key"/>) the shop saved as an item before: matched first.</param>
     /// <param name="master">The common-list items of the shop's trades: what an unknown line is suggested as.</param>
     public static InvoiceDraft Draft(InvoiceGuess guess, IReadOnlyList<(Guid Id, string Name, decimal? Mrp)> products, IReadOnlyList<(Guid Id, string Name)> suppliers, DateOnly today, bool medical = true,
-        IReadOnlyDictionary<string, Guid>? remembered = null, IReadOnlyList<MasterPick>? master = null, bool clothes = false)
+        IReadOnlyDictionary<string, Guid>? remembered = null, IReadOnlyList<MasterPick>? master = null, bool clothes = false, ShopMargins? margins = null)
     {
         var lines = guess.Lines.Select(l =>
         {
@@ -298,7 +315,7 @@ public static class InvoicePhotos
             if (l.Quantity is null or 0) problems.Add("noQuantity");
             if (l.Rate is { } rate && l.Mrp is { } mrp && rate > mrp) problems.Add("rateAboveMrp");
             if (match is { } m && l.Mrp is { } newMrp && products.First(p => p.Id == m.Id).Mrp is { } oldMrp && oldMrp > 0 && newMrp != oldMrp) problems.Add("mrpChanged");
-            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? Suggest(l, master ?? [], medical, clothes) : null,
+            return new InvoiceDraftLine(l, match?.Id, match?.Name, problems, match is null ? null : via, match is null ? PriceFor(l, Suggest(l, master ?? [], medical, clothes), margins ?? ShopMargins.None, medical) : null,
                 match is null ? Similar(l.Name, products.Select(p => (p.Id, p.Name))) : null);
         }).ToList();
         var linesTotal = guess.Lines.Sum(l =>
@@ -350,6 +367,31 @@ public static class InvoicePhotos
         return new NewItemSuggestion(name[..Math.Min(name.Length, 120)], unit, pick?.Category,
             gst, line.Hsn ?? pick?.HsnCode, line.Mrp, pick?.Id, unit == Unit.Strip ? tablets : null, medical ? line.Schedule : null,
             style is null ? null : style[..Math.Min(style.Length, 120)], clothes ? line.Size : null, clothes ? line.Colour : null);
+    }
+
+    /// <summary>
+    /// A selling price for a new item: what it cost on this bill (after discount, with GST) plus the shop's usual
+    /// margin for its category (else over all its items), rounded to the rupee and never above the MRP. A medicine
+    /// with an MRP is priced at the MRP. Without a margin to go by, the MRP or nothing: the owner always sets it.
+    /// </summary>
+    public static NewItemSuggestion PriceFor(InvoiceLineGuess line, NewItemSuggestion item, ShopMargins margins, bool medical)
+    {
+        var mrp = line.Mrp is > 0 ? line.Mrp : null;
+        if (medical && mrp is not null || line.Rate is not > 0)
+        {
+            return item with { SellingPrice = mrp };
+        }
+
+        var cost = line.Rate.Value * (100 - (line.DiscountPercent ?? 0)) / 100 * (100 + (line.GstRate ?? 0)) / 100;
+        var margin = item.Category is { } c && margins.ByCategory.TryGetValue(c.Trim().ToLowerInvariant(), out var m) ? m : margins.Overall;
+        if (margin is null)
+        {
+            return item with { SellingPrice = mrp };
+        }
+
+        var price = Math.Ceiling(cost * (1 + margin.Value));
+        if (mrp is { } cap && price > cap) price = cap;
+        return item with { SellingPrice = price, MarginPercent = decimal.Round(margin.Value * 100, 0) };
     }
 
     /// <summary>A garment's name without its size and colour words: "Polo T-Shirt Navy XL" → "Polo T-Shirt".</summary>
@@ -455,7 +497,10 @@ public static class InvoicePhotos
         var master = await db.MasterItems.AsNoTracking().Where(i => i.IsActive && trades.Contains(i.Trade))
             .Select(i => new MasterPick(i.Id, i.Name, i.Category, i.Unit, i.GstRate, i.HsnCode)).ToListAsync(ct);
         var clothes = trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Clothes));
-        var draft = Draft(guess, products, suppliers, IndiaTime.Today(clock), medical, remembered, master, clothes);
+        var priced = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService && p.CostPrice > 0)
+            .Select(p => new { p.Category, Cost = p.CostPrice!.Value, p.SellingPrice }).ToListAsync(ct);
+        var margins = ShopMargins.From(priced.Select(p => (p.Category, p.Cost, p.SellingPrice)));
+        var draft = Draft(guess, products, suppliers, IndiaTime.Today(clock), medical, remembered, master, clothes, margins);
         // A jewellery piece is made on the Pieces page with its own HUID and weights, never from a read line.
         return trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Jewellery))
             ? draft with { Lines = draft.Lines.Select(l => l with { NewItem = null }).ToList() }

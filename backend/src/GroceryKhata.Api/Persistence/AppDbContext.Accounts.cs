@@ -88,6 +88,14 @@ public sealed partial class AppDbContext
             b.HasKey(d => new { d.ShopId, d.Month });
         });
 
+        modelBuilder.Entity<Billing.AiFeedback>(b =>
+        {
+            b.ToTable("ai_feedback");
+            b.Property(f => f.Feature).HasMaxLength(40);
+            b.Property(f => f.Note).HasMaxLength(300);
+            b.HasIndex(f => f.At);
+        });
+
         modelBuilder.Entity<Shop>(b =>
         {
             b.ToTable("shops");

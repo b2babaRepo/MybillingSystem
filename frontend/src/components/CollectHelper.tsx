@@ -1,4 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
+import { AiThumbs } from './AiThumbs'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
@@ -48,6 +49,7 @@ export function CollectHelper({ shopId, fill, onSent }: { shopId: string; fill: 
       </div>
       {!drafts && <p className="text-sm text-muted">{t('collectAi.hint')}</p>}
       {message && <p role="status" className="text-sm">{message}</p>}
+      {drafts && drafts.length > 0 && <AiThumbs feature="collect" />}
       {drafts?.map((d, i) => (
         <article key={d.customerId} className={`flex flex-col gap-2 rounded-xl bg-white p-3 shadow-sm ${done[d.customerId] ? 'opacity-50' : ''}`}>
           <div className="flex items-start justify-between gap-2">

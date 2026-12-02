@@ -170,6 +170,7 @@ app.MapInvoicePhotos();
 app.MapBillItems();
 app.MapLabelPhotos();
 app.MapAiAddOn();
+app.MapAiFeedback();
 app.MapCounterAi();
 app.MapCollectionAi();
 app.MapShopAssistant();

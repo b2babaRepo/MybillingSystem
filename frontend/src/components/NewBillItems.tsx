@@ -6,7 +6,7 @@ import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 
 /** What the server suggests adding an unknown bill line as: from the common list when it matched one. */
-export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null; unitsPerPack?: number | null; schedule?: string | null; styleName?: string | null; size?: string | null; colour?: string | null }
+export interface NewItemSuggestion { name: string; unit: string; category: string | null; gstRate: number | null; hsnCode: string | null; mrp: number | null; masterItemId: number | null; unitsPerPack?: number | null; schedule?: string | null; styleName?: string | null; size?: string | null; colour?: string | null; sellingPrice?: number | null; marginPercent?: number | null }
 
 /** One line of the read bill with no item yet. */
 export interface UnknownLine { index: number; read: string; suggestion: NewItemSuggestion; similar: { id: string; name: string }[] }
@@ -15,13 +15,13 @@ interface Choice { on: boolean; name: string; price: string }
 
 /**
  * Lines of a read supplier bill that aren't in the shop's list yet. The owner ticks the ones to add, checks the name
- * and sets the selling price (never guessed: it starts at the MRP when the bill printed one). Added items fill their
+ * and sets the selling price (it starts at the bill's cost plus the shop's usual margin, never above the MRP). Added items fill their
  * lines, and the supplier's words are remembered so the next bill matches by itself.
  */
 export function NewBillItems({ lines, supplierId, onAdded }: { lines: UnknownLine[]; supplierId: string; onAdded: (index: number, productId: string) => void }) {
   const { t } = useTranslation()
   const [choices, setChoices] = useState<Record<number, Choice>>(() =>
-    Object.fromEntries(lines.map((l) => [l.index, { on: true, name: l.suggestion.name, price: l.suggestion.mrp ? String(l.suggestion.mrp) : '' }])))
+    Object.fromEntries(lines.map((l) => [l.index, { on: true, name: l.suggestion.name, price: l.suggestion.sellingPrice ? String(l.suggestion.sellingPrice) : l.suggestion.mrp ? String(l.suggestion.mrp) : '' }])))
   // One ID per line, kept across taps, so pressing Add twice adds each item once.
   const [ids] = useState<Record<number, string>>(() => Object.fromEntries(lines.map((l) => [l.index, crypto.randomUUID()])))
   const [busy, setBusy] = useState(false)
@@ -76,6 +76,7 @@ export function NewBillItems({ lines, supplierId, onAdded }: { lines: UnknownLin
               {t('invoicePhoto.read', { name: l.read })}
               {l.suggestion.masterItemId ? ` · ${t('invoicePhoto.newItems.fromList')}` : ''}
               {l.suggestion.mrp ? ` · MRP ${formatRupees(l.suggestion.mrp)}` : ''}
+              {l.suggestion.marginPercent != null ? ` · ${t('invoicePhoto.newItems.margin', { percent: l.suggestion.marginPercent })}` : ''}
               {l.suggestion.gstRate != null ? ` · GST ${l.suggestion.gstRate}%` : ''}
               {l.suggestion.unitsPerPack ? ` · ${t('invoicePhoto.newItems.perStrip', { count: l.suggestion.unitsPerPack })}` : ''}
               {l.suggestion.schedule ? ` · ${t('invoicePhoto.newItems.schedule', { schedule: l.suggestion.schedule.toUpperCase() })}` : ''}
