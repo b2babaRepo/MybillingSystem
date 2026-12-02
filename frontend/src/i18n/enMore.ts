@@ -446,6 +446,7 @@ export const enMore = {
     none: 'Nothing to order right now.', noSupplier: 'No distributor yet', line: '{{stock}} left · {{sold}} sold in 30 days', qty: 'Order', send: 'Send order on WhatsApp',
     noPhone: 'Add the distributor’s phone on their page to send from here.', message: 'Order from {{shop}}:\n{{lines}}\nPlease send with the bill. Thank you.',
   },
+  labelPhoto: { button: '📷 Fill from a label photo', reading: 'Reading the label…', check: 'Filled from the photo: check each field and set your price.', sameBarcode: '{{name}} already has this barcode: open it instead of adding again.', similar: 'Already in your list? {{names}}' },
   invoicePhoto: {
     button: 'Read the bill photo', reading: 'Reading the bill…', nothing: 'No item lines could be read. Try a flat, well-lit photo.',
     consent: 'The bill photo is sent to an AI service (Anthropic) to read the lines. The photo isn’t kept. You check every line before saving.',

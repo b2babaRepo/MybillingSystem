@@ -1,5 +1,6 @@
 import { itemName, nameMatches } from '../lib/itemName'
 import { CategoryInput } from '../components/CategoryInput'
+import { LabelPhoto } from '../components/LabelPhoto'
 import { orderedNames, useCategories } from '../lib/categories'
 import { useShopSettings } from '../lib/reports'
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
@@ -360,6 +361,9 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
   const [hsn, setHsn] = useState('')
   const [service, setService] = useState(false)
   const [minutes, setMinutes] = useState('')
+  // From a label photo: kept on the new item, so a scan finds it and the bill shows the MRP.
+  const [barcode, setBarcode] = useState<string | null>(null)
+  const [mrp, setMrp] = useState<number | null>(null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -375,7 +379,10 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
       hsnCode: hsn.trim() || null,
       isService: service,
       durationMinutes: service && Number(minutes) > 0 ? Number(minutes) : null,
+      barcode, mrp,
     })
+    setBarcode(null)
+    setMrp(null)
     setName('')
     setPrice('')
     setCost('')
@@ -387,6 +394,17 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
     <Sheet title={t('addItem')} onClose={onClose}>
       {/* Stays open after saving, so a shop can add many items in a row. */}
       <form onSubmit={submit} className="space-y-3">
+        <LabelPhoto onDraft={(d) => {
+          setName(d.name)
+          setUnit(d.unit)
+          if (d.category) setCategory(d.category)
+          if (d.gstRate != null) setGst(String(d.gstRate))
+          if (d.hsnCode) setHsn(d.hsnCode)
+          // The price is the shop's: it starts at the printed MRP, to change.
+          if (d.mrp != null && price === '') setPrice(String(d.mrp))
+          setBarcode(d.sameBarcode ? null : d.barcode)
+          setMrp(d.mrp)
+        }} />
         <Field label={t('itemName')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />
