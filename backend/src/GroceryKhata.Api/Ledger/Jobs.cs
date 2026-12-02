@@ -101,6 +101,16 @@ public sealed class JobEntry : Entity, ITenantOwned
     public DateTimeOffset OccurredAt { get; set; }
 
     public Guid CreatedByUserId { get; set; }
+
+    /// <summary>A part fitted on a repair: its own serial, the serial of the old part taken out, and the warranty on the new part.</summary>
+    public string? NewPartSerial { get; set; }
+
+    public string? OldPartSerial { get; set; }
+
+    public DateOnly? PartWarrantyUntil { get; set; }
+
+    /// <summary>Where the old part has got to: kept, waiting to go back to the company, sent, credited, scrapped.</summary>
+    public OldPartStatus OldPartStatus { get; set; }
 }
 
 public enum JobEntryKind
@@ -118,14 +128,17 @@ public sealed record JobStatusRequest(JobStatus? Status);
 
 public sealed record JobAdvanceRequest(Guid Id, decimal Amount, PaymentMode? Mode);
 
-public sealed record JobMaterialRequest(Guid Id, Guid ProductId, decimal Quantity);
+/// <param name="PartWarrantyMonths">The shop's warranty on the part fitted (e.g. 3 months); none: no separate warranty.</param>
+/// <param name="ReturnOldPart">The company wants the old part back for its claim.</param>
+public sealed record JobMaterialRequest(Guid Id, Guid ProductId, decimal Quantity, string? NewPartSerial = null, string? OldPartSerial = null, int? PartWarrantyMonths = null, bool ReturnOldPart = false);
 
 /// <summary>Karigar wages (Labour) or any other spending on the job (Other): written in the kharcha book too.</summary>
 public sealed record JobSpendRequest(Guid Id, string? Description, decimal Amount, PaymentMode? Mode);
 
 public sealed record JobDeliverRequest(Guid BillId, decimal PaidAmount, PaymentMode? Mode);
 
-public sealed record JobEntryDto(Guid Id, JobEntryKind Kind, string Description, Guid? ProductId, decimal? Quantity, decimal Amount, DateTimeOffset OccurredAt);
+public sealed record JobEntryDto(Guid Id, JobEntryKind Kind, string Description, Guid? ProductId, decimal? Quantity, decimal Amount, DateTimeOffset OccurredAt,
+    string? NewPartSerial = null, string? OldPartSerial = null, DateOnly? PartWarrantyUntil = null, OldPartStatus OldPartStatus = OldPartStatus.None);
 
 /// <summary>A job with its money: cost so far by kind, advance taken, and profit (price less cost).</summary>
 public sealed record JobDto(
@@ -192,7 +205,7 @@ public static class Jobs
         }
 
         var entries = await db.JobEntries.AsNoTracking().Where(e => e.JobId == id).OrderBy(e => e.OccurredAt)
-            .Select(e => new JobEntryDto(e.Id, e.Kind, e.Description, e.ProductId, e.Quantity, e.Amount, e.OccurredAt)).ToListAsync(ct);
+            .Select(e => new JobEntryDto(e.Id, e.Kind, e.Description, e.ProductId, e.Quantity, e.Amount, e.OccurredAt, e.NewPartSerial, e.OldPartSerial, e.PartWarrantyUntil, e.OldPartStatus)).ToListAsync(ct);
         return TypedResults.Ok(new JobDetail(job, entries, await OverheadShareAsync(db, job.Labour, ct)));
     }
 
@@ -388,6 +401,9 @@ public static class Jobs
         {
             Id = request.Id, JobId = id, Kind = JobEntryKind.Material, Description = product.Name, ProductId = request.ProductId, Quantity = request.Quantity,
             Amount = Money.LineAmount(request.Quantity, unitCost), OccurredAt = now, CreatedByUserId = userId,
+            NewPartSerial = PartSerial(request.NewPartSerial), OldPartSerial = PartSerial(request.OldPartSerial),
+            PartWarrantyUntil = request.PartWarrantyMonths is > 0 and <= 60 and var months ? IndiaTime.Today(clock).AddMonths(months).AddDays(-1) : null,
+            OldPartStatus = request.ReturnOldPart ? OldPartStatus.AwaitingReturn : PartSerial(request.OldPartSerial) is null ? OldPartStatus.None : OldPartStatus.Kept,
         });
         if (job.Status is JobStatus.Quote or JobStatus.Order)
         {
@@ -399,6 +415,8 @@ public static class Jobs
         await transaction.CommitAsync(ct);
         return await GetAsync(id, db, ct);
     }
+
+    private static string? PartSerial(string? s) => string.IsNullOrWhiteSpace(s) ? null : Serials.Clean(s) is var c && c.Length <= 40 ? c : c[..40];
 
     /// <summary>Karigar wages or other spending (transport, polish bought on the way): a kharcha line, kept against the job.</summary>
     private static async Task<IResult> SpendAsync(Guid id, JobSpendRequest request, JobEntryKind kind, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)

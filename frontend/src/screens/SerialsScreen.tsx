@@ -9,6 +9,7 @@ import { deliveryChecks, giveJobSerial, type Serial, type SerialSearch } from '.
 import { whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
+import { MachineHistory } from '../components/MachineRecords'
 
 const shortDay = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
 const day = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
@@ -74,6 +75,7 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
     </div>
   )
 
+  const [historyOf, setHistoryOf] = useState<string | null>(null)
   const row = (s: Serial) => (
     <div key={s.id} className="flex flex-col gap-1 border-b border-line py-2 text-sm">
       <p className="flex justify-between gap-2"><b>{s.serialNo}</b><span>{s.productName}</span></p>
@@ -97,6 +99,13 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
         <p className="text-xs">{t('serials.freeDone', { done: s.freeServicesDone ?? 0, total: s.freeServices })}
           {s.nextFreeServiceDue ? ` · ${t('serials.freeNext', { date: shortDay(s.nextFreeServiceDue) })}` : ''}</p>
       ) : null}
+      {s.status !== 'in_stock' && s.status !== 'sold' && <p className="text-xs font-semibold text-due">{t(`machine.status.${s.status}`)}</p>}
+      {s.installedOn && <p className="text-xs">{t('machine.installed', { date: day(s.installedOn) })}</p>}
+      {/* The machine's whole story, and its status and installation. */}
+      <button onClick={() => setHistoryOf(historyOf === s.id ? null : s.id)} aria-expanded={historyOf === s.id} className="min-h-9 self-start text-xs font-semibold text-brand">
+        {historyOf === s.id ? '▾' : '▸'} {t('machine.history')}
+      </button>
+      {historyOf === s.id && <MachineHistory unitId={s.id} status={s.status} soldOn={s.soldOn} onChanged={() => void queryClient.invalidateQueries()} />}
     </div>
   )
 
