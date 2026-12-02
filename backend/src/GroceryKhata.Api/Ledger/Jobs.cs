@@ -496,6 +496,30 @@ public static class Jobs
             return await db.Jobs.AnyAsync(j => j.Id == id && j.BillId == request.BillId, ct) ? await GetAsync(id, db, ct) : TypedResults.NotFound();
         }
 
+        // A labour-only AMC visit: no charge for the visit, but the parts fitted are billed at their selling price.
+        if (job.Price <= 0 && job.AmcId is { } amcId && await db.Amcs.AsNoTracking().Where(a => a.Id == amcId).Select(a => a.Cover).SingleOrDefaultAsync(ct) == AmcCover.LabourOnly)
+        {
+            var used = await (from e in db.JobEntries.AsNoTracking()
+                              join p in db.Products.AsNoTracking() on e.ProductId equals p.Id
+                              where e.JobId == id && e.Kind == JobEntryKind.Material
+                              select new { e.Description, Quantity = e.Quantity ?? 1, p.SellingPrice, p.Unit, e.Amount }).ToListAsync(ct);
+            if (used.Count > 0)
+            {
+                var partsBill = await ledger.CreateBillAsync(
+                    new BillRequest(request.BillId, job.CustomerId, used.Select(u => new BillLineRequest(null, $"{u.Description} (job #{job.Number}, AMC labour free)", u.Quantity, u.Unit, u.SellingPrice)).ToList(),
+                        request.PaidAmount, request.Mode, null),
+                    user.UserId()!.Value, ct, isOwner: IsOwner(user));
+                if (partsBill.Value is not { } made)
+                {
+                    return partsBill.ToHttp("");
+                }
+
+                (job.Status, job.BillId, job.DeliveredAt) = (JobStatus.Delivered, made.Id, clock.GetUtcNow());
+                await db.SaveChangesAsync(ct);
+                return await GetAsync(id, db, ct);
+            }
+        }
+
         if (job.Price <= 0 && (job.InWarranty || job.AmcId != null || job.FreeServiceNo != null))
         {
             // Repaired free under warranty or an AMC: nothing to bill. Parts and wages stay on the job as its cost.

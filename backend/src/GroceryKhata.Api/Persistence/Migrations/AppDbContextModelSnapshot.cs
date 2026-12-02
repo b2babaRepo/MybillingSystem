@@ -3625,6 +3625,75 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("users", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.AccuracyCheck", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AmcId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("amc_id");
+
+                    b.Property<Guid>("CheckedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("checked_by_user_id");
+
+                    b.Property<DateOnly>("CheckedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("checked_on");
+
+                    b.Property<int>("CountErrors")
+                        .HasColumnType("integer")
+                        .HasColumnName("count_errors");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("FakesCaught")
+                        .HasColumnType("integer")
+                        .HasColumnName("fakes_caught");
+
+                    b.Property<int>("FakesRun")
+                        .HasColumnType("integer")
+                        .HasColumnName("fakes_run");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("NotesRun")
+                        .HasColumnType("integer")
+                        .HasColumnName("notes_run");
+
+                    b.Property<bool>("Passed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("passed");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "AmcId", "CheckedOn");
+
+                    b.ToTable("accuracy_checks", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Ledger.Amc", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3632,9 +3701,19 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AccuracyChecks")
+                        .HasColumnType("boolean")
+                        .HasColumnName("accuracy_checks");
+
                     b.Property<Guid>("BillId")
                         .HasColumnType("uuid")
                         .HasColumnName("bill_id");
+
+                    b.Property<string>("Cover")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("cover");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
