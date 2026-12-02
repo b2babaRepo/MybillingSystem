@@ -44,7 +44,9 @@ public sealed class SaleDispatchTests(ApiFactory api)
         Assert.NotNull(sent.DispatchedAt);
 
         var done = await (await shop.PutAsJsonAsync($"/api/v1/dispatch/bill/{bill}", Send("delivered", "181234567890"), ApiFactory.Json)).ReadAsync<SaleDispatchDto>();
-        Assert.Equal((DispatchStatus.Delivered, sent.DispatchedAt), (done.Status, done.DispatchedAt));
+        // The sent time stays as it was (the database keeps microseconds, so compare to the millisecond).
+        Assert.Equal(DispatchStatus.Delivered, done.Status);
+        Assert.Equal(sent.DispatchedAt!.Value, done.DispatchedAt!.Value, TimeSpan.FromMilliseconds(1));
         Assert.NotNull(done.DeliveredAt);
     }
 
