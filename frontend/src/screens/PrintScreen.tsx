@@ -9,6 +9,7 @@ import { AttachCustomer } from '../components/AttachCustomer'
 import { Page } from '../components/PrintPage'
 import type { ReceiptRow } from '../lib/escpos'
 const BillSubsidy = lazy(() => import('./SubsidiesScreen').then((m) => ({ default: m.BillSubsidy })))
+const BillDispatch = lazy(() => import('../components/BillDispatch').then((m) => ({ default: m.BillDispatch })))
 const BillDueOn = lazy(() => import('./SubsidiesScreen').then((m) => ({ default: m.BillDueOn })))
 const EwayBill = lazy(() => import('../components/EwayBill').then((m) => ({ default: m.EwayBill })))
 import { stateLabel } from '../lib/states'
@@ -366,6 +367,8 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
           <BillSubsidy shopId={shopId} billId={billId} />
         </Suspense></div>
       )}
+      {/* How the goods leave: pickup, our delivery or transport (LR, vehicle, e-way bill), and where they have got to. */}
+      {!view.bill.cancelledAt && <div className="px-4 pb-4"><Suspense fallback={null}><BillDispatch doc="bill" id={billId} /></Suspense></div>}
       {/* Just put on their khata: offer to tell them, with the bill's link. */}
       {attached && view.customer && (
         <div className="mx-auto flex max-w-2xl flex-wrap items-center gap-3 bg-white px-4 pb-4 text-sm print:hidden">

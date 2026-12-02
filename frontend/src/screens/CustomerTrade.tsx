@@ -3,6 +3,7 @@ import { GST_STATES } from '../lib/states'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { BillDispatch } from '../components/BillDispatch'
 import { api } from '../lib/api'
 import { uuidv7 } from '../lib/ids'
 import { formatDateTime, formatRupees } from '../lib/format'
@@ -25,6 +26,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   const challans = useQuery({ queryKey: [shopId, 'challans', customer.id], queryFn: () => api<Challan[]>(`/v1/challans?customerId=${customer.id}`) }).data ?? []
   const details = useQuery({ queryKey: [shopId, 'bill-details', customer.id], queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customer.id}/bill-details`) }).data
   const [limit, setLimit] = useState<string | null>(null)
+  const [delivering, setDelivering] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [paid, setPaid] = useState('0')
   const [mode, setMode] = useState<PaymentMode>('cash')
@@ -185,7 +187,8 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
         <div className="flex flex-col gap-2">
           <h2 className="font-bold">{t('trade.challansTitle')}</h2>
           {challans.map((c) => (
-            <label key={c.id} className="flex min-h-12 items-start gap-3 rounded-xl border border-line p-2">
+            <div key={c.id} className="flex flex-col gap-2">
+            <label className="flex min-h-12 items-start gap-3 rounded-xl border border-line p-2">
               <input type="checkbox" className="mt-1 h-5 w-5" checked={picked.includes(c.id)}
                 onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((id) => id !== c.id))} />
               <span className="flex min-w-0 flex-1 flex-col text-sm">
@@ -193,8 +196,15 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
                 <span className="truncate text-muted">{c.lines.map((l) => `${l.name} ${l.quantity} ${t(`units.${l.unit}`, { count: l.quantity })}`).join(', ')}</span>
                 {c.vehicleNumber && <span className="text-xs text-muted">{c.vehicleNumber}</span>}
               </span>
-              <span className="font-bold">{formatRupees(c.total)}</span>
+              <span className="flex flex-col items-end gap-1">
+                <span className="font-bold">{formatRupees(c.total)}</span>
+                {/* The challan's delivery: transporter, LR, vehicle, e-way bill (needed over ₹50,000) and where it has got to. */}
+                <button type="button" onClick={(e) => { e.preventDefault(); setDelivering(delivering === c.id ? null : c.id) }} aria-expanded={delivering === c.id}
+                  className="rounded-lg border border-line px-2 py-1 text-xs font-semibold">🚚 {t('dispatch.title')}</button>
+              </span>
             </label>
+            {delivering === c.id && <BillDispatch doc="challan" id={c.id} />}
+            </div>
           ))}
           {picked.length > 0 && (
             <div className="flex flex-col gap-2 rounded-xl bg-ground p-3">

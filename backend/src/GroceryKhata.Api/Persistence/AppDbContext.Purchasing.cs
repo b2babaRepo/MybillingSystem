@@ -114,6 +114,25 @@ public sealed partial class AppDbContext
             b.HasIndex(s => new { s.ShopId, s.OrderId });
         });
 
+        modelBuilder.Entity<SaleDispatch>(b =>
+        {
+            b.ToTable("sale_dispatches");
+            b.HasTenantKey();
+            b.Property(d => d.Doc).HasConversion<string>().HasMaxLength(10);
+            b.Property(d => d.Mode).HasConversion<string>().HasMaxLength(15);
+            b.Property(d => d.Status).HasConversion<string>().HasMaxLength(12);
+            b.Property(d => d.FreightTerms).HasConversion<string>().HasMaxLength(8);
+            b.Property(d => d.Transporter).HasMaxLength(80);
+            b.Property(d => d.LrNo).HasMaxLength(40);
+            b.Property(d => d.VehicleNo).HasMaxLength(20);
+            b.Property(d => d.EwayBillNo).HasMaxLength(12);
+            b.Property(d => d.Freight).HasPrecision(12, 2);
+            b.Property(d => d.RecipientName).HasMaxLength(80);
+            b.Property(d => d.RecipientPhone).HasMaxLength(15);
+            b.HasIndex(d => new { d.ShopId, d.Doc, d.DocId }).IsUnique();
+            b.HasIndex(d => new { d.ShopId, d.Status });
+        });
+
         modelBuilder.Entity<OrderFollowUp>(b =>
         {
             b.ToTable("order_follow_ups");
