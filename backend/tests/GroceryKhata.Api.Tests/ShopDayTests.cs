@@ -599,7 +599,8 @@ public sealed class ShopDayTests(ApiFactory api)
     public async Task Csv_import_keeps_quoted_commas_merges_repeats_and_refuses_number_units()
     {
         var admin = await AdminAsync();
-        var tag = Guid.NewGuid().ToString("N")[..6];
+        // Starts with a letter: an all-digit tag would read as a phone search, which needs the reveal permission.
+        var tag = "T" + Guid.NewGuid().ToString("N")[..5];
         var result = await (await admin.PostJsonAsync("/api/v1/platform/master-items/import", new
         {
             trade = "clothes",
