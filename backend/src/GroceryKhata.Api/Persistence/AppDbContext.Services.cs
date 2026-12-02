@@ -421,6 +421,14 @@ public sealed partial class AppDbContext
             b.HasIndex(c => new { c.ShopId, c.Number }).IsUnique();
         });
 
+        modelBuilder.Entity<AccuracyCheck>(b =>
+        {
+            b.ToTable("accuracy_checks");
+            b.HasTenantKey();
+            b.Property(c => c.Note).HasMaxLength(300);
+            b.HasIndex(c => new { c.ShopId, c.AmcId, c.CheckedOn });
+        });
+
         modelBuilder.Entity<SerialEvent>(b =>
         {
             b.ToTable("serial_events");

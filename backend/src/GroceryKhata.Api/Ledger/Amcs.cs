@@ -40,9 +40,58 @@ public sealed class Amc : Entity, ITenantOwned
 
     /// <summary>Set on the old contract when it is renewed, so it leaves the renewal list.</summary>
     public Guid? RenewedById { get; set; }
+
+    /// <summary>Comprehensive: parts and labour free on its visits. Labour only: the visit is free, parts are billed.</summary>
+    public AmcCover Cover { get; set; }
+
+    /// <summary>
+    /// A bank's note sorting / counting machine: each visit is an accuracy check (RBI's Master Direction on note sorting
+    /// machines asks banks to test them every quarter), recorded with its result.
+    /// </summary>
+    public bool AccuracyChecks { get; set; }
 }
 
-public sealed record AmcRequest(Guid Id, Guid CustomerId, string? Title, string? SerialNo, DateOnly? StartOn, int Months, int Visits, decimal Fee, decimal PaidAmount, PaymentMode? Mode);
+public enum AmcCover
+{
+    Comprehensive,
+    LabourOnly,
+}
+
+/// <summary>
+/// One accuracy check on a note counting or sorting machine: notes run through it, counting mistakes, known fakes fed
+/// in and how many it caught. It passes only with no counting mistake and every fake caught.
+/// </summary>
+public sealed class AccuracyCheck : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid AmcId { get; set; }
+
+    public Guid? JobId { get; set; }
+
+    public DateOnly CheckedOn { get; set; }
+
+    public int NotesRun { get; set; }
+
+    public int CountErrors { get; set; }
+
+    public int FakesRun { get; set; }
+
+    public int FakesCaught { get; set; }
+
+    public bool Passed { get; set; }
+
+    public string? Note { get; set; }
+
+    public Guid CheckedByUserId { get; set; }
+}
+
+public sealed record AccuracyCheckRequest(Guid Id, Guid? JobId, DateOnly? CheckedOn, int NotesRun, int CountErrors, int FakesRun, int FakesCaught, string? Note);
+
+public sealed record AccuracyCheckDto(Guid Id, Guid? JobId, DateOnly CheckedOn, int NotesRun, int CountErrors, int FakesRun, int FakesCaught, bool Passed, string? Note, string? By);
+
+public sealed record AmcRequest(Guid Id, Guid CustomerId, string? Title, string? SerialNo, DateOnly? StartOn, int Months, int Visits, decimal Fee, decimal PaidAmount, PaymentMode? Mode,
+    AmcCover Cover = AmcCover.Comprehensive, bool AccuracyChecks = false);
 
 public sealed record AmcRenewRequest(Guid Id, decimal? Fee, decimal PaidAmount, PaymentMode? Mode);
 
@@ -51,7 +100,8 @@ public sealed record AmcVisitRequest(Guid JobId);
 /// <summary><paramref name="NextDue"/>: the next visit's date, null once all are done. <paramref name="EndsOn"/>: the last day covered.</summary>
 public sealed record AmcDto(
     Guid Id, int Number, Guid CustomerId, string CustomerName, string? CustomerPhone, string Title, string? SerialNo, DateOnly StartOn, DateOnly EndsOn,
-    int Months, int Visits, int VisitsDone, DateOnly? NextDue, decimal Fee, Guid BillId, bool Renewed);
+    int Months, int Visits, int VisitsDone, DateOnly? NextDue, decimal Fee, Guid BillId, bool Renewed,
+    AmcCover Cover = AmcCover.Comprehensive, bool AccuracyChecks = false, DateOnly? LastCheckOn = null, bool? LastCheckPassed = null);
 
 public static class Amcs
 {
@@ -62,6 +112,8 @@ public static class Amcs
         group.MapPost("", CreateAsync);
         group.MapPost("/{id:guid}/visit", VisitAsync);
         group.MapPost("/{id:guid}/renew", RenewAsync);
+        group.MapGet("/{id:guid}/checks", ChecksAsync);
+        group.MapPost("/{id:guid}/checks", CheckAsync);
         return app;
     }
 
@@ -87,11 +139,15 @@ public static class Amcs
             .GroupBy(j => j.AmcId!.Value).Select(g => new { Id = g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Id, x => x.Count, ct);
         var customerIds = list.Select(a => a.CustomerId).Distinct().ToList();
         var people = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Phone }, ct);
+        var lastChecks = (await db.AccuracyChecks.AsNoTracking().Where(c => ids.Contains(c.AmcId)).Select(c => new { c.AmcId, c.CheckedOn, c.Passed, c.CreatedAt }).ToListAsync(ct))
+            .GroupBy(c => c.AmcId).ToDictionary(g => g.Key, g => g.OrderBy(c => c.CheckedOn).ThenBy(c => c.CreatedAt).Last());
         return list.Select(a =>
         {
             var visitsDone = done.GetValueOrDefault(a.Id);
+            var last = lastChecks.GetValueOrDefault(a.Id);
             return new AmcDto(a.Id, a.Number, a.CustomerId, people.GetValueOrDefault(a.CustomerId)?.Name ?? "", people.GetValueOrDefault(a.CustomerId)?.Phone, a.Title,
-                a.SerialNo, a.StartOn, EndsOn(a), a.Months, a.Visits, visitsDone, visitsDone < a.Visits ? DueOn(a, visitsDone + 1) : null, a.Fee, a.BillId, a.RenewedById != null);
+                a.SerialNo, a.StartOn, EndsOn(a), a.Months, a.Visits, visitsDone, visitsDone < a.Visits ? DueOn(a, visitsDone + 1) : null, a.Fee, a.BillId, a.RenewedById != null,
+                a.Cover, a.AccuracyChecks, last?.CheckedOn, last?.Passed);
         }).ToList();
     }
 
@@ -114,7 +170,7 @@ public static class Amcs
         return await SignAsync(db, ledger, user, new Amc
         {
             Id = request.Id, CustomerId = request.CustomerId, Title = title, SerialNo = serial, StartOn = request.StartOn ?? Today(clock),
-            Months = request.Months, Visits = request.Visits, Fee = request.Fee,
+            Months = request.Months, Visits = request.Visits, Fee = request.Fee, Cover = request.Cover, AccuracyChecks = request.AccuracyChecks,
         }, request.PaidAmount, request.Mode, null, ct);
     }
 
@@ -172,7 +228,36 @@ public static class Amcs
         return await SignAsync(db, ledger, user, new Amc
         {
             Id = request.Id, CustomerId = old.CustomerId, Title = old.Title, SerialNo = old.SerialNo, StartOn = next < Today(clock) ? Today(clock) : next,
-            Months = old.Months, Visits = old.Visits, Fee = fee,
+            Months = old.Months, Visits = old.Visits, Fee = fee, Cover = old.Cover, AccuracyChecks = old.AccuracyChecks,
         }, request.PaidAmount, request.Mode, old, ct);
+    }
+
+    private static async Task<IReadOnlyList<AccuracyCheckDto>> ChecksAsync(Guid id, AppDbContext db, CancellationToken ct)
+    {
+        var checks = await db.AccuracyChecks.AsNoTracking().Where(c => c.AmcId == id).OrderByDescending(c => c.CheckedOn).ThenByDescending(c => c.CreatedAt).ToListAsync(ct);
+        var userIds = checks.Select(c => c.CheckedByUserId).Distinct().ToList();
+        var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        return checks.Select(c => new AccuracyCheckDto(c.Id, c.JobId, c.CheckedOn, c.NotesRun, c.CountErrors, c.FakesRun, c.FakesCaught, c.Passed, c.Note, users.GetValueOrDefault(c.CheckedByUserId))).ToList();
+    }
+
+    /// <summary>Records an accuracy check on the contract's machine; passes with no counting mistake and every fake note caught.</summary>
+    private static async Task<IResult> CheckAsync(Guid id, AccuracyCheckRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (await db.AccuracyChecks.AsNoTracking().AnyAsync(c => c.Id == request.Id, ct)) return TypedResults.Ok((await ChecksAsync(id, db, ct)).First(c => c.Id == request.Id));
+        if (await db.Amcs.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, ct) is not { } amc) return TypedResults.NotFound();
+        if (request.Id == Guid.Empty) return Invalid("Id", "The app must send an ID for every new record.");
+        if (request.NotesRun is < 1 or > 100_000 || request.CountErrors < 0 || request.CountErrors > request.NotesRun) return Invalid("NotesRun", "Write how many notes were run and how many it counted wrong.");
+        if (request.FakesRun < 0 || request.FakesCaught < 0 || request.FakesCaught > request.FakesRun) return Invalid("FakesCaught", "Fakes caught can't be more than fakes fed in.");
+        if (request.JobId is { } jobId && !await db.Jobs.AnyAsync(j => j.Id == jobId && j.AmcId == id, ct)) return Invalid("JobId", "That visit isn't under this contract.");
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()[..Math.Min(request.Note.Trim().Length, 300)];
+        var check = new AccuracyCheck
+        {
+            Id = request.Id, AmcId = id, JobId = request.JobId, CheckedOn = request.CheckedOn ?? Today(clock), NotesRun = request.NotesRun, CountErrors = request.CountErrors,
+            FakesRun = request.FakesRun, FakesCaught = request.FakesCaught, Passed = request.CountErrors == 0 && request.FakesCaught == request.FakesRun, Note = note,
+            CheckedByUserId = user.UserId()!.Value,
+        };
+        db.AccuracyChecks.Add(check);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok((await ChecksAsync(id, db, ct)).First(c => c.Id == request.Id));
     }
 }
