@@ -100,8 +100,8 @@ public static class ServiceAssistant
     {
         app.MapGet("/api/v1/service/flags", FlagsAsync).WithTags("Service").RequireAuthorization(Identity.AppPolicies.ShopOwner);
         app.MapPost("/api/v1/service/price-list/photo", PriceListAsync).WithTags("Service").RequireAuthorization(Identity.AppPolicies.ShopOwner)
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000)).RequireFeature(Features.BillPhoto);
-        app.MapPost("/api/v1/service/job-note", NoteAsync).WithTags("Service").RequireAuthorization(Identity.AppPolicies.ShopMember);
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000)).RequireAi();
+        app.MapPost("/api/v1/service/job-note", NoteAsync).WithTags("Service").RequireAuthorization(Identity.AppPolicies.ShopMember).RequireAi();
         return app;
     }
 

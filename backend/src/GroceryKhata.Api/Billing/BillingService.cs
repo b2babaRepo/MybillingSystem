@@ -54,6 +54,11 @@ public sealed class BillingService(AppDbContext db, Entitlements entitlements, T
     {
         var now = clock.GetUtcNow();
         var subscription = await entitlements.FindOrNewAsync(shopId, ct, track: true);
+        if (await db.Plans.AnyAsync(p => p.Code == quote.PlanCode && p.IsAddOn, ct))
+        {
+            return await RecordAddOnAsync(subscription, quote, method, reference, recordedBy, now, ct);
+        }
+
         // Paying early loses nothing: the paid time starts after what's left of the plan or the trial.
         var start = new[] { subscription.PaidUntil ?? now, subscription.TrialEndsAt, now }.Max();
         // Paid time on another plan keeps its value, not its length: a year of Silver is about half a year of Gold.
@@ -79,7 +84,7 @@ public sealed class BillingService(AppDbContext db, Entitlements entitlements, T
             subscription.LockedYearlyPrice = quote.Amount;
         }
 
-        var firstPayment = !await db.SubscriptionPayments.AnyAsync(p => p.ShopId == shopId, ct);
+        var firstPayment = !await db.SubscriptionPayments.AnyAsync(p => p.ShopId == shopId && p.PlanCode != AiAddOn.Code, ct);
         subscription.PlanCode = quote.PlanCode;
         subscription.Term = quote.Term;
         subscription.PaidUntil = end;
@@ -105,6 +110,35 @@ public sealed class BillingService(AppDbContext db, Entitlements entitlements, T
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Shop {ShopId} paid {Amount} for {Plan} {Term} ({Method})", shopId, quote.Amount, quote.PlanCode, quote.Term, method);
+        return payment;
+    }
+
+    /// <summary>The AI add-on: moves its own paid-until date on (from today, or from the end of what's left), never the plan's.</summary>
+    private async Task<SubscriptionPayment> RecordAddOnAsync(
+        Subscription subscription, Quote quote, PaymentMethod method, string? reference, Guid? recordedBy, DateTimeOffset now, CancellationToken ct)
+    {
+        var start = subscription.AiPaidUntil is { } until && until > now ? until : now;
+        var end = quote.Term switch
+        {
+            PlanTerm.Monthly => start.AddMonths(1),
+            PlanTerm.Year3 => start.AddYears(3),
+            _ => start.AddYears(1),
+        };
+        subscription.AiPaidUntil = end;
+        var payment = new SubscriptionPayment
+        {
+            ShopId = subscription.ShopId, PlanCode = quote.PlanCode, Term = quote.Term, Amount = quote.Amount, Method = method, Reference = reference,
+            OfferCode = quote.OfferCode, PaidAt = now, PeriodStart = start, PeriodEnd = end, RecordedByUserId = recordedBy,
+            InvoiceNo = await NextInvoiceNoAsync(now, ct),
+        };
+        db.SubscriptionPayments.Add(payment);
+        if (quote.OfferCode is { } code)
+        {
+            await db.Offers.Where(o => o.Code == code).ExecuteUpdateAsync(s => s.SetProperty(o => o.Uses, o => o.Uses + 1), ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Shop {ShopId} paid {Amount} for the AI add-on {Term} ({Method})", subscription.ShopId, quote.Amount, quote.Term, method);
         return payment;
     }
 
@@ -143,6 +177,19 @@ public sealed class BillingService(AppDbContext db, Entitlements entitlements, T
 
         payment.RefundedAt = now;
         var subscription = await db.Subscriptions.SingleAsync(s => s.ShopId == payment.ShopId, ct);
+        if (await db.Plans.AnyAsync(p => p.Code == payment.PlanCode && p.IsAddOn, ct))
+        {
+            subscription.AiPaidUntil -= payment.PeriodEnd - payment.PeriodStart;
+            // Nothing paid is left: no grace period after a refund.
+            if (subscription.AiPaidUntil <= now)
+            {
+                subscription.AiPaidUntil = null;
+            }
+
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
+
         subscription.PaidUntil = subscription.PaidUntil - (payment.PeriodEnd - payment.PeriodStart);
         // The first payment earned both shops a referral month: a refund takes it back from both.
         var first = await db.SubscriptionPayments.Where(p => p.ShopId == payment.ShopId).OrderBy(p => p.PaidAt).Select(p => p.Id).FirstAsync(ct);

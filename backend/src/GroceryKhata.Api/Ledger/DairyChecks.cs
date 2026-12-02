@@ -120,9 +120,9 @@ public static class DairyChecks
         var group = app.MapGroup("/api/v1/dairy").WithTags("Dairy");
         group.MapGet("/flags", FlagsAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPost("/slip-photo", SlipAsync).RequireAuthorization(AppPolicies.ShopMember)
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000)).RequireFeature(Features.BillPhoto);
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000)).RequireAi();
         group.MapPost("/statement-photo", StatementAsync).RequireAuthorization(AppPolicies.ShopOwner)
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000)).RequireFeature(Features.BillPhoto);
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000)).RequireAi();
         group.MapPost("/statement/match", MatchAsync).RequireAuthorization(AppPolicies.ShopOwner);
         return app;
     }

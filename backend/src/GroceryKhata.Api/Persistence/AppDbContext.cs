@@ -39,6 +39,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Common.AiUsageDay> AiUsageDays => Set<Common.AiUsageDay>();
 
+    public DbSet<Billing.AiUsageMonth> AiUsageMonths => Set<Billing.AiUsageMonth>();
+
     public DbSet<Ledger.IncomingReceipt> IncomingReceipts => Set<Ledger.IncomingReceipt>();
 
     public DbSet<Ledger.CustomerConsent> CustomerConsents => Set<Ledger.CustomerConsent>();

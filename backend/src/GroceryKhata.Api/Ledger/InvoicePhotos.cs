@@ -202,7 +202,7 @@ public static class InvoicePhotos
     {
         app.MapPost("/api/v1/suppliers/purchases/photo", ReadAsync).WithTags("Suppliers").RequireAuthorization(Identity.AppPolicies.ShopOwner)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000))
-            .RequireFeature(Features.BillPhoto);
+            .RequireAi();
         return app;
     }
 

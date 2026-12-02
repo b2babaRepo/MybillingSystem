@@ -82,6 +82,12 @@ public sealed partial class AppDbContext
             b.HasKey(d => d.Day);
         });
 
+        modelBuilder.Entity<Billing.AiUsageMonth>(b =>
+        {
+            b.ToTable("ai_usage_months");
+            b.HasKey(d => new { d.ShopId, d.Month });
+        });
+
         modelBuilder.Entity<Shop>(b =>
         {
             b.ToTable("shops");

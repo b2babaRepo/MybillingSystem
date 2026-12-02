@@ -55,7 +55,7 @@ public static class ItemRequests
         group.MapGet("/{id:guid}/photo", async (Guid id, AppDbContext db, CancellationToken ct) =>
             await db.ItemRequests.AsNoTracking().Where(r => r.Id == id && r.Image != null).Select(r => r.Image).SingleOrDefaultAsync(ct) is { } image
                 ? Results.Ok(new { imageDataUrl = image }) : Results.NotFound());
-        group.MapPost("/{id:guid}/read", ReadAsync).RequireFeature(Billing.Features.BillPhoto);
+        group.MapPost("/{id:guid}/read", ReadAsync).RequireAi();
         group.MapPost("/{id:guid}/close", CloseAsync);
         return app;
     }

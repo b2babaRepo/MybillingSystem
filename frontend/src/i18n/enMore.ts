@@ -1307,6 +1307,8 @@ export const enMore = {
     restored: 'Restored: {{customers}} customers, {{suppliers}} suppliers, {{items}} items.', itemsFailed: 'Items {{from}} to {{to}} were not added:',
     homeNever: 'No backup yet. Take one now: it takes a second.', homeOld_one: 'Last backup was {{count}} day ago. Take a fresh one.', homeOld_other: 'Last backup was {{count}} days ago. Take a fresh one.',
   },
+  aiAddOn: { title: 'AI assistant', pitch: 'Reads supplier bills, labels and slips, and turns a customer\'s spoken or written list into a bill. {{count}} AI reads a month.', price: '{{month}}/month · {{year}}/year', left: '{{left}} of {{allowance}} AI reads left this month', trial: 'Free during your trial: {{allowance}} AI reads a month to try it.', until: 'On until {{date}}', add: 'Add AI assistant', renew: 'Renew AI assistant', none: 'Not added yet: AI buttons ask you to add it.', usedUp: 'This month\'s AI reads are used up. They start again on the 1st.' },
+  counterAi: { open: 'Say or snap the list', title: 'Bill from a list', hint: 'Speak the customer\'s list, type it, or take a photo of a handwritten list or a WhatsApp chat. Check each line, then add them to the bill.', type: 'Or type the list, e.g. 2 kilo aata, 1 litre tel', read: 'Read the list', photo: 'Photo of the list', heard: 'Heard: {{text}}', notFound: 'Not in your items: pick one or skip', check: 'Check this', addAll_one: 'Add {{count}} line to the bill', addAll_other: 'Add {{count}} lines to the bill', nothing: 'No items were read. Try again closer, or type the list.', reading: 'Reading…', left: '{{count}} AI reads left this month' },
 }
 
 export type TextsMore = typeof enMore

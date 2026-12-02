@@ -10,7 +10,7 @@ namespace GroceryKhata.Api.Billing;
 
 public sealed record PlanDto(
     string Code, string Name, decimal? PriceMonthly, decimal? PriceYear1, decimal? PriceYear3, decimal? PriceYear5, IReadOnlyList<string> Features,
-    int? MaxCustomers, int MaxStaff, int WhatsAppPerMonth, bool IsActive = true, int Shops = 0, int MaxOwners = 1);
+    int? MaxCustomers, int MaxStaff, int WhatsAppPerMonth, bool IsActive = true, int Shops = 0, int MaxOwners = 1, int AiCallsPerMonth = 0, bool IsAddOn = false);
 
 public sealed record PaymentDto(
     Guid Id, string PlanCode, PlanTerm Term, decimal Amount, PaymentMethod Method, string? Reference, string? OfferCode, DateTimeOffset PaidAt,
@@ -45,7 +45,7 @@ public sealed record MovePlanRequest(string? PlanCode, string? Reason = null);
 
 public sealed record PlanUpdate(
     string? Name, decimal? PriceMonthly, decimal? PriceYear1, decimal? PriceYear3, decimal? PriceYear5, IReadOnlyList<string>? Features,
-    int? MaxCustomers, int MaxStaff, int WhatsAppPerMonth, int MaxOwners = 1);
+    int? MaxCustomers, int MaxStaff, int WhatsAppPerMonth, int MaxOwners = 1, int? AiCallsPerMonth = null);
 
 public sealed record OfferRequest(string? Code, string? Title, string? PlanCode, PlanTerm? Term, decimal Price, bool NewShopsOnly, DateTimeOffset? ValidUntil, int? MaxUses);
 
@@ -85,7 +85,7 @@ public static class BillingEndpoints
     {
         // The public price page: every plan on sale and what it includes, no sign-in.
         app.MapGet("/api/v1/plans/public", async (AppDbContext db, CancellationToken ct) =>
-            (await db.Plans.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.SortOrder).ToListAsync(ct))
+            (await db.Plans.AsNoTracking().Where(p => p.IsActive && !p.IsAddOn).OrderBy(p => p.SortOrder).ToListAsync(ct))
                 .Select(p => new PublicPlanDto(p.Code, p.Name, p.PriceMonthly, p.PriceYear1, p.PriceYear3, p.PriceYear5, p.FeatureKeys, p.MaxCustomers, p.MaxStaff, p.MaxOwners, p.WhatsAppPerMonth)).ToList())
             .WithTags("Subscription").AllowAnonymous();
         var shop = app.MapGroup("/api/v1/subscription").WithTags("Subscription").RequireAuthorization(AppPolicies.ShopMember);
@@ -145,7 +145,7 @@ public static class BillingEndpoints
         return new SubscriptionView(
             e.Status, e.PlanCode, e.PlanName, e.EndsAt, e.EndsAt is { } end ? Math.Max(0, (int)Math.Ceiling((end - now).TotalDays)) : null,
             e.Features.Order().ToList(), e.MaxCustomers, e.MaxStaff, e.WhatsAppPerMonth, s.CompPlanCode is null ? null : s.CompReason, s.HoldReason,
-            s.PriceLockUntil > now ? s.PriceLockUntil : null, await PlansAsync(db, ct), payments, claim,
+            s.PriceLockUntil > now ? s.PriceLockUntil : null, (await PlansAsync(db, ct)).Where(p => !p.IsAddOn).ToList(), payments, claim,
             string.IsNullOrWhiteSpace(o.UpiId) ? null : o.UpiId, o.PayeeName, o.AutoPayEnabled, o.GstRegistered, slug, o.ReferralBonusDays, GroceryKhata.Api.Shops.Shop.FormatCode(number), s.ChosenPlanCode, s.ChosenTerm, RazorpayCheckout.IsOn(o), rejected);
     }
 
@@ -194,7 +194,7 @@ public static class BillingEndpoints
     /// <summary>Remembers the plan picked, so a shop that pays later comes back to it. Opens nothing.</summary>
     private static async Task<IResult> ChooseAsync(PlanChoiceRequest request, AppDbContext db, ITenantContext tenant, Entitlements entitlements, CancellationToken ct)
     {
-        if (request.PlanCode is null or "free" || request.Term is null || !await db.Plans.AnyAsync(p => p.Code == request.PlanCode, ct))
+        if (request.PlanCode is null or "free" || request.Term is null || !await db.Plans.AnyAsync(p => p.Code == request.PlanCode && !p.IsAddOn, ct))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["PlanCode"] = ["Choose a plan and period."] });
         }
@@ -384,6 +384,7 @@ public static class BillingEndpoints
         plan.Name = request.Name.Trim();
         (plan.PriceMonthly, plan.PriceYear1, plan.PriceYear3, plan.PriceYear5) = (request.PriceMonthly, request.PriceYear1, request.PriceYear3, request.PriceYear5);
         plan.FeatureKeys = request.Features?.Distinct().ToArray() ?? plan.FeatureKeys;
+        plan.AiCallsPerMonth = request.AiCallsPerMonth is { } calls ? Math.Clamp(calls, 0, 100_000) : plan.AiCallsPerMonth;
         (plan.MaxCustomers, plan.MaxStaff, plan.WhatsAppPerMonth, plan.MaxOwners) = (request.MaxCustomers, request.MaxStaff, request.WhatsAppPerMonth, Math.Clamp(request.MaxOwners, 1, 20));
         await db.SaveChangesAsync(ct);
         logger.LogWarning("Admin {AdminId} changed plan {Plan}", admin.UserId(), code);
@@ -410,7 +411,7 @@ public static class BillingEndpoints
             Code = code, Name = name, SortOrder = (await db.Plans.MaxAsync(p => (int?)p.SortOrder, ct) ?? 0) + 1,
             PriceMonthly = request.PriceMonthly, PriceYear1 = request.PriceYear1, PriceYear3 = request.PriceYear3, PriceYear5 = request.PriceYear5,
             FeatureKeys = request.Features?.Distinct().ToArray() ?? [], MaxCustomers = request.MaxCustomers, MaxStaff = request.MaxStaff, WhatsAppPerMonth = request.WhatsAppPerMonth,
-            MaxOwners = Math.Clamp(request.MaxOwners, 1, 20),
+            MaxOwners = Math.Clamp(request.MaxOwners, 1, 20), AiCallsPerMonth = Math.Clamp(request.AiCallsPerMonth ?? 0, 0, 100_000),
         });
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await AdminPlansAsync(db, clock, ct));
@@ -428,7 +429,7 @@ public static class BillingEndpoints
             return TypedResults.NotFound();
         }
 
-        if (!active && (plan.Code == "free" || !await db.Plans.AnyAsync(p => p.IsActive && p.Code != "free" && p.Code != code, ct)))
+        if (!active && !plan.IsAddOn && (plan.Code == "free" || !await db.Plans.AnyAsync(p => p.IsActive && !p.IsAddOn && p.Code != "free" && p.Code != code, ct)))
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Keep Free and at least one paid plan on sale.");
         }
@@ -482,7 +483,7 @@ public static class BillingEndpoints
     }
 
     private static Task<bool> IsPaidPlanAsync(AppDbContext db, string? code, CancellationToken ct) =>
-        code is null || code == "free" ? Task.FromResult(false) : db.Plans.AnyAsync(p => p.Code == code && p.IsActive, ct);
+        code is null || code == "free" ? Task.FromResult(false) : db.Plans.AnyAsync(p => p.Code == code && p.IsActive && !p.IsAddOn, ct);
 
     private static bool ValidPlan(PlanUpdate r)
     {
@@ -545,7 +546,7 @@ public static class BillingEndpoints
 
     private static async Task<IReadOnlyList<PlanDto>> PlansAsync(AppDbContext db, CancellationToken ct, bool includeInactive = false) =>
         (await db.Plans.AsNoTracking().Where(p => includeInactive || p.IsActive).OrderBy(p => p.SortOrder).ToListAsync(ct))
-        .Select(p => new PlanDto(p.Code, p.Name, p.PriceMonthly, p.PriceYear1, p.PriceYear3, p.PriceYear5, p.FeatureKeys, p.MaxCustomers, p.MaxStaff, p.WhatsAppPerMonth, p.IsActive, 0, p.MaxOwners))
+        .Select(p => new PlanDto(p.Code, p.Name, p.PriceMonthly, p.PriceYear1, p.PriceYear3, p.PriceYear5, p.FeatureKeys, p.MaxCustomers, p.MaxStaff, p.WhatsAppPerMonth, p.IsActive, 0, p.MaxOwners, p.AiCallsPerMonth, p.IsAddOn))
         .ToList();
 
     private static async Task<IReadOnlyList<ClaimDto>> ClaimsAsync(AppDbContext db, Guid? shopId, ClaimStatus? status, CancellationToken ct) =>
@@ -581,6 +582,13 @@ public sealed class BillingSeeder(IServiceScopeFactory scopes) : IHostedService
             db.Plans.Add(Entitlements.Silver());
             await db.Plans.Where(p => p.Code == "pro").ExecuteUpdateAsync(u => u
                 .SetProperty(p => p.SortOrder, 3).SetProperty(p => p.Name, p => p.Name == "Pro" ? "Gold" : p.Name), cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        // Before the AI add-on: add it. Plans that already gave bill photos keep 100 AI reads a month (set by the migration).
+        if (!await db.Plans.AnyAsync(p => p.Code == AiAddOn.Code, cancellationToken))
+        {
+            db.Plans.Add(AiAddOn.DefaultPlan());
             await db.SaveChangesAsync(cancellationToken);
         }
 

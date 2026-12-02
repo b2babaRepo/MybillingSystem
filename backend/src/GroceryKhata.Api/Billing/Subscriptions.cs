@@ -42,6 +42,12 @@ public sealed class Plan : Entity
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Bought on top of a plan, not instead of one: the AI add-on (<see cref="AiAddOn.Code"/>).</summary>
+    public bool IsAddOn { get; set; }
+
+    /// <summary>AI reads a month this plan or add-on gives (a photo, a voice note or a question each count one).</summary>
+    public int AiCallsPerMonth { get; set; }
+
     public decimal? PriceFor(PlanTerm term) => term switch
     {
         PlanTerm.Monthly => PriceMonthly,
@@ -75,6 +81,9 @@ public static class Features
     public const string GstExport = "gst_export";
 
     public static readonly string[] All = [Reports, Store, WhatsApp, Staff, Ai, Trade, BillPhoto, GstExport];
+
+    /// <summary>Everything but the AI features, which come with the AI add-on (<see cref="AiAddOn"/>).</summary>
+    public static readonly string[] WithoutAi = [Reports, Store, WhatsApp, Staff, Trade, GstExport];
 }
 
 /// <summary>
@@ -128,6 +137,9 @@ public sealed class Subscription : Entity
     public Guid? ReferredByShopId { get; set; }
 
     public bool ReferralRewarded { get; set; }
+
+    /// <summary>The AI add-on is paid up to this moment (null: never bought). Separate from the plan's dates.</summary>
+    public DateTimeOffset? AiPaidUntil { get; set; }
 }
 
 public enum PaymentMethod
@@ -244,7 +256,7 @@ public enum SubscriptionStatus
 
 public sealed record Entitlement(
     SubscriptionStatus Status, string PlanCode, string PlanName, IReadOnlySet<string> Features, int? MaxCustomers, int MaxStaff, int WhatsAppPerMonth,
-    DateTimeOffset? EndsAt, int MaxOwners = 1)
+    DateTimeOffset? EndsAt, int MaxOwners = 1, int AiCallsPerMonth = 0, DateTimeOffset? AiUntil = null)
 {
     public bool Has(string feature) => Features.Contains(feature);
 }
@@ -287,6 +299,9 @@ public sealed class BillingOptions
     public int RefundDays { get; set; } = 7;
 
     public int ReferralBonusDays { get; set; } = 30;
+
+    /// <summary>AI reads a shop on its free trial gets each month, to try the AI add-on before buying it.</summary>
+    public int TrialAiCalls { get; set; } = 30;
 }
 
 /// <summary>Works out what a shop may use, from its subscription's dates and the plans.</summary>
@@ -306,7 +321,7 @@ public sealed class Entitlements(AppDbContext db, TimeProvider clock, Microsoft.
     {
         var subscription = await FindOrNewAsync(shopId, ct);
         var plans = await db.Plans.AsNoTracking().ToDictionaryAsync(p => p.Code, ct);
-        return Compute(subscription, plans, clock.GetUtcNow(), options.Value.GraceDays);
+        return Compute(subscription, plans, clock.GetUtcNow(), options.Value.GraceDays, options.Value.TrialAiCalls);
     }
 
     /// <summary>The shop's row, or an unsaved one starting its trial from the day the shop opened.</summary>
@@ -328,13 +343,38 @@ public sealed class Entitlements(AppDbContext db, TimeProvider clock, Microsoft.
         return subscription;
     }
 
-    public static Entitlement Compute(Subscription s, IReadOnlyDictionary<string, Plan> plans, DateTimeOffset now, int graceDays)
+    /// <summary>
+    /// The plan's features and limits, plus the AI add-on while it is paid (its features and its monthly AI reads, on
+    /// top of any the plan gives). A trial gets a small AI allowance to try it; a shop on hold gets no AI.
+    /// </summary>
+    public static Entitlement Compute(Subscription s, IReadOnlyDictionary<string, Plan> plans, DateTimeOffset now, int graceDays, int trialAiCalls = 30)
     {
         Entitlement As(SubscriptionStatus status, string code, DateTimeOffset? endsAt)
         {
             var plan = plans.GetValueOrDefault(code) ?? plans.GetValueOrDefault("free");
-            return new Entitlement(status, plan?.Code ?? "free", plan?.Name ?? "Free", (plan?.FeatureKeys ?? []).ToHashSet(),
-                plan?.MaxCustomers, plan?.MaxStaff ?? 0, plan?.WhatsAppPerMonth ?? 0, endsAt, Math.Max(1, plan?.MaxOwners ?? 1));
+            var features = (plan?.FeatureKeys ?? []).ToHashSet();
+            var calls = plan?.AiCallsPerMonth ?? 0;
+            var addOn = plans.GetValueOrDefault(AiAddOn.Code);
+            DateTimeOffset? aiUntil = null;
+            if (status == SubscriptionStatus.OnHold)
+            {
+                calls = 0;
+            }
+            else if (s.AiPaidUntil is { } paid && paid.AddDays(graceDays) > now && addOn is not null)
+            {
+                calls += addOn.AiCallsPerMonth;
+                features.UnionWith(addOn.FeatureKeys);
+                aiUntil = paid;
+            }
+            else if (status == SubscriptionStatus.Trial && trialAiCalls > 0)
+            {
+                calls = Math.Max(calls, trialAiCalls);
+                features.UnionWith(addOn?.FeatureKeys ?? [Features.Ai, Features.BillPhoto]);
+                aiUntil = endsAt;
+            }
+
+            return new Entitlement(status, plan?.Code ?? "free", plan?.Name ?? "Free", features,
+                plan?.MaxCustomers, plan?.MaxStaff ?? 0, plan?.WhatsAppPerMonth ?? 0, endsAt, Math.Max(1, plan?.MaxOwners ?? 1), calls, aiUntil);
         }
 
         if (s.HoldSince is not null)
@@ -378,15 +418,16 @@ public sealed class Entitlements(AppDbContext db, TimeProvider clock, Microsoft.
         new()
         {
             Code = "pro", Name = "Gold", SortOrder = 3, PriceMonthly = 199, PriceYear1 = 1999, PriceYear3 = 4499, PriceYear5 = 6999,
-            FeatureKeys = Features.All, MaxStaff = 10, MaxOwners = 3, WhatsAppPerMonth = 500,
+            FeatureKeys = Features.WithoutAi, MaxStaff = 10, MaxOwners = 3, WhatsAppPerMonth = 500,
         },
+        AiAddOn.DefaultPlan(),
     ];
 
-    /// <summary>Between Basic and Gold: helpers and bill photos, without AI ordering or trade features.</summary>
+    /// <summary>Between Basic and Gold: more helpers, without trade features. AI is the separate add-on.</summary>
     public static Plan Silver() => new()
     {
         Code = "silver", Name = "Silver", SortOrder = 2, PriceMonthly = 99, PriceYear1 = 999, PriceYear3 = 2299, PriceYear5 = 3499,
-        FeatureKeys = [Features.Reports, Features.Store, Features.WhatsApp, Features.Staff, Features.BillPhoto], MaxStaff = 3, MaxOwners = 2, WhatsAppPerMonth = 300,
+        FeatureKeys = [Features.Reports, Features.Store, Features.WhatsApp, Features.Staff], MaxStaff = 3, MaxOwners = 2, WhatsAppPerMonth = 300,
     };
 
     /// <summary>
@@ -396,7 +437,7 @@ public sealed class Entitlements(AppDbContext db, TimeProvider clock, Microsoft.
     public static Plan Jewellery() => new()
     {
         Code = "jewellery", Name = "Jewellery", SortOrder = 4, PriceMonthly = null, PriceYear1 = 4999, PriceYear3 = 11999, PriceYear5 = 17999,
-        FeatureKeys = Features.All, MaxStaff = 10, MaxOwners = 3, WhatsAppPerMonth = 500,
+        FeatureKeys = Features.WithoutAi, MaxStaff = 10, MaxOwners = 3, WhatsAppPerMonth = 500,
     };
 
     public static Offer DefaultOffer() => new()

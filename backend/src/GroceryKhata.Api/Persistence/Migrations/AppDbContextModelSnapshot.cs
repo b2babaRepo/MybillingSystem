@@ -478,6 +478,25 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("agent_proposals", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Billing.AiUsageMonth", b =>
+                {
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Calls")
+                        .HasColumnType("integer")
+                        .HasColumnName("calls");
+
+                    b.HasKey("ShopId", "Month");
+
+                    b.ToTable("ai_usage_months", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Billing.GatewayOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -716,6 +735,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("AiCallsPerMonth")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_calls_per_month");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -734,6 +757,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<bool>("IsAddOn")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_add_on");
 
                     b.Property<int?>("MaxCustomers")
                         .HasColumnType("integer")
@@ -799,6 +826,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AiPaidUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ai_paid_until");
 
                     b.Property<string>("ChosenPlanCode")
                         .HasMaxLength(20)

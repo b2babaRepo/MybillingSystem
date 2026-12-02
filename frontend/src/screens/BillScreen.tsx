@@ -26,6 +26,7 @@ import { onDisplayHello, showOnDisplay, type DisplayState } from '../lib/custome
 import { barcodeIndex, cameraPossible, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
 const UnknownBarcode = lazy(() => import('../components/UnknownBarcode').then((module) => ({ default: module.UnknownBarcode })))
 const CategoryMenu = lazy(() => import('../components/CategoryMenu').then((module) => ({ default: module.CategoryMenu })))
+const CounterListSheet = lazy(() => import('../components/CounterListSheet').then((module) => ({ default: module.CounterListSheet })))
 const ScanSheet = lazy(() => import('../components/ScanSheet').then((module) => ({ default: module.ScanSheet })))
 // The printed bill's own code, loaded only when a computer turns the live preview on.
 const BillPreview = lazy(() => import('./PrintScreen').then((module) => ({ default: module.BillPreview })))
@@ -102,6 +103,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const [soldBy, setSoldBy] = useState<string>(() => getSession()?.user.id ?? '')
   // Barcodes: a scanner types the code and Enter; a typed code works the same. A camera scan where the phone can.
   const [scanning, setScanning] = useState(false)
+  // AI at the counter (the AI add-on): the customer's list spoken, typed or photographed.
+  const [listing, setListing] = useState(false)
   const [scanMiss, setScanMiss] = useState<string | null>(null)
   const settings = useShopSettings(shopId).data
   // This counter's open cashier shift: shown so the cashier knows bills are counting toward it.
@@ -781,6 +784,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           className={`hidden h-12 shrink-0 items-center gap-1.5 rounded-[14px] border px-3 font-semibold xl:flex ${preview ? 'border-[#1d4ed8] bg-[#1d4ed8] text-white shadow-md shadow-[#1d4ed8]/30' : 'border-transparent bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]'}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6" /></svg>{t('billPreview.toggle')}</button>
         <button onClick={() => setKeysHelp((v) => !v)} aria-pressed={keysHelp} title={`${t('keys.title')} (?)`}
           className={`hidden h-12 shrink-0 items-center gap-1.5 rounded-[14px] border px-3 font-semibold lg:flex ${keysHelp ? 'border-ink bg-ink text-white shadow-md' : 'border-transparent bg-[#edf2f1] text-ink hover:bg-[#e1e8e5]'}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10" /></svg>{t('keys.button')}</button>
+        <button onClick={() => setListing(true)} aria-label={t('counterAi.open')} title={t('counterAi.open')} className="flex h-12 shrink-0 items-center gap-1 rounded-2xl bg-violet-700 px-3 font-semibold text-white">✨<span className="hidden sm:inline">{t('counterAi.open')}</span></button>
         {canScan && <button onClick={() => setScanning(true)} aria-label={t('barcodeBill.scan')} className={`flex h-12 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.solid}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M4 7h3l2-3h6l2 3h3v13H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7" /></svg>{t('barcodeBill.scan')}</button>}
       </div>
       {keysHelp && (
@@ -1433,6 +1437,12 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
         </button>
       )}
 
+      {listing && (
+        <Suspense fallback={null}>
+          <CounterListSheet shopId={shopId} products={products} onClose={() => setListing(false)}
+            onAdd={(lines) => lines.forEach((l) => add({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice }, true))} />
+        </Suspense>
+      )}
       {loose && <LooseItemSheet onClose={() => setLoose(false)} onAdd={add} initialName={loose.name} initialUnit={loose.unit} />}
     </div>
   )

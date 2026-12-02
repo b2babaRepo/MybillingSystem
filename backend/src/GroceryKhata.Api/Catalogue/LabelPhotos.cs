@@ -99,7 +99,7 @@ public static class LabelPhotos
     {
         app.MapPost("/api/v1/products/label-photo", ReadAsync).WithTags("Products").RequireAuthorization(Identity.AppPolicies.ShopOwner)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000))
-            .RequireFeature(Features.BillPhoto);
+            .RequireAi();
         return app;
     }
 

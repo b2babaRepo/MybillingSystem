@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui'
 import { api } from '../lib/api'
-import { priceFor, useSubscription, type PlanTerm, type Quote } from '../lib/billing'
+import { priceFor, useAiUsage, useSubscription, type PlanTerm, type Quote } from '../lib/billing'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
@@ -25,6 +25,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const subscription = useSubscription(shopId)
+  const ai = useAiUsage(shopId).data
   const trades = shopTypes(useShopSettings(shopId).data)
   const [picked, setPicked] = useState<string | null>(null)
   const [pickedTerm, setTerm] = useState<PlanTerm | null>(null)
@@ -45,7 +46,8 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
   const offered = paying ? onSale.slice(Math.max(0, onSale.findIndex((p) => p.code === s.planCode))) : onSale
   const planCode = picked ?? (offered.some((p) => p.code === s.chosenPlanCode) ? s.chosenPlanCode : null) ?? (s.status !== 'trial' && s.planCode !== 'free' ? s.planCode : 'basic')
   const terms: PlanTerm[] = s.monthlyAvailable ? ['monthly', 'year1', 'year3', 'year5'] : ['year1', 'year3', 'year5']
-  const chosen = s.plans.find((p) => p.code === planCode)
+  // The AI add-on is bought like a plan (same UPI reference and invoice), on top of the shop's plan.
+  const chosen = planCode === 'ai' ? ai?.addOn ?? undefined : s.plans.find((p) => p.code === planCode)
   const amount = quote && quote.planCode === planCode && quote.term === term && !quote.error ? quote.amount : chosen ? priceFor(chosen, term) : null
   const upiLink = s.payToUpi && amount
     ? `upi://pay?pa=${encodeURIComponent(s.payToUpi)}&pn=${encodeURIComponent(s.payeeName)}&am=${amount}&cu=INR&tn=${encodeURIComponent(`Apna Kaarobar ${planCode} ${s.referralCode}`)}`
@@ -83,6 +85,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
       handler: (r: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => void run(async () => {
         await api('/v1/subscription/checkout/verify', 'POST', { orderId: r.razorpay_order_id, paymentId: r.razorpay_payment_id, signature: r.razorpay_signature })
         await queryClient.invalidateQueries({ queryKey: [shopId, 'subscription'] })
+        await queryClient.invalidateQueries({ queryKey: [shopId, 'ai-usage'] })
         setMessage(t('plan2.paidOnline'))
       }),
     }).open()
@@ -153,6 +156,25 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
         ))}
       </div>
 
+      {/* The AI add-on: separate from the plan, with this month's AI reads */}
+      {ai?.addOn && (
+        <section aria-pressed={planCode === 'ai'} className={`flex flex-col gap-1 rounded-card border-2 bg-gradient-to-br from-violet-50 to-white p-4 ${planCode === 'ai' ? 'border-brand' : 'border-transparent'}`}>
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-lg font-extrabold">✨ {ai.addOn.name}</span>
+            <span className="text-sm font-bold">{t('aiAddOn.price', { month: formatRupees(ai.addOn.priceMonthly ?? 0), year: formatRupees(ai.addOn.priceYear1 ?? 0) })}</span>
+          </span>
+          <span className="text-sm">{t('aiAddOn.pitch', { count: ai.addOn.aiCallsPerMonth })}</span>
+          <span className="text-xs font-semibold text-muted">
+            {ai.allowance > 0 ? t('aiAddOn.left', { left: ai.left, allowance: ai.allowance }) : t('aiAddOn.none')}
+            {ai.onTrial ? ` · ${t('aiAddOn.trial', { allowance: ai.allowance })}` : ai.until ? ` · ${t('aiAddOn.until', { date: new Date(ai.until).toLocaleDateString(shownLocale()) })}` : ''}
+          </span>
+          {ai.allowance > 0 && ai.left === 0 && <span className="text-xs font-semibold text-warn-ink">{t('aiAddOn.usedUp')}</span>}
+          <button onClick={() => { setPicked('ai'); setQuote(null) }} className="mt-1 min-h-11 rounded-xl bg-violet-700 font-semibold text-white">
+            {ai.until && !ai.onTrial ? t('aiAddOn.renew') : t('aiAddOn.add')}
+          </button>
+        </section>
+      )}
+
       {/* Period, offer, pay */}
       {chosen && (
         <section className="flex flex-col gap-3 rounded-[20px] bg-white p-4 shadow-sm print:shadow-none">
@@ -219,7 +241,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
           <ul className="divide-y divide-[#edf2f1] text-sm">
             {s.payments.map((p) => (
               <li key={p.id} className={`flex justify-between gap-2 py-2 ${p.refundedAt ? 'text-muted line-through' : ''}`}>
-                <span>{p.invoiceNo} · {t(`plan2.term.${p.term}`)} {s.plans.find((x) => x.code === p.planCode)?.name ?? p.planCode}<br /><span className="text-xs text-muted">{new Date(p.paidAt).toLocaleDateString(shownLocale())} → {new Date(p.periodEnd).toLocaleDateString(shownLocale())}</span></span>
+                <span>{p.invoiceNo} · {t(`plan2.term.${p.term}`)} {s.plans.find((x) => x.code === p.planCode)?.name ?? (p.planCode === 'ai' ? ai?.addOn?.name : null) ?? p.planCode}<br /><span className="text-xs text-muted">{new Date(p.paidAt).toLocaleDateString(shownLocale())} → {new Date(p.periodEnd).toLocaleDateString(shownLocale())}</span></span>
                 <span className="flex flex-col items-end gap-1">
                   <span className="font-bold">{formatRupees(p.amount)}</span>
                   {p.billToken && <a href={`#/bill/plan/${p.id}?t=${p.billToken}`} className="text-xs font-semibold text-brand underline">{t('planBill.bill')}</a>}

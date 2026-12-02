@@ -167,6 +167,8 @@ app.MapBillPhotos();
 app.MapInvoicePhotos();
 app.MapBillItems();
 app.MapLabelPhotos();
+app.MapAiAddOn();
+app.MapCounterAi();
 app.MapDistributorFiles();
 app.MapItemRequests();
 app.MapPurchaseUploads();

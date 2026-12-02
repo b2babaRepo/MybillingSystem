@@ -105,3 +105,10 @@ export function priceFor(plan: PlanInfo, term: PlanTerm): number | null {
 export function useSubscription(shopId: string, enabled = true) {
   return useQuery({ queryKey: [shopId, 'subscription'], queryFn: () => api<SubscriptionView>('/v1/subscription'), enabled, staleTime: 60_000 })
 }
+
+/** The shop's AI reads this month, and the AI add-on on sale (its price and monthly reads). */
+export interface AiUsage { allowance: number; used: number; left: number; until: string | null; onTrial: boolean; addOn: (PlanInfo & { aiCallsPerMonth: number }) | null }
+
+export function useAiUsage(shopId: string, enabled = true) {
+  return useQuery({ queryKey: [shopId, 'ai-usage'], queryFn: () => api<AiUsage>('/v1/ai/usage'), enabled, staleTime: 30_000 })
+}

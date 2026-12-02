@@ -83,7 +83,7 @@ public static partial class DairyAssistant
     {
         var group = app.MapGroup("/api/v1/dairy").WithTags("Dairy");
         group.MapPost("/parse-entry", (AskRequest request) => TypedResults.Ok(Parse(request.Question ?? ""))).RequireAuthorization(AppPolicies.ShopMember);
-        group.MapPost("/ask", AskAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Features.BillPhoto);
+        group.MapPost("/ask", AskAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireAi();
         return app;
     }
 
