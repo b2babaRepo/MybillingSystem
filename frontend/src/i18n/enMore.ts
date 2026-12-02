@@ -448,6 +448,7 @@ export const enMore = {
   },
   labelPhoto: { button: '📷 Fill from a label photo', reading: 'Reading the label…', check: 'Filled from the photo: check each field and set your price.', sameBarcode: '{{name}} already has this barcode: open it instead of adding again.', similar: 'Already in your list? {{names}}' },
   invoicePhoto: {
+    file: 'Import the distributor’s file (CSV)', fileTooBig: 'The file is over 1 MB. Send only this bill’s lines.',
     button: 'Read the bill photo', reading: 'Reading the bill…', nothing: 'No item lines could be read. Try a flat, well-lit photo.',
     consent: 'The bill photo is sent to an AI service (Anthropic) to read the lines. The photo isn’t kept. You check every line before saving.',
     check: 'Read from the photo. Check every line, especially the yellow ones, before saving.', read: 'Read: {{name}}',

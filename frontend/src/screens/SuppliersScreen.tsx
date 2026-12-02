@@ -254,6 +254,18 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       setReading(false)
     }
   }
+  const readFile = async (file: File) => {
+    setMessage('')
+    if (file.size > 1_000_000) { setMessage(t('invoicePhoto.fileTooBig')); return }
+    setReading(true)
+    try {
+      applyDraft(await api<InvoiceDraft>('/v1/suppliers/purchases/file', 'POST', { supplierId: id, text: await file.text() }))
+    } catch (e) {
+      setMessage(shownError(e))
+    } finally {
+      setReading(false)
+    }
+  }
   /** The read bill's lines into the rows, for the owner to check. */
   function applyDraft(draft: InvoiceDraft) {
       if (draft.lines.length === 0) throw new Error(t('invoicePhoto.nothing'))
@@ -597,6 +609,12 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       ) : (
         <button onClick={() => setAskConsent(true)} className={`min-h-12 rounded-2xl ${btn.outline}`}>📷 {t('invoicePhoto.button')}</button>
       ))}
+      {/* A distributor's CSV export: read by its columns on the server, no AI and no photo needed. */}
+      <label className={`flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-line text-sm font-semibold ${reading ? 'opacity-50' : ''}`}>
+        📄 {t('invoicePhoto.file')}
+        <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only" disabled={reading}
+          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readFile(file) }} />
+      </label>
       {askConsent && (
         <div className="flex flex-col gap-2 rounded-2xl bg-warn-soft p-3 text-sm">
           <p className="font-bold">{t('expense.consentTitle')}</p><p>{t('invoicePhoto.consent')}</p>

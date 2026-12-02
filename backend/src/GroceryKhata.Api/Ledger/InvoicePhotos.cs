@@ -432,6 +432,17 @@ public static class InvoicePhotos
             return TypedResults.Problem(statusCode: StatusCodes.Status502BadGateway, title: "The photo couldn't be read just now.", detail: "Try again with the bill flat and in good light, or type the lines.");
         }
 
+        return TypedResults.Ok(await DraftForShopAsync(guess, db, tenant, clock, ct));
+    }
+
+    /// <summary>
+    /// A read bill (from a photo or a distributor's file) matched against this shop: its items, the supplier's
+    /// remembered lines, and the common list of its trades for new ones.
+    /// </summary>
+    internal static async Task<InvoiceDraft> DraftForShopAsync(InvoiceGuess guess, Persistence.AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
+    {
+        var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Type, s.ExtraTypes }).SingleAsync(ct);
+        var medical = shop.Type == Shops.ShopType.Medical || shop.ExtraTypes.Contains("medical", StringComparer.OrdinalIgnoreCase);
         var products = (await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService).Select(p => new { p.Id, p.Name, p.Mrp }).ToListAsync(ct))
             .Select(p => (p.Id, p.Name, p.Mrp)).ToList();
         var suppliers = (await db.Suppliers.AsNoTracking().Select(s => new { s.Id, s.Name }).ToListAsync(ct)).Select(s => (s.Id, s.Name)).ToList();
@@ -444,8 +455,8 @@ public static class InvoicePhotos
         var clothes = trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Clothes));
         var draft = Draft(guess, products, suppliers, IndiaTime.Today(clock), medical, remembered, master, clothes);
         // A jewellery piece is made on the Pieces page with its own HUID and weights, never from a read line.
-        return TypedResults.Ok(trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Jewellery))
+        return trades.Contains(Shops.ShopTypes.Name(Shops.ShopType.Jewellery))
             ? draft with { Lines = draft.Lines.Select(l => l with { NewItem = null }).ToList() }
-            : draft);
+            : draft;
     }
 }

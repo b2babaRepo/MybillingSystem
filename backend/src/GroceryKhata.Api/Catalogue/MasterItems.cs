@@ -665,7 +665,7 @@ public static class MasterItems
     }
 
     /// <summary>One CSV line's fields: commas inside double quotes stay in the field, and "" is a quote.</summary>
-    private static string[] SplitCsv(string line)
+    internal static string[] SplitCsv(string line, char separator = ',')
     {
         var (fields, field, quoted) = (new List<string>(), new System.Text.StringBuilder(), false);
         for (var i = 0; i < line.Length; i++)
@@ -680,7 +680,7 @@ public static class MasterItems
             {
                 quoted = !quoted;
             }
-            else if (c == ',' && !quoted)
+            else if (c == separator && !quoted)
             {
                 fields.Add(field.ToString().Trim());
                 field.Clear();
