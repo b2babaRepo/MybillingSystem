@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { HandoverProof } from '../components/HandoverProof'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
@@ -288,6 +289,11 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
           {!embedded && NEXT[job.status] && <Button tone="plain" onClick={() => void run('/status', { status: NEXT[job.status] })}>{t('jobs.moveTo', { status: t(`jobs.status.${NEXT[job.status]}`) })}</Button>}
           {!embedded && <Button onClick={() => { setForm('deliver'); setF({ ...f, amount: String(job.customerId ? 0 : job.price) }) }}>{t('jobs.deliver')}</Button>}
         </div>
+      )}
+
+      {/* The customer confirms they got the machine back: their code (OTP) or signature. */}
+      {!embedded && job.status !== 'cancelled' && (job.status === 'ready' || job.status === 'delivered') && (
+        <HandoverProof kind="job" id={job.id} phone={job.customerPhone} />
       )}
 
       {form && (

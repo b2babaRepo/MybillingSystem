@@ -266,6 +266,7 @@ app.MapProductImages();
 app.MapShopPictures();
 app.MapShopMenuPrefs();
 app.MapSaleDispatches();
+app.MapHandoverProofs();
 app.MapMenuNodes();
 app.MapProductPhotos();
 app.MapOrderDrafts();
