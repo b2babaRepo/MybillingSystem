@@ -143,6 +143,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<OrderShipment> OrderShipments => Set<OrderShipment>();
 
+    public DbSet<SaleDispatch> SaleDispatches => Set<SaleDispatch>();
+
     public DbSet<OrderFollowUp> OrderFollowUps => Set<OrderFollowUp>();
 
     public DbSet<Estimate> Estimates => Set<Estimate>();
