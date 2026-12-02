@@ -25,7 +25,7 @@ public sealed class SaleDispatchTests(ApiFactory api)
         var bill = await BillAsync(shop, 60_000m);
 
         var fresh = await shop.GetJsonAsync<SaleDispatchDto>($"/api/v1/dispatch/bill/{bill}");
-        Assert.Equal((DispatchStatus.Packed, true), (fresh.Status, fresh.EwayNeeded));
+        Assert.Equal((DispatchStatus.Packed, 60_000m), (fresh.Status, fresh.Value));
         Assert.Equal(HttpStatusCode.NotFound, (await shop.GetAsync($"/api/v1/dispatch/invoice/{bill}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await shop.GetAsync($"/api/v1/dispatch/bill/{Guid.NewGuid()}")).StatusCode);
 

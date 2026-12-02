@@ -110,7 +110,7 @@ public static class SaleDispatchEndpoints
     };
 
     private static SaleDispatchDto Dto(DispatchDoc doc, Guid id, decimal value, SaleDispatch? d) => d is null
-        ? new(doc, id, DispatchMode.Pickup, DispatchStatus.Packed, null, null, null, null, null, null, null, null, null, null, null, value, value > EwayThreshold)
+        ? new(doc, id, DispatchMode.Pickup, DispatchStatus.Packed, null, null, null, null, null, null, null, null, null, null, null, value, false)
         : new(doc, id, d.Mode, d.Status, d.Transporter, d.LrNo, d.VehicleNo, d.EwayBillNo, d.EwayValidUntil, d.Freight, d.FreightTerms, d.RecipientName, d.RecipientPhone,
             d.DispatchedAt, d.DeliveredAt, value, value > EwayThreshold && d.Mode != DispatchMode.Pickup && d.EwayBillNo is null);
 

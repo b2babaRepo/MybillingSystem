@@ -15,6 +15,8 @@ interface Dispatch {
 }
 
 const STATUSES: Status[] = ['packed', 'in_transit', 'delivered']
+/** Goods worth more than this need an e-way bill to move (same as the server's SaleDispatchEndpoints.EwayThreshold). */
+const EWAY_THRESHOLD = 50_000
 
 /**
  * How a bill's (or challan's) goods leave the shop: customer pickup, the shop's own delivery, or a transporter with
@@ -69,7 +71,8 @@ export function BillDispatch({ doc, id }: { doc: 'bill' | 'challan'; id: string 
           </ol>
         </div>
 
-        {saved.ewayNeeded && (
+        {/* Follows the choice on screen: a pickup needs none; delivery or transport over ₹50,000 does, until its number is written. */}
+        {saved.value > EWAY_THRESHOLD && d.mode !== 'pickup' && !d.ewayBillNo?.trim() && (
           <p role="alert" className="m-0 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn-ink">⚠ {t('dispatch.ewayNeeded', { value: formatRupees(saved.value) })}</p>
         )}
 
