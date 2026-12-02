@@ -31,7 +31,9 @@ interface Entry { id: string; amount: number; purchaseId: string | null; note: s
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[] }
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[]
+  /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
+  serials?: string }
 
 /** What the AI read off a distributor's bill photo, matched and checked by the server. Nothing is saved from it directly. */
 export interface InvoiceDraft {
@@ -353,6 +355,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     if (no && detail.data?.entries.some((e) => e.kind === 'bill' && !e.cancelled && e.note === no) && !(await confirmAsk(t('supplier2.repeatBill', { no })))) return
     await writeBill()
   }
+  /** A row's serial numbers: one per line, or separated by commas or spaces (a scanner ends each with Enter). */
+  const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
   const writeBill = () => run(async () => {
     const saved = await send('/v1/suppliers/purchases', {
       id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
@@ -361,6 +365,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
+        ...(serialList(r).length > 0 ? { serials: serialList(r) } : {}),
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
     if (!saved) queuedNote = t('suppliers.queued')
@@ -652,6 +657,21 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
               <select aria-label={t('pmonth.purchaseGst')} value={r.gst} onChange={(e) => set(i, 'gst', e.target.value)} className={input}>
                 <option value="">{t('pmonth.purchaseGst')}</option>{['0', '5', '12', '18', '28', '40'].map((g) => <option key={g} value={g}>GST {g}%</option>)}
           </select>
+          {/* An item kept by serial number: the units' serials, kept against this supplier and bill (warranty claims ask for both). */}
+          {products.find((x) => x.id === r.productId)?.tracksSerials && (() => {
+            const units = (Number(r.quantity) || 0) + (Number(r.free) || 0)
+            const count = serialList(r).length
+            return (
+              <label className="col-span-full flex flex-col gap-1 text-xs text-muted">
+                {t('purchaseSerials.label')}
+                <textarea rows={3} value={r.serials ?? ''} onChange={(e) => set(i, 'serials', e.target.value)} placeholder={t('purchaseSerials.placeholder')}
+                  className="rounded-xl border border-line bg-white px-3 py-2 font-mono text-[15px] uppercase text-ink" />
+                <span className={count > units ? 'font-semibold text-due' : count === units && units > 0 ? 'text-brand-strong' : ''}>
+                  {t('purchaseSerials.count', { count, units })}
+                </span>
+              </label>
+            )
+          })()}
         </div>
       ))}
       <button onClick={() => setRows([...rows, empty])} className={`min-h-11 self-start ${btn.add}`}>+ {t('suppliers.addRow')}</button>

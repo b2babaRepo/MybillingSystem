@@ -177,7 +177,7 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null);
+    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null);
 
 /// <summary><see cref="Id"/> is made by the app, so a repeated tap saves once.</summary>
 public sealed record PurchaseRequest(Guid Id, Guid SupplierId, string? BillNo, IReadOnlyList<PurchaseLineRequest>? Lines, decimal PaidAmount, PaymentMode? PaymentMode, DateOnly? BillDate = null, decimal Extra = 0, Guid? OrderId = null,
@@ -698,6 +698,30 @@ public static class SupplierEndpoints
             if (l.Mrp is not { } mrp || mrp <= 0 || !Money.IsValidAmount(mrp)) return Invalid("Lines", $"{name}: enter the MRP for batch {l.BatchNo.Trim()}.");
         }
 
+        // Serial numbers of the units on the bill (typed or scanned off the boxes): kept against this supplier and bill.
+        var serialsIn = new List<(Guid ProductId, string SerialNo)>();
+        foreach (var l in lines.Where(l => l.Serials is { Count: > 0 }))
+        {
+            var product = products[l.ProductId];
+            if (!product.TracksSerials) return Invalid("Lines", $"{product.Name} doesn't keep serial numbers: turn them on for the item first.");
+            var numbers = l.Serials!.Select(Serials.Clean).Where(x => x.Length > 0).ToList();
+            if (numbers.Any(x => x.Length > 40)) return Invalid("Lines", $"{product.Name}: a serial number is at most 40 letters and digits.");
+            if (numbers.Distinct().Count() != numbers.Count) return Invalid("Lines", $"{product.Name}: the same serial number is there twice.");
+            if (numbers.Count > l.Quantity + l.FreeQuantity) return Invalid("Lines", $"{product.Name}: {numbers.Count} serial numbers for {l.Quantity + l.FreeQuantity:0.###} units.");
+            serialsIn.AddRange(numbers.Select(n => (l.ProductId, n)));
+        }
+
+        if (serialsIn.Count > 0)
+        {
+            var serialProducts = serialsIn.Select(x => x.ProductId).Distinct().ToList();
+            var numbersIn = serialsIn.Select(x => x.SerialNo).Distinct().ToList();
+            var known = await db.ProductSerials.AsNoTracking().Where(x => serialProducts.Contains(x.ProductId) && numbersIn.Contains(x.SerialNo)).Select(x => new { x.ProductId, x.SerialNo }).ToListAsync(ct);
+            if (known.FirstOrDefault(k => serialsIn.Contains((k.ProductId, k.SerialNo))) is { } dup)
+            {
+                return Invalid("Lines", $"{products[dup.ProductId].Name}: serial {dup.SerialNo} is already in the shop's records.");
+            }
+        }
+
         if (OnDate(request.BillDate, clock) is not { } billDate)
         {
             return Invalid("BillDate", "The bill date can't be in the future.");
@@ -862,6 +886,15 @@ public static class SupplierEndpoints
             await Godowns.MoveForAsync(db, request.Id, null, godown, added.Select(a => (a.Key, a.Value)), $"Supplier bill {billNo}".Trim(), userId, now, ct);
         }
 
+        if (serialsIn.Count > 0)
+        {
+            var receivedOn = DateOnly.FromDateTime(billDate.ToOffset(IndiaTime.Offset).DateTime);
+            db.ProductSerials.AddRange(serialsIn.Select(x => new ProductSerial
+            {
+                ProductId = x.ProductId, SerialNo = x.SerialNo, Status = SerialStatus.InStock, ReceivedOn = receivedOn, SupplierId = request.SupplierId, PurchaseId = request.Id,
+            }));
+        }
+
         await Bardana.CameWithGoodsAsync(db, request.Id, request.SupplierId,
             db.StockMovements.Local.Where(m => m.RefId == request.Id && m.Kind == StockMovementKind.Purchase).Sum(m => m.Bags ?? 0), userId, now, ct);
         await db.SaveChangesAsync(ct);
@@ -935,6 +968,9 @@ public static class SupplierEndpoints
         {
             return TypedResults.NoContent();
         }
+
+        // Its units' serial numbers go with it (none were sold, or it couldn't be cancelled).
+        await db.ProductSerials.Where(x => x.PurchaseId == id && x.Status == SerialStatus.InStock).ExecuteDeleteAsync(ct);
 
         if (purchase.PurchaseOrderId is { } orderId)
         {
