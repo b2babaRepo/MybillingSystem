@@ -2,11 +2,12 @@ import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { getSession } from '../lib/session'
 import { Button, Field, Sheet } from '../components/ui'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
 import { deliveryChecks, giveJobSerial, type Serial, type SerialSearch } from '../lib/serials'
-import { whatsAppLink } from '../lib/format'
+import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
 import { MachineHistory } from '../components/MachineRecords'
@@ -26,6 +27,55 @@ export function ServiceHomeCard({ isOwner }: { isOwner: boolean }) {
 }
 
 /** Serial numbers: note them when units come in, and look any unit up (who bought it, warranty till when). */
+interface PhoneWarranty { serialId: string; serialNo: string; productName: string; customerName: string; soldOn: string | null; warrantyUntil: string | null; inWarranty: boolean; billNo: string | null }
+interface ServiceReport {
+  from: string; to: string
+  split: { kind: 'machines' | 'parts' | 'service' | 'amc'; sales: number; cost: number; profit: number; bills: number }[]
+  technicians: { userId: string | null; name: string | null; delivered: number; averageDays: number; longestDays: number; open: number; openOverWeek: number }[]
+}
+
+/**
+ * The owner's view of a sales and service business this month: machines, parts, service and AMC with their profit, and
+ * each technician's turnaround (days from opening a job to delivering it, and jobs open over a week).
+ */
+export function ServiceReportCard() {
+  const { t } = useTranslation()
+  const report = useQuery({ queryKey: ['service-report'], queryFn: () => api<ServiceReport>('/v1/reports/service'), retry: false }).data
+  if (!report) return null
+  const total = report.split.reduce((sum, p) => sum + p.sales, 0)
+  return (
+    <section className="flex flex-col gap-2 rounded-card bg-white p-3" aria-label={t('serviceReport.title')}>
+      <h3 className="font-bold">📊 {t('serviceReport.title')}</h3>
+      <table className="w-full text-sm">
+        <thead><tr className="text-left text-xs text-muted"><th></th><th className="text-right">{t('serviceReport.sales')}</th><th className="text-right">{t('serviceReport.profit')}</th><th className="text-right">%</th></tr></thead>
+        <tbody>
+          {report.split.map((p) => (
+            <tr key={p.kind} className="border-t border-line">
+              <td className="py-1.5">{t(`serviceReport.kind.${p.kind}`)}</td>
+              <td className="text-right">{formatRupees(p.sales)}</td>
+              <td className={`text-right ${p.profit < 0 ? 'text-due' : ''}`}>{formatRupees(p.profit)}</td>
+              <td className="text-right text-muted">{total > 0 ? Math.round((p.sales / total) * 100) : 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {report.technicians.length > 0 && (
+        <>
+          <h4 className="m-0 mt-1 text-sm font-bold">{t('serviceReport.turnaround')}</h4>
+          <ul className="flex flex-col gap-1 text-sm">
+            {report.technicians.map((x) => (
+              <li key={x.userId ?? 'none'} className="flex flex-wrap justify-between gap-x-2 border-t border-line pt-1">
+                <b>{x.name ?? t('serviceReport.unassigned')}</b>
+                <span>{t('serviceReport.techLine', { done: x.delivered, avg: x.averageDays, open: x.open })}{x.openOverWeek > 0 ? <span className="font-semibold text-due"> · {t('serviceReport.overWeek', { count: x.openOverWeek })}</span> : null}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
+
 export function SerialsScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -35,6 +85,7 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
   const [message, setMessage] = useState('')
   const [find, setFind] = useState('')
   const [found, setFound] = useState<SerialSearch | null>(null)
+  const [byPhone, setByPhone] = useState<PhoneWarranty[] | null>(null)
   const [handover, setHandover] = useState<{ unit: Serial; checks: string[]; note: string } | null>(null)
   const list = useQuery({ queryKey: [shopId, 'serials', productId], enabled: !!productId, queryFn: () => api<Serial[]>(`/v1/serials?productId=${productId}`) }).data ?? []
   const serials = text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean)
@@ -52,6 +103,16 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
   async function lookup(serial = find) {
     if (!serial.trim()) return
     setMessage('')
+    // A 10-digit mobile number: the customer's machines and their warranty, found by their phone.
+    const digits = serial.replace(/\D/g, '')
+    if (/^[+\d\s-]+$/.test(serial.trim()) && (digits.length === 10 || (digits.length === 12 && digits.startsWith('91')))) {
+      try {
+        setByPhone(await api<PhoneWarranty[]>(`/v1/serials/by-phone?phone=${encodeURIComponent(serial.trim())}`))
+        setFound(null)
+      } catch (e) { setMessage(shownError(e)) }
+      return
+    }
+    setByPhone(null)
     try {
       setFound(await api<SerialSearch>(`/v1/serials/lookup?serial=${encodeURIComponent(serial.trim())}&search=true`))
     } catch (e) {
@@ -111,6 +172,7 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-28">
+      {getSession()?.role === 'owner' && <ServiceReportCard />}
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold" id="serials-find-title">{t('serials.lookupTitle')}</h3>
         {/* A real search form: Enter, and a barcode scanner's Enter, find the unit. */}
@@ -120,6 +182,19 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
           <Button type="submit" className="h-12 px-4" disabled={!find.trim()}>{t('serials.find')}</Button>
         </form>
         <p role="status" aria-live="polite" className="sr-only">{found ? t('serials.resultCount', { count: found.items.length }) : ''}</p>
+        {byPhone && (
+          <div className="flex flex-col gap-1 text-sm">
+            {byPhone.length === 0 && <p className="text-muted">{t('serviceReport.noneByPhone')}</p>}
+            {byPhone.map((u) => (
+              <p key={u.serialId} className="flex flex-col border-b border-line py-1.5">
+                <span><b>{u.serialNo}</b> · {u.productName} · {u.customerName}</span>
+                <span className={u.inWarranty ? 'text-brand-strong' : 'text-due'}>
+                  {u.soldOn ? t('serviceReport.soldOn', { date: u.soldOn, bill: u.billNo ?? '' }) : ''}{u.warrantyUntil ? ` · ${t(u.inWarranty ? 'serials.warrantyTill' : 'serials.warrantyOver', { date: u.warrantyUntil })}` : ''}
+                </span>
+              </p>
+            ))}
+          </div>
+        )}
         {found && found.items.length === 0 && (
           <div className="flex flex-col gap-2">
             <p className="text-sm font-semibold text-due">{t('serials.notFoundAdd')}</p>
