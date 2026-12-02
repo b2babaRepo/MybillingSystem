@@ -179,6 +179,72 @@ export function GstExportScreen() {
         <BooksCard month={month} />
       </>}
       {error && <p className="text-sm text-due">{error}</p>}
+      <Gstr2bMatch />
     </ReportShell>
+  )
+}
+
+type MatchState = 'matched' | 'mismatch' | 'not_in_books' | 'not_filed'
+interface MatchRow { state: MatchState; gstin: string; supplierName: string | null; invoiceNo: string; invoiceDate: string | null; portalValue: number | null; portalTax: number | null; booksValue: number | null; booksTax: number | null }
+interface MatchResult { period: string | null; matched: number; mismatch: number; notInBooks: number; notFiled: number; matchedTax: number; atRiskTax: number; rows: MatchRow[] }
+
+/**
+ * GSTR-2B against the supplier bills: upload the month's GSTR-2B JSON from the GST portal. Each supplier invoice is
+ * matched with a purchase bill by GSTIN and invoice number: matched, amounts differ, filed but not entered here, or
+ * entered here but not filed by the supplier (input tax credit at risk).
+ */
+function Gstr2bMatch() {
+  const { t } = useTranslation()
+  const [result, setResult] = useState<MatchResult | null>(null)
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function upload(file: File) {
+    setProblem('')
+    setBusy(true)
+    try {
+      const json: unknown = JSON.parse(await file.text())
+      setResult(await api<MatchResult>('/v1/gst/gstr2b/match', 'POST', json))
+    } catch (e) {
+      setResult(null)
+      setProblem(e instanceof SyntaxError ? t('gstr2b.notJson') : shownError(e))
+    } finally { setBusy(false) }
+  }
+
+  const tone: Record<MatchState, string> = { matched: 'text-brand-strong', mismatch: 'text-due', not_in_books: 'text-warn-ink', not_filed: 'text-due' }
+  return (
+    <section className="mt-4 flex flex-col gap-2 rounded-card bg-white p-3 print:hidden" aria-label={t('gstr2b.title')}>
+      <h3 className="m-0 font-bold">{t('gstr2b.title')}</h3>
+      <p className="m-0 text-sm text-muted">{t('gstr2b.hint')}</p>
+      <label className="flex min-h-11 cursor-pointer items-center justify-center self-start rounded-xl border border-brand px-4 font-semibold text-brand-strong">
+        {busy ? '…' : t('gstr2b.upload')}
+        <input type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f) }} />
+      </label>
+      {problem && <p role="alert" className="text-sm text-due">{problem}</p>}
+      {result && (
+        <>
+          <p className="m-0 text-sm">
+            {result.period ? `${t('gstr2b.period', { period: `${result.period.slice(0, 2)}/${result.period.slice(2)}` })} · ` : ''}
+            <b className="text-brand-strong">{t('gstr2b.matched', { count: result.matched })}</b> · <b className="text-due">{t('gstr2b.mismatch', { count: result.mismatch })}</b> · <b className="text-due">{t('gstr2b.notFiled', { count: result.notFiled })}</b> · <b className="text-warn-ink">{t('gstr2b.notInBooks', { count: result.notInBooks })}</b>
+          </p>
+          <p className="m-0 text-sm">{t('gstr2b.itc', { ok: formatRupees(result.matchedTax), risk: formatRupees(result.atRiskTax) })}</p>
+          <ul className="flex flex-col divide-y divide-line text-sm">
+            {result.rows.map((r, i) => (
+              <li key={i} className="flex flex-wrap justify-between gap-x-2 py-1.5">
+                <span className="flex flex-col"><b>{r.supplierName ?? r.gstin}</b><span className="text-xs text-muted">{r.gstin} · {r.invoiceNo}{r.invoiceDate ? ` · ${r.invoiceDate}` : ''}</span></span>
+                <span className={`flex flex-col text-right ${tone[r.state]}`}>
+                  <b>{t(`gstr2b.state.${r.state}`)}</b>
+                  <span className="text-xs">
+                    {r.portalValue != null && t('gstr2b.portal', { value: formatRupees(r.portalValue), tax: formatRupees(r.portalTax ?? 0) })}
+                    {r.portalValue != null && r.booksValue != null && ' · '}
+                    {r.booksValue != null && t('gstr2b.books', { value: formatRupees(r.booksValue), tax: formatRupees(r.booksTax ?? 0) })}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   )
 }

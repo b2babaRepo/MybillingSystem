@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { confirmAsk } from '../lib/ask'
 import { Page } from '../components/PrintPage'
 import { api } from '../lib/api'
-import { useCustomers } from '../lib/data'
+import { useCustomers, useProducts } from '../lib/data'
 import { formatRupees, indiaToday } from '../lib/format'
 import type { BillPrint, Unit } from '../lib/types'
 import { rupeesInWords } from '../lib/inWords'
@@ -124,6 +124,8 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
 export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopName: string; id: string }) {
   const { t } = useTranslation()
   const estimate = useQuery({ queryKey: [shopId, 'estimate', id], queryFn: () => api<Estimate>(`/v1/estimates/${id}`), retry: false })
+  const [proforma, setProforma] = useState(false)
+  const { products } = useProducts(shopId)
   const e = estimate.data
   const { customers } = useCustomers(shopId)
   // The shop's logo, print style, terms and signature, as on its bills.
@@ -139,11 +141,18 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
   const name = party?.name ?? e.partyName
   const look = printLook.data
   const sameUnit = e.lines.every((l) => l.unit === e.lines[0]?.unit)
+  // A proforma invoice: the same offer, headed as one, with the GST included in the prices shown per rate.
+  const gstOf = (l: (typeof e.lines)[number]) => (l.productId ? products.find((p) => p.id === l.productId)?.gstRate ?? null : null)
+  const byRate = new Map<number, number>()
+  for (const l of e.lines) { const r = gstOf(l); if (r) byRate.set(r, (byRate.get(r) ?? 0) + l.amount) }
   const totalQty = Math.round(e.lines.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
   // The same paper layout as a bill: who it is for and its details, the item table with a totals row, amount in words.
   return (
-    <Page title={shopName} subtitle={t('estimate.printTitle', { number: e.number })} shareText={share} phone={party?.phone ?? null}
+    <Page title={shopName} subtitle={proforma ? t('proforma.title', { number: e.number }) : t('estimate.printTitle', { number: e.number })} shareText={share} phone={party?.phone ?? null}
       logo={look?.logo} theme={look?.theme}>
+      <label className="mb-2 flex items-center gap-2 text-sm print:hidden">
+        <input type="checkbox" checked={proforma} onChange={(ev) => setProforma(ev.target.checked)} className="h-5 w-5" /> {t('proforma.toggle')}
+      </label>
       <div className="bill-parties mb-3 grid grid-cols-2 gap-4 text-sm">
         <div className="flex flex-col">
           <span className="text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.billToHead')}</span>
@@ -190,6 +199,18 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
           </tr>
         </tfoot>
       </table>
+      {proforma && byRate.size > 0 && (
+        <table className="mt-2 w-full border-collapse text-sm">
+          <thead><tr className="border-b border-black text-left"><th>{t('proforma.rate')}</th><th className="text-right">{t('proforma.taxable')}</th><th className="text-right">{t('proforma.gst')}</th></tr></thead>
+          <tbody>
+            {[...byRate.entries()].sort((a, b) => a[0] - b[0]).map(([rate, gross]) => {
+              const taxable = Math.round((gross / (1 + rate / 100)) * 100) / 100
+              return <tr key={rate} className="border-b border-gray-300"><td className="py-1">{rate}%</td><td className="text-right">{formatRupees(taxable)}</td><td className="text-right">{formatRupees(Math.round((gross - taxable) * 100) / 100)}</td></tr>
+            })}
+          </tbody>
+        </table>
+      )}
+      {proforma && <p className="mt-2 text-xs text-gray-600">{t('proforma.note', { until: day(e.validUntil) })}</p>}
       <div className="bill-sums mt-4 grid grid-cols-2 items-start gap-4">
         <div className="rounded-md bg-gray-100 p-2 text-sm">
           <p className="font-semibold">{t('print.inWords')}</p>
