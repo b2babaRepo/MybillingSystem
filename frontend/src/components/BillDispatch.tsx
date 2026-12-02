@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { formatDateTime, formatRupees } from '../lib/format'
 import { notify } from '../lib/notify'
+import { HandoverProof } from './HandoverProof'
 
 type Mode = 'pickup' | 'own_delivery' | 'transport'
 type Status = 'packed' | 'in_transit' | 'delivered'
@@ -105,6 +106,9 @@ export function BillDispatch({ doc, id }: { doc: 'bill' | 'challan'; id: string 
           <input className={input} value={d.recipientName ?? ''} onChange={(e) => set({ recipientName: e.target.value })} placeholder={t('dispatch.recipient')} aria-label={t('dispatch.recipient')} />
           <input className={input} inputMode="tel" value={d.recipientPhone ?? ''} onChange={(e) => set({ recipientPhone: e.target.value })} placeholder={t('dispatch.recipientPhone')} aria-label={t('dispatch.recipientPhone')} />
         </div>
+
+        {/* Proof the goods reached the customer: their code (OTP) or signature. Confirming marks it delivered. */}
+        <HandoverProof kind={doc} id={id} phone={saved.recipientPhone} />
 
         <div className="flex flex-wrap items-center gap-2">
           {form && <button disabled={busy} onClick={() => void save()} className="h-11 rounded-xl border border-brand px-4 font-semibold text-brand-strong">{t('dispatch.save')}</button>}

@@ -133,6 +133,19 @@ public sealed partial class AppDbContext
             b.HasIndex(d => new { d.ShopId, d.Status });
         });
 
+        modelBuilder.Entity<HandoverProof>(b =>
+        {
+            b.ToTable("handover_proofs");
+            b.HasTenantKey();
+            b.Property(p => p.Kind).HasMaxLength(10);
+            b.Property(p => p.Phone).HasMaxLength(16);
+            b.Property(p => p.CodeHash).HasMaxLength(64);
+            b.Property(p => p.Proof).HasConversion<string>().HasMaxLength(10);
+            b.Property(p => p.SignedBy).HasMaxLength(80);
+            b.Property(p => p.SignatureType).HasMaxLength(20);
+            b.HasIndex(p => new { p.ShopId, p.Kind, p.RefId }).IsUnique();
+        });
+
         modelBuilder.Entity<OrderFollowUp>(b =>
         {
             b.ToTable("order_follow_ups");
