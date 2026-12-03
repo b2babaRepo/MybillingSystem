@@ -121,6 +121,7 @@ const SaleOrdersScreen = lazy(() => import('./screens/SaleOrdersScreen').then((m
 const ExchangeSlipsScreen = lazy(() => import('./screens/ExchangeSlipsScreen').then((module) => ({ default: module.ExchangeSlipsScreen })))
 const PricingPage = lazy(() => import('./screens/PricingPage').then((module) => ({ default: module.PricingPage })))
 const FindBillScreen = lazy(() => import('./screens/FindBillScreen').then((module) => ({ default: module.FindBillScreen })))
+const OtherIncomeScreen = lazy(() => import('./screens/OtherIncomeScreen').then((module) => ({ default: module.OtherIncomeScreen })))
 const RepeatBillsScreen = lazy(() => import('./screens/RepeatBillsScreen').then((module) => ({ default: module.RepeatBillsScreen })))
 const EstimatesScreen = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatesScreen })))
 const EstimatePrint = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatePrint })))
@@ -374,6 +375,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       ...(isOwner ? [{ path: '/loans', label: t('loans.link') }] : []),
       { path: '/cheques', label: t('cheques.link') },
       { path: '/expenses', label: t('side.expenses') },
+      ...(isOwner ? [{ path: '/other-income', label: t('otherIncome.title') }] : []),
     ] },
     { key: 'stock', title: t('menu.stock'), add: { path: '/stocktake', label: t('menu.addCount') }, links: [
       { path: '/stocktake', label: t('side.stocktake') },
@@ -498,6 +500,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <CashLedgerScreen shopId={shopId} />
         ) : path === '/bankbook' && isOwner ? (
           <BankBookScreen shopId={shopId} />
+        ) : path === '/other-income' && isOwner ? (
+          <OtherIncomeScreen shopId={shopId} />
         ) : path === '/expenses' ? (
           <ExpensesScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : path === '/expenses/month' ? (

@@ -35,6 +35,7 @@ export function MonthStatementCard({ st }: { st: MonthStatement }) {
       {st.running.length > 0 && <Row label={t('statement.expenses')} amount={st.expenses} minus />}
       {!!st.bagsSold && <Row label={t('statement.bagsSold')} amount={st.bagsSold} />}
       {!!st.bagsBought && <Row label={t('statement.bagsBought')} amount={st.bagsBought} minus />}
+      {st.otherIncomeLines?.map((x) => <Row key={x.kind} label={`${t('statement.otherIncome')}: ${t(`otherIncome.kind.${x.kind}`)}`} amount={x.amount} />)}
       <div className={`mt-1 flex justify-between gap-2 border-t-2 border-black pt-2 text-base font-extrabold ${st.netProfit < 0 ? 'text-due' : 'text-jama'}`}>
         <span>{st.netProfit < 0 ? t('statement.netLoss') : t('statement.net')}</span>
         <span>{formatRupees(Math.abs(st.netProfit))}</span>

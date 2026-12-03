@@ -59,6 +59,9 @@ public enum CashBookSource
     /// <summary>Money paid to a karigar or bullion trader (labour, or metal bought by rate cut), and money received on a rate cut.</summary>
     MetalPaid,
     MetalReceived,
+
+    /// <summary>Money in that isn't a sale: rent, commission, interest, scrap (see <see cref="OtherIncome"/>).</summary>
+    OtherIncome,
 }
 
 /// <summary>
@@ -129,6 +132,11 @@ public static class CashBookEndpoints
         lines.AddRange(await db.Expenses.AsNoTracking()
             .Where(e => e.OccurredAt >= start && e.OccurredAt < end && e.StruckAt == null && e.TripId == null)
             .Select(e => new CashBookLine(e.OccurredAt, e.Note != null && (e.Note.StartsWith("Refund CN/") || e.Note.StartsWith("Refund RN/")) ? CashBookSource.Refund : CashBookSource.Expense, e.Note ?? e.Category.ToString(), e.Mode, -e.Amount, null))
+            .ToListAsync(ct));
+        // Money in that isn't a sale (rent, commission, interest, scrap).
+        lines.AddRange(await db.OtherIncomes.AsNoTracking()
+            .Where(i => i.OccurredAt >= start && i.OccurredAt < end && i.StruckAt == null)
+            .Select(i => new CashBookLine(i.OccurredAt, CashBookSource.OtherIncome, i.Note ?? i.Kind.ToString(), i.Mode, i.Amount, null))
             .ToListAsync(ct));
         // Technicians' trip cash: the advance leaves the drawer the day it is given; what they hand back comes in at settlement.
         lines.AddRange(await (from e in db.TripEntries.AsNoTracking()

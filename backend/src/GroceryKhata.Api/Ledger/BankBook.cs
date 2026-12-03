@@ -29,6 +29,9 @@ public enum BankBookSource
 
     /// <summary>Cash drawn from the bank into the galla (negative here, in the cash book).</summary>
     Withdrawal,
+
+    /// <summary>Rent, commission, interest or scrap money received by UPI, bank, card or cheque.</summary>
+    OtherIncome,
 }
 
 /// <summary>One line of the bank book, with the balance after it.</summary>
@@ -243,6 +246,11 @@ public static class BankBook
         lines.AddRange(spent.Select(x => x.Category == ExpenseCategory.Deposit && x.Mode == PaymentMode.Cash
             ? new BankBookLine(x.OccurredAt, BankBookSource.Deposit, x.Note ?? "", PaymentMode.Cash, x.Amount, null, 0)
             : new BankBookLine(x.OccurredAt, BankBookSource.Expense, x.Note ?? x.Category.ToString(), x.Mode, -x.Amount, null, 0)));
+
+        // Other income received into the bank.
+        lines.AddRange(await db.OtherIncomes.AsNoTracking()
+            .Where(i => i.OccurredAt >= start && i.OccurredAt < end && i.StruckAt == null && i.Mode != PaymentMode.Cash)
+            .Select(i => new BankBookLine(i.OccurredAt, BankBookSource.OtherIncome, i.Note ?? i.Kind.ToString(), i.Mode, i.Amount, null, 0, null, null)).ToListAsync(ct));
 
         // Cash moved between the drawer and the bank by hand.
         lines.AddRange((await db.CashMoves.AsNoTracking()

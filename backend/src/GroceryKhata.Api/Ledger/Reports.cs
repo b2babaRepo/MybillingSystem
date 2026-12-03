@@ -120,9 +120,10 @@ public sealed record MonthReport(
 {
     /// <summary>
     /// Estimated profit less running costs, plus what empty bags fetched less what bags cost. Stock bought isn't taken
-    /// off (sales already count goods at cost); money taken home isn't a cost.
+    /// off (sales already count goods at cost); money taken home isn't a cost. Other income (rent, commission,
+    /// interest, scrap) is added.
     /// </summary>
-    public decimal NetProfit => EstimatedProfit - Expenses + BagsSold - BagsBought;
+    public decimal NetProfit => EstimatedProfit - Expenses + BagsSold - BagsBought + (Statement?.OtherIncome ?? 0);
 }
 
 /// <summary>One heading's money in the month statement.</summary>
@@ -148,7 +149,12 @@ public sealed record MonthStatement(
     decimal NetProfit,
     IReadOnlyList<KharchaLine> NotInProfit,
     decimal BagsSold = 0,
-    decimal BagsBought = 0);
+    decimal BagsBought = 0,
+    // Money in that isn't a sale (rent, commission, interest, scrap), added to net profit, by kind.
+    decimal OtherIncome = 0,
+    IReadOnlyList<OtherIncomeLine>? OtherIncomeLines = null);
+
+public sealed record OtherIncomeLine(OtherIncomeKind Kind, decimal Amount);
 
 /// <summary>
 /// Ageing by first-in, first-out: every payment (and every reversal of udhaar) pays off the oldest udhaar first,
@@ -386,12 +392,15 @@ public static class ReportEndpoints
         var running = spent.Where(x => !Kharcha.OutsideProfit.Contains(x.Key) && x.Value != 0).OrderByDescending(x => x.Value).Select(x => new KharchaLine(x.Key, x.Value)).ToList();
         var notInProfit = Kharcha.OutsideProfit.Where(c => Spent(c) != 0).Select(c => new KharchaLine(c, Spent(c))).ToList();
         var expenses = running.Sum(x => x.Amount);
+        var otherIncome = await OtherIncomes.ByKindAsync(db, start, end, ct);
+        var otherTotal = otherIncome.Values.Sum();
         var salesWithoutGst = lines.Sum(WithoutGst);
         var linesTotal = lines.Sum(l => l.Amount);
         var statement = new MonthStatement(
             sales, sales - linesTotal, linesTotal - salesWithoutGst, salesWithoutGst,
             salesWithoutGst - costed.Sum(WithoutGst), costed.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value)),
-            returns, stockLoss, profit, running, expenses, profit - expenses + bagsSold - bagsBought, notInProfit, bagsSold, bagsBought);
+            returns, stockLoss, profit, running, expenses, profit - expenses + bagsSold - bagsBought + otherTotal, notInProfit, bagsSold, bagsBought,
+            otherTotal, otherIncome.OrderByDescending(x => x.Value).Select(x => new OtherIncomeLine(x.Key, x.Value)).ToList());
         // Today's figures, whichever month is open: stock at cost (items with a count and a cost) and what suppliers are owed.
         var stockValue = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.Uncounted && p.Stock > 0 && p.CostPrice != null).SumAsync(p => (decimal?)(p.Stock * p.CostPrice!.Value), ct) ?? 0m;
         var supplierDue = await db.SupplierEntries.AsNoTracking().SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;

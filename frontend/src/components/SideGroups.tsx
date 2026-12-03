@@ -18,6 +18,7 @@ const ICONS: Record<string, string> = {
     '/dues': 'M12 8v4m0 4h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
     '/receipts': 'M4 7h16v10H4zM12 12h.01M7 12h.01M17 12h.01',
     '/cashbook': 'M5 4h14v16H5zM9 4v16',
+    '/other-income': 'M12 3v18M17 7H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
     '/expenses': 'M4 7h16v12H4zM16 13h.01',
     '/reports': 'M4 20V10M10 20V4M16 20v-7M22 20H2',
     '/pnl': 'M3 17l6-6 4 4 8-8M15 7h6v6',

@@ -252,6 +252,15 @@ public sealed partial class AppDbContext
             b.HasIndex(m => new { m.ShopId, m.OccurredAt });
         });
 
+        modelBuilder.Entity<OtherIncome>(b =>
+        {
+            b.ToTable("other_income");
+            b.HasTenantKey();
+            b.Property(i => i.Amount).HasPrecision(12, 2);
+            b.Property(i => i.Note).HasMaxLength(120);
+            b.HasIndex(i => new { i.ShopId, i.OccurredAt });
+        });
+
         modelBuilder.Entity<Expense>(b =>
         {
             b.ToTable("expenses");

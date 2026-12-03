@@ -80,6 +80,8 @@ export interface MonthStatement {
   netProfit: number
   bagsSold?: number
   bagsBought?: number
+  otherIncome?: number
+  otherIncomeLines?: { kind: string; amount: number }[] | null
   notInProfit: { category: string; amount: number }[]
 }
 
