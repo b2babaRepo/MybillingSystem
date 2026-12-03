@@ -19,6 +19,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { currentExchange, endExchange, startExchange, type Exchange } from '../lib/exchange'
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
 import { billNameFor } from '../lib/billNames'
+import { billProfit } from '../lib/billProfit'
 import { billTax, garmentRate } from '../lib/gst'
 import { bestOffer, isRunning, offerPrice, perPiece, useOffers } from '../lib/offers'
 import { promoteCart, spreadOff, type Promotion } from '../lib/promotions'
@@ -385,6 +386,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     queryFn: () => api<{ points: number; value: number; pointValue: number }>(`/v1/customers/${customerId}/loyalty`),
   })
   const [spend, setSpend] = useState<{ customerId: string; points: number; code: string } | null>(null)
+  const [showProfit, setShowProfit] = useState(false)
   const [pointsForm, setPointsForm] = useState<{ points: string; code: string } | null>(null)
   const promoTotal = round2(billed.lines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
   // Only for the customer they belong to, and never the whole bill.
@@ -1253,6 +1255,25 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <span>{t('total')}</span>
             <span>{formatRupees(total)}</span>
           </div>
+          {/* The owner's own look at what this bill earns: hidden until tapped, as the customer may be watching the screen. */}
+          {isOwner && billedLines.length > 0 && (() => {
+            if (!showProfit) return (
+              <button type="button" onClick={() => setShowProfit(true)} className="min-h-9 self-start text-xs text-muted underline">{t('billProfit.show')}</button>
+            )
+            const r = billProfit(billedLines.map((l) => {
+              const p = l.productId ? products.find((x) => x.id === l.productId) : undefined
+              return { quantity: l.quantity, unitPrice: l.unitPrice, cost: p?.costPrice, gstRate: p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null }
+            }), taxInvoice)
+            return (
+              <button type="button" onClick={() => setShowProfit(false)} className="flex min-h-9 flex-wrap items-center justify-between gap-x-2 text-left text-sm">
+                <span className="text-muted">{t('billProfit.label')}</span>
+                <span className={`font-bold ${r.profit < 0 ? 'text-due' : 'text-brand-strong'}`}>
+                  {r.percent === null ? t('billProfit.noCost') : `${formatRupees(r.profit)} · ${r.percent}%`}
+                </span>
+                {r.uncosted > 0 && r.percent !== null && <span className="w-full text-xs text-muted">{t('billProfit.partial', { count: r.uncosted })}</span>}
+              </button>
+            )
+          })()}
           {/* The exchange credit pays part of the bill: say plainly what is left to pay now. */}
           {exchangeCredit > 0 && (
             <div className="flex justify-between text-lg font-bold text-brand-strong">
