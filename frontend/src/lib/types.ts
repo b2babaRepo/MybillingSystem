@@ -296,6 +296,7 @@ export interface BillView {
     shopAddress?: string | null
     buyerAddress?: string | null
     shipTo?: string | null
+    buyerFields?: { label: string; value: string }[] | null
     prescription?: Prescription | null
     /** An exchange: what the returned goods (credit note exchangeNoteNo) paid of this bill. */
     exchangeCredit?: number

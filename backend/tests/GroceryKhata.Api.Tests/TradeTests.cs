@@ -231,6 +231,26 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task The_shops_own_customer_fields_are_filled_per_customer_and_print_on_their_bills()
+    {
+        var shop = await SignUpAsync("hardware");
+        var otherShop = await SignUpAsync("kirana");
+        (await shop.PutAsJsonAsync("/api/v1/shop/customer-fields", new { labels = new[] { " Village ", "Firm", "village" } })).EnsureSuccessStatusCode();
+        Assert.Equal(["Village", "Firm"], (await shop.GetJsonAsync<CustomerFieldLabels>("/api/v1/shop/customer-fields")).Labels!);
+        Assert.Empty((await otherShop.GetJsonAsync<CustomerFieldLabels>("/api/v1/shop/customer-fields")).Labels!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/customer-fields", new { labels = new[] { "a", "b", "c", "d", "e" } })).StatusCode);
+
+        var buyer = await KhataTests.CreateCustomerAsync(shop, "Ram Kisan");
+        // A label the shop doesn't have is dropped; a blank value isn't kept.
+        var saved = await (await shop.PutAsJsonAsync($"/api/v1/customers/{buyer}/fields", new { fields = new[] { new { label = "Village", value = "Rampur" }, new { label = "Firm", value = " " }, new { label = "Aadhaar", value = "1234" } } })).ReadAsync<CustomerFieldValues>();
+        Assert.Equal([new BillFieldValue("Village", "Rampur")], saved.Fields!);
+
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/bills", new { id, customerId = buyer, paidAmount = 100m, lines = new[] { new { name = "Spade", quantity = 1m, unitPrice = 100m } } })).EnsureSuccessStatusCode();
+        Assert.Equal([new BillFieldValue("Village", "Rampur")], (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill.BuyerFields!);
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");

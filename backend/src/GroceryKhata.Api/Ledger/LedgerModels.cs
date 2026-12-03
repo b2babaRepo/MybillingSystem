@@ -128,6 +128,8 @@ public sealed record BillDto(
     string? BuyerAddress = null,
     // Where the goods go, when not the buyer's address.
     string? ShipTo = null,
+    // The shop's own customer fields as filled in for the buyer, today.
+    IReadOnlyList<BillFieldValue>? BuyerFields = null,
     IReadOnlyList<BillPaymentPart>? Payments = null,
     string? Counter = null,
     Shops.BillPrintDto? Print = null,

@@ -175,6 +175,7 @@ app.MapShopAiPrivacy();
 app.MapRepeatBills();
 app.MapOtherIncome();
 app.MapCustomerItems();
+app.MapCustomerFields();
 app.MapCounterAi();
 app.MapCollectionAi();
 app.MapShopAssistant();

@@ -473,6 +473,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
             {phone && <span>{phone}</span>}
             {bill.buyerGstin && <span>{t('print.buyerGstin')} {bill.buyerGstin}</span>}
             {bill.buyerAddress && <span>{bill.buyerAddress}</span>}
+            {bill.buyerFields?.map((f) => <span key={f.label}>{f.label}: {f.value}</span>)}
           </> : <span>{t('print.walkIn')}</span>}
           {bill.shipTo && <>
             <span className="mt-2 text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.shipToHead')}</span>

@@ -49,6 +49,9 @@ public sealed class Shop : Entity
     /// <summary>The shop's own extra fields on bills ("PO no.", "Doctor", "Delivery date"): a JSON list of up to 4 labels. Null: none.</summary>
     public string? BillFields { get; set; }
 
+    /// <summary>The shop's own customer fields ("Village", "Firm", "Vehicle no."), as a JSON list of labels; printed on bills.</summary>
+    public string? CustomerFields { get; set; }
+
     /// <summary>
     /// How the shop's weighing scale prints its label barcodes (13 characters, like 21PPPPPWWWWWC): fixed digits, x any
     /// digit, P the item's code, W the weight in grams or R the price in paise, C the check digit. Null: no scale labels.

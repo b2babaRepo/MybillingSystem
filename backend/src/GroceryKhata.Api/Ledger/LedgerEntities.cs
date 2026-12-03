@@ -85,6 +85,9 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>Where the goods go, when not to <see cref="Address"/> (a site, a godown, a branch): printed as "Ship to".</summary>
     [System.ComponentModel.DataAnnotations.MaxLength(200)]
     public string? ShipTo { get; set; }
+
+    /// <summary>The shop's own customer fields as filled in for this customer (JSON: label and value).</summary>
+    public string? Fields { get; set; }
 }
 
 /// <summary>
