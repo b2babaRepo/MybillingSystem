@@ -11,6 +11,7 @@ import type { Unit } from '../lib/types'
 import { Sheet } from './ui'
 import { VoiceButton } from './VoiceButton'
 import { AiThumbs } from './AiThumbs'
+import { compareRead, reportOutcome, type OutcomeLine } from '../lib/aiOutcome'
 
 /** One line of the customer's list, matched to the shop's own item (its price is the shop's, never the AI's). */
 interface CounterLine { said: string; productId: string | null; name: string; quantity: number; unit: Unit; price: number | null; confidence: 'high' | 'medium' | 'low'; choices: { id: string; name: string }[] }
@@ -39,12 +40,15 @@ export function CounterListSheet({ shopId, products, onAdd, onClose }: {
   const [text, setText] = useState('')
   const [rows, setRows] = useState<Row[] | null>(null)
   const [heard, setHeard] = useState<string | null>(null)
+  // As the AI matched them, to count what the cashier kept, changed or dropped when adding to the bill.
+  const [readLines, setReadLines] = useState<OutcomeLine[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
   const show = (draft: CounterDraft) => {
     setHeard(draft.heard)
     setRows(draft.lines.map((l) => ({ ...l, on: l.productId !== null })))
+    setReadLines(draft.lines.map((l, i) => ({ key: `${i}`, fields: { item: l.productId ?? '', quantity: l.quantity } })))
     if (draft.lines.length === 0) setMessage(t('counterAi.nothing'))
     void queryClient.invalidateQueries({ queryKey: [shopId, 'ai-usage'] })
   }
@@ -146,7 +150,11 @@ export function CounterListSheet({ shopId, products, onAdd, onClose }: {
         {message && <p role="status" className="rounded-lg bg-brand-soft p-2 text-sm">{message}</p>}
 
         {rows && ready.length > 0 && (
-          <button onClick={() => { onAdd(ready.map((r) => ({ productId: r.productId!, name: r.name, quantity: r.quantity, unit: r.unit, unitPrice: r.price ?? 0 }))); onClose() }}
+          <button onClick={() => {
+            // A line the AI couldn't match but the cashier pointed at an item isn't held against it.
+            reportOutcome('counter', compareRead(readLines, rows.flatMap((r, i) => (r.on && r.productId && r.quantity > 0
+              ? [{ key: `${i}`, fields: { item: readLines[i]?.fields.item === '' ? '' : r.productId, quantity: r.quantity } }] : []))))
+            onAdd(ready.map((r) => ({ productId: r.productId!, name: r.name, quantity: r.quantity, unit: r.unit, unitPrice: r.price ?? 0 }))); onClose() }}
             className={`h-12 rounded-xl ${btn.solid}`}>
             {t('counterAi.addAll', { count: ready.length })}
           </button>

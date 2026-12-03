@@ -8,6 +8,7 @@ interface Quality {
   days: number
   shopsUsingAi: number
   callsThisMonth: number
+  outcomes?: { feature: string; saves: number; read: number; kept: number; changed: number; removed: number; added: number; keptPercent: number | null; fields: Record<string, number> }[]
   features: { feature: string; good: number; bad: number; goodPercent: number | null; recent: { shopId: string; shopName: string; good: boolean; note: string; at: string }[] }[]
 }
 
@@ -25,6 +26,18 @@ export function AiQualityPanel() {
         </select>
       </div>
       {data && <p className="text-sm text-muted">{t('aiQuality.usage', { shops: data.shopsUsingAi, calls: data.callsThisMonth })}</p>}
+      {data?.outcomes?.map((o) => (
+        <div key={`o-${o.feature}`} className="flex flex-col gap-1 rounded-xl bg-[#f1f5f4] p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <b>{t(`aiQuality.feature.${o.feature}`)}</b>
+            <span className={`font-bold ${o.keptPercent !== null && o.keptPercent < 80 ? 'text-due' : 'text-green-800'}`}>{t('aiQuality.kept', { percent: o.keptPercent ?? 0 })}</span>
+          </div>
+          <span className="text-xs text-muted">{t('aiQuality.lines', { saves: o.saves, read: o.read, changed: o.changed, removed: o.removed, added: o.added })}</span>
+          {Object.keys(o.fields).length > 0 && (
+            <span className="text-xs">{t('aiQuality.corrected')} {Object.entries(o.fields).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${f} ${n}`).join(' · ')}</span>
+          )}
+        </div>
+      ))}
       {data && data.features.length === 0 && <p className="text-sm text-muted">{t('aiQuality.none')}</p>}
       {data?.features.map((f) => (
         <div key={f.feature} className="flex flex-col gap-1 rounded-xl border border-line p-3">

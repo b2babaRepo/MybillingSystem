@@ -1,5 +1,6 @@
 import { BrandSchemes } from '../components/BrandSchemes'
 import { AiThumbs } from '../components/AiThumbs'
+import { compareRead, reportOutcome, type OutcomeLine } from '../lib/aiOutcome'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { SupplierItemsCard } from '../components/SupplierPanels'
@@ -237,6 +238,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [reading, setReading] = useState(false)
   // Counts read bills, so the new-items card starts afresh for each one.
   const [draftNo, setDraftNo] = useState(0)
+  // The lines as the AI read them, to count on save what the owner kept, changed, removed or added.
+  const [readLines, setReadLines] = useState<OutcomeLine[] | null>(null)
   const unknown = rows.flatMap((r, index) => (!r.productId && r.newItem && r.read ? [{ index, read: r.read, suggestion: r.newItem, similar: r.similar ?? [] }] : []))
   // An item added from the bill fills its line; the item list reloads so the line shows its name.
   const addedFromBill = (index: number, productId: string) => {
@@ -277,6 +280,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         newItem: l.productId ? undefined : l.newItem ?? undefined, similar: l.similar ?? undefined,
       })))
       setDraftNo((n) => n + 1)
+      setReadLines(fromFile ? null : draft.lines.map((l) => ({ key: l.read.name, fields: {
+        item: l.productId ?? '', quantity: l.read.quantity, rate: l.read.rate, gst: l.read.gstRate, discount: l.read.discountPercent ?? 0,
+        batch: l.read.batchNo ?? '', expiry: l.read.expiryMonth ?? '', mrp: l.read.mrp } })))
       if (draft.billNo) setBillNo(draft.billNo)
       setPhotoNote({ printed: draft.grandTotal, lines: draft.linesTotal, differs: draft.totalDiffers, file: fromFile })
   }
@@ -389,6 +395,15 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
+    if (readLines) {
+      // Rows typed by hand have no read words: they count as added. An item added for a line the AI couldn't match
+      // isn't held against it.
+      const matched = new Map(readLines.map((l) => [l.key, l.fields.item !== '']))
+      reportOutcome('purchaseBill', compareRead(readLines, valid.map((r, i) => ({ key: r.read ?? `typed-${i}`, fields: {
+        item: matched.get(r.read ?? '') ? r.productId : '', quantity: r.quantity, rate: r.unitCost, gst: r.gst === '' ? null : r.gst, discount: Number(r.discount) || 0,
+        batch: r.batchNo, expiry: r.expiry, mrp: r.mrp === '' ? null : r.mrp } }))))
+      setReadLines(null)
+    }
     if (!saved) queuedNote = t('suppliers.queued')
     // The uploaded photo is now a purchase: it leaves the waiting list.
     if (fromUpload) { await api(`/v1/suppliers/uploads/${fromUpload}/used`, 'POST', { purchaseId: null }).catch(() => undefined); setFromUpload(null) }

@@ -43,6 +43,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Billing.AiFeedback> AiFeedbacks => Set<Billing.AiFeedback>();
 
+    public DbSet<Billing.AiOutcome> AiOutcomes => Set<Billing.AiOutcome>();
+
     public DbSet<Ledger.IncomingReceipt> IncomingReceipts => Set<Ledger.IncomingReceipt>();
 
     public DbSet<Ledger.CustomerConsent> CustomerConsents => Set<Ledger.CustomerConsent>();

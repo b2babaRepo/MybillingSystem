@@ -47,6 +47,23 @@ public sealed class AiPricingAndFeedbackTests(ApiFactory api) : IClassFixture<Ap
         Assert.Contains(counter.GetProperty("recent").EnumerateArray(), n => n.GetProperty("note").GetString() == "Read cheeni as chana" && n.GetProperty("shopName").GetString() == "Feedback Store");
     }
 
+    [Fact]
+    public async Task What_shops_keep_or_correct_after_an_ai_read_is_counted_per_field()
+    {
+        var (shop, _) = await api.SignUpAsync("Outcome Store");
+        Assert.Equal(HttpStatusCode.NoContent, (await shop.PostJsonAsync("/api/v1/ai/outcome",
+            new { feature = "purchaseBill", read = 10, kept = 7, changed = 2, removed = 1, added = 1, fields = new { quantity = 1, rate = 2, secret = 9 } })).StatusCode);
+        (await shop.PostJsonAsync("/api/v1/ai/outcome", new { feature = "purchaseBill", read = 10, kept = 10, changed = 0, removed = 0, added = 0 })).EnsureSuccessStatusCode();
+        // The counts must add up.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/ai/outcome", new { feature = "purchaseBill", read = 3, kept = 3, changed = 1, removed = 0, added = 0 })).StatusCode);
+
+        var quality = await (await AdminAsync()).GetJsonAsync<JsonElement>("/api/v1/platform/ai/quality");
+        var bills = quality.GetProperty("outcomes").EnumerateArray().First(o => o.GetProperty("feature").GetString() == "purchaseBill");
+        Assert.True(bills.GetProperty("read").GetInt32() >= 20 && bills.GetProperty("keptPercent").GetInt32() > 0);
+        Assert.True(bills.GetProperty("fields").GetProperty("rate").GetInt32() >= 2);
+        Assert.False(bills.GetProperty("fields").TryGetProperty("secret", out _));
+    }
+
     private async Task<HttpClient> AdminAsync()
     {
         var phone = ApiFactory.NewPhone();

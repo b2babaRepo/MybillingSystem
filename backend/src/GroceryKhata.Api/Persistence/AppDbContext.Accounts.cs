@@ -96,6 +96,17 @@ public sealed partial class AppDbContext
             b.HasIndex(f => f.At);
         });
 
+        modelBuilder.Entity<Billing.AiOutcome>(b =>
+        {
+            b.ToTable("ai_outcomes");
+            b.Property(o => o.Feature).HasMaxLength(40);
+            b.Property(o => o.Fields).HasColumnType("jsonb").HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, (System.Text.Json.JsonSerializerOptions?)null),
+                v => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int>>(v, (System.Text.Json.JsonSerializerOptions?)null) ?? new Dictionary<string, int>(),
+                new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<Dictionary<string, int>>((a, b) => a!.Count == b!.Count && !a.Except(b).Any(), v => v.Count, v => new Dictionary<string, int>(v)));
+            b.HasIndex(o => o.At);
+        });
+
         modelBuilder.Entity<Shop>(b =>
         {
             b.ToTable("shops");
