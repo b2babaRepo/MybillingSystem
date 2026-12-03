@@ -474,6 +474,10 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
             {bill.buyerGstin && <span>{t('print.buyerGstin')} {bill.buyerGstin}</span>}
             {bill.buyerAddress && <span>{bill.buyerAddress}</span>}
           </> : <span>{t('print.walkIn')}</span>}
+          {bill.shipTo && <>
+            <span className="mt-2 text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.shipToHead')}</span>
+            <span>{bill.shipTo}</span>
+          </>}
         </div>
         <div className="bill-details flex flex-col text-right">
           <span className="text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.detailsHead')}</span>

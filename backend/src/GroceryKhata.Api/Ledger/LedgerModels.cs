@@ -126,6 +126,8 @@ public sealed record BillDto(
     string? PlaceOfSupply = null,
     string? ShopAddress = null,
     string? BuyerAddress = null,
+    // Where the goods go, when not the buyer's address.
+    string? ShipTo = null,
     IReadOnlyList<BillPaymentPart>? Payments = null,
     string? Counter = null,
     Shops.BillPrintDto? Print = null,

@@ -81,6 +81,10 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>The customer's address, printed on their bills: a registered buyer's tax invoice must show it.</summary>
     [System.ComponentModel.DataAnnotations.MaxLength(200)]
     public string? Address { get; set; }
+
+    /// <summary>Where the goods go, when not to <see cref="Address"/> (a site, a godown, a branch): printed as "Ship to".</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(200)]
+    public string? ShipTo { get; set; }
 }
 
 /// <summary>

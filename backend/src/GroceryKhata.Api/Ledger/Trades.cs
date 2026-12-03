@@ -96,6 +96,8 @@ public sealed record CustomerGstinRequest(string? Gstin);
 
 public sealed record CustomerAddressRequest(string? Address);
 
+public sealed record CustomerShipToRequest(string? ShipTo);
+
 public sealed record CustomerDetailsRequest(string? Name, string? Phone);
 
 public sealed record CustomerStateRequest(string? State);
@@ -103,7 +105,7 @@ public sealed record CustomerStateRequest(string? State);
 public sealed record PriceGroupRequest(string? PriceGroup);
 
 /// <summary>What a bill needs to know about its customer: where the tax goes, and whether the bill has an address.</summary>
-public sealed record CustomerBillDetails(string? Gstin, string? Address, string? State);
+public sealed record CustomerBillDetails(string? Gstin, string? Address, string? State, string? ShipTo = null);
 
 /// <summary>What a contractor's khata adds up to at one site.</summary>
 public sealed record SiteTotal(string Site, int Bills, decimal Billed, int OpenChallans);
@@ -139,8 +141,9 @@ public static class TradeEndpoints
         shop.MapGet("/customers/{id:guid}/address", async (Guid id, AppDbContext db, CancellationToken ct) =>
             Results.Ok(new CustomerAddressRequest(await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => c.Address).SingleOrDefaultAsync(ct))));
         shop.MapPut("/customers/{id:guid}/address", SetAddressAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapPut("/customers/{id:guid}/ship-to", SetShipToAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapGet("/customers/{id:guid}/bill-details", async (Guid id, AppDbContext db, CancellationToken ct) =>
-            await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => new CustomerBillDetails(c.Gstin, c.Address, c.State)).SingleOrDefaultAsync(ct) is { } details
+            await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => new CustomerBillDetails(c.Gstin, c.Address, c.State, c.ShipTo)).SingleOrDefaultAsync(ct) is { } details
                 ? Results.Ok(details) : Results.NotFound());
         shop.MapPut("/customers/{id:guid}/state", SetStateAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/price-group", SetPriceGroupAsync).RequireAuthorization(AppPolicies.ShopOwner);
@@ -515,6 +518,26 @@ public static class TradeEndpoints
         customer.Address = address;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(request with { Address = address });
+    }
+
+    /// <summary>Where this customer's goods are delivered, when not their billing address. Empty clears it.</summary>
+    private static async Task<IResult> SetShipToAsync(Guid id, CustomerShipToRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var shipTo = string.IsNullOrWhiteSpace(request.ShipTo) ? null : request.ShipTo.Trim();
+        if (shipTo?.Length > 200)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["ShipTo"] = ["Keep the address under 200 letters."] });
+        }
+
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (customer is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        customer.ShipTo = shipTo;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(request with { ShipTo = shipTo });
     }
 
     private static async Task<IResult> AddPainterAsync(PainterRequest request, AppDbContext db, CancellationToken ct)

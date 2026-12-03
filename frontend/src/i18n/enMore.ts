@@ -284,7 +284,7 @@ export const enMore = {
   trade: {
     detailsTitle: 'Bill details', notAdded: 'Not added',
     stateSet: 'Customer state', stateSaved: 'State saved. New bills will use it.',
-    addressSet: 'Customer address', addressAsk: 'Customer address for bills (leave empty to remove)', addressSaved: 'Address saved. Bills will show it.',
+    addressSet: 'Customer address', shipToSet: 'Ship to (delivery address)', shipToAsk: 'Where goods are delivered, if not the address above: a site, godown or branch (leave empty to remove)', shipToSaved: 'Ship-to address saved. Bills will show it.', addressAsk: 'Customer address for bills (leave empty to remove)', addressSaved: 'Address saved. Bills will show it.',
     gstinSet: 'Buyer GSTIN', gstinAsk: 'Customer GSTIN (leave empty to remove)', gstinSaved: 'GSTIN saved. New bills will show it.',
     site: 'Site',
     sitePlaceholder: 'e.g. Mansarovar plot 12',
@@ -792,7 +792,7 @@ export const enMore = {
   },
   billTabs: { label: 'Open bills', current: 'New bill', new: 'Start another bill', newHint: 'Keeps this bill open in its tab and starts a new one' },
   print: {
-    billTo: 'Bill to: {{who}}', billToHead: 'Bill to', detailsHead: 'Bill details', walkIn: 'Walk-in customer', balanceDue: 'Balance due', printNow: 'Print bill', 
+    billTo: 'Bill to: {{who}}', billToHead: 'Bill to', shipToHead: 'Ship to', detailsHead: 'Bill details', walkIn: 'Walk-in customer', balanceDue: 'Balance due', printNow: 'Print bill', 
     billNo: 'No. {{no}}',
     taxInvoice: 'Tax invoice',
     gstTitle: 'GST in these prices',

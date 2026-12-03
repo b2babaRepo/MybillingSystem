@@ -23,7 +23,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   const queryClient = useQueryClient()
   const sites = useQuery({ queryKey: [shopId, 'sites', customer.id], queryFn: () => api<SiteTotal[]>(`/v1/customers/${customer.id}/sites`) }).data ?? []
   const challans = useQuery({ queryKey: [shopId, 'challans', customer.id], queryFn: () => api<Challan[]>(`/v1/challans?customerId=${customer.id}`) }).data ?? []
-  const details = useQuery({ queryKey: [shopId, 'bill-details', customer.id], queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customer.id}/bill-details`) }).data
+  const details = useQuery({ queryKey: [shopId, 'bill-details', customer.id], queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null; shipTo?: string | null }>(`/v1/customers/${customer.id}/bill-details`) }).data
   const [limit, setLimit] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [paid, setPaid] = useState('0')
@@ -71,6 +71,14 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
     if (address === null) return
     await api(`/v1/customers/${customer.id}/address`, 'PUT', { address: address.trim() || null })
     setMessage(shownDone(t('trade.addressSaved')))
+  })
+
+  const setShipTo = () => run(async () => {
+    const current = (await api<{ shipTo?: string | null }>(`/v1/customers/${customer.id}/bill-details`)).shipTo ?? ''
+    const shipTo = await ask(t('trade.shipToAsk'), current)
+    if (shipTo === null) return
+    await api(`/v1/customers/${customer.id}/ship-to`, 'PUT', { shipTo: shipTo.trim() || null })
+    setMessage(shownDone(t('trade.shipToSaved')))
   })
 
   const saveLimit = () => run(async () => {
@@ -157,6 +165,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
         <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
           {row('🧾', t('trade.gstinSet'), details?.gstin, () => void setGstin())}
           {row('📍', t('trade.addressSet'), details?.address, () => void setAddress())}
+          {row('🚚', t('trade.shipToSet'), details?.shipTo, () => void setShipTo())}
           {stateCode === null && row('🗺️', t('trade.stateSet'), details?.state ? GST_STATES[details.state] ?? details.state : null, () => void openState())}
         </div>
       </div>

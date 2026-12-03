@@ -622,10 +622,11 @@ public sealed partial class LedgerService
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.ShopNo, s.Address, s.Area, s.Village, s.City, s.District, s.State }).SingleAsync(cancellationToken);
         var shopAddress = string.Join(", ", new[] { shop.ShopNo, shop.Address, shop.Area, shop.Village, shop.City, shop.District, shop.State }
             .Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase));
-        var buyerAddress = bill.CustomerId is { } buyerId ? await db.Customers.AsNoTracking().Where(c => c.Id == buyerId).Select(c => c.Address).SingleAsync(cancellationToken) : null;
+        var buyer = bill.CustomerId is { } buyerId ? await db.Customers.AsNoTracking().Where(c => c.Id == buyerId).Select(c => new { c.Address, c.ShipTo }).SingleAsync(cancellationToken) : null;
+        var buyerAddress = buyer?.Address;
         // How the shop prints: logo, signature, style and terms, on the shop's copy and the customer's link alike.
         var print = await Shops.PrintLooks.ForBillAsync(db, cancellationToken);
-        return new BillView(bill with { ShopAddress = shopAddress.Length > 0 ? shopAddress : null, BuyerAddress = buyerAddress, Print = print, DueOn = dueOn }, customer);
+        return new BillView(bill with { ShopAddress = shopAddress.Length > 0 ? shopAddress : null, BuyerAddress = buyerAddress, ShipTo = buyer?.ShipTo, Print = print, DueOn = dueOn }, customer);
     }
 
     /// <summary>

@@ -286,7 +286,7 @@ export const hiMore: TextsMore = {
   trade: {
     detailsTitle: 'बिल की जानकारी', notAdded: 'नहीं जोड़ा',
     stateSet: 'ग्राहक का राज्य', stateSaved: 'राज्य सेव हो गया। नए बिल इसी से बनेंगे।',
-    addressSet: 'ग्राहक का पता', addressAsk: 'बिल के लिए ग्राहक का पता (हटाने के लिए खाली छोड़ें)', addressSaved: 'पता सेव हो गया। बिलों पर दिखेगा।',
+    addressSet: 'ग्राहक का पता', shipToSet: 'माल भेजने का पता', shipToAsk: 'माल कहाँ जाता है, अगर ऊपर वाले पते पर नहीं: साइट, गोदाम या ब्रांच (हटाने के लिए खाली छोड़ें)', shipToSaved: 'माल भेजने का पता सेव हो गया। बिलों पर दिखेगा।', addressAsk: 'बिल के लिए ग्राहक का पता (हटाने के लिए खाली छोड़ें)', addressSaved: 'पता सेव हो गया। बिलों पर दिखेगा।',
     gstinSet: 'खरीदार GSTIN', gstinAsk: 'ग्राहक का GSTIN (हटाने के लिए खाली छोड़ें)', gstinSaved: 'GSTIN सेव हो गया। नए बिलों पर दिखेगा।',
     site: 'साइट',
     sitePlaceholder: 'जैसे मानसरोवर प्लॉट 12',
@@ -794,7 +794,7 @@ export const hiMore: TextsMore = {
   },
   billTabs: { label: 'खुले बिल', current: 'नया बिल', new: 'एक और बिल शुरू करें', newHint: 'यह बिल अपने टैब में खुला रहेगा और नया बिल शुरू होगा' },
   print: {
-    billTo: 'ग्राहक: {{who}}', billToHead: 'ग्राहक', detailsHead: 'बिल की जानकारी', walkIn: 'नकद ग्राहक', balanceDue: 'बाकी रकम', printNow: 'बिल छापें', 
+    billTo: 'ग्राहक: {{who}}', billToHead: 'ग्राहक', shipToHead: 'माल भेजें', detailsHead: 'बिल की जानकारी', walkIn: 'नकद ग्राहक', balanceDue: 'बाकी रकम', printNow: 'बिल छापें', 
     billNo: 'नं. {{no}}',
     taxInvoice: 'टैक्स इनवॉइस',
     gstTitle: 'इन दामों में GST',

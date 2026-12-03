@@ -452,7 +452,7 @@ const guMoreB = {
   },
   billTabs: { label: 'ખુલ્લાં બિલ', current: 'નવું બિલ', new: 'બીજું બિલ શરૂ કરો', newHint: 'આ બિલ તેના ટૅબમાં ખુલ્લું રહેશે અને નવું બિલ શરૂ થશે' },
   print: {
-    billTo: 'બિલ કોને: {{who}}', billToHead: 'બિલ કોને', detailsHead: 'બિલની વિગત', walkIn: 'રોકડ ગ્રાહક', balanceDue: 'બાકી રકમ', printNow: 'બિલ છાપો',
+    billTo: 'બિલ કોને: {{who}}', billToHead: 'બિલ કોને', shipToHead: 'માલ મોકલો', detailsHead: 'બિલની વિગત', walkIn: 'રોકડ ગ્રાહક', balanceDue: 'બાકી રકમ', printNow: 'બિલ છાપો',
     billNo: 'નં. {{no}}',
     taxInvoice: 'ટેક્સ ઇન્વોઇસ',
     gstTitle: 'આ ભાવમાં GST',

@@ -196,6 +196,22 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
+    {
+        var shop = await SignUpAsync("building_materials");
+        var buyer = await KhataTests.CreateCustomerAsync(shop, "Site Contractor");
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{buyer}/ship-to", new { shipTo = " Plot 9, Ring Road site " })).EnsureSuccessStatusCode();
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/bills", new { id, customerId = buyer, paidAmount = 100m, lines = new[] { new { name = "Cement", quantity = 1m, unitPrice = 100m } } })).EnsureSuccessStatusCode();
+
+        Assert.Equal("Plot 9, Ring Road site", (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill.ShipTo);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/customers/{buyer}/ship-to", new { shipTo = new string('x', 201) })).StatusCode);
+
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{buyer}/ship-to", new { shipTo = "" })).EnsureSuccessStatusCode();
+        Assert.Null((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill.ShipTo);
+    }
+
+    [Fact]
     public void Gstin_check_digits_are_checked()
     {
         Assert.True(GroceryKhata.Api.Ledger.GstExport.IsValidGstin("27AAPFU0939F1ZV"));
