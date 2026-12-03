@@ -251,6 +251,21 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_krishi_kendra_starts_with_farm_items_and_picks_from_its_own_master_list()
+    {
+        var shop = await SignUpAsync("agriculture");
+        (await shop.PostJsonAsync("/api/v1/products/starter", new { })).EnsureSuccessStatusCode();
+        var items = await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products");
+        var dap = items.Single(p => p.Name == "DAP (50 kg bag)");
+        Assert.Equal((Unit.Bag, 5m, "3105"), (dap.Unit, dap.GstRate!.Value, dap.HsnCode!));
+        Assert.Equal(0m, items.Single(p => p.Name == "Wheat seed (40 kg bag)").GstRate);
+
+        var master = await shop.GetJsonAsync<List<MasterItemDto>>("/api/v1/master-items?trade=agriculture");
+        Assert.True(master.Count >= 70, $"only {master.Count} agriculture master items");
+        Assert.Contains(master, i => i.Name == "Battery sprayer (16 L)");
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");

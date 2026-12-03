@@ -26,6 +26,7 @@ public static class StarterItems
         ShopType.Lodge => Lodge,
         ShopType.Medical => Medical,
         ShopType.SalesService => SalesService,
+        ShopType.Agriculture => Agriculture,
         _ => [],
     };
 
@@ -317,6 +318,29 @@ public static class StarterItems
         Made("Tea / coffee", "Food", Unit.Piece),
         Item("Mineral water 1 L", "Food", Unit.Piece, null, null),
         Made("Airport / station pickup", "Services", Unit.Piece),
+    ];
+
+    // Seeds for sowing carry no GST and fertilisers 5%; crop protection and plastic pipes 18%. Tools, sprayers and pumps
+    // are left for the shop or its CA to set, as their rates changed in 2025.
+    private static readonly ImportRow[] Agriculture =
+    [
+        Item("Urea (45 kg bag)", "Fertilisers", Unit.Bag, 5, "3102"),
+        Item("DAP (50 kg bag)", "Fertilisers", Unit.Bag, 5, "3105"),
+        Item("NPK 12:32:16 (50 kg bag)", "Fertilisers", Unit.Bag, 5, "3105"),
+        Item("MOP potash (50 kg bag)", "Fertilisers", Unit.Bag, 5, "3104"),
+        Item("Wheat seed (40 kg bag)", "Seeds", Unit.Bag, 0, "1001"),
+        Item("Mustard seed (1 kg)", "Seeds", Unit.Packet, 0, "1207"),
+        Item("Tomato seed (10 g)", "Vegetable seeds", Unit.Packet, 0, "1209"),
+        Item("Insecticide (chlorpyriphos 1 L)", "Insecticides", Unit.Bottle, 18, "3808"),
+        Item("Fungicide (mancozeb 1 kg)", "Fungicides", Unit.Packet, 18, "3808"),
+        Item("Herbicide (glyphosate 1 L)", "Herbicides", Unit.Bottle, 18, "3808"),
+        Item("Knapsack sprayer manual (16 L)", "Sprayers", Unit.Piece, null, "8424"),
+        Item("Battery sprayer (16 L)", "Sprayers", Unit.Piece, null, "8424"),
+        Item("Spade (phawda)", "Hand tools", Unit.Piece, null, "8201"),
+        Item("Khurpi", "Hand tools", Unit.Piece, null, "8201"),
+        Item("Monoblock pump 1 HP", "Pumps and motors", Unit.Piece, null, "8413"),
+        Item("HDPE pipe 63 mm (per metre)", "Pipes and fittings", Unit.Metre, 18, "3917"),
+        Item("Cattle feed (50 kg)", "Cattle feed and care", Unit.Bag, null, "2309"),
     ];
 
     private static readonly ImportRow[] Electrical =

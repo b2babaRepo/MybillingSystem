@@ -440,6 +440,42 @@ export const SALES_SERVICE: Department[] = [
   ]),
 ]
 
+// Krishi kendra: what the farmer asks for by the season, then the machines and the water.
+const AGRICULTURE: Department[] = [
+  dept('seeds', 'बीज', 'Seeds', 'બિયારણ', 'leaf', [
+    { key: 'crop-seeds', hi: 'फ़सल बीज', en: 'Crop seeds', gu: 'પાક બિયારણ', icon: 'leaf', cats: ['Seeds'],
+      kinds: [k('wheat', 'गेहूँ', 'Wheat', 'ઘઉં', /wheat|गेहूँ/i), k('paddy', 'धान', 'Paddy', 'ડાંગર', /paddy|rice|धान/i), k('mustard', 'सरसों', 'Mustard', 'રાઈ', /mustard|सरसों/i), k('cotton', 'कपास', 'Cotton', 'કપાસ', /cotton|कपास/i)] },
+    { key: 'veg-seeds', hi: 'सब्ज़ी बीज', en: 'Vegetable seeds', gu: 'શાકભાજી બિયારણ', icon: 'leaf', cats: ['Vegetable seeds'] },
+    { key: 'fodder-seeds', hi: 'चारा बीज', en: 'Fodder seeds', gu: 'ઘાસચારો બિયારણ', icon: 'leaf', cats: ['Fodder seeds'] },
+  ]),
+  dept('nutrition', 'खाद', 'Fertiliser', 'ખાતર', 'sack', [
+    { key: 'fertilisers', hi: 'खाद', en: 'Fertilisers', gu: 'ખાતર', icon: 'sack', cats: ['Fertilisers'],
+      kinds: [k('urea', 'यूरिया', 'Urea', 'યુરિયા', /urea|यूरिया/i), k('dap', 'डीएपी', 'DAP', 'ડીએપી', /\bdap\b|डीएपी/i), k('npk', 'एनपीके', 'NPK', 'એનપીકે', /npk|एनपीके/i), k('potash', 'पोटाश', 'Potash', 'પોટાશ', /potash|mop|पोटाश/i)] },
+    { key: 'micronutrients', hi: 'सूक्ष्म पोषक', en: 'Micronutrients', gu: 'સૂક્ષ્મ પોષક', icon: 'drop', cats: ['Micronutrients'] },
+    { key: 'organic', hi: 'जैविक खाद', en: 'Organic manure', gu: 'સેન્દ્રિય ખાતર', icon: 'sack', cats: ['Organic manure'] },
+  ]),
+  dept('protection', 'दवाई', 'Crop protection', 'દવા', 'spray', [
+    { key: 'insecticides', hi: 'कीटनाशक', en: 'Insecticides', gu: 'જંતુનાશક', icon: 'spray', cats: ['Insecticides'] },
+    { key: 'fungicides', hi: 'फफूंदनाशक', en: 'Fungicides', gu: 'ફૂગનાશક', icon: 'spray', cats: ['Fungicides'] },
+    { key: 'herbicides', hi: 'खरपतवारनाशक', en: 'Herbicides', gu: 'નીંદણનાશક', icon: 'spray', cats: ['Herbicides'] },
+    { key: 'growth', hi: 'टॉनिक, जैविक दवा', en: 'Tonics & bio', gu: 'ટોનિક, જૈવિક', icon: 'bottle', cats: ['Growth promoters', 'Bio pesticides'] },
+  ]),
+  dept('equipment', 'मशीन, औज़ार', 'Equipment & tools', 'સાધનો, ઓજાર', 'wrench', [
+    { key: 'sprayers', hi: 'स्प्रेयर', en: 'Sprayers', gu: 'સ્પ્રેયર', icon: 'spray', cats: ['Sprayers', 'Sprayer parts'] },
+    { key: 'hand-tools', hi: 'हाथ के औज़ार', en: 'Hand tools', gu: 'હાથનાં ઓજાર', icon: 'wrench', cats: ['Hand tools'] },
+    { key: 'implements', hi: 'ट्रैक्टर पुर्ज़े', en: 'Tractor implements & parts', gu: 'ટ્રેક્ટર ભાગો', icon: 'screw', cats: ['Tractor implements and parts'] },
+  ]),
+  dept('water', 'पंप, पाइप', 'Pumps & irrigation', 'પંપ, પાઇપ', 'pipe', [
+    { key: 'pumps', hi: 'पंप, मोटर', en: 'Pumps & motors', gu: 'પંપ, મોટર', icon: 'bolt', cats: ['Pumps and motors'] },
+    { key: 'pipes', hi: 'पाइप, फ़िटिंग', en: 'Pipes & fittings', gu: 'પાઇપ, ફિટિંગ', icon: 'pipe', cats: ['Pipes and fittings'] },
+    { key: 'drip', hi: 'ड्रिप, स्प्रिंकलर', en: 'Drip & sprinkler', gu: 'ડ્રિપ, સ્પ્રિંકલર', icon: 'drop', cats: ['Drip and sprinkler'] },
+  ]),
+  dept('farm', 'खेत का सामान', 'Farm supplies', 'ખેતરનો સામાન', 'box', [
+    { key: 'supplies', hi: 'तिरपाल, बोरी, रस्सी', en: 'Tarpaulin, bags & rope', gu: 'તાડપત્રી, બોરી', icon: 'box', cats: ['Farm supplies'] },
+    { key: 'cattle', hi: 'पशु आहार', en: 'Cattle feed & care', gu: 'પશુ આહાર', icon: 'sack', cats: ['Cattle feed and care'] },
+  ]),
+]
+
 /** Each trade's tree and the one-tap filter its counter asks about first, besides In stock and Offer. */
 export interface TradeMenu { trade: ShopType; tree: Department[]; filter?: 'size' | 'schedule'; names: { hi: string; en: string; gu: string } }
 export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tree'> & { tree: Department[] | null }>> = {
@@ -461,6 +497,7 @@ export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tr
   restaurant: { tree: RESTAURANT, names: { hi: 'रेस्टोरेंट', en: 'Restaurant', gu: 'રેસ્ટોરન્ટ' } },
   banquet: { tree: BANQUET, names: { hi: 'बैंक्वेट', en: 'Banquet', gu: 'બેન્ક્વેટ' } },
   lodge: { tree: LODGE, names: { hi: 'लॉज', en: 'Lodge', gu: 'લોજ' } },
+  agriculture: { tree: AGRICULTURE, names: { hi: 'कृषि', en: 'Agriculture', gu: 'કૃષિ' } },
   sales_service: { tree: SALES_SERVICE, names: { hi: 'सेल्स, सर्विस', en: 'Sales & service', gu: 'સેલ્સ, સર્વિસ' } },
 }
 

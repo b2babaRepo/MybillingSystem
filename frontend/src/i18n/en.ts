@@ -200,6 +200,7 @@ export const en = {
     dairy: 'Milk collection centre (dairy)',
     sales_service: 'Sales & service (pumps, inverters, ACs, solar)',
     jewellery: 'Jewellery shop (gold and silver)',
+    agriculture: 'Krishi kendra (seeds, fertiliser, farm tools)',
     water_supply: 'Water supply (jars)',
     beauty: 'Beauty parlour / salon',
     sweets: 'Sweets & namkeen',

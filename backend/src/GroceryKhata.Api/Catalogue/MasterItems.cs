@@ -203,7 +203,8 @@ public static class MasterItems
             ("restaurant-master.csv", ShopTypes.Name(ShopType.Restaurant)),
             ("banquet-master.csv", ShopTypes.Name(ShopType.Banquet)),
             ("lodge-master.csv", ShopTypes.Name(ShopType.Lodge)),
-            ("sales-service-master.csv", ShopTypes.Name(ShopType.SalesService)) })
+            ("sales-service-master.csv", ShopTypes.Name(ShopType.SalesService)),
+            ("agriculture-master.csv", ShopTypes.Name(ShopType.Agriculture)) })
         {
             var name = assembly.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith(resource, StringComparison.OrdinalIgnoreCase));
             if (name is null)

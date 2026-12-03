@@ -258,4 +258,6 @@ public enum ShopType
     SalesService,
     /// <summary>Jewellery shop (sarafa): gold and silver sold by weight at the day's rate, tagged pieces, old gold taken in.</summary>
     Jewellery,
+    /// <summary>Krishi kendra: seeds, fertiliser and crop protection by the season, sprayers, pumps, pipes and farm tools.</summary>
+    Agriculture,
 }
