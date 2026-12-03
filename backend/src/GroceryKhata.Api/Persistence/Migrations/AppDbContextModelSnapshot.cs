@@ -540,7 +540,7 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(40)")
                         .HasColumnName("feature");
 
-                    b.Property<Dictionary<string, int>>("Fields")
+                    b.Property<string>("Fields")
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("fields");
@@ -9785,6 +9785,78 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.HasIndex("ShopId", "CustomerId", "SentAt");
 
                     b.ToTable("reminder_logs", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.RepeatBill", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer")
+                        .HasColumnName("day");
+
+                    b.Property<string>("Every")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("every");
+
+                    b.Property<Guid?>("LastBillId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_bill_id");
+
+                    b.Property<DateOnly?>("LastBilledOn")
+                        .HasColumnType("date")
+                        .HasColumnName("last_billed_on");
+
+                    b.Property<string>("Lines")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines");
+
+                    b.Property<DateOnly>("NextDue")
+                        .HasColumnType("date")
+                        .HasColumnName("next_due");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.Property<bool>("OnKhata")
+                        .HasColumnType("boolean")
+                        .HasColumnName("on_khata");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset?>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "NextDue");
+
+                    b.ToTable("repeat_bills", (string)null);
                 });
 
             modelBuilder.Entity("GroceryKhata.Api.Ledger.Room", b =>

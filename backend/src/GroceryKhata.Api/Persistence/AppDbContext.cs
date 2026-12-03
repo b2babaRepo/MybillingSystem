@@ -150,6 +150,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<OrderFollowUp> OrderFollowUps => Set<OrderFollowUp>();
 
     public DbSet<Estimate> Estimates => Set<Estimate>();
+
+    public DbSet<RepeatBill> RepeatBills => Set<RepeatBill>();
     public DbSet<SaleOrder> SaleOrders => Set<SaleOrder>();
 
     public DbSet<PurchaseOrderLine> PurchaseOrderLines => Set<PurchaseOrderLine>();

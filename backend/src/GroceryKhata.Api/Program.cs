@@ -172,6 +172,7 @@ app.MapLabelPhotos();
 app.MapAiAddOn();
 app.MapAiFeedback();
 app.MapShopAiPrivacy();
+app.MapRepeatBills();
 app.MapCounterAi();
 app.MapCollectionAi();
 app.MapShopAssistant();

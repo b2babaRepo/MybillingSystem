@@ -81,6 +81,16 @@ public sealed partial class AppDbContext
             b.HasIndex(o => new { o.ShopId, o.Number }).IsUnique();
         });
 
+        modelBuilder.Entity<RepeatBill>(b =>
+        {
+            b.ToTable("repeat_bills");
+            b.HasTenantKey();
+            b.Property(r => r.Lines).HasColumnType("jsonb");
+            b.Property(r => r.Every).HasMaxLength(8);
+            b.Property(r => r.Note).HasMaxLength(200);
+            b.HasIndex(r => new { r.ShopId, r.NextDue });
+        });
+
         modelBuilder.Entity<Estimate>(b =>
         {
             b.ToTable("estimates");

@@ -27,6 +27,7 @@ const ICONS: Record<string, string> = {
     '/gst-annual': 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h3',
     '/gst': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 9h6M9 13h6',
     '/stocktake': 'M9 5h6M9 3h6v4H9zM5 5h2v16h10V5h2M9 12l2 2 4-4',
+    '/repeat-bills': 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5',
     '/estimates': 'M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4',
     '/purchase-uploads': 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
     '/suppliers': 'M3 9l1.5-5h15L21 9M4 9v11h16V9M9 20v-6h6v6',

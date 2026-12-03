@@ -121,6 +121,7 @@ const SaleOrdersScreen = lazy(() => import('./screens/SaleOrdersScreen').then((m
 const ExchangeSlipsScreen = lazy(() => import('./screens/ExchangeSlipsScreen').then((module) => ({ default: module.ExchangeSlipsScreen })))
 const PricingPage = lazy(() => import('./screens/PricingPage').then((module) => ({ default: module.PricingPage })))
 const FindBillScreen = lazy(() => import('./screens/FindBillScreen').then((module) => ({ default: module.FindBillScreen })))
+const RepeatBillsScreen = lazy(() => import('./screens/RepeatBillsScreen').then((module) => ({ default: module.RepeatBillsScreen })))
 const EstimatesScreen = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatesScreen })))
 const EstimatePrint = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatePrint })))
 const OffersScreen = lazy(() => import('./screens/OffersScreen').then((module) => ({ default: module.OffersScreen })))
@@ -337,6 +338,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/exchange-slips', label: t('slip.register') },
       { path: '/vouchers', label: t('gift.link') },
       { path: '/estimates', label: t('estimate.link') },
+      { path: '/repeat-bills', label: t('repeat.title') },
       { path: '/sale-orders', label: t('saleOrder.link') },
       { path: '/holds', label: t('holds.link') },
       { path: '/shifts', label: t('shift.link') },
@@ -596,6 +598,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <FindBillScreen shopId={shopId} />
         ) : path === '/purchase-uploads' && isOwner ? (
           <PurchaseUploadsScreen shopId={shopId} />
+        ) : path === '/repeat-bills' ? (
+          <RepeatBillsScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/estimates' ? (
           <EstimatesScreen shopId={shopId} />
         ) : path === '/sale-orders' ? (
