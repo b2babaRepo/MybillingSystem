@@ -6373,6 +6373,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("party_name");
 
+                    b.Property<bool>("Proforma")
+                        .HasColumnType("boolean")
+                        .HasColumnName("proforma");
+
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uuid")
                         .HasColumnName("shop_id");

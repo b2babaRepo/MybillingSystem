@@ -30,6 +30,8 @@ export interface Estimate {
   createdAt: string
   /** How much of each line has gone on delivery challans (same order). */
   delivered?: number[] | null
+  /** Sent as a proforma invoice: printed under that name. */
+  proforma?: boolean
 }
 
 /** Where the bill screen picks up an estimate to bill: read once, then cleared. */
@@ -57,6 +59,15 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
     try { sessionStorage.setItem(ESTIMATE_KEY, JSON.stringify(e)) } catch { /* no storage: nothing to carry */ }
     navigate('/bill')
   }
+  async function proforma(e: Estimate) {
+    try {
+      await api(`/v1/estimates/${e.id}/proforma`, 'POST', { proforma: !e.proforma })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'estimates'] })
+    } catch (err) {
+      setMessage(shownError(err))
+    }
+  }
+
   async function cancel(e: Estimate) {
     if (!(await confirmAsk(t('estimate.cancelConfirm', { number: e.number })))) return
     try {
@@ -87,10 +98,11 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
               { key: 'until', header: t('estTable.until'), width: 'w-28', sortValue: (e) => e.validUntil, render: (e) => day(e.validUntil), csv: (e) => e.validUntil },
               { key: 'state', header: t('chequeTable.status'), width: 'w-28', sortValue: (e) => state(e),
                 filter: { kind: 'select', value: (e) => state(e), options: (['open', 'expired', 'billed', 'cancelled'] as const).map((st) => ({ value: st, label: t(`estimate.state.${st}`) })) },
-                render: (e) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}</span>, csv: (e) => t(`estimate.state.${state(e)}`) },
+                render: (e) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}{e.proforma ? ` · ${t('estimate.proformaTag')}` : ''}</span>, csv: (e) => t(`estimate.state.${state(e)}`) },
               { key: 'act', header: '', width: 'w-48', render: (e) => (state(e) === 'open' || state(e) === 'expired') ? (
                 <span className="flex justify-end gap-3" onClick={(ev) => ev.stopPropagation()}>
                   <button onClick={() => bill(e)} className="text-xs font-semibold text-brand underline">{t('estimate.makeBill')}</button>
+                  <button onClick={() => void proforma(e)} className="text-xs font-semibold text-brand underline">{t(e.proforma ? 'estimate.asEstimate' : 'estimate.asProforma')}</button>
                   {e.customerId && left(e) > 0 && <button onClick={() => setSending(e)} className="text-xs font-semibold text-brand underline">{t('hwp6.send')}</button>}
                   <button onClick={() => void cancel(e)} className={`min-h-9 text-xs ${btn.dangerOutline}`}>{t('estimate.cancel')}</button>
                 </span>) : null },
@@ -102,7 +114,7 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
       {list.map((e) => (
         <section key={e.id} className="flex flex-col gap-1 rounded-card bg-white p-4 text-sm lg:hidden">
           <p className="flex items-center justify-between gap-2">
-            <b className="text-base">{t('estimate.number', { number: e.number })} · {who(e)}</b>
+            <b className="text-base">{t(e.proforma ? 'estimate.proformaNumber' : 'estimate.number', { number: e.number })} · {who(e)}</b>
             <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}</span>
           </p>
           <p className="text-muted">{t('estimate.line', { count: e.lines.length, total: formatRupees(e.total), date: day(e.createdAt), until: day(e.validUntil) })}</p>
@@ -110,6 +122,7 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
           <div className="flex flex-wrap gap-3">
             <button onClick={() => navigate(`/print/estimate/${e.id}`)} className="min-h-11 font-semibold text-brand">{t('estimate.print')}</button>
             {(state(e) === 'open' || state(e) === 'expired') && <button onClick={() => bill(e)} className="min-h-11 font-semibold text-brand">{t('estimate.makeBill')}</button>}
+            {(state(e) === 'open' || state(e) === 'expired') && <button onClick={() => void proforma(e)} className="min-h-11 font-semibold text-brand">{t(e.proforma ? 'estimate.asEstimate' : 'estimate.asProforma')}</button>}
             {(state(e) === 'open' || state(e) === 'expired') && e.customerId && left(e) > 0 && <button onClick={() => setSending(e)} className="min-h-11 font-semibold text-brand">{t('hwp6.send')}</button>}
             {(state(e) === 'open' || state(e) === 'expired') && <button onClick={() => void cancel(e)} className={`min-h-11 ${btn.dangerOutline}`}>{t('estimate.cancel')}</button>}
           </div>
@@ -132,7 +145,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
   if (!e) return <p className="p-6">…</p>
   const party = customers.find((c) => c.id === e.customerId)
   const share = [
-    t('estimate.waTitle', { shop: shopName, number: e.number }),
+    t(e.proforma ? 'estimate.waProforma' : 'estimate.waTitle', { shop: shopName, number: e.number }),
     ...e.lines.map((l) => `• ${l.name} × ${l.quantity} @ ${formatRupees(l.unitPrice)} = ${formatRupees(l.amount)}`),
     t('estimate.waTotal', { total: formatRupees(e.total), until: day(e.validUntil) }),
   ].join('\n')
@@ -142,7 +155,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
   const totalQty = Math.round(e.lines.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
   // The same paper layout as a bill: who it is for and its details, the item table with a totals row, amount in words.
   return (
-    <Page title={shopName} subtitle={t('estimate.printTitle', { number: e.number })} shareText={share} phone={party?.phone ?? null}
+    <Page title={shopName} subtitle={t(e.proforma ? 'estimate.proformaTitle' : 'estimate.printTitle', { number: e.number })} shareText={share} phone={party?.phone ?? null}
       logo={look?.logo} theme={look?.theme}>
       <div className="bill-parties mb-3 grid grid-cols-2 gap-4 text-sm">
         <div className="flex flex-col">
@@ -213,7 +226,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
           <p>{t('print.signatory')}</p>
         </div>
       )}
-      <p className="mt-4 text-center text-xs text-gray-600">{t('estimate.notInvoice')}</p>
+      <p className="mt-4 text-center text-xs text-gray-600">{t(e.proforma ? 'estimate.proformaNote' : 'estimate.notInvoice')}</p>
     </Page>
   )
 }

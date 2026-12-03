@@ -38,6 +38,9 @@ public sealed class Estimate : Entity, ITenantOwned
 
     public DateTimeOffset? CancelledAt { get; set; }
 
+    /// <summary>Sent as a proforma invoice (for an advance, a loan or a buyer's purchase order): same prices, printed under that name.</summary>
+    public bool Proforma { get; set; }
+
     public Guid CreatedByUserId { get; set; }
 }
 
@@ -49,11 +52,14 @@ public sealed record EstimateRequest(Guid Id, Guid? CustomerId, string? PartyNam
 
 public sealed record EstimateBilledRequest(Guid BillId);
 
+public sealed record EstimateProformaRequest(bool Proforma);
+
 public sealed record EstimateDto(
     Guid Id, int Number, Guid? CustomerId, string? PartyName, IReadOnlyList<EstimateLine> Lines, decimal Total, DateOnly ValidUntil, string? Note,
     Guid? BillId, DateTimeOffset? CancelledAt, DateTimeOffset CreatedAt,
     // How much of each line (same order) has gone on delivery challans so far.
-    IReadOnlyList<decimal>? Delivered = null);
+    IReadOnlyList<decimal>? Delivered = null,
+    bool Proforma = false);
 
 public static class Estimates
 {
@@ -67,6 +73,7 @@ public static class Estimates
         group.MapPost("", AddAsync);
         group.MapPost("/{id:guid}/billed", BilledAsync);
         group.MapPost("/{id:guid}/cancel", CancelAsync);
+        group.MapPost("/{id:guid}/proforma", ProformaAsync);
         return app;
     }
 
@@ -82,7 +89,7 @@ public static class Estimates
             pool[key] = pool.GetValueOrDefault(key) - take;
             return take;
         }).ToList();
-        return new(e.Id, e.Number, e.CustomerId, e.PartyName, lines, e.Total, e.ValidUntil, e.Note, e.BillId, e.CancelledAt, e.CreatedAt, done);
+        return new(e.Id, e.Number, e.CustomerId, e.PartyName, lines, e.Total, e.ValidUntil, e.Note, e.BillId, e.CancelledAt, e.CreatedAt, done, e.Proforma);
     }
 
     /// <summary>How an estimate line and a challan line are matched: the item, or the typed name for a loose line.</summary>
@@ -189,6 +196,25 @@ public static class Estimates
         }
 
         estimate.BillId = request.BillId;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(ToDto(estimate));
+    }
+
+    /// <summary>Print it as a proforma invoice, or back as an estimate. Only while it is open.</summary>
+    private static async Task<IResult> ProformaAsync(Guid id, EstimateProformaRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var estimate = await db.Estimates.SingleOrDefaultAsync(e => e.Id == id, ct);
+        if (estimate is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (estimate.BillId is not null || estimate.CancelledAt is not null)
+        {
+            return Invalid("Id", "This estimate is already billed or cancelled.");
+        }
+
+        estimate.Proforma = request.Proforma;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(ToDto(estimate));
     }

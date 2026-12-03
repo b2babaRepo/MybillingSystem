@@ -196,6 +196,20 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task An_estimate_can_go_as_a_proforma_invoice_until_it_is_billed()
+    {
+        var shop = await SignUpAsync("building_materials");
+        var estimate = await (await shop.PostJsonAsync("/api/v1/estimates", new { id = Guid.CreateVersion7(), partyName = "Advance buyer", lines = new[] { new { name = "Tiles", quantity = 10m, unitPrice = 450m } } })).ReadAsync<EstimateDto>();
+        Assert.False(estimate.Proforma);
+
+        Assert.True((await (await shop.PostJsonAsync($"/api/v1/estimates/{estimate.Id}/proforma", new { proforma = true })).ReadAsync<EstimateDto>()).Proforma);
+        Assert.True((await shop.GetJsonAsync<EstimateDto>($"/api/v1/estimates/{estimate.Id}")).Proforma);
+
+        (await shop.PostJsonAsync($"/api/v1/estimates/{estimate.Id}/cancel", new { })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/estimates/{estimate.Id}/proforma", new { proforma = false })).StatusCode);
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");
