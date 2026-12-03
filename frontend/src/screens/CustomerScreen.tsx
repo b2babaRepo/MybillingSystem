@@ -22,6 +22,7 @@ import { CashLimitNote } from '../components/CashLimitNote'
 import { CreditDays } from '../components/CreditDays'
 
 import { OnlineKhataToggle } from '../components/StoreOrderSettings'
+import { CustomerItemsCard } from '../components/CustomerItemsCard'
 const CustomerTradePanel = lazy(() => import('./CustomerTrade').then((module) => ({ default: module.CustomerTradePanel })))
 
 const UNDO_SECONDS = 30
@@ -323,6 +324,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
             {customer.phone && <div className="flex flex-wrap gap-2">{owes && <SendFromShop kind="reminder" customerId={customer.id} />}<SendFromShop kind="statement" customerId={customer.id} /></div>}
           </section>
           <KhataLinkCard customer={customer} shopName={shopName} isOwner={isOwner} />
+          {isOwner && <CustomerItemsCard shopId={shopId} customerId={customer.id} />}
         </div>
       )}
 

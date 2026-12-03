@@ -210,6 +210,27 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_customers_items_show_what_they_bought_and_the_rate_they_last_got()
+    {
+        var shop = await SignUpAsync("hardware");
+        var buyer = await KhataTests.CreateCustomerAsync(shop, "Regular Fitter");
+        var other = await KhataTests.CreateCustomerAsync(shop, "Someone Else");
+        async Task Bill(Guid customer, decimal qty, decimal price, string item = "PVC pipe") =>
+            (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), customerId = customer, paidAmount = 0m, lines = new[] { new { name = item, quantity = qty, unitPrice = price } } })).EnsureSuccessStatusCode();
+        await Bill(buyer, 10m, 120m);
+        await Bill(buyer, 5m, 110m);
+        await Bill(buyer, 2m, 50m, "Elbow");
+        await Bill(other, 99m, 1m);
+
+        var report = await shop.GetJsonAsync<CustomerItemsDto>($"/api/v1/customers/{buyer}/items");
+
+        Assert.Equal((1850m, 3), (report.Total, report.Bills));
+        var pipe = report.Items[0];
+        Assert.Equal(("PVC pipe", 15m, 2, 110m, 110m, 120m), (pipe.Name, pipe.Quantity, pipe.Bills, pipe.LastRate, pipe.LowRate!.Value, pipe.HighRate!.Value));
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.GetAsync($"/api/v1/customers/{buyer}/items?days=3")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");
