@@ -268,7 +268,7 @@ export interface Prescription { doctorName: string; doctorAddress: string | null
 
 export type PrintTheme = 'classic' | 'modern' | 'compact'
 
-export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null }
+export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; licences?: { name: string; number: string; validUntil: string | null }[] | null }
 
 export interface BillView {
   bill: {

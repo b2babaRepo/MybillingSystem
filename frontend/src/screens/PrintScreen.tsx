@@ -423,6 +423,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     const rows: ReceiptRow[] = [{ text: shopName, align: 'center', big: true }]
     if (bill.shopAddress) rows.push({ text: bill.shopAddress, align: 'center' })
     if (gstin) rows.push({ text: `GSTIN ${gstin}`, align: 'center' })
+    for (const l of look?.licences ?? []) rows.push({ text: `${l.name}: ${l.number}`, align: 'center' })
     rows.push({ text: title, align: 'center', bold: true }, { text: when, align: 'center' })
     if (customerName || phone) rows.push({ text: t('print.billTo', { who: [customerName, phone].filter(Boolean).join(' · ') }) })
     if (bill.buyerGstin) rows.push({ text: `${t('print.buyerGstin')} ${bill.buyerGstin}` })
@@ -460,6 +461,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       </>)}>
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
       {(bill.shopAddress || gstin) && <p className="mb-3 text-sm">{[bill.shopAddress, gstin && `GSTIN ${gstin}`].filter(Boolean).join(' · ')}</p>}
+      {(look?.licences?.length ?? 0) > 0 && <p className="-mt-2 mb-3 text-xs">{look!.licences!.map((l) => `${l.name}: ${l.number}`).join(' · ')}</p>}
       {gstin && !bill.shopAddress && <p className="mb-2 text-sm font-semibold text-due print:hidden">{t('print.shopAddressMissing')}</p>}
       {bill.cancelledAt && <p className="mb-3 border-2 border-black p-2 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
       {bill.prescription && <PrescriptionPhoto billId={bill.id} />}

@@ -12979,6 +12979,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Licences")
+                        .HasColumnType("text")
+                        .HasColumnName("licences");
+
                     b.Property<string>("Logo")
                         .HasColumnType("text")
                         .HasColumnName("logo");

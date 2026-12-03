@@ -266,6 +266,29 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_shops_licences_print_on_its_bills_and_warn_before_they_lapse()
+    {
+        var shop = await SignUpAsync("agriculture");
+        var soon = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10));
+        var saved = await (await shop.PutAsJsonAsync("/api/v1/shop/print/licences", new
+        {
+            licences = new object[]
+            {
+                new { name = "Insecticide licence", number = " ins/123 ", validUntil = soon },
+                new { name = "Fertiliser licence", number = "FCO-77", validUntil = (DateOnly?)null },
+                new { name = "", number = "" },
+            },
+        })).ReadAsync<GroceryKhata.Api.Shops.ShopLicencesDto>();
+        Assert.Equal(["INS/123", "FCO-77"], saved.Licences.Select(l => l.Number));
+        Assert.Equal(["Insecticide licence"], saved.ExpiringSoon);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print/licences", new { licences = new[] { new { name = "Seed licence", number = "" } } })).StatusCode);
+
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/bills", new { id, paidAmount = 1350m, lines = new[] { new { name = "DAP", quantity = 1m, unitPrice = 1350m } } })).EnsureSuccessStatusCode();
+        Assert.Equal(2, (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill.Print!.Licences!.Count);
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");

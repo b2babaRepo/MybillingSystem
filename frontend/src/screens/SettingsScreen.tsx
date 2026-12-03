@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { navigate } from '../router'
 import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
-import { buildReminder, DEFAULT_REMINDER, SHOP_TYPES, useShopSettings, type ShopSettings, type ShopType, sendsToSites, SERVICE_TYPES } from '../lib/reports'
+import { buildReminder, DEFAULT_REMINDER, SHOP_TYPES, useShopSettings, type ShopSettings, type ShopType, sendsToSites, SERVICE_TYPES, shopTypes } from '../lib/reports'
 
 /** The shop's name and place, its UPI ID, and the reminder wording, with a live preview. */
 import { PrintLookPanel } from './PrintLookPanel'
@@ -17,6 +17,7 @@ import { ShopLocation } from '../components/ShopLocation'
 import { SupportAccessCard } from '../components/SupportAccessCard'
 import { ShopAiPrivacyCard } from '../components/ShopAiPrivacyCard'
 import { CustomerFieldLabelsCard } from '../components/CustomerFieldsCards'
+import { ShopLicencesCard } from '../components/ShopLicencesCard'
 import { notify, shownError, shownDone } from '../lib/notify'
 
 export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
@@ -25,7 +26,7 @@ export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
   return (
     <>
       <SettingsForm shopId={shopId} isOwner={isOwner} initial={settings.data} />
-      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}{isOwner && <ShopAiPrivacyCard shopId={shopId} />}{isOwner && <CustomerFieldLabelsCard />}</div>
+      <div className="mx-auto max-w-xl px-4 pb-6 lg:max-w-4xl"><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}{isOwner && <ShopAiPrivacyCard shopId={shopId} />}{isOwner && <CustomerFieldLabelsCard />}{isOwner && <ShopLicencesCard agriculture={shopTypes(settings.data).includes('agriculture')} />}</div>
     </>
   )
 }

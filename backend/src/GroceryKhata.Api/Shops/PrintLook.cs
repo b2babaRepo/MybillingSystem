@@ -24,10 +24,21 @@ public sealed class PrintLook : Entity, ITenantOwned
 
     /// <summary>Printed at the foot of every bill. Null: nothing.</summary>
     public string? Terms { get; set; }
+
+    /// <summary>The shop's licences printed on its bills (JSON list of <see cref="ShopLicence"/>): insecticide, fertiliser and seed for a krishi kendra.</summary>
+    public string? Licences { get; set; }
 }
 
+/// <summary>One licence: its name ("Insecticide licence"), number, and the last day it is valid (null: no expiry).</summary>
+public sealed record ShopLicence(string? Name, string? Number, DateOnly? ValidUntil);
+
+public sealed record ShopLicencesRequest(IReadOnlyList<ShopLicence>? Licences);
+
+/// <summary><see cref="ExpiringSoon"/>: names of licences that lapse within 30 days or already have.</summary>
+public sealed record ShopLicencesDto(IReadOnlyList<ShopLicence> Licences, IReadOnlyList<string> ExpiringSoon);
+
 /// <summary>On a bill: what to print it with.</summary>
-public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms);
+public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, IReadOnlyList<ShopLicence>? Licences = null);
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
 public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false);
@@ -43,6 +54,8 @@ public static class PrintLooks
         var group = app.MapGroup("/api/v1/shop/print").WithTags("Shop").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("", async (AppDbContext db, CancellationToken ct) => TypedResults.Ok(await ForBillAsync(db, ct)));
         group.MapPut("", SetAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapGet("/licences", async (AppDbContext db, TimeProvider clock, CancellationToken ct) => TypedResults.Ok(await LicencesAsync(db, clock, ct)));
+        group.MapPut("/licences", SetLicencesAsync).RequireAuthorization(AppPolicies.ShopOwner);
         return app;
     }
 
@@ -50,7 +63,41 @@ public static class PrintLooks
     public static async Task<BillPrintDto> ForBillAsync(AppDbContext db, CancellationToken ct)
     {
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
-        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms);
+        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, ReadLicences(look?.Licences));
+    }
+
+    public const int MaxLicences = 4;
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private static IReadOnlyList<ShopLicence> ReadLicences(string? json) =>
+        json is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<ShopLicence>>(json, Json) ?? [];
+
+    private static async Task<ShopLicencesDto> LicencesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var list = ReadLicences(await db.PrintLooks.AsNoTracking().Select(l => l.Licences).SingleOrDefaultAsync(ct));
+        var soon = IndiaTime.Today(clock).AddDays(30);
+        return new ShopLicencesDto(list, list.Where(l => l.ValidUntil <= soon).Select(l => l.Name!).ToList());
+    }
+
+    /// <summary>Blank rows are dropped; each kept one needs a name and a number.</summary>
+    private static async Task<IResult> SetLicencesAsync(ShopLicencesRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var rows = (request.Licences ?? []).Select(l => new ShopLicence(l.Name?.Trim(), l.Number?.Trim().ToUpperInvariant(), l.ValidUntil))
+            .Where(l => !string.IsNullOrEmpty(l.Name) || !string.IsNullOrEmpty(l.Number)).ToList();
+        if (rows.Count > MaxLicences || rows.Any(l => string.IsNullOrEmpty(l.Name) || string.IsNullOrEmpty(l.Number) || l.Name.Length > 40 || l.Number.Length > 40))
+        {
+            return Problems.Invalid("Licences", $"Up to {MaxLicences} licences, each with a name and a number under 40 letters.");
+        }
+
+        var look = await db.PrintLooks.SingleOrDefaultAsync(ct);
+        if (look is null)
+        {
+            db.PrintLooks.Add(look = new PrintLook());
+        }
+
+        look.Licences = rows.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(rows, Json);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(await LicencesAsync(db, clock, ct));
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
