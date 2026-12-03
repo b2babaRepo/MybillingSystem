@@ -1,0 +1,6 @@
+{ "lines": [
+  { "name": "aata atta", "quantity": 2, "unit": "Kg" },
+  { "name": "cheeni sugar", "quantity": 1, "unit": "Kg" },
+  { "name": "sarson mustard oil", "quantity": 1, "unit": "Litre" },
+  { "name": "chana dal", "quantity": 500, "unit": "G" }
+] }

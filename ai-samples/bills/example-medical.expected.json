@@ -1,0 +1,5 @@
+{ "medical": true, "supplierName": "Shree Pharma Distributors", "billNo": "SP/1234", "grandTotal": 1543.50,
+  "lines": [
+    { "name": "Dolo 650 Tablet", "quantity": 10, "rate": 24.50, "mrp": 34.00, "gstRate": 5, "batchNo": "DOBS3975", "expiryMonth": "11/2027" },
+    { "name": "Benadryl Cough Syrup 100ml", "quantity": 5, "rate": 98.00, "mrp": 135.00, "gstRate": 5, "batchNo": "BX2231", "expiryMonth": "06/2027" }
+  ] }

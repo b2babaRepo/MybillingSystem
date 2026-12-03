@@ -1,0 +1,6 @@
+{ "lines": [
+  { "name": "aata atta", "quantity": 5, "unit": "Kg" },
+  { "name": "chai patti tea", "quantity": 250, "unit": "G" },
+  { "name": "parle biscuit", "quantity": 2, "unit": "Packet" },
+  { "name": "maggi noodles", "quantity": 4, "unit": "Packet" }
+] }

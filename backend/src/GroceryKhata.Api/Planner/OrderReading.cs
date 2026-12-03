@@ -127,8 +127,12 @@ public sealed class RuleOrderReader : IOrderReader
         var words = Regex.Split(said.ToLowerInvariant(), @"\s+");
         decimal? quantity = null;
         Unit? unit = null;
+        // A unit word counts only right after the quantity ("2 kilo"), so a brand's letter ("Parle G") isn't read as grams.
+        var afterQuantity = false;
         foreach (var word in words)
         {
+            var wasAfter = afterQuantity;
+            afterQuantity = false;
             var digits = Regex.Match(word, @"^(\d+(?:\.\d+)?)([a-z\p{L}]*)$");
             if (quantity is null && digits.Success)
             {
@@ -137,12 +141,15 @@ public sealed class RuleOrderReader : IOrderReader
                 {
                     unit = attached;
                 }
+
+                afterQuantity = digits.Groups[2].Value.Length == 0;
             }
             else if (quantity is null && GroceryWords.Numbers.TryGetValue(word, out var number))
             {
                 quantity = number;
+                afterQuantity = true;
             }
-            else if (unit is null && GroceryWords.Units.TryGetValue(word, out var u))
+            else if (unit is null && wasAfter && GroceryWords.Units.TryGetValue(word, out var u))
             {
                 unit = u;
             }
@@ -155,6 +162,7 @@ public sealed class RuleOrderReader : IOrderReader
             else if (word is "sau" or "सौ" && quantity is { } q)
             {
                 quantity = q * 100; // "dhai sau gram" = 250 g
+                afterQuantity = true;
             }
         }
 
