@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { btn } from '../lib/buttonStyles'
-import { formatRupees } from '../lib/format'
+import { formatRupees, whatsAppLink } from '../lib/format'
 import { shownDone, shownError } from '../lib/notify'
 import { navigate } from '../router'
 import { nextOn } from '../lib/payBy'
@@ -78,6 +78,11 @@ export function PayByDueCard({ shopId }: { shopId: string }) {
               </span>
               <b className="shrink-0 text-due">{formatRupees(d.balance)}</b>
             </button>
+            {d.phone && d.daysLate >= 0 && (
+              <a href={whatsAppLink(d.phone, t('payBy.remindMsg', { name: d.name, amount: formatRupees(d.balance), date: new Date(d.payBy).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) }))} target="_blank" rel="noreferrer" className="mb-1 inline-block rounded-full bg-[#25d366]/15 px-3 py-1 text-xs font-semibold text-[#128c7e]">
+                💬 {t('payBy.remind')}
+              </a>
+            )}
           </li>
         ))}
       </ul>
