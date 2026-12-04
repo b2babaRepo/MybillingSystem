@@ -17,6 +17,7 @@ import { useShopSettings, shopTypes, isTrade, COMMISSION_TYPES } from '../lib/re
 import { navigate } from '../router'
 import { chooseCountCategory, countDoneToday, todaysCategory } from '../lib/dailyCount'
 import { useNow } from '../lib/useNow'
+import { PayByDueCard } from '../components/PayByCards'
 // Last week's summary, on Mondays and Tuesdays only: loaded then, not with the app.
 const WeekSummaryCard = lazy(() => import('./SalesInsightsScreens').then((module) => ({ default: module.WeekSummaryCard })))
 // Each trade's card comes with its whole screen, so only the shops of that trade fetch it.
@@ -151,6 +152,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {types.includes('medical') && <MedicalHomeCard shopId={shopId} />}
         {types.includes('dairy') && <DairyHomeCard shopId={shopId} />}
         {types.includes('sales_service') && <ServiceHomeCard isOwner={isOwner} />}
+        <PayByDueCard shopId={shopId} />
         {types.includes('beauty') && <SalonHomeCard shopId={shopId} isOwner={isOwner} />}
       </Suspense>
 

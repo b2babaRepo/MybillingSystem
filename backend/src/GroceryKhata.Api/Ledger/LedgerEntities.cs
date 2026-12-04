@@ -88,6 +88,12 @@ public sealed class Customer : Entity, ITenantOwned
 
     /// <summary>The shop's own customer fields as filled in for this customer (JSON: label and value).</summary>
     public string? Fields { get; set; }
+
+    /// <summary>When the customer said they will clear the khata ("after the rabi harvest"). Null: no date given.</summary>
+    public DateOnly? PayBy { get; set; }
+
+    [System.ComponentModel.DataAnnotations.MaxLength(60)]
+    public string? PayByNote { get; set; }
 }
 
 /// <summary>

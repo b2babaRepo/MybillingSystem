@@ -24,6 +24,7 @@ import { CreditDays } from '../components/CreditDays'
 import { OnlineKhataToggle } from '../components/StoreOrderSettings'
 import { CustomerItemsCard } from '../components/CustomerItemsCard'
 import { CustomerFieldValuesCard } from '../components/CustomerFieldsCards'
+import { PayByCard } from '../components/PayByCards'
 const CustomerTradePanel = lazy(() => import('./CustomerTrade').then((module) => ({ default: module.CustomerTradePanel })))
 
 const UNDO_SECONDS = 30
@@ -336,6 +337,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
               <CustomerTradePanel shopId={shopId} customer={customer} isOwner={isOwner} />
             </Suspense>
           )}
+          {!customer.isNew && <PayByCard shopId={shopId} customerId={customer.id} isOwner={isOwner} agriculture={settings.data?.type === 'agriculture' || !!settings.data?.extraTypes?.includes('agriculture')} />}
           {!customer.isNew && <CustomerFieldValuesCard shopId={shopId} customerId={customer.id} isOwner={isOwner} />}
           {!customer.isNew && <CreditDays shopId={shopId} customerId={customer.id} days={customer.creditDays} isOwner={isOwner} />}
           {!customer.isNew && customer.phone && <OnlineKhataToggle customerId={customer.id} isOwner={isOwner} />}

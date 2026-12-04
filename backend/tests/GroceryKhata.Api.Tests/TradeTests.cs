@@ -289,6 +289,31 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_farmer_who_pays_after_harvest_shows_up_when_the_day_comes_and_only_while_owing()
+    {
+        var shop = await SignUpAsync("agriculture");
+        var farmer = await KhataTests.CreateCustomerAsync(shop, "Ramesh Kisan");
+        var later = await KhataTests.CreateCustomerAsync(shop, "Later Kisan");
+        foreach (var c in new[] { farmer, later })
+        {
+            (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), customerId = c, paidAmount = 0m, lines = new[] { new { name = "DAP", quantity = 2m, unitPrice = 1350m } } })).EnsureSuccessStatusCode();
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{farmer}/pay-by", new { payBy = today.AddDays(3), note = "After rabi harvest" })).EnsureSuccessStatusCode();
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{later}/pay-by", new { payBy = today.AddDays(40) })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/customers/{farmer}/pay-by", new { payBy = today.AddYears(3) })).StatusCode);
+
+        var due = await shop.GetJsonAsync<List<PayByDue>>("/api/v1/khata/pay-by-due");
+        var row = Assert.Single(due);
+        Assert.Equal((farmer, 2700m, "After rabi harvest", -3), (row.CustomerId, row.Balance, row.Note, row.DaysLate));
+
+        // Once the khata is cleared, they drop off the list.
+        await KhataTests.AddEntryAsync(shop, farmer, "payment", 2700m);
+        Assert.Empty(await shop.GetJsonAsync<List<PayByDue>>("/api/v1/khata/pay-by-due"));
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");
