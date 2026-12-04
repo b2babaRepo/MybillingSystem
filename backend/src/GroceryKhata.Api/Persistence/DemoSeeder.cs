@@ -62,6 +62,11 @@ public static class DemoSeeder
             await StockCatalogueAsync(services, other.Phone, other.ShopName, other.PriceFactor);
         }
 
+        if (seed.AgriShop is { } agri)
+        {
+            await SeedKrishiKendraAsync(services, agri);
+        }
+
         logger.LogWarning("DEVELOPMENT demo data ready: logins are in demo-seed.json");
     }
 
@@ -410,8 +415,94 @@ public static class DemoSeeder
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// A krishi kendra to try the farm trade on: its starter items priced and stocked, three licences on its bills,
+    /// pesticide and seed batches (one expiring soon), and farmers with land, crops, khata bills and a harvest pay-by day.
+    /// Made once, when its owner's number isn't there yet.
+    /// </summary>
+    private static async Task SeedKrishiKendraAsync(IServiceProvider services, SeedShop agri)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<AppDbContext>();
+        if (await db.Users.AnyAsync(u => u.Phone == PhoneNumber.Normalize(agri.Phone)))
+        {
+            return;
+        }
+
+        var signedUp = await sp.GetRequiredService<AuthService>().SignUpAsync(
+            new SignUpRequest(agri.ShopName, agri.OwnerName, agri.Phone, agri.Password, "hi", agri.Area, Shops.ShopType.Agriculture), CancellationToken.None);
+        if (signedUp.Value is null)
+        {
+            return;
+        }
+
+        var owner = await db.Memberships.AsNoTracking().Where(m => db.Users.Any(u => u.Id == m.UserId && u.Phone == PhoneNumber.Normalize(agri.Phone)))
+            .Select(m => new { m.ShopId, m.UserId }).FirstAsync();
+        var tenant = sp.GetRequiredService<TenantContext>();
+        tenant.SetShop(owner.ShopId);
+        tenant.SetUser(owner.UserId);
+
+        // Today's rates, roughly: (selling, cost, stock).
+        var prices = new Dictionary<string, (decimal Sell, decimal Cost, decimal Stock)>
+        {
+            ["Urea (45 kg bag)"] = (267, 255, 80), ["DAP (50 kg bag)"] = (1350, 1300, 60), ["NPK 12:32:16 (50 kg bag)"] = (1470, 1400, 30),
+            ["MOP potash (50 kg bag)"] = (1700, 1620, 20), ["Wheat seed (40 kg bag)"] = (1800, 1550, 25), ["Mustard seed (1 kg)"] = (450, 360, 40),
+            ["Tomato seed (10 g)"] = (220, 160, 50), ["Insecticide (chlorpyriphos 1 L)"] = (540, 410, 24), ["Fungicide (mancozeb 1 kg)"] = (420, 320, 30),
+            ["Herbicide (glyphosate 1 L)"] = (480, 370, 20), ["Knapsack sprayer manual (16 L)"] = (1250, 980, 8), ["Battery sprayer (16 L)"] = (3200, 2600, 5),
+            ["Spade (phawda)"] = (350, 260, 15), ["Khurpi"] = (120, 80, 30), ["Monoblock pump 1 HP"] = (6800, 5900, 3),
+            ["HDPE pipe 63 mm (per metre)"] = (95, 72, 300), ["Cattle feed (50 kg)"] = (1450, 1320, 20),
+        };
+        var rows = Catalogue.StarterItems.For(Shops.ShopType.Agriculture)
+            .Select(r => prices.TryGetValue(r.Name!, out var p) ? r with { SellingPrice = p.Sell, CostPrice = p.Cost, OpeningStock = p.Stock, ReorderLevel = Math.Max(2, p.Stock / 5) } : r).ToList();
+        await sp.GetRequiredService<StockService>().ImportAsync(new ImportRequest(rows), owner.UserId, CancellationToken.None);
+        var products = await db.Products.AsNoTracking().ToDictionaryAsync(p => p.Name, p => p);
+
+        // Batches for the packs that carry them: one insecticide lot runs out next month, so the home card shows it.
+        var today = IndiaTime.Today(TimeProvider.System);
+        DateOnly EndOf(int months) { var m = today.AddMonths(months); return new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month)); }
+        foreach (var (name, batchNo, months, qty) in new[] { ("Insecticide (chlorpyriphos 1 L)", "CP2611", 1, 6m), ("Insecticide (chlorpyriphos 1 L)", "CP2705", 14, 18m),
+            ("Fungicide (mancozeb 1 kg)", "MZ2702", 9, 30m), ("Herbicide (glyphosate 1 L)", "GL2612", 2, 20m), ("Tomato seed (10 g)", "TS2704", 5, 50m) })
+        {
+            var p = products[name];
+            db.ProductBatches.Add(new ProductBatch { ProductId = p.Id, BatchNo = batchNo, Expiry = EndOf(months), Mrp = p.SellingPrice, CostPrice = p.CostPrice, Quantity = qty, ReceivedAt = DateTimeOffset.UtcNow });
+        }
+
+        db.PrintLooks.Add(new Shops.PrintLook
+        {
+            Licences = JsonSerializer.Serialize(new[]
+            {
+                new Shops.ShopLicence("Insecticide licence", "INS/JPR/2024/118", today.AddDays(20)),
+                new Shops.ShopLicence("Fertiliser licence", "FCO/JPR/0457", today.AddYears(2)),
+                new Shops.ShopLicence("Seed licence", "SL/RJ/2209", today.AddYears(1)),
+            }, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+        });
+        await db.SaveChangesAsync();
+
+        // Farmers: land, crops, a khata bill each, and when they said they'd pay.
+        var ledger = sp.GetRequiredService<LedgerService>();
+        var farmers = new (string Name, string Phone, decimal Acres, string[] Crops, (string Item, decimal Qty)[] Bought, int? PayInDays, string? Note)[]
+        {
+            ("Ramesh Choudhary", "9000000021", 12, ["wheat", "mustard"], [("DAP (50 kg bag)", 6), ("Wheat seed (40 kg bag)", 4)], -3, "After rabi harvest"),
+            ("Suresh Meena", "9000000022", 5, ["wheat", "gram"], [("Urea (45 kg bag)", 8), ("Herbicide (glyphosate 1 L)", 2)], 4, "After wheat sale"),
+            ("Kamla Devi", "9000000023", 3, ["vegetables"], [("Tomato seed (10 g)", 5), ("Fungicide (mancozeb 1 kg)", 2)], 30, null),
+            ("Bhanwar Lal", "9000000024", 20, ["mustard", "bajra", "fodder"], [("NPK 12:32:16 (50 kg bag)", 10), ("Battery sprayer (16 L)", 1)], null, null),
+        };
+        foreach (var f in farmers)
+        {
+            var id = Guid.CreateVersion7();
+            await ledger.CreateCustomerAsync(new CustomerRequest(id, f.Name, f.Phone), CancellationToken.None);
+            var lines = f.Bought.Select(b => new BillLineRequest(products[b.Item].Id, null, b.Qty, null, products[b.Item].SellingPrice)).ToList();
+            await ledger.CreateBillAsync(new BillRequest(Guid.CreateVersion7(), id, lines, 0, null, null), owner.UserId, CancellationToken.None);
+            var customer = await db.Customers.SingleAsync(c => c.Id == id);
+            (customer.Acres, customer.Crops) = (f.Acres, f.Crops);
+            (customer.PayBy, customer.PayByNote) = (f.PayInDays is { } d ? today.AddDays(d) : null, f.Note);
+            await db.SaveChangesAsync();
+        }
+    }
+
     private sealed record DemoSeed(
-        SeedShop Shop, SeedHousehold Household, List<SeedProduct> Products, List<SeedCustomer> Customers, SeedLists Lists, List<SeedOtherShop> OtherShops, SeedStaff? Staff = null);
+        SeedShop Shop, SeedHousehold Household, List<SeedProduct> Products, List<SeedCustomer> Customers, SeedLists Lists, List<SeedOtherShop> OtherShops, SeedStaff? Staff = null, SeedShop? AgriShop = null);
 
     private sealed record SeedStaff(string FullName, string Phone, string Pin);
 

@@ -182,5 +182,12 @@
     "fullName": "Raju",
     "phone": "9000000005",
     "pin": "4826"
+  },
+  "agriShop": {
+    "shopName": "Choudhary Krishi Kendra",
+    "area": "Mandi Road",
+    "ownerName": "Mahendra Choudhary",
+    "phone": "9000000006",
+    "password": "pcLHDracxF6z"
   }
 }
