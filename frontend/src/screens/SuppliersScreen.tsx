@@ -1,4 +1,12 @@
 import { BrandSchemes } from '../components/BrandSchemes'
+import { ClaimPricesPanel } from '../components/ClaimPrices'
+import { ClaimRulesPanel } from '../components/ClaimRules'
+import { CompanyClaimsPanel } from '../components/CompanyClaims'
+import { PortalParties } from '../components/PortalParties'
+import { PortalSettings } from '../components/PortalSettings'
+import { PortalHelpers } from '../components/PortalHelpers'
+import { PortalRuns } from '../components/PortalRuns'
+import { PortalReport } from '../components/PortalReport'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { SupplierItemsCard } from '../components/SupplierPanels'
@@ -19,13 +27,13 @@ import { DataTable } from '../components/DataTable'
 import { useProducts } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
-import { shopTypes, useShopSettings } from '../lib/reports'
+import { buysFromCompanies, shopTypes, useShopSettings } from '../lib/reports'
 import { confirmAsk } from '../lib/ask'
 import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownDone, shownError } from '../lib/notify'
 
-interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean }
+interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
@@ -123,6 +131,11 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
           <b className="text-2xl">{(suppliers.data ?? []).filter((x) => x.isActive !== false).length}</b>
         </section>
       </div>
+      {(suppliers.data ?? []).some((x) => x.givesClaims) && (
+        <button onClick={() => navigate('/company-claims')} className="flex min-h-12 items-center justify-between rounded-card bg-white px-4 text-left font-semibold text-brand shadow-sm ring-1 ring-black/5">
+          ↩ {t('claimBoard.link')} <span aria-hidden="true">›</span>
+        </button>
+      )}
       <BrandSchemes shopId={shopId} />
       {/* The buying jobs, each in its own colour with a line icon on a white dot. */}
       <div className="grid grid-cols-2 gap-2">
@@ -192,7 +205,10 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const { products } = useProducts(shopId)
   const detail = useQuery({ queryKey: [shopId, 'suppliers', id], queryFn: () => api<Detail>(`/v1/suppliers/${id}`) })
   const empty: Row = { productId: '', quantity: '', unitCost: '', batchNo: '', expiry: '', mrp: '', free: '', discount: '', gst: '' }
-  const medical = shopTypes(useShopSettings(shopId).data).includes('medical')
+  const trades = shopTypes(useShopSettings(shopId).data)
+  const medical = trades.includes('medical')
+  // Company claims are for shops that buy from companies; a company already set up keeps its claims whatever the trade.
+  const claimsOffered = buysFromCompanies(trades) || detail.data?.supplier?.givesClaims === true
   const [rows, setRows] = useState<Row[]>([empty])
   const [billNo, setBillNo] = useState('')
   const [paid, setPaid] = useState('')
@@ -205,11 +221,11 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [extra, setExtra] = useState('')
   const [charges, setCharges] = useState<Charges>(noCharges)
   const [godown, setGodown] = useState('')
-  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string } | null>(null)
   const [opening, setOpening] = useState({ amount: '', owed: true, asOf: '' })
   const [view, setView] = useState<'all' | 'bills' | 'payments'>('all')
   // One view at a time: the tab below the header, and a drawer for paying or adding a bill.
-  const [tab, setTab] = useState<'statement' | 'orders' | 'goods' | 'returns' | 'items'>('statement')
+  const [tab, setTab] = useState<'statement' | 'orders' | 'goods' | 'returns' | 'items' | 'claimPrices' | 'claims'>('statement')
   const [panel, setPanel] = useState<'pay' | 'bill' | null>(null)
   // Which of the header's jobs is lit: Pay supplier until another is pressed.
   const [act, setAct] = useState<'pay' | 'bill' | 'upload' | 'order' | 'return'>('pay')
@@ -383,9 +399,11 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setPanel(null)
   })
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
-  const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false } : null)
+  const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false,
+    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '' } : null)
   const saveDetails = () => run(async () => {
-    await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, isActive: editing!.active })
+    await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, isActive: editing!.active,
+      givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0 })
     setEditing(null)
   })
   const saveOpening = () => run(async () => {
@@ -427,6 +445,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     { key: 'goods', label: t('receipt.title') },
     { key: 'returns', label: t('supplier2.returns') },
     { key: 'items', label: t('rs.supplierItems') },
+    ...(s?.givesClaims ? [{ key: 'claimPrices', label: t('claimPrices.title') }, { key: 'claims', label: t('claimStatement.tab') }] as const : []),
   ] as const
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Each job keeps its own colour; the one in use is filled, the rest a soft tint with the icon on a white dot.
@@ -448,7 +467,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         <div className="flex items-center gap-3">
           <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-soft text-lg font-extrabold text-brand">{initials}</span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-xl font-extrabold">{s?.name}</span>
+            <span className="flex min-w-0 items-center gap-2"><span className="truncate text-xl font-extrabold">{s?.name}</span>{s?.givesClaims && <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand" title={(s.claimSteps ?? []).join(' → ')}>{t('companyClaims.badge')}</span>}</span>
             <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted">{s?.phone}{s?.phone && <span aria-hidden>·</span>}<button onClick={startEdit} className={`min-h-9 ${btn.link}`}>{t('supplier2.edit')}</button></span>
           </span>
           <span className={`shrink-0 text-right text-2xl font-extrabold ${s && s.due < 0 ? 'text-jama' : s && s.due > 0 ? 'text-due' : 'text-muted'}`}>{s ? formatRupees(Math.abs(s.due)) : '–'}{s && s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>
@@ -473,6 +492,27 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           <Field label={t('supplier2.address')} value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} maxLength={200} />
           <Field label={t('supplier2.days')} value={editing.days} onChange={(e) => setEditing({ ...editing, days: e.target.value })} inputMode="numeric" />
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} className="h-5 w-5" />{t('supplier2.active')}</label>
+          {/* A company that pays claims on what the shop sells (Diversey): its claims use only its own items and bills. */}
+          {claimsOffered && <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
+            <label className="flex min-h-11 items-center gap-2 font-semibold"><input type="checkbox" checked={editing.claims} onChange={(e) => setEditing({ ...editing, claims: e.target.checked })} className="h-5 w-5" />{t('companyClaims.gives')}</label>
+            <p className="text-sm text-muted">{t('companyClaims.givesHint')}</p>
+            {editing.claims && (
+              <>
+                <div role="group" aria-label={t('companyClaims.period')} className="flex flex-col gap-1">
+                  <span className="text-sm font-medium text-muted">{t('companyClaims.period')}</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['month', 'quarter'] as const).map((p) => (
+                      <button key={p} type="button" aria-pressed={editing.period === p} onClick={() => setEditing({ ...editing, period: p })}
+                        className={`min-h-11 rounded-xl text-sm font-semibold ${editing.period === p ? 'border-2 border-brand bg-brand-soft text-brand' : 'border border-line bg-white'}`}>{t(`companyClaims.${p}`)}</button>
+                    ))}
+                  </div>
+                </div>
+                <Field label={t('companyClaims.steps')} value={editing.steps} onChange={(e) => setEditing({ ...editing, steps: e.target.value })} placeholder="TM, ASM, RSM, Finance" maxLength={200} />
+                <p className="text-sm text-muted">{t('companyClaims.stepsHint')}</p>
+                <Field label={t('companyClaims.margin')} value={editing.margin} onChange={(e) => setEditing({ ...editing, margin: e.target.value })} inputMode="decimal" placeholder="8" />
+              </>
+            )}
+          </div>}
           <div className="grid grid-cols-2 gap-2">
             <Button disabled={editing.name.trim().length < 2} onClick={() => void saveDetails()}>{t('save')}</Button>
             <button onClick={() => setEditing(null)} className="min-h-12 rounded-2xl border border-line font-semibold">{t('cancel')}</button>
@@ -548,9 +588,11 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
         </details>
       )
       )}
-      {tab === 'orders' && s && <OrdersPanel shopId={shopId} shopName={shopName} supplierId={id} phone={s.phone} products={products} onGoodsCame={goodsCame} />}
+      {tab === 'orders' && s && <OrdersPanel shopId={shopId} shopName={shopName} supplierId={id} phone={s.phone} products={products} onGoodsCame={goodsCame} portalCompany={s.givesClaims ? s.name : null} />}
       {tab === 'goods' && s && <ReceiptsPanel shopId={shopId} supplierId={id} products={products} onBill={billFor} />}
       {tab === 'returns' && <ReturnsPanel shopId={shopId} supplierId={id} products={products} />}
+      {tab === 'claims' && s?.givesClaims && (<><PortalReport shopId={shopId} supplierId={id} /><PortalParties shopId={shopId} supplierId={id} /><PortalSettings shopId={shopId} supplierId={id} /><PortalHelpers shopId={shopId} supplierId={id} /><PortalRuns shopId={shopId} supplierId={id} /><CompanyClaimsPanel shopId={shopId} supplierId={id} claimPeriod={s.claimPeriod ?? 'month'} /></>)}
+      {tab === 'claimPrices' && s?.givesClaims && (<><ClaimRulesPanel shopId={shopId} supplierId={id} /><ClaimPricesPanel shopId={shopId} supplierId={id} defaultMargin={s.defaultMarginPercent ?? null} /></>)}
       {tab === 'items' && s && (<><SupplierItemsCard shopId={shopId} supplierId={id} /><p className="px-1 text-sm text-muted">{t('sup3.itemsHint')}</p></>)}
 
       {panel === 'pay' && (

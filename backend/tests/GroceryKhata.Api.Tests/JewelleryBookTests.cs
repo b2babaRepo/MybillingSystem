@@ -40,7 +40,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_top_up_lends_more_on_the_same_pledge_up_to_its_value()
     {
-        var (shop, _) = await api.SignUpAsync("Annapurna Sarafa");
+        var (shop, _) = await api.SignUpGstAsync("Annapurna Sarafa");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         var customer = await Customer(shop, "Gopal");
         // 20 g at 91.6% = 18.32 g fine × ₹10,000 = ₹1,83,200 pledge value.
@@ -62,7 +62,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_girvi_is_watched_against_todays_gold_value_and_cannot_start_above_it()
     {
-        var (shop, _) = await api.SignUpAsync("Lakshmi Sarafa");
+        var (shop, _) = await api.SignUpGstAsync("Lakshmi Sarafa");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         var customer = await Customer(shop, "Mohan");
         // 10 g at 100% = 10 g fine × ₹10,000 = ₹1,00,000: lending more than that is refused.
@@ -92,7 +92,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_scheme_ends_within_a_year_and_girvi_cash_stays_under_the_shops_limit()
     {
-        var (shop, _) = await api.SignUpAsync("Ganesh Sarafa");
+        var (shop, _) = await api.SignUpGstAsync("Ganesh Sarafa");
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/schemes", new { name = "Gold 12", months = 12, instalment = 5_000m })).StatusCode);
         (await shop.PostJsonAsync("/api/v1/jewellery/schemes", new { name = "Gold 11", months = 11, instalment = 5_000m })).EnsureSuccessStatusCode();
 
@@ -111,7 +111,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task Gujarat_rules_warn_about_the_licence_the_interest_cap_and_notice_before_sale()
     {
-        var (shop, _) = await api.SignUpAsync("Surat Sarafa");
+        var (shop, _) = await api.SignUpGstAsync("Surat Sarafa");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         var customer = await Customer(shop, "Kanu");
         var loan = await (await shop.PostJsonAsync("/api/v1/jewellery/girvi", new { customerId = customer, items = "Chain", metal = "gold", gross = 10m, reading = 100m, principal = 50_000m, ratePerMonth = 2m }))
@@ -132,7 +132,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_scheme_bonus_is_at_most_one_instalment()
     {
-        var (shop, _) = await api.SignUpAsync("Bonus Sarafa");
+        var (shop, _) = await api.SignUpGstAsync("Bonus Sarafa");
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/schemes", new { name = "Too generous", months = 2, instalment = 100m, bonus = 100_000m })).StatusCode);
         (await shop.PostJsonAsync("/api/v1/jewellery/schemes", new { name = "Pay 11 get 1", months = 11, instalment = 5_000m, bonus = 5_000m })).EnsureSuccessStatusCode();
     }
@@ -155,7 +155,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_girvi_loan_leaves_the_drawer_and_closes_when_paid_back()
     {
-        var (shop, _) = await api.SignUpAsync("Lakshmi Sarafa");
+        var (shop, _) = await api.SignUpGstAsync("Lakshmi Sarafa");
         var customer = await Customer(shop, "Ramu");
         var loan = await (await shop.PostJsonAsync("/api/v1/jewellery/girvi", new { customerId = customer, items = "Gold chain", metal = "gold", gross = 10m, reading = 91.6m, principal = 30_000m, ratePerMonth = 1.5m }))
             .ReadAsync<GirviDto>();
@@ -177,7 +177,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_gram_scheme_saves_gold_at_each_days_rate_and_the_rise_comes_off_the_bill()
     {
-        var (shop, _) = await api.SignUpAsync("Swarna Bachat");
+        var (shop, _) = await api.SignUpGstAsync("Swarna Bachat");
         async Task Rate(decimal r) => await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m }, new { metal = "gold", purity = 916, sellPerGram = r } } });
         var customer = await Customer(shop, "Kavita");
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/schemes", new { name = "Gold 3", months = 3, instalment = 7_000m, kind = "grams" })).StatusCode);
@@ -208,7 +208,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_finished_scheme_takes_its_bonus_off_making_and_the_instalments_pay_the_bill()
     {
-        var (shop, _) = await api.SignUpAsync("Ganesh Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Ganesh Jewellers");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         var customer = await Customer(shop, "Sunita");
         var plan = await (await shop.PostJsonAsync("/api/v1/jewellery/schemes", new { name = "Swarna 3", months = 3, instalment = 10_000m, bonus = 2_000m })).ReadAsync<SchemePlanDto>();
@@ -235,7 +235,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task A_repair_is_billed_at_18_percent_and_an_order_takes_an_advance()
     {
-        var (shop, _) = await api.SignUpAsync("Kundan Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Kundan Jewellers");
         var customer = await Customer(shop, "Asha");
         var due = DateTime.UtcNow.AddHours(5.5).AddDays(5).ToString("yyyy-MM-dd");
         var order = await (await shop.PostJsonAsync("/api/v1/jewellery/orders", new { kind = "order", customerId = customer, description = "Mangalsutra, 22K", metal = "gold", purity = 916, weight = 12m, dueOn = due })).ReadAsync<JewelleryOrderDto>();
@@ -252,7 +252,7 @@ public sealed class JewelleryBookTests(ApiFactory api)
     [Fact]
     public async Task Pieces_on_approval_come_back_weighed_or_get_billed()
     {
-        var (shop, _) = await api.SignUpAsync("Shree Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Shree Jewellers");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         async Task<JewelleryPieceDto> Piece(string name) => await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name, metal = "gold", purity = 916, gross = 5m, huid = $"HU{name.Length:00}{name[0]}X" })).ReadAsync<JewelleryPieceDto>();
         var a = await Piece("Bangle");

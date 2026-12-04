@@ -53,7 +53,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task Tagged_pieces_show_online_priced_like_the_bill_once_the_owner_turns_it_on()
     {
-        var (shop, auth) = await api.SignUpAsync("Online Jewellers");
+        var (shop, auth) = await api.SignUpGstAsync("Online Jewellers");
         var slug = auth.Memberships.Single().ShopSlug;
         var guest = api.CreateClient();
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
@@ -73,7 +73,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task The_shop_page_shows_todays_gold_and_silver_rates()
     {
-        var (shop, auth) = await api.SignUpAsync("Rate Jewellers");
+        var (shop, auth) = await api.SignUpGstAsync("Rate Jewellers");
         var slug = auth.Memberships.Single().ShopSlug;
         var guest = api.CreateClient();
         Assert.Null((await guest.GetJsonAsync<GroceryKhata.Api.Planner.StoreDto>($"/api/v1/store/{slug}")).Rates);
@@ -87,7 +87,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task Money_paid_is_what_the_bill_takes_never_the_note_handed_over()
     {
-        var (shop, _) = await api.SignUpAsync("Change Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Change Jewellers");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         // 2 g of 22K at 9,160 + ₹500 making = 18,820, with 3% GST 19,384.60: ₹19,385 to pay.
         var ring = new { name = "Ring", metal = "gold", purity = 916, gross = 2m, makingType = "per_piece", makingValue = 500m };
@@ -101,7 +101,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task A_typed_line_on_a_bill_needs_a_proper_HUID_like_a_tagged_piece()
     {
-        var (shop, _) = await api.SignUpAsync("Huid Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Huid Jewellers");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
         object Ring(string huid) => new { name = "Ring", metal = "gold", purity = 916, gross = 2m, makingType = "per_piece", makingValue = 500m, huid };
 
@@ -113,7 +113,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task A_tagged_piece_sells_once_and_old_gold_pays_part_of_the_bill()
     {
-        var (shop, _) = await api.SignUpAsync("Soni Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Soni Jewellers");
         var rates = await (await shop.PostJsonAsync("/api/v1/jewellery/rates", new
         {
             rates = new object[] { new { metal = "gold", purity = 999, sellPerGram = Pure, buyPerGram = Pure }, new { metal = "silver", purity = 999, sellPerGram = 240m } },
@@ -152,7 +152,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task Old_gold_bought_without_a_sale_gets_a_numbered_voucher_and_needs_PAN_from_two_lakh()
     {
-        var (shop, _) = await api.SignUpAsync("Swarn Kala");
+        var (shop, _) = await api.SignUpGstAsync("Swarn Kala");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure, buyPerGram = 13_800m } } });
         var ring = new { description = "Old ring", metal = "gold", gross = 10m, reading = 91.6m, deductionPercent = 2m };
 
@@ -178,7 +178,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task A_rate_booked_on_an_order_protects_the_customer_when_gold_goes_up()
     {
-        var (shop, _) = await api.SignUpAsync("Akshaya Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Akshaya Jewellers");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 916, sellPerGram = 7_000m }, new { metal = "gold", purity = 999, sellPerGram = 7_600m } } });
         var customer = Guid.CreateVersion7();
         await shop.PostJsonAsync("/api/v1/customers", new { id = customer, name = "Sunita", phone = "9876501299" });
@@ -203,7 +203,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task Staff_can_only_cut_making_and_wastage_as_far_as_the_owner_allows()
     {
-        var (owner, _) = await api.SignUpAsync("Kundan Jewellers");
+        var (owner, _) = await api.SignUpGstAsync("Kundan Jewellers");
         await owner.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
         var piece = await (await owner.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Chain", metal = "gold", purity = 916, gross = 10m, wastagePercent = 8m, makingType = "per_gram", makingValue = 500m, huid = "KJ12AB" }))
             .ReadAsync<JewelleryPieceDto>();
@@ -228,7 +228,7 @@ public sealed class JewelleryTests(ApiFactory api)
     [Fact]
     public async Task Two_lakh_needs_PAN_and_cash_stops_below_two_lakh()
     {
-        var (shop, _) = await api.SignUpAsync("Verma Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Verma Jewellers");
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
         var chain = new { name = "Chain", metal = "gold", purity = 916, gross = 20.45m, wastagePercent = 8m, makingType = "per_gram", makingValue = 350m, huid = "AB12CD" };
 
@@ -247,9 +247,127 @@ public sealed class JewelleryTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_bill_paid_part_cash_part_UPI_keeps_both_parts_and_only_the_cash_part_meets_the_limit()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Soni Jewellers");
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
+        var chain = new { name = "Chain", metal = "gold", purity = 916, gross = 20.45m, wastagePercent = 8m, makingType = "per_gram", makingValue = 350m, huid = "AB12CD" };
+        var customerId = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/customers", new { id = customerId, name = "Meena" })).EnsureSuccessStatusCode();
+
+        // Parts that don't add up, and a cash part over the limit, are refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), customerId, lines = new[] { chain }, pan = "ABCDE1234F",
+            moneyPaid = 301_355m, payments = new[] { new { mode = "cash", amount = 100_000m }, new { mode = "upi", amount = 100_000m } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), customerId, lines = new[] { chain }, pan = "ABCDE1234F",
+            moneyPaid = 301_355m, payments = new[] { new { mode = "cash", amount = 200_000m }, new { mode = "upi", amount = 101_355m } } })).StatusCode);
+
+        // ₹1 lakh cash + ₹1.5 lakh UPI, the rest on khata due in a month.
+        var due = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)).AddDays(30);
+        var ok = await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), customerId, lines = new[] { chain }, pan = "ABCDE1234F", dueOn = due,
+            moneyPaid = 250_000m, payments = new[] { new { mode = "cash", amount = 100_000m }, new { mode = "upi", amount = 150_000m } } });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var bill = (await (await shop.GetAsync($"/api/v1/bills/{(await ok.ReadAsync<JewelleryBillDto>()).BillId}")).ReadAsync<BillView>()).Bill;
+        Assert.Equal([(PaymentMode.Upi, 150_000m), (PaymentMode.Cash, 100_000m)], bill.Payments!.Select(p => (p.Mode, p.Amount)).ToArray());
+        Assert.Equal(due, bill.DueOn);
+
+        // Only the ₹1 lakh in cash counts toward today's limit.
+        var next = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { customerId, lines = new[] { chain with { huid = "ZZ12CD" } } })).ReadAsync<JewelleryQuoteDto>();
+        Assert.Equal(99_999m, next.CashLimit);
+    }
+
+    [Fact]
+    public async Task Old_gold_takes_off_less_weight_and_a_sold_piece_is_bought_back_by_its_tag()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Verma Jewellers");
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
+        var ring = new { name = "Ring", metal = "gold", purity = 916, gross = 5.2m, stone = 0.2m, makingType = "per_gram", makingValue = 400m, huid = "AB12CD" };
+        var bangle = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", ring)).ReadAsync<JewelleryPieceDto>();
+        var sale = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", ring with { huid = "CD34EF" })).ReadAsync<JewelleryPieceDto>();
+
+        // 10 g with 0.5 g of lac, tested at 91.6% on XRF: fine 9.5 g × 91.6% = 8.702 g.
+        var old = new { description = "Kada", metal = "gold", gross = 10m, lessWeight = 0.5m, reading = 91.6m, deductionPercent = 0m, testedBy = "xrf" };
+        var q = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { pieceId = sale.Id } }, oldMetal = new[] { old } })).ReadAsync<JewelleryQuoteDto>();
+        Assert.Equal(8.702m, q.OldMetal[0].Fine);
+        Assert.Equal("xrf", q.OldMetal[0].TestedBy);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { pieceId = sale.Id } }, oldMetal = new[] { old with { lessWeight = 10m } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { pieceId = sale.Id } },
+            oldMetal = new[] { new { description = "Kada", metal = "gold", gross = 10m, reading = 91.6m, ratePerGram = 8m } } })).StatusCode);
+
+        // A piece still in stock can't be bought back; once sold, its tag gives the weight and purity.
+        var buyback = new { metal = "gold", gross = 0m, reading = 0m, deductionPercent = 0m, buybackTag = bangle.TagNo };
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { pieceId = sale.Id } }, oldMetal = new[] { buyback } })).StatusCode);
+        var first = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { pieceId = bangle.Id } } })).ReadAsync<JewelleryQuoteDto>();
+        (await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines = new[] { new { pieceId = bangle.Id } }, moneyPaid = first.Total, mode = "upi" })).EnsureSuccessStatusCode();
+        var back = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { pieceId = sale.Id } }, oldMetal = new[] { buyback } })).ReadAsync<JewelleryQuoteDto>();
+        Assert.Equal(4.58m, back.OldMetal[0].Fine);
+        Assert.Equal(bangle.TagNo, back.OldMetal[0].BuybackTag);
+        Assert.StartsWith($"Buyback J-{bangle.TagNo}", back.OldMetal[0].Description);
+    }
+
+    [Fact]
+    public async Task An_estimate_locks_its_rate_and_the_bill_made_from_it_keeps_that_rate()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Mehta Jewellers");
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
+        var ring = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Ring", metal = "gold", purity = 916, gross = 5m, makingType = "per_gram", makingValue = 400m, huid = "AB12CD" }))
+            .ReadAsync<JewelleryPieceDto>();
+        var lines = new[] { new { pieceId = ring.Id } };
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/estimates", new { id = Guid.CreateVersion7(), lines, validDays = 60 })).StatusCode);
+        var est = await (await shop.PostJsonAsync("/api/v1/jewellery/estimates", new { id = Guid.CreateVersion7(), lines, validDays = 7 })).ReadAsync<JewelleryEstimateDto>();
+        Assert.Equal("open", est.Status);
+        var lockedRate = est.Quote.Lines[0].RatePerGram;
+        Assert.Equal(lockedRate, est.Request.Lines![0].RatePerGram);
+
+        // The day's rate goes up 10%: a plain quote moves, a bill from the estimate does not.
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure * 1.1m } } });
+        var today = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines })).ReadAsync<JewelleryQuoteDto>();
+        Assert.True(today.Lines[0].RatePerGram > lockedRate);
+        var bill = await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines, moneyPaid = est.Total, mode = "upi", estimateId = est.Id });
+        Assert.Equal(HttpStatusCode.OK, bill.StatusCode);
+        var saved = await bill.ReadAsync<JewelleryBillDto>();
+        Assert.Equal(lockedRate, saved.Lines[0].RatePerGram);
+
+        // Billed once: it can't be billed again.
+        var again = await shop.GetJsonAsync<JewelleryEstimateDto>($"/api/v1/jewellery/estimates/{est.Id}");
+        Assert.Equal("billed", again.Status);
+        Assert.Equal(saved.BillId, again.BillId);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines, moneyPaid = 0m, estimateId = est.Id })).StatusCode);
+    }
+
+    [Fact]
+    public async Task GST_is_added_only_by_a_registered_shop_and_it_may_make_a_bill_without_GST()
+    {
+        var piece = new { name = "Ring", metal = "gold", purity = 916, gross = 5m, makingType = "per_gram", makingValue = 400m, huid = "AB12CD" };
+        var rates = new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } };
+
+        // No GSTIN: no GST, and asking for it changes nothing.
+        var (plain, _) = await api.SignUpAsync("Plain Jewellers");
+        await plain.PostJsonAsync("/api/v1/jewellery/rates", rates);
+        var q = await (await plain.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { piece } })).ReadAsync<JewelleryQuoteDto>();
+        Assert.False(q.GstRegistered);
+        Assert.False(q.GstCharged);
+        Assert.Equal(0m, q.Gst);
+
+        // Registered: 3% by default; a bill without GST when the owner picks it, and the saved bill carries no GSTIN.
+        var (gst, _) = await api.SignUpGstAsync("Gst Jewellers");
+        await gst.PostJsonAsync("/api/v1/jewellery/rates", rates);
+        var with = await (await gst.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { piece } })).ReadAsync<JewelleryQuoteDto>();
+        Assert.True(with.GstCharged);
+        Assert.Equal(decimal.Round(with.Taxable * 0.03m, 2), with.Gst);
+        var without = await (await gst.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { piece }, withoutGst = true })).ReadAsync<JewelleryQuoteDto>();
+        Assert.False(without.GstCharged);
+        Assert.Equal(0m, without.Gst);
+        var ok = await gst.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines = new[] { piece }, moneyPaid = without.Total, mode = "upi", withoutGst = true });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var bill = (await (await gst.GetAsync($"/api/v1/bills/{(await ok.ReadAsync<JewelleryBillDto>()).BillId}")).ReadAsync<BillView>()).Bill;
+        Assert.Equal(without.Total, bill.Total);
+    }
+
+    [Fact]
     public async Task Gold_without_a_rate_or_HUID_is_flagged_and_helpers_cannot_set_rates_for_other_shops()
     {
-        var (shop, _) = await api.SignUpAsync("Rao Jewellers");
+        var (shop, _) = await api.SignUpGstAsync("Rao Jewellers");
         var noRate = await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { name = "Stud", metal = "gold", purity = 916, gross = 2.1m } } });
         Assert.Equal(HttpStatusCode.BadRequest, noRate.StatusCode);
 
@@ -257,7 +375,7 @@ public sealed class JewelleryTests(ApiFactory api)
         var quote = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { lines = new[] { new { name = "Stud", metal = "gold", purity = 916, gross = 2.1m } } })).ReadAsync<JewelleryQuoteDto>();
         Assert.Contains(quote.Problems, p => p.Contains("HUID"));
 
-        var (other, _) = await api.SignUpAsync("Other Shop");
+        var (other, _) = await api.SignUpGstAsync("Other Shop");
         var otherRates = await other.GetJsonAsync<MetalRatesDto>("/api/v1/jewellery/rates");
         Assert.Empty(otherRates.Current);
     }

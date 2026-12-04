@@ -1,7 +1,7 @@
 import { RateCardImage } from '../components/RateCardImage'
 import { useShopSettings } from '../lib/reports'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CustomerFinder } from '../components/CustomerFinder'
 import { Button, Drawer } from '../components/ui'
@@ -10,7 +10,7 @@ import { api } from '../lib/api'
 import { addCustomer, useCustomers } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
-import { GOLD_PURITIES, SILVER_PURITIES, grams, karat, rateMessage, type JewelleryBill, type JewelleryPiece, type JewelleryQuote, type MakingType, type Metal, type MetalRates } from '../lib/jewellery'
+import { GOLD_PURITIES, SILVER_PURITIES, grams, karat, rateMessage, type JewelleryBill, type JewelleryEstimate, type JewelleryPiece, type JewelleryQuote, type MakingType, type Metal, type MetalRates } from '../lib/jewellery'
 import { navigate } from '../router'
 import { ApprovalsPanel, GirviPanel, OrdersPanel, SchemesPanel, type Member } from './JewelleryBookPanels'
 import { JewelleryReportsPanel } from './JewelleryReportsPanel'
@@ -21,6 +21,8 @@ import { StaffCapSetting } from './StaffCapSetting'
 import { StonesEditor, TraysPanel, WeighButton, WorkshopPanel, type StoneDraft } from './JewelleryWorkshopPanels'
 import { stoneBody, stoneToDraft, useScales } from '../lib/jewelleryWorkshop'
 import { useNow } from '../lib/useNow'
+import { DueByPicker } from '../components/DueByPicker'
+import { indiaToday } from '../lib/format'
 import { shownError, shownDone } from '../lib/notify'
 
 type Tab = 'bill' | 'today' | 'buyOld' |'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
@@ -75,7 +77,7 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
       </div>
       {shown === 'rates' && <RatesPanel shopId={shopId} shopName={shopName} isOwner={isOwner} rates={rates.data} />}
       {shown === 'stock' && <StockPanel shopId={shopId} isOwner={isOwner} />}
-      {shown === 'bill' && <BillPanel shopId={shopId} />}
+      {shown === 'bill' && <BillPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'girvi' && <GirviPanel shopId={shopId} shopName={shopName} isOwner={isOwner} />}
       {shown === 'schemes' && <SchemesPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'orders' && <OrdersPanel shopId={shopId} />}
@@ -327,10 +329,13 @@ function makingLabel(t: (k: string, o?: any) => string, type: MakingType, value:
 
 /* ---------------- bill ---------------- */
 
-interface Line { pieceId: string | null; label: string; rate: string; making: string; wastage: string }
-interface OldDraft { description: string; metal: Metal; gross: string; reading: string; deduction: string }
+interface Line { pieceId: string | null; label: string; rate: string; making: string; wastage: string; locked?: boolean }
+interface Pay { mode: 'cash' | 'upi' | 'card'; amount: string }
+const round2 = (n: number) => Math.round(n * 100) / 100
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
+interface OldDraft { description: string; metal: Metal; gross: string; less: string; reading: string; deduction: string; testedBy: string; rate: string; buyback?: string }
 
-function BillPanel({ shopId }: { shopId: string }) {
+function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { customers } = useCustomers(shopId)
@@ -338,12 +343,38 @@ function BillPanel({ shopId }: { shopId: string }) {
   const [lines, setLines] = useState<Line[]>([])
   const [olds, setOlds] = useState<OldDraft[]>([])
   const [tagText, setTagText] = useState('')
-  const [mode, setMode] = useState<'cash' | 'upi' | 'card'>('cash')
-  const [paid, setPaid] = useState('')
+  const [editing, setEditing] = useState<number | null>(null)
+  // Made from an estimate: its pieces keep the estimate's rate (the server holds it too).
+  const [estimate, setEstimate] = useState<JewelleryEstimate | null>(null)
+  const [pickEstimate, setPickEstimate] = useState(false)
+  const [savedBill, setSavedBill] = useState<{ billId: string; total: number; paid: number; due: number; phone: string | null; name: string | null } | null>(null)
+  // Counter keys: F2 scan a tag, F8 money received, F10 save the bill.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const id = e.key === 'F2' ? 'jwl-tag' : e.key === 'F8' ? 'jwl-pay0' : e.key === 'F10' ? 'jwl-save' : null
+      if (!id) return
+      e.preventDefault()
+      const el = document.getElementById(id) as HTMLInputElement | HTMLButtonElement | null
+      if (!el) return
+      if (id === 'jwl-save') { if (!(el as HTMLButtonElement).disabled) el.click() } else { el.focus(); (el as HTMLInputElement).select?.() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  function newBill() {
+    setSavedBill(null); setLines([]); setOlds([]); setEditing(null); setEstimate(null); setCustomerId(null)
+    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setWithoutGst(false)
+  }
+  const openEstimates = useQuery({ queryKey: [shopId, 'jewellery', 'estimates', 'open'], queryFn: () => api<JewelleryEstimate[]>('/v1/jewellery/estimates?status=open'), enabled: pickEstimate })
+  // Paid one way or several (₹1 lakh cash + the rest by UPI): one row per part.
+  const [pays, setPays] = useState<Pay[]>([{ mode: 'cash', amount: '' }])
+  const [dueOn, setDueOn] = useState('')
   const [pan, setPan] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [schemeMemberId, setSchemeMemberId] = useState<string | null>(null)
+  // A GST-registered shop may make this bill without GST; a shop with no GSTIN never adds GST.
+  const [withoutGst, setWithoutGst] = useState(false)
   const customer = customers.find((c) => c.id === customerId) ?? null
   // A finished savings scheme for this customer: its bonus comes off the making charges.
   const members = useQuery({ queryKey: [shopId, 'jewellery', 'members'], queryFn: () => api<Member[]>('/v1/jewellery/schemes/members'), enabled: customerId != null }).data ?? []
@@ -354,8 +385,11 @@ function BillPanel({ shopId }: { shopId: string }) {
   const body = {
     customerId,
     schemeMemberId,
+    withoutGst,
     lines: lines.map((l) => ({ pieceId: l.pieceId, ratePerGram: Number(l.rate) || null, makingValue: l.making === '' ? null : Number(l.making), wastagePercent: l.wastage === '' ? null : Number(l.wastage) })),
-    oldMetal: olds.filter((o) => Number(o.gross) > 0 && Number(o.reading) > 0).map((o) => ({ description: o.description || null, metal: o.metal, gross: Number(o.gross), reading: Number(o.reading), deductionPercent: Number(o.deduction) || 0 })),
+    oldMetal: olds.filter((o) => (o.buyback !== undefined ? Number(o.buyback) > 0 : Number(o.gross) > 0 && Number(o.reading) > 0)).map((o) => (o.buyback !== undefined
+      ? { metal: 'gold', gross: 0, reading: 0, buybackTag: Number(o.buyback), deductionPercent: Number(o.deduction) || 0, ratePerGram: Number(o.rate) || null }
+      : { description: o.description || null, metal: o.metal, gross: Number(o.gross), lessWeight: Number(o.less) || null, reading: Number(o.reading), deductionPercent: Number(o.deduction) || 0, testedBy: o.testedBy || null, ratePerGram: Number(o.rate) || null })),
   }
   const quote = useQuery({
     queryKey: [shopId, 'jewellery', 'quote', JSON.stringify(body)], enabled: lines.length > 0, retry: false,
@@ -366,20 +400,42 @@ function BillPanel({ shopId }: { shopId: string }) {
   // Money received defaults to what is left to pay; in cash, never more than the day's limit allows.
   const paidFor = qd ? `${qd.toPay}|${qd.khataAdvance ?? 0}` : null
   const [paidSetFor, setPaidSetFor] = useState<string | null | undefined>(undefined)
+  const owed = qd ? Math.max(0, qd.toPay - (qd.khataAdvance ?? 0)) : 0
   if (paidSetFor !== paidFor) {
     setPaidSetFor(paidFor)
-    setPaid(qd ? String(Math.max(0, qd.toPay - (qd.khataAdvance ?? 0))) : '')
+    setPays([{ mode: pays[0]?.mode ?? 'cash', amount: qd ? String(owed) : '' }])
   }
-  const cashOver = mode === 'cash' && qd != null && Number(paid) > qd.cashLimit
+  const paid = round2(pays.reduce((sum, p) => sum + (Number(p.amount) || 0), 0))
+  const cashPart = pays.filter((p) => p.mode === 'cash').reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+  const cashOver = qd != null && cashPart > qd.cashLimit
+  const overPaid = qd != null && paid > owed
+  const leftOnKhata = qd != null ? round2(owed - paid) : 0
+  // Part left on khata: due in 30 days unless the counter picks another day.
+  const [dueFor, setDueFor] = useState<boolean>(false)
+  if (dueFor !== (leftOnKhata > 0 && customer != null)) {
+    setDueFor(leftOnKhata > 0 && customer != null)
+    setDueOn(leftOnKhata > 0 && customer != null ? addDays(indiaToday(), 30) : '')
+  }
+  const setPay = (i: number, p: Partial<Pay>) => setPays(pays.map((x, n) => (n === i ? { ...x, ...p } : x)))
+  const addPay = () => {
+    const free = (['cash', 'upi', 'card'] as const).find((m) => !pays.some((p) => p.mode === m)) ?? 'upi'
+    setPays([...pays, { mode: free, amount: String(Math.max(0, round2(owed - paid))) }])
+  }
 
   async function addTag() {
     const text = tagText.trim()
     if (!text) return
     setError('')
     try {
-      const found = await api<JewelleryPiece[]>(`/v1/jewellery/pieces?q=${encodeURIComponent(text)}`)
-      const p = found.find((x) => !lines.some((l) => l.pieceId === x.id))
-      if (!p) { setError(t('jwl.tagNotFound', { tag: text })); return }
+      const found = await api<JewelleryPiece[]>(`/v1/jewellery/pieces?status=all&q=${encodeURIComponent(text)}`)
+      const p = found.find((x) => !x.sold && !lines.some((l) => l.pieceId === x.id))
+      if (!p) {
+        // Say why: on this bill already, sold before, or no such tag.
+        const onBill = found.find((x) => lines.some((l) => l.pieceId === x.id))
+        const sold = found.find((x) => x.sold)
+        setError(onBill ? t('jwl.tagOnBill', { tag: `J-${onBill.tagNo}` }) : sold ? t('jwl.tagSold', { tag: `J-${sold.tagNo}` }) : t('jwl.tagNotFound', { tag: text }))
+        return
+      }
       setLines([...lines, { pieceId: p.id, label: `J-${p.tagNo} · ${p.name}`, rate: '', making: '', wastage: '' }])
       setTagText('')
     } catch (e) {
@@ -392,9 +448,13 @@ function BillPanel({ shopId }: { shopId: string }) {
     setError('')
     try {
       const billId = crypto.randomUUID()
-      const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', { ...body, billId, moneyPaid: Number(paid) || 0, mode, pan: pan.trim() || null })
+      const parts = pays.filter((p) => Number(p.amount) > 0).map((p) => ({ mode: p.mode, amount: Number(p.amount) }))
+      const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', {
+        ...body, billId, estimateId: estimate?.id ?? null, moneyPaid: paid, mode: parts[0]?.mode ?? pays[0].mode, payments: parts.length > 1 ? parts : null,
+        dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null,
+      })
       await queryClient.invalidateQueries({ queryKey: [shopId] })
-      navigate(`/print/bill/${saved.billId}`)
+      setSavedBill({ billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null })
     } catch (e) {
       setError(shownError(e))
     } finally {
@@ -402,64 +462,150 @@ function BillPanel({ shopId }: { shopId: string }) {
     }
   }
 
+  async function saveEstimate() {
+    setBusy(true)
+    setError('')
+    try {
+      const est = await api<JewelleryEstimate>('/v1/jewellery/estimates', 'POST', { id: crypto.randomUUID(), customerId, lines: body.lines, oldMetal: body.oldMetal, validDays: 7, withoutGst })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery', 'estimates'] })
+      shownDone(t('jwl.estimateSaved', { number: est.number, total: formatRupees(est.total), date: est.validUntil }))
+      setLines([]); setOlds([]); setEditing(null); setEstimate(null)
+    } catch (e) {
+      setError(shownError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function loadEstimate(e: JewelleryEstimate) {
+    setEstimate(e)
+    setPickEstimate(false)
+    setWithoutGst(!!e.request.withoutGst)
+    setCustomerId(e.customerId)
+    setEditing(null)
+    setLines((e.request.lines ?? []).map((l, i) => {
+      const q = e.quote.lines[i]
+      return { pieceId: l.pieceId, label: q ? `J-${q.tagNo} · ${q.name}` : '', rate: l.ratePerGram != null ? String(l.ratePerGram) : '', making: l.makingValue != null ? String(l.makingValue) : '',
+        wastage: l.wastagePercent != null ? String(l.wastagePercent) : '', locked: l.ratePerGram != null }
+    }))
+    setOlds((e.request.oldMetal ?? []).map((o) => (o.buybackTag != null
+      ? { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: String(o.deductionPercent ?? 0), testedBy: '', rate: o.ratePerGram != null ? String(o.ratePerGram) : '', buyback: String(o.buybackTag) }
+      : { description: o.description ?? '', metal: o.metal, gross: String(o.gross), less: o.lessWeight ? String(o.lessWeight) : '', reading: String(o.reading), deduction: String(o.deductionPercent ?? 0),
+        testedBy: o.testedBy ?? '', rate: o.ratePerGram != null ? String(o.ratePerGram) : '' })))
+  }
+
   return (
     <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start">
       <div className="flex flex-col gap-3">
         <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
-          <b>{t('jwl.addByTag')}</b>
+          <div className="flex items-center justify-between gap-2"><b>{t('jwl.addByTag')}</b>
+            <button onClick={() => setPickEstimate(!pickEstimate)} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.fromEstimate')}</button></div>
+          {pickEstimate && (
+            <div className="flex flex-col gap-1 rounded-xl bg-[#f6faf9] p-2 text-sm">
+              {openEstimates.isLoading && <p className="text-muted">…</p>}
+              {openEstimates.data?.length === 0 && <p className="text-muted">{t('jwl.noOpenEstimates')}</p>}
+              {openEstimates.data?.map((e) => (
+                <button key={e.id} onClick={() => loadEstimate(e)} className="flex justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-white">
+                  <span><b>EST-{e.number}</b> · {customers.find((c) => c.id === e.customerId)?.name ?? t('jwl.walkIn')} · {e.quote.lines.map((l) => l.name).join(', ')}</span>
+                  <span className="whitespace-nowrap"><b>{formatRupees(e.total)}</b> <span className="text-xs text-muted">{t('jwl.validTill', { date: e.validUntil })}</span></span>
+                </button>
+              ))}
+            </div>
+          )}
+          {estimate && (
+            <p className="flex items-center gap-2 rounded-xl bg-brand-soft px-3 py-2 text-sm font-semibold text-brand-deep">🔒 {t('jwl.estimateLocked', { number: estimate.number, date: estimate.validUntil })}
+              <button onClick={() => { setEstimate(null); setLines(lines.map((l) => (l.locked ? { ...l, rate: '', locked: false } : l))) }} aria-label={t('jwl.dropEstimate')} title={t('jwl.dropEstimate')} className="ml-auto h-8 w-8 rounded-full hover:bg-white">×</button></p>
+          )}
           <form onSubmit={(e) => { e.preventDefault(); void addTag() }} className="flex gap-2">
-            <input autoFocus value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder={t('jwl.tagPlaceholder')} aria-label={t('jwl.addByTag')} className={`${box} flex-1 bg-[#f6faf9] font-mono`} />
+            <input id="jwl-tag" autoFocus value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder={t('jwl.tagPlaceholder')} aria-label={t('jwl.addByTag')} className={`${box} flex-1 bg-[#f6faf9] font-mono`} />
             <button className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('jwl.add')}</button>
           </form>
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
         </section>
 
-        {qd && qd.lines.map((l, i) => (
-          <section key={i} className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
-            <div className="flex items-start gap-2">
-              <span className="flex min-w-0 flex-1 flex-col"><b>{l.name}{l.tagNo ? <span className="ml-1.5 font-mono text-xs text-muted">J-{l.tagNo}</span> : null}</b>
-                <span className="text-xs text-muted">{l.metal === 'gold' ? karat(l.metal, l.purity) : `${t('jwl.silver')} ${l.purity}`} · {t('jwl.gross')} {grams(l.gross)}{l.stone ? ` · ${t('jwl.stoneWt')} ${grams(l.stone)}` : ''} · {t('jwl.net')} <b>{grams(l.net)}</b>{l.huid ? ` · HUID ${l.huid}` : ''}</span></span>
-              <button onClick={() => setLines(lines.filter((_, x) => x !== i))} aria-label={t('jwl.removeLine')} className="h-9 w-9 rounded-full text-xl text-muted hover:bg-[#f1f5f4]">×</button>
-            </div>
-            {!l.fixedPrice && (
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                <label className="flex flex-col gap-1 font-semibold text-muted">{t('jwl.ratePerG')}<input value={lines[i]?.rate ?? ''} onChange={(e) => setLines(lines.map((x, n) => (n === i ? { ...x, rate: num(e.target.value) } : x)))} inputMode="decimal" placeholder={String(l.ratePerGram)} className={`${box} h-10 text-sm`} /></label>
-                <label className="flex flex-col gap-1 font-semibold text-muted">{t('jwl.wastagePct')}<input value={lines[i]?.wastage ?? ''} onChange={(e) => setLines(lines.map((x, n) => (n === i ? { ...x, wastage: num(e.target.value) } : x)))} inputMode="decimal" placeholder={String(l.wastagePercent)} className={`${box} h-10 text-sm`} /></label>
-                <label className="flex flex-col gap-1 font-semibold text-muted">{t(`jwl.makingKind.${l.makingType}`)}<input value={lines[i]?.making ?? ''} onChange={(e) => setLines(lines.map((x, n) => (n === i ? { ...x, making: num(e.target.value) } : x)))} inputMode="decimal" placeholder={String(l.makingValue)} className={`${box} h-10 text-sm`} /></label>
-              </div>
-            )}
-            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 rounded-xl bg-[#f6faf9] p-3 text-sm sm:grid-cols-3">
-              {!l.fixedPrice && <><span className="text-muted">{t('jwl.metalValue')}</span><span className="text-right sm:col-span-2">{formatRupees(l.metalValue)}</span></>}
-              {l.wastageValue > 0 && <><span className="text-muted">{t('jwl.wastageValue', { value: l.wastagePercent })}</span><span className="text-right sm:col-span-2">{formatRupees(l.wastageValue)}</span></>}
-              {l.makingAmount > 0 && <><span className="text-muted">{t('jwl.making')}</span><span className="text-right sm:col-span-2">{formatRupees(l.makingAmount)}</span></>}
-              {l.stoneValue > 0 && <><span className="text-muted">{t('jwl.stoneValue')}</span><span className="text-right sm:col-span-2">{formatRupees(l.stoneValue)}</span></>}
-              {l.hallmarkCharge > 0 && <><span className="text-muted">{t('jwl.hallmark')}</span><span className="text-right sm:col-span-2">{formatRupees(l.hallmarkCharge)}</span></>}
-              <b>{t('jwl.taxable')}</b><b className="text-right sm:col-span-2">{formatRupees(l.taxable)}</b>
-            </div>
+        {qd && qd.lines.length > 0 && (
+          <section className="overflow-x-auto rounded-card bg-white shadow-sm">
+            <table className="w-full min-w-[680px] text-sm">
+              <thead className="bg-[#f6faf9] text-left text-xs font-bold text-muted">
+                <tr><th className="px-3 py-2.5">{t('jwl.colItem')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colNet')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colRate')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colMetal')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colWastage')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colMaking')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colStones')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colTotal')}</th><th className="w-20" /></tr>
+              </thead>
+              <tbody>
+                {qd.lines.map((l, i) => {
+                  const upd = (k: 'rate' | 'wastage' | 'making', v: string) => setLines(lines.map((x, n) => (n === i ? { ...x, [k]: num(v) } : x)))
+                  const changed = !!(lines[i]?.rate || lines[i]?.wastage || lines[i]?.making)
+                  return (
+                    <Fragment key={i}>
+                      <tr className="border-t border-line align-top">
+                        <td className="min-w-[10rem] px-3 py-2"><b>{l.name}</b>{l.tagNo ? <span className="ml-1.5 font-mono text-xs text-muted">J-{l.tagNo}</span> : null}
+                          <div className="text-xs text-muted">{l.metal === 'gold' ? karat(l.metal, l.purity) : `${t('jwl.silver')} ${l.purity}`} · {t('jwl.gross')} {grams(l.gross)}{l.stone ? ` · ${t('jwl.stoneWt')} ${grams(l.stone)}` : ''}{l.huid ? ` · HUID ${l.huid}` : ''}</div></td>
+                        <td className="px-2 py-2 text-right font-semibold">{grams(l.net)}</td>
+                        <td className={`px-2 py-2 text-right ${changed ? 'font-bold text-brand-deep' : ''}`}>{l.fixedPrice ? '—' : <>{estimate && lines[i]?.locked ? '🔒 ' : ''}{formatRupees(l.ratePerGram)}</>}</td>
+                        <td className="px-2 py-2 text-right">{l.fixedPrice ? '—' : formatRupees(l.metalValue)}</td>
+                        <td className="px-2 py-2 text-right">{l.wastageValue > 0 ? <>{formatRupees(l.wastageValue)}<div className="text-xs text-muted">{l.wastagePercent}%</div></> : '—'}</td>
+                        <td className="px-2 py-2 text-right">{l.makingAmount > 0 ? formatRupees(l.makingAmount) : '—'}</td>
+                        <td className="px-2 py-2 text-right">{l.stoneValue > 0 ? formatRupees(l.stoneValue) : '—'}</td>
+                        <td className="px-2 py-2 text-right font-bold">{formatRupees(l.taxable)}</td>
+                        <td className="px-1 py-1 text-right whitespace-nowrap">
+                          {!l.fixedPrice && <button onClick={() => setEditing(editing === i ? null : i)} aria-label={t('jwl.editLine')} title={t('jwl.editLine')} className={`h-9 w-9 rounded-full hover:bg-[#f1f5f4] ${editing === i ? 'bg-brand-soft' : ''}`}>✎</button>}
+                          <button onClick={() => { setLines(lines.filter((_, x) => x !== i)); setEditing(null) }} aria-label={t('jwl.removeLine')} className="h-9 w-9 rounded-full text-xl text-muted hover:bg-[#f1f5f4]">×</button>
+                        </td>
+                      </tr>
+                      {editing === i && !l.fixedPrice && (
+                        <tr className="bg-[#f6faf9]"><td colSpan={9} className="px-3 py-2">
+                          <div className="grid grid-cols-2 items-end gap-2 text-xs sm:grid-cols-4">
+                            <label className="flex flex-col gap-1 font-semibold text-muted">{t('jwl.ratePerG')}<input autoFocus disabled={!!(estimate && lines[i]?.locked)} value={lines[i]?.rate ?? ''} onChange={(e) => upd('rate', e.target.value)} inputMode="decimal" placeholder={String(l.ratePerGram)} className={`${box} h-10 text-sm`} /></label>
+                            <label className="flex flex-col gap-1 font-semibold text-muted">{t('jwl.wastagePct')}<input value={lines[i]?.wastage ?? ''} onChange={(e) => upd('wastage', e.target.value)} inputMode="decimal" placeholder={String(l.wastagePercent)} className={`${box} h-10 text-sm`} /></label>
+                            <label className="flex flex-col gap-1 font-semibold text-muted">{t(`jwl.makingKind.${l.makingType}`)}<input value={lines[i]?.making ?? ''} onChange={(e) => upd('making', e.target.value)} inputMode="decimal" placeholder={String(l.makingValue)} className={`${box} h-10 text-sm`} /></label>
+                            <button onClick={() => setEditing(null)} className={`min-h-10 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl.doneEdit')}</button>
+                          </div>
+                        </td></tr>
+                      )}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
           </section>
-        ))}
+        )}
         {lines.length > 0 && !qd && quote.isError && <p className="rounded-card bg-due-soft p-3 text-sm font-semibold text-due">{quote.error.message}</p>}
 
         <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2"><b>{t('jwl.oldMetal')}</b>
-            <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', reading: '', deduction: '2' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addOld')}</button></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><b>{t('jwl.oldMetal')}</b>
+            <span className="flex gap-2">
+              <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: '0', testedBy: '', rate: '', buyback: '' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.outline}`}>↺ {t('jwl.buyback')}</button>
+              <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: '2', testedBy: 'touchstone', rate: '' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addOld')}</button>
+            </span></div>
           {olds.length === 0 && <p className="text-sm text-muted">{t('jwl.oldHint')}</p>}
           {olds.map((o, i) => {
             const worked = qd?.oldMetal[i]
             const upd = (k: keyof OldDraft, v: string) => setOlds(olds.map((x, n) => (n === i ? { ...x, [k]: v } : x)))
+            const lessBad = Number(o.less) > 0 && Number(o.less) >= Number(o.gross)
+            const net = Math.max(0, (Number(o.gross) || 0) - (Number(o.less) || 0))
             return (
               <div key={i} className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/60 p-3">
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <input value={o.description} onChange={(e) => upd('description', e.target.value)} placeholder={t('jwl.oldWhat')} aria-label={t('jwl.oldWhat')} className={`${box} col-span-2`} />
-                  <select value={o.metal} onChange={(e) => upd('metal', e.target.value)} aria-label={t('jwl.metal')} className={box}><option value="gold">{t('jwl.gold')}</option><option value="silver">{t('jwl.silver')}</option></select>
-                  <input value={o.gross} onChange={(e) => upd('gross', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.grossG')} aria-label={t('jwl.grossG')} className={box} />
-                  <input value={o.reading} onChange={(e) => upd('reading', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.reading')} aria-label={t('jwl.reading')} className={box} />
-                </div>
+                {o.buyback !== undefined ? (
+                  <div className="flex flex-wrap items-end gap-2 text-sm">
+                    <label className="flex flex-col gap-1 font-semibold">{t('jwl.buybackTag')}<input value={o.buyback} onChange={(e) => upd('buyback', e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" placeholder="12" className={`${box} w-28 font-mono`} /></label>
+                    <span className="pb-2 text-xs text-muted">{worked?.description ?? t('jwl.buybackHint')}</span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+                    <input value={o.description} onChange={(e) => upd('description', e.target.value)} placeholder={t('jwl.oldWhat')} aria-label={t('jwl.oldWhat')} className={`${box} col-span-2`} />
+                    <select value={o.metal} onChange={(e) => upd('metal', e.target.value)} aria-label={t('jwl.metal')} className={box}><option value="gold">{t('jwl.gold')}</option><option value="silver">{t('jwl.silver')}</option></select>
+                    <input value={o.gross} onChange={(e) => upd('gross', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.grossG')} aria-label={t('jwl.grossG')} className={box} />
+                    <input value={o.less} onChange={(e) => upd('less', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.lessWt')} aria-label={t('jwl.lessWt')} title={t('jwl.lessWtHint')} className={`${box} ${lessBad ? 'border-due' : ''}`} />
+                    <input value={o.reading} onChange={(e) => upd('reading', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.reading')} aria-label={t('jwl.reading')} className={box} />
+                  </div>
+                )}
+                {lessBad && <p className="text-xs font-semibold text-due">{t('jwl.lessTooMuch')}</p>}
                 <div className="flex flex-wrap items-center gap-2 text-sm">
+                  {o.buyback === undefined && <select value={o.testedBy} onChange={(e) => upd('testedBy', e.target.value)} aria-label={t('jwl.testedBy')} className={`${box} h-9`}>
+                    <option value="">{t('jwl.testedBy')}…</option><option value="touchstone">{t('jwl.touchstone')}</option><option value="xrf">XRF</option><option value="fire">{t('jwl.fireAssay')}</option></select>}
                   <label className="flex items-center gap-2">{t('jwl.deduction')}<input value={o.deduction} onChange={(e) => upd('deduction', num(e.target.value))} inputMode="decimal" className={`${box} h-9 w-16`} />%</label>
-                  {worked && <span className="text-muted">{t('jwl.fine')} <b className="text-ink">{grams(worked.fine)}</b> × {formatRupees(worked.ratePerGram)} − {formatRupees(worked.deduction)} = <b className="text-ink">{formatRupees(worked.value)}</b></span>}
+                  <label className="flex items-center gap-2">{t('jwl.oldRate')}<input value={o.rate} onChange={(e) => upd('rate', num(e.target.value))} inputMode="decimal" placeholder={worked ? String(worked.ratePerGram) : ''} className={`${box} h-9 w-24`} /></label>
                   <button onClick={() => setOlds(olds.filter((_, n) => n !== i))} className={`ml-auto min-h-9 text-sm ${btn.dangerOutline}`}>{t('jwl.remove')}</button>
                 </div>
+                {worked && <p className="text-sm text-muted">{o.buyback === undefined && Number(o.less) > 0 ? <>{t('jwl.net')} {grams(net)} · </> : null}{t('jwl.fine')} <b className="text-ink">{grams(worked.fine)}</b> × {formatRupees(worked.ratePerGram)} − {formatRupees(worked.deduction)} = <b className="text-ink">{formatRupees(worked.value)}</b></p>}
               </div>
             )
           })}
@@ -480,8 +626,26 @@ function BillPanel({ shopId }: { shopId: string }) {
           <>
             <div className="flex flex-col gap-1 text-sm">
               {qd.schemeDiscount > 0 && <p className="flex justify-between font-semibold text-[#6d28d9]"><span>{t('jwl2.schemeBonus')}</span><span>−{formatRupees(qd.schemeDiscount)}</span></p>}
-              <p className="flex justify-between"><span className="text-muted">{t('jwl.taxable')}</span><span>{formatRupees(qd.taxable)}</span></p>
-              <p className="flex justify-between"><span className="text-muted">{t('jwl.gst3')}</span><span>{formatRupees(qd.gst)}</span></p>
+              {qd.gstRegistered ? (
+                <div className="mb-2 flex flex-col gap-1">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#f1f5f4] p-1" role="radiogroup" aria-label={t('gstLine.kind')}>
+                    <button type="button" role="radio" aria-checked={!withoutGst} onClick={() => setWithoutGst(false)} className={`min-h-10 rounded-lg text-sm font-bold ${!withoutGst ? 'bg-white text-brand-deep shadow-sm' : 'text-muted'}`}>{t('gstLine.gstBill')}</button>
+                    <button type="button" role="radio" aria-checked={withoutGst} onClick={() => setWithoutGst(true)} className={`min-h-10 rounded-lg text-sm font-bold ${withoutGst ? 'bg-white text-warn-ink shadow-sm' : 'text-muted'}`}>{t('gstLine.noGstBill')}</button>
+                  </div>
+                  {withoutGst && <p className="rounded-xl bg-warn-soft p-2 text-xs text-warn-ink">{t('gstLine.noGstHint')}</p>}
+                </div>
+              ) : (
+                <p className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-[#f1f5f4] px-3 py-2 text-xs text-muted">{t('gstLine.plain')}
+                  {isOwner && <button type="button" onClick={() => navigate('/settings')} className={`min-h-9 font-bold ${btn.link}`}>{t('gstLine.addGstin')}</button>}</p>
+              )}
+              <p className="text-xs font-bold uppercase tracking-wide text-muted">{t('jwl.billBreakup')}</p>
+              {qd.lines.reduce((a, l) => a + l.metalValue, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.colMetal')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.metalValue, 0))}</span></p>}
+              {qd.lines.reduce((a, l) => a + l.wastageValue, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.colWastage')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.wastageValue, 0))}</span></p>}
+              {qd.lines.reduce((a, l) => a + l.makingAmount, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.colMaking')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.makingAmount, 0))}</span></p>}
+              {qd.lines.reduce((a, l) => a + l.stoneValue, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.colStones')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.stoneValue, 0))}</span></p>}
+              {qd.lines.reduce((a, l) => a + l.hallmarkCharge, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.otherCharges')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.hallmarkCharge, 0))}</span></p>}
+              <p className="flex justify-between border-t border-line pt-1 font-semibold"><span className="text-muted">{t('jwl.taxable')}</span><span>{formatRupees(qd.taxable)}</span></p>
+              {qd.gstCharged && <p className="flex justify-between"><span className="text-muted">{t('jwl.gst3')}</span><span>{formatRupees(qd.gst)}</span></p>}
               {qd.roundOff !== 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.roundOff')}</span><span>{qd.roundOff > 0 ? '+' : ''}{qd.roundOff.toFixed(2)}</span></p>}
               <p className="flex justify-between border-t border-line pt-1 text-lg font-extrabold"><span>{t('jwl.total')}</span><span>{formatRupees(qd.total)}</span></p>
               {qd.oldMetalValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t('jwl.lessOld')}</span><span>−{formatRupees(qd.oldMetalValue)}</span></p>}
@@ -490,26 +654,60 @@ function BillPanel({ shopId }: { shopId: string }) {
             </div>
             {qd.problems.map((p) => <p key={p} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{p}</p>)}
             {qd.toPay > 0 && <>
-              <div role="radiogroup" aria-label={t('jwl.paidBy')} className="grid grid-cols-3 gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm">
-                {(['cash', 'upi', 'card'] as const).map((m) => <button key={m} role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={`min-h-11 rounded-xl font-semibold transition ${mode === m ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{t(m)}</button>)}
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('jwl.payAllBy')}>
+                {(['cash', 'upi', 'card'] as const).map((m) => (
+                  <button key={m} type="button" onClick={() => setPays([{ mode: m, amount: String(owed) }])}
+                    className={`min-h-9 rounded-full px-3 text-sm font-semibold ${pays.length === 1 && pays[0].mode === m && paid === owed ? 'bg-brand text-white' : 'border border-line bg-white'}`}>
+                    {t(m)} {formatRupees(owed)}</button>
+                ))}
               </div>
-              <label className="flex items-center justify-between gap-2 text-sm font-semibold">{t('jwl.received')}
-                <input value={paid} onChange={(e) => setPaid(num(e.target.value))} inputMode="decimal" className={`${box} w-40 text-right text-lg font-bold`} /></label>
+              {pays.map((p, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <select value={p.mode} onChange={(e) => setPay(i, { mode: e.target.value as Pay['mode'] })} aria-label={t('jwl.paidBy')} className={`${box} w-28`}>
+                    {(['cash', 'upi', 'card'] as const).map((m) => <option key={m} value={m}>{t(m)}</option>)}
+                  </select>
+                  <input id={i === 0 ? 'jwl-pay0' : undefined} value={p.amount} onChange={(e) => setPay(i, { amount: num(e.target.value) })} inputMode="decimal" aria-label={t('jwl.received')}
+                    className={`${box} flex-1 text-right text-lg font-bold`} />
+                  {pays.length > 1 && <button type="button" onClick={() => setPays(pays.filter((_, n) => n !== i))} aria-label={t('jwl.removePay')} className="h-9 w-9 rounded-full text-xl text-muted hover:bg-[#f1f5f4]">×</button>}
+                </div>
+              ))}
+              {pays.length < 3 && paid < owed && <button type="button" onClick={addPay} className={`self-start min-h-9 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addPayment')}</button>}
               {cashOver && <p className="rounded-xl bg-due-soft p-2 text-sm font-semibold text-due">{t('jwl.cashOver', { amount: formatRupees(qd.cashLimit) })}</p>}
-              {customer == null && Number(paid) < toPay && <p className="text-xs font-semibold text-due">{t('jwl.needCustomer')}</p>}
-              {customer != null && Number(paid) < toPay - qd.khataAdvance && <p className="text-xs text-muted">{t('jwl.onKhata', { amount: formatRupees(toPay - qd.khataAdvance - (Number(paid) || 0)) })}</p>}
+              {overPaid && <p className="rounded-xl bg-due-soft p-2 text-sm font-semibold text-due">{t('jwl.overPaid', { amount: formatRupees(round2(paid - owed)) })}</p>}
+              {!overPaid && leftOnKhata <= 0 && <p className="rounded-xl bg-brand-soft p-2 text-sm font-semibold text-brand-deep">✓ {t('jwl.fullyPaid')}</p>}
+              {customer == null && leftOnKhata > 0 && <p className="text-xs font-semibold text-due">{t('jwl.needCustomer')}</p>}
+              {customer != null && leftOnKhata > 0 && (
+                <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3">
+                  <p className="flex justify-between text-sm font-bold text-[#a1460a]"><span>{t('jwl.balanceOnKhata')}</span><span>{formatRupees(leftOnKhata)}</span></p>
+                  <DueByPicker value={dueOn} onChange={setDueOn} />
+                </div>
+              )}
             </>}
             {qd.panNeeded && (
               <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.pan')}
                 <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase().slice(0, 10))} placeholder="ABCDE1234F" className={`${box} font-mono`} />
                 <span className="text-xs font-normal text-muted">{t('jwl.panHint')}</span></label>
             )}
-            <Button busy={busy} disabled={cashOver || (qd.panNeeded && pan.trim().length < 7) || (customer == null && Number(paid) < toPay)} onClick={() => void save()} className="h-14 text-lg">
-              {t('jwl.saveBill', { amount: formatRupees(qd.total) })}
+            {!estimate && <button disabled={busy} onClick={() => void saveEstimate()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.saveEstimate')}</button>}
+            <Button id="jwl-save" busy={busy} disabled={cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
+              {t('jwl.saveBill', { amount: formatRupees(qd.total) })} <span className="ml-1 text-xs font-normal opacity-70">F10</span>
             </Button>
+            <p className="text-center text-xs text-muted">{t('jwl.keysHint')}</p>
           </>
         )}
       </section>
+      {savedBill && (
+        <Drawer title={t('jwl.billSaved')} onClose={newBill}>
+          <div className="flex flex-col gap-3">
+            <p className="rounded-xl bg-brand-soft p-4 text-center"><span className="block text-3xl font-extrabold text-brand-deep">{formatRupees(savedBill.total)}</span>
+              <span className="text-sm text-muted">{savedBill.name ?? t('jwl.walkIn')} · {t('jwl.paidAmount', { amount: formatRupees(savedBill.paid) })}{savedBill.due > 0 ? ` · ${t('jwl.dueAmount', { amount: formatRupees(savedBill.due) })}` : ''}</span></p>
+            <button onClick={() => navigate(`/print/bill/${savedBill.billId}`)} className={`min-h-12 rounded-xl ${btn.solid}`}>🖨 {t('jwl.printBill')}</button>
+            <a href={whatsAppLink(savedBill.phone, t('jwl.waBill', { name: savedBill.name ?? '', total: formatRupees(savedBill.total), paid: formatRupees(savedBill.paid), due: formatRupees(savedBill.due) }))}
+              target="_blank" rel="noreferrer" className={`flex min-h-12 items-center justify-center rounded-xl ${btn.outline}`}>💬 {t('jwl.sendWhatsApp')}</a>
+            <button autoFocus onClick={newBill} className={`min-h-12 rounded-xl ${btn.outline}`}>＋ {t('jwl.newBillBtn')}</button>
+          </div>
+        </Drawer>
+      )}
     </div>
   )
 }

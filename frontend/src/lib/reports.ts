@@ -155,6 +155,13 @@ export function shopTypes(s?: { type?: ShopType; extraTypes?: ShopType[] | null 
   return [s?.type ?? 'kirana', ...(s?.extraTypes ?? [])]
 }
 
+/**
+ * Trades that buy from companies which pay claims on what the shop sells (Diversey, Asian Paints, Havells): the
+ * company claims screens show for these. Grocery, food, clothes and service shops don't see them.
+ */
+export const CLAIM_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'medical', 'sales_service', 'agri_equipment', 'other']
+export const buysFromCompanies = (types: readonly ShopType[]) => types.some((x) => CLAIM_TYPES.includes(x))
+
 /** Building material, paint or hardware: site, challan and rates screens. */
 export const isTrade = (types: ShopType[]) => types.some((x) => TRADE_TYPES.includes(x))
 

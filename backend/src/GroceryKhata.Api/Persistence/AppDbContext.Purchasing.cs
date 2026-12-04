@@ -35,6 +35,9 @@ public sealed partial class AppDbContext
             b.Property(s => s.Phone).HasMaxLength(20);
             b.Property(s => s.Gstin).HasMaxLength(15);
             b.Property(s => s.Address).HasMaxLength(200);
+            b.Property(s => s.ClaimPeriod).HasMaxLength(10).HasDefaultValue("month");
+            b.Property(s => s.DefaultMarginPercent).HasPrecision(5, 2);
+            b.Property(s => s.PortalSettings).HasColumnType("jsonb");
         });
 
         modelBuilder.Entity<Purchase>(b =>
@@ -87,6 +90,8 @@ public sealed partial class AppDbContext
             b.ToTable("purchase_orders");
             b.HasTenantKey();
             b.Property(o => o.Note).HasMaxLength(200);
+            b.Property(o => o.PortalOrderNo).HasMaxLength(40);
+            b.Property(o => o.PortalStatus).HasMaxLength(20);
             b.HasIndex(o => new { o.ShopId, o.Number }).IsUnique();
             b.HasIndex(o => new { o.ShopId, o.SupplierId, o.Status });
             b.HasMany(o => o.Lines).WithOne().HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Cascade);
@@ -210,6 +215,12 @@ public sealed partial class AppDbContext
             b.Property(s => s.SupplierCode).HasMaxLength(40);
             b.Property(s => s.CaseQty).HasPrecision(12, 3);
             b.Property(s => s.MinQty).HasPrecision(12, 3);
+            b.Property(s => s.Dp).HasPrecision(12, 2);
+            b.Property(s => s.ListPrice).HasPrecision(12, 2);
+            b.Property(s => s.PortalUom).HasMaxLength(20);
+            b.Property(s => s.PortalFactor).HasPrecision(12, 4);
+            b.Property(s => s.MarginPercent).HasPrecision(5, 2);
+            b.Ignore(s => s.HasClaimPrices);
             b.HasIndex(s => new { s.ShopId, s.ProductId, s.SupplierId }).IsUnique();
         });
 

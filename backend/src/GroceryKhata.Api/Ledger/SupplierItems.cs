@@ -28,6 +28,29 @@ public sealed class SupplierItem : Entity, ITenantOwned
 
     /// <summary>The least this supplier takes in one order of the item.</summary>
     public decimal? MinQty { get; set; }
+
+    /// <summary>For a claim company: the distributor price (what the shop pays per unit), before GST.</summary>
+    public decimal? Dp { get; set; }
+
+    /// <summary>For a claim company: its price to end customers (ECP), before GST. Selling below it is what a claim pays back.</summary>
+    public decimal? ListPrice { get; set; }
+
+    /// <summary>The margin the company guarantees on this item; null uses the company's default.</summary>
+    public decimal? MarginPercent { get; set; }
+
+    /// <summary>The days these claim prices hold (a price list's validity); null is open-ended.</summary>
+    public DateOnly? ClaimFrom { get; set; }
+
+    public DateOnly? ClaimTo { get; set; }
+
+    /// <summary>The unit the company's portal counts this item in (e.g. CASE), when it isn't ours.</summary>
+    public string? PortalUom { get; set; }
+
+    /// <summary>How many of our units make one portal unit (2 cans in a 2×5 L case): portal qty = our qty ÷ this, portal rate = ours × this.</summary>
+    public decimal? PortalFactor { get; set; }
+
+    /// <summary>The row carries claim prices: the item counts in this company's claims, and in no other company's.</summary>
+    public bool HasClaimPrices => Dp != null || ListPrice != null;
 }
 
 /// <summary>One supplier of an item: what was ordered from them, what came, what is still to come, and the last rate.</summary>

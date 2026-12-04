@@ -29,6 +29,20 @@ The API cases are in `deploy/demo/negative-test.mjs` and can be rerun at any tim
 | 6 | Low | Bill print link with an unknown id | Says "This is not on the server yet. Sync, then open it again", which is wrong for a bill that doesn't exist. | Say "Bill not found" when nothing is waiting to sync for that id. |
 | 7 | Low | API: save rates for an unknown item | Answers OK with "changed: 0" and no error. Another shop's item ids are also just skipped (no leak). | Answer 400 "Item not found" so a bad import is noticed. |
 
+## Status (checked against the code, 27 Nov 2026)
+
+All seven bugs above are fixed:
+
+| # | Fix in the code |
+|---|---|
+| 1 | Customer, supplier, staff and painter forms check the mobile with `lib/phone.ts` ("Enter a 10-digit mobile number…") |
+| 2 | Today's rates refuses a change outside -90% to +200% |
+| 3 | A scheme bonus above one instalment is refused |
+| 4 | Estimate link with a wrong id shows "This estimate was not found" with a back button |
+| 5 | Kharcha month link with a bad month shows a "not found" page with a back button |
+| 6 | Bill print link with an unknown id shows "Bill not found" when nothing is waiting to sync |
+| 7 | Saving rates for an unknown item answers 400 ("item(s) not found… Refresh and try again"); `negative-test.mjs` expects the refusal |
+
 ## Checked and fine (by design)
 
 - **Signing up again with a number that already has an account:** with the same password it just signs the owner in; with a different password it is refused. No second shop is made.

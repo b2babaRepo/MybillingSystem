@@ -25,6 +25,9 @@ public enum ContactChannel
     Call,
     Whatsapp,
     Visit,
+
+    /// <summary>Put into the company's own portal by the portal helper.</summary>
+    Portal,
 }
 
 public enum FreightPaidBy
@@ -109,7 +112,7 @@ public sealed record FollowUpDto(DateTimeOffset At, ContactChannel Channel, stri
 /// </summary>
 public sealed record ComingOrderDto(Guid Id, int Number, Guid SupplierId, string Supplier, string? Phone, string Stage, DateOnly? ExpectedOn, int? DaysLate,
     int PromiseMoves, decimal Pending, int Items, decimal Value, DateOnly? SnoozedUntil, DateTimeOffset CreatedAt, string? Note,
-    IReadOnlyList<ShipmentDto> Shipments, IReadOnlyList<FollowUpDto> FollowUps);
+    IReadOnlyList<ShipmentDto> Shipments, IReadOnlyList<FollowUpDto> FollowUps, string? PortalOrderNo = null, string? PortalStatus = null);
 
 public static class GoodsTracking
 {
@@ -326,7 +329,7 @@ public static class GoodsTracking
                 o.Lines.Sum(PurchaseOrders.PendingOf), o.Lines.Count(l => PurchaseOrders.PendingOf(l) > 0), o.Lines.Sum(l => PurchaseOrders.PendingOf(l) * (l.Rate ?? 0)),
                 o.SnoozedUntil, o.CreatedAt, o.Note,
                 shipments[o.Id].Select(s => new ShipmentDto(s.Id, s.DispatchedOn, s.ExpectedOn, s.Transporter, s.LrNo, s.VehicleNo, s.EwayBillNo, s.EwayValidUntil, s.Freight, s.FreightPaidBy, s.ReceiptId != null, s.Photo != null)).ToList(),
-                follows[o.Id].Take(10).Select(x => new FollowUpDto(x.f.At, x.f.Channel, x.f.Note, x.f.NewPromisedDate, x.By)).ToList()))
+                follows[o.Id].Take(10).Select(x => new FollowUpDto(x.f.At, x.f.Channel, x.f.Note, x.f.NewPromisedDate, x.By)).ToList(), o.PortalOrderNo, o.PortalStatus))
             .OrderByDescending(o => o.ExpectedOn is { } e && e < today ? 1 : 0).ThenByDescending(o => o.DaysLate ?? -1).ThenBy(o => o.ExpectedOn ?? DateOnly.MaxValue).ThenBy(o => o.Number)
             .ToList();
     }

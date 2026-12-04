@@ -238,6 +238,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<JewelleryBillLine> JewelleryBillLines => Set<JewelleryBillLine>();
     public DbSet<OldMetalPurchase> OldMetalPurchases => Set<OldMetalPurchase>();
 
+    public DbSet<JewelleryEstimate> JewelleryEstimates => Set<JewelleryEstimate>();
+
     public DbSet<OldMetalVoucher> OldMetalVouchers => Set<OldMetalVoucher>();
     public DbSet<GirviLoan> GirviLoans => Set<GirviLoan>();
     public DbSet<MetalParty> MetalParties => Set<MetalParty>();
@@ -345,6 +347,9 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Shops.Terminal> Terminals => Set<Shops.Terminal>();
 
     public DbSet<MallFeed> MallFeeds => Set<MallFeed>();
+    public DbSet<HelperDevice> HelperDevices => Set<HelperDevice>();
+    public DbSet<PortalRun> PortalRuns => Set<PortalRun>();
+    public DbSet<PortalRunItem> PortalRunItems => Set<PortalRunItem>();
 
     public DbSet<GiftVoucher> GiftVouchers => Set<GiftVoucher>();
 
@@ -360,6 +365,17 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<PainterPayout> PainterPayouts => Set<PainterPayout>();
 
     public DbSet<BrandScheme> BrandSchemes => Set<BrandScheme>();
+
+    public DbSet<ClaimRule> ClaimRules => Set<ClaimRule>();
+
+    public DbSet<CompanyClaim> CompanyClaims => Set<CompanyClaim>();
+
+    public DbSet<CompanyClaimLine> CompanyClaimLines => Set<CompanyClaimLine>();
+
+    public DbSet<CompanyClaimEvent> CompanyClaimEvents => Set<CompanyClaimEvent>();
+
+    public DbSet<CompanyBillReport> CompanyBillReports => Set<CompanyBillReport>();
+    public DbSet<CompanyParty> CompanyParties => Set<CompanyParty>();
 
     public DbSet<Billing.Plan> Plans => Set<Billing.Plan>();
 

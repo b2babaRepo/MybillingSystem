@@ -61,6 +61,17 @@ public sealed class PurchaseOrder : Entity, ITenantOwned
 
     public Guid CreatedByUserId { get; set; }
 
+    /// <summary>The owner asked for this order to go into the company's portal; the helper takes it next time.</summary>
+    public DateTimeOffset? PortalSendAt { get; set; }
+
+    /// <summary>The portal's order number (its Trn No) once the dealer submitted it there.</summary>
+    public string? PortalOrderNo { get; set; }
+
+    /// <summary>What the portal last showed for the order (see <see cref="PortalOrders.Statuses"/>), read by the helper; never changed there.</summary>
+    public string? PortalStatus { get; set; }
+
+    public DateTimeOffset? PortalCheckedAt { get; set; }
+
     public List<PurchaseOrderLine> Lines { get; set; } = [];
 }
 
@@ -103,7 +114,8 @@ public sealed record UnitTotal(Catalogue.Unit Unit, decimal Quantity);
 public sealed record PurchaseOrderDto(
     Guid Id, int Number, Guid SupplierId, string SupplierName, PurchaseOrderStatus Status, string? Note, DateOnly? ExpectedOn, DateTimeOffset CreatedAt,
     DateTimeOffset? ClosedAt, decimal Pending, IReadOnlyList<OrderLineDto> Lines, string Stage = "placed", int PromiseMoves = 0,
-    IReadOnlyList<UnitTotal>? Totals = null, int Bags = 0, decimal? WeightKg = null, int UnweighedLines = 0);
+    IReadOnlyList<UnitTotal>? Totals = null, int Bags = 0, decimal? WeightKg = null, int UnweighedLines = 0, DateTimeOffset? PortalSendAt = null, string? PortalOrderNo = null,
+    string? PortalStatus = null, DateTimeOffset? PortalCheckedAt = null);
 
 /// <summary>A supplier to bring in from another app or a notebook. <see cref="Balance"/>: what the shop owes them now; minus when they owe the shop.</summary>
 public sealed record SupplierImportRow(string? Name, string? Phone, string? Gstin, decimal Balance);
@@ -152,7 +164,8 @@ public static class PurchaseOrders
             o.Lines.Sum(l => l.Bags ?? 0),
             // The lorry's load: kilograms of the lines whose weight is known, and how many lines it leaves out.
             o.Lines.Select(l => names.GetValueOrDefault(l.ProductId) is { } n ? Catalogue.Units.Kg(n.Unit, n.WeightKg, l.Quantity) : null).Sum() is var kg and > 0 ? decimal.Round(kg.Value, 1) : null,
-            o.Lines.Count(l => names.GetValueOrDefault(l.ProductId) is not { } n || Catalogue.Units.Kg(n.Unit, n.WeightKg, l.Quantity) is null))).ToList();
+            o.Lines.Count(l => names.GetValueOrDefault(l.ProductId) is not { } n || Catalogue.Units.Kg(n.Unit, n.WeightKg, l.Quantity) is null), o.PortalSendAt, o.PortalOrderNo, o.PortalStatus,
+            o.PortalCheckedAt)).ToList();
     }
 
     /// <summary>Still to come on a line: ordered less what came and what was closed short, never below zero.</summary>
