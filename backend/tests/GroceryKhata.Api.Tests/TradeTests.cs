@@ -328,6 +328,22 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Farmers_are_listed_by_the_crops_they_grow()
+    {
+        var shop = await SignUpAsync("agriculture");
+        var big = await KhataTests.CreateCustomerAsync(shop, "Bade Kisan");
+        var small = await KhataTests.CreateCustomerAsync(shop, "Chhote Kisan");
+        await KhataTests.CreateCustomerAsync(shop, "Not A Farmer");
+        var saved = await (await shop.PutAsJsonAsync($"/api/v1/customers/{big}/farm", new { acres = 12.5m, crops = new[] { " Wheat ", "mustard", "wheat" } })).ReadAsync<FarmDto>();
+        Assert.Equal(["wheat", "mustard"], saved.Crops);
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{small}/farm", new { acres = 2m, crops = new[] { "paddy" } })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/customers/{small}/farm", new { acres = -1m })).StatusCode);
+
+        Assert.Equal(["Bade Kisan", "Chhote Kisan"], (await shop.GetJsonAsync<List<FarmerRow>>("/api/v1/farmers")).Select(f => f.Name));
+        Assert.Equal([big], (await shop.GetJsonAsync<List<FarmerRow>>("/api/v1/farmers?crop=WHEAT")).Select(f => f.CustomerId));
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");

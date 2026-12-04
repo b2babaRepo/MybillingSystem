@@ -121,6 +121,7 @@ const SaleOrdersScreen = lazy(() => import('./screens/SaleOrdersScreen').then((m
 const ExchangeSlipsScreen = lazy(() => import('./screens/ExchangeSlipsScreen').then((module) => ({ default: module.ExchangeSlipsScreen })))
 const PricingPage = lazy(() => import('./screens/PricingPage').then((module) => ({ default: module.PricingPage })))
 const FindBillScreen = lazy(() => import('./screens/FindBillScreen').then((module) => ({ default: module.FindBillScreen })))
+const FarmersScreen = lazy(() => import('./screens/FarmersScreen').then((module) => ({ default: module.FarmersScreen })))
 const OtherIncomeScreen = lazy(() => import('./screens/OtherIncomeScreen').then((module) => ({ default: module.OtherIncomeScreen })))
 const RepeatBillsScreen = lazy(() => import('./screens/RepeatBillsScreen').then((module) => ({ default: module.RepeatBillsScreen })))
 const EstimatesScreen = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatesScreen })))
@@ -353,6 +354,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/receipts', label: t('side.receipts') },
       { path: '/reminders', label: t('menu.reminders') },
       { path: '/wa-inbox', label: t('waInbox.link') },
+      ...(isOwner && trades.includes('agriculture') ? [{ path: '/farmers', label: t('farmers.title') }] : []),
       { path: '/disputes', label: t('menu.disputes') },
     ] },
     ...(isOwner ? [{ key: 'buy', title: t('menu.buy'), add: { path: '/suppliers', label: t('menu.addPurchase') }, links: [
@@ -583,6 +585,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <ReturnsScreen shopId={shopId} />
         ) : path === '/medical/h1' ? (
           <H1RegisterScreen shopId={shopId} shopName={shopName} />
+        ) : path === '/farmers' && isOwner ? (
+          <FarmersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/medical/stock' ? (
           <MedicineStockScreen shopId={shopId} items={!medical} />
         ) : path === '/medical/setup' ? (

@@ -5620,6 +5620,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<decimal?>("Acres")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("acres");
+
                     b.Property<string>("Address")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
@@ -5655,6 +5660,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("credit_limit");
+
+                    b.PrimitiveCollection<string[]>("Crops")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("crops");
 
                     b.Property<string>("Fields")
                         .HasColumnType("text")

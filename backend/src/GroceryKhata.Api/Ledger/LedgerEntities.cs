@@ -94,6 +94,12 @@ public sealed class Customer : Entity, ITenantOwned
 
     [System.ComponentModel.DataAnnotations.MaxLength(60)]
     public string? PayByNote { get; set; }
+
+    /// <summary>A farmer's land, in acres (krishi kendra). Null: not noted.</summary>
+    public decimal? Acres { get; set; }
+
+    /// <summary>The crops they grow, lower case ("wheat", "mustard"): who to tell when a season's seed and fertiliser come in.</summary>
+    public string[] Crops { get; set; } = [];
 }
 
 /// <summary>

@@ -177,6 +177,7 @@ app.MapOtherIncome();
 app.MapCustomerItems();
 app.MapCustomerFields();
 app.MapPayBy();
+app.MapFarmers();
 app.MapCounterAi();
 app.MapCollectionAi();
 app.MapShopAssistant();
