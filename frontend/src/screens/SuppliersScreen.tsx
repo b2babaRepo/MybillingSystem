@@ -21,7 +21,7 @@ import { DataTable } from '../components/DataTable'
 import { useProducts } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
-import { shopTypes, useShopSettings } from '../lib/reports'
+import { shopTypes, useShopSettings, keepsBatches } from '../lib/reports'
 import { confirmAsk } from '../lib/ask'
 import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
@@ -193,7 +193,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const { products } = useProducts(shopId)
   const detail = useQuery({ queryKey: [shopId, 'suppliers', id], queryFn: () => api<Detail>(`/v1/suppliers/${id}`) })
   const empty: Row = { productId: '', quantity: '', unitCost: '', batchNo: '', expiry: '', mrp: '', free: '', discount: '', gst: '' }
-  const medical = shopTypes(useShopSettings(shopId).data).includes('medical')
+  // Batch, expiry and MRP on each line: medicines, and pesticides and seeds at a krishi kendra.
+  const medical = keepsBatches(shopTypes(useShopSettings(shopId).data))
   const [rows, setRows] = useState<Row[]>([empty])
   const [billNo, setBillNo] = useState('')
   const [paid, setPaid] = useState('')

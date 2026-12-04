@@ -137,6 +137,9 @@ const TRADE_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'ele
 /** Trades where a fitter (painter, electrician, carpenter) brings customers for a commission. */
 export const COMMISSION_TYPES: ShopType[] = ['paint', 'electrical', 'woodwork']
 
+/** Trades whose goods carry a batch and expiry on the pack: medicines, and pesticides and seeds at a krishi kendra. */
+export const keepsBatches = (types: ShopType[]) => types.includes('medical') || types.includes('agriculture')
+
 /** Trades that send goods to a site: the site, vehicle and delivery challan go with their bills. */
 export const sendsToSites = (type: ShopType) => type === 'building_materials' || type === 'hardware' || type === 'electrical' || type === 'woodwork'
 

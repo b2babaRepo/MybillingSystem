@@ -16,14 +16,14 @@ const month = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shown
 const select = 'h-12 w-full rounded-xl border border-line bg-white px-3'
 
 /** Medicines by batch: receive a batch (batch no., expiry, MRP, cost, free units), see each medicine's batches, and what is expiring. */
-export function MedicineStockScreen({ shopId }: { shopId: string }) {
+export function MedicineStockScreen({ shopId, items = false }: { shopId: string; items?: boolean }) {
   const { t } = useTranslation()
   const [days, setDays] = useState(90)
   const expiring = useQuery({ queryKey: [shopId, 'batches', 'expiring', days], queryFn: () => api<Expiring[]>(`/v1/batches/expiring?days=${days}`) }).data ?? []
   const lost = expiring.filter((e) => e.expired).reduce((s, e) => s + e.value, 0)
   return (
     <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
-      <Receive shopId={shopId} />
+      <Receive shopId={shopId} items={items} />
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">{t('batches.expiring')}</h3>
@@ -38,7 +38,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
           <div className="hidden lg:block">
             <DataTable label={t('batches.expiring')} rows={expiring} rowKey={(e) => e.id} download={`expiring-${days}-days`} defaultSort={{ key: 'expiry', dir: 1 }}
               columns={[
-                { key: 'name', header: t('batches.medicine'), sortValue: (e) => e.productName, filter: { kind: 'text', value: (e) => e.productName }, render: (e) => <span className="font-semibold">{e.productName}</span>, csv: (e) => e.productName },
+                { key: 'name', header: t(items ? 'batches.item' : 'batches.medicine'), sortValue: (e) => e.productName, filter: { kind: 'text', value: (e) => e.productName }, render: (e) => <span className="font-semibold">{e.productName}</span>, csv: (e) => e.productName },
                 { key: 'batch', header: t('batches.batchNo'), width: 'w-32', sortValue: (e) => e.batchNo, filter: { kind: 'text', value: (e) => e.batchNo }, render: (e) => <span className="font-mono text-xs">{e.batchNo}</span>, csv: (e) => e.batchNo },
                 { key: 'expiry', header: t('batches.expiry'), width: 'w-28', sortValue: (e) => e.expiry, render: (e) => month(e.expiry), csv: (e) => e.expiry },
                 { key: 'qty', header: t('batches.quantity'), align: 'right', width: 'w-20', sortValue: (e) => e.quantity, render: (e) => e.quantity, csv: (e) => e.quantity },
@@ -61,7 +61,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
   )
 }
 
-function Receive({ shopId }: { shopId: string }) {
+function Receive({ shopId, items }: { shopId: string; items: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const medicines = useProducts(shopId).products.filter((p) => !p.isService)
@@ -92,8 +92,8 @@ function Receive({ shopId }: { shopId: string }) {
   return (
     <section className="flex flex-col gap-2 rounded-card bg-white p-3">
       <h3 className="font-bold">{t('batches.receive')}</h3>
-      <select value={productId} onChange={(e) => setProductId(e.target.value)} aria-label={t('batches.medicine')} className={select}>
-        <option value="">{t('batches.chooseMedicine')}</option>{medicines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      <select value={productId} onChange={(e) => setProductId(e.target.value)} aria-label={t(items ? 'batches.item' : 'batches.medicine')} className={select}>
+        <option value="">{t(items ? 'batches.chooseItem' : 'batches.chooseMedicine')}</option>{medicines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       {productId && (
         <>

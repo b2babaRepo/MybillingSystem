@@ -314,6 +314,20 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_krishi_kendra_keeps_pesticides_by_batch_and_sees_them_before_they_expire()
+    {
+        var shop = await SignUpAsync("agriculture");
+        (await shop.PostJsonAsync("/api/v1/products/starter", new { })).EnsureSuccessStatusCode();
+        var pesticide = (await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products")).Single(p => p.Name == "Insecticide (chlorpyriphos 1 L)").Id;
+        var expiry = DateTime.UtcNow.AddMonths(1).ToString("yyyy-MM");
+        (await shop.PostJsonAsync($"/api/v1/products/{pesticide}/batches", new { id = Guid.CreateVersion7(), batchNo = "CP2611", expiryMonth = expiry, mrp = 540m, costPrice = 410m, quantity = 12m })).EnsureSuccessStatusCode();
+
+        var expiring = await shop.GetJsonAsync<List<ExpiringDto>>("/api/v1/batches/expiring?days=60");
+        var row = Assert.Single(expiring);
+        Assert.Equal(("CP2611", 12m), (row.BatchNo, row.Quantity));
+    }
+
+    [Fact]
     public async Task A_ship_to_address_prints_on_the_bill_and_can_be_cleared()
     {
         var shop = await SignUpAsync("building_materials");

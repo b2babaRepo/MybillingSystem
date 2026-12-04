@@ -381,6 +381,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/stocktake', label: t('side.stocktake') },
       { path: '/stock-statement', label: t('sl.statement') },
       { path: '/stock-health', label: t('sh.title') },
+      ...(!medical && trades.includes('agriculture') ? [{ path: '/medical/stock', label: t('batches.link') }] : []),
       ...(medical ? [{ path: '/medical/stock', label: t('batches.link') }, { path: '/medical/h1', label: t('rx.register') }, { path: '/medical/refills', label: t('refills.link') }] : []),
       ...(medical && isOwner ? [{ path: '/medical/returns', label: t('returns.link') }, { path: '/medical/month', label: t('pmonth.link') }] : []),
       ...(isOwner ? [{ path: '/categories', label: t('cat.title') }, { path: '/rates', label: t('bulk.menu') }] : []),
@@ -583,7 +584,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/medical/h1' ? (
           <H1RegisterScreen shopId={shopId} shopName={shopName} />
         ) : path === '/medical/stock' ? (
-          <MedicineStockScreen shopId={shopId} />
+          <MedicineStockScreen shopId={shopId} items={!medical} />
         ) : path === '/medical/setup' ? (
           <MedicalSetupScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/salon/setup' ? (
