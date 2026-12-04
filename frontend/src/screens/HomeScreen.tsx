@@ -19,6 +19,7 @@ import { chooseCountCategory, countDoneToday, todaysCategory } from '../lib/dail
 import { useNow } from '../lib/useNow'
 import { PayByDueCard } from '../components/PayByCards'
 import { ExpiringSoonCard } from '../components/ExpiringSoonCard'
+import { LicenceDueCard } from '../components/LicenceDueCard'
 // Last week's summary, on Mondays and Tuesdays only: loaded then, not with the app.
 const WeekSummaryCard = lazy(() => import('./SalesInsightsScreens').then((module) => ({ default: module.WeekSummaryCard })))
 // Each trade's card comes with its whole screen, so only the shops of that trade fetch it.
@@ -154,6 +155,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {types.includes('dairy') && <DairyHomeCard shopId={shopId} />}
         {types.includes('sales_service') && <ServiceHomeCard isOwner={isOwner} />}
         <PayByDueCard shopId={shopId} />
+        {isOwner && <LicenceDueCard shopId={shopId} />}
         {types.includes('agriculture') && !types.includes('medical') && <ExpiringSoonCard shopId={shopId} />}
         {types.includes('beauty') && <SalonHomeCard shopId={shopId} isOwner={isOwner} />}
       </Suspense>
