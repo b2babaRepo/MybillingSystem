@@ -201,6 +201,27 @@ public sealed class JewelleryTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Printed_tags_are_marked_and_the_price_code_needs_ten_different_letters()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Tag Jewellers");
+        var ring = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Ring", metal = "gold", purity = 916, gross = 5m, makingType = "per_gram", makingValue = 400m, huid = "TG12AB" }))
+            .ReadAsync<JewelleryPieceDto>();
+        Assert.Null(ring.TagPrintedAt);
+
+        var marked = await shop.PostJsonAsync("/api/v1/jewellery/pieces/tags-printed", new { ids = new[] { ring.Id } });
+        marked.EnsureSuccessStatusCode();
+        var pieces = await shop.GetJsonAsync<List<JewelleryPieceDto>>("/api/v1/jewellery/pieces");
+        Assert.NotNull(pieces.Single(p => p.Id == ring.Id).TagPrintedAt);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/pieces/tags-printed", new { ids = Array.Empty<Guid>() })).StatusCode);
+
+        // Ten different letters for 1–9 and 0; a repeated letter can't be read back, so it is refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutJsonAsync("/api/v1/jewellery/settings/price-code", new { word = "JEWELRYBOX" })).StatusCode);
+        Assert.Equal("JEWLORSTAX", (await (await shop.PutJsonAsync("/api/v1/jewellery/settings/price-code", new { word = "jewlorstax" })).ReadAsync<JewellerySettingsDto>()).PriceCode);
+        Assert.Equal("JEWLORSTAX", (await shop.GetJsonAsync<JewellerySettingsDto>("/api/v1/jewellery/settings")).PriceCode);
+        Assert.Null((await (await shop.PutJsonAsync("/api/v1/jewellery/settings/price-code", new { word = "" })).ReadAsync<JewellerySettingsDto>()).PriceCode);
+    }
+
+    [Fact]
     public async Task Staff_can_only_cut_making_and_wastage_as_far_as_the_owner_allows()
     {
         var (owner, _) = await api.SignUpGstAsync("Kundan Jewellers");

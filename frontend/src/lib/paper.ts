@@ -1,4 +1,4 @@
-export type Paper = 'a4' | '80' | '58'
+export type Paper = 'a4' | 'a5' | '80' | '58'
 
 const KEY = 'gk-paper'
 
@@ -6,7 +6,7 @@ const KEY = 'gk-paper'
 export function getPaper(): Paper {
   try {
     const saved = localStorage.getItem(KEY)
-    return saved === '80' || saved === '58' ? saved : 'a4'
+    return saved === '80' || saved === '58' || saved === 'a5' ? saved : 'a4'
   } catch {
     return 'a4'
   }
@@ -21,5 +21,6 @@ export function setPaper(paper: Paper) {
  * lengths: browsers drop "58mm auto" and print a full page. A4 keeps the browser's default.
  */
 export function pageRule(paper: Paper, lengthMm: number): string | null {
+  if (paper === 'a5') return '@page { size: A5; margin: 8mm; }'
   return paper === 'a4' ? null : `@page { size: ${paper}mm ${Math.max(Math.ceil(lengthMm), 40)}mm; margin: 0; }`
 }

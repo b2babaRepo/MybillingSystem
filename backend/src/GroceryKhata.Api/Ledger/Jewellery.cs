@@ -77,6 +77,9 @@ public sealed class JewelleryPiece : Entity, ITenantOwned
 
     /// <summary>The tray or counter the piece is kept in, for opening and closing counts.</summary>
     public string? Tray { get; set; }
+
+    /// <summary>When its tag was last printed. Null: no tag printed yet, so it shows under "Not printed yet".</summary>
+    public DateTimeOffset? TagPrintedAt { get; set; }
 }
 
 /// <summary>A jewellery bill's own facts beside the ordinary bill: PAN, what was paid in money, and old metal taken.</summary>
@@ -187,7 +190,9 @@ public sealed class OldMetalPurchase : Entity, ITenantOwned
 }
 
 /// <summary>The jewellery counter's owner settings: how much staff may take off making or wastage (null: no limit).</summary>
-public sealed record JewellerySettingsDto(decimal? MaxOffPercent, bool ShowOnline = false);
+public sealed record JewellerySettingsDto(decimal? MaxOffPercent, bool ShowOnline = false, string? PriceCode = null);
+public sealed record JewelleryPriceCodeRequest(string? Word);
+public sealed record TagsPrintedRequest(IReadOnlyList<Guid> Ids);
 public sealed record JewelleryShowOnlineRequest(bool Show);
 
 public sealed record MetalRateDto(string Metal, int Purity, decimal SellPerGram, decimal? BuyPerGram, DateTimeOffset SetAt, bool Derived);
@@ -202,7 +207,7 @@ public sealed record JewelleryPieceRequest(
 public sealed record JewelleryPieceDto(
     Guid Id, int TagNo, string Name, string? Category, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal WastagePercent,
     string MakingType, decimal MakingValue, decimal StoneValue, decimal HallmarkCharge, string? Huid, decimal? FixedPrice, bool Sold, Guid? SoldBillId,
-    DateTimeOffset CreatedAt, bool OnApproval = false, string? Tray = null, IReadOnlyList<StoneDto>? Stones = null);
+    DateTimeOffset CreatedAt, bool OnApproval = false, string? Tray = null, IReadOnlyList<StoneDto>? Stones = null, DateTimeOffset? TagPrintedAt = null);
 
 public sealed record JewelleryLineRequest(
     Guid? PieceId, string? Name, string? Metal, int? Purity, decimal? Gross, decimal? Stone, decimal? WastagePercent, string? MakingType,
@@ -385,15 +390,17 @@ public static class JewelleryEndpoints
         OldMetalVoucherEndpoints.Map(group);
         JewelleryEstimateEndpoints.Map(group);
         group.MapGet("/settings", async (AppDbContext db, CancellationToken ct) =>
-            TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline)).SingleAsync(ct)));
+            TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline, s.JewelleryPriceCode)).SingleAsync(ct)));
         group.MapPut("/settings/show-online", async (JewelleryShowOnlineRequest r, AppDbContext db, CancellationToken ct) =>
         {
             var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
             shop.JewelleryShowOnline = r.Show;
             await db.SaveChangesAsync(ct);
-            return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline));
+            return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode));
         }).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPut("/settings", SetSettingsAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPut("/settings/price-code", SetPriceCodeAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/pieces/tags-printed", TagsPrintedAsync);
         return app;
     }
 
@@ -403,7 +410,33 @@ public static class JewelleryEndpoints
         var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
         shop.JewelleryMaxOffPercent = request.MaxOffPercent is { } p ? decimal.Round(p, 2) : null;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline));
+        return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode));
+    }
+
+    /// <summary>
+    /// The secret price code: ten different letters standing for 1, 2 … 9, 0 (JEWLORSTAX: J = 1 … X = 0). Fixed-price
+    /// tags then print the code, not the price, so only the shop can read it. Empty clears it.
+    /// </summary>
+    private static async Task<IResult> SetPriceCodeAsync(JewelleryPriceCodeRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var word = string.IsNullOrWhiteSpace(request.Word) ? null : request.Word.Trim().ToUpperInvariant();
+        if (word is not null && (word.Length != 10 || !word.All(char.IsAsciiLetterUpper) || word.Distinct().Count() != 10))
+            return Invalid("Word", "Use 10 different letters, one for each of 1 to 9 and 0 (for example JEWLORSTAX).");
+        var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
+        shop.JewelleryPriceCode = word;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode));
+    }
+
+    /// <summary>Marks pieces' tags as printed, so "Not printed yet" lists only what still needs a tag.</summary>
+    private static async Task<IResult> TagsPrintedAsync(TagsPrintedRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (request.Ids is not { Count: > 0 and <= 500 }) return Invalid("Ids", "Pick 1 to 500 pieces.");
+        var now = clock.GetUtcNow();
+        var pieces = await db.JewelleryPieces.Where(p => request.Ids.Contains(p.Id)).ToListAsync(ct);
+        foreach (var piece in pieces) piece.TagPrintedAt = now;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new { marked = pieces.Count });
     }
 
     private static IResult Invalid(string field, string message) => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
@@ -480,7 +513,7 @@ public static class JewelleryEndpoints
 
     private static JewelleryPieceDto ToDto(JewelleryPiece p) => new(
         p.Id, p.TagNo, p.Name, p.Category, p.Metal, p.Purity, p.Gross, p.Stone, JewelleryMath.Grams(p.Gross - p.Stone), p.WastagePercent, p.MakingType,
-        p.MakingValue, p.StoneValue, p.HallmarkCharge, p.Huid, p.FixedPrice, p.SoldBillId is not null, p.SoldBillId, p.CreatedAt, Tray: p.Tray);
+        p.MakingValue, p.StoneValue, p.HallmarkCharge, p.Huid, p.FixedPrice, p.SoldBillId is not null, p.SoldBillId, p.CreatedAt, Tray: p.Tray, TagPrintedAt: p.TagPrintedAt);
 
     private static async Task<IResult> PiecesAsync(string? status, string? q, AppDbContext db, CancellationToken ct)
     {

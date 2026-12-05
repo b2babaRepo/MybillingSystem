@@ -24,19 +24,23 @@ public sealed class PrintLook : Entity, ITenantOwned
 
     /// <summary>Printed at the foot of every bill. Null: nothing.</summary>
     public string? Terms { get; set; }
+
+    /// <summary>Which bill format opens on the print page: one of <see cref="PrintLooks.Formats"/>. Null: simple.</summary>
+    public string? Format { get; set; }
 }
 
 /// <summary>On a bill: what to print it with.</summary>
-public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms);
+public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple");
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
-public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false);
+public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null);
 
 public static class PrintLooks
 {
     public const int MaxImageBytes = 60_000;
     public const int MaxTerms = 400;
     public static readonly string[] Themes = ["classic", "modern", "compact"];
+    public static readonly string[] Formats = ["simple", "tally", "billbook", "modern", "bold", "elegant"];
 
     public static IEndpointRouteBuilder MapPrintLook(this IEndpointRouteBuilder app)
     {
@@ -50,7 +54,7 @@ public static class PrintLooks
     public static async Task<BillPrintDto> ForBillAsync(AppDbContext db, CancellationToken ct)
     {
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
-        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms);
+        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple");
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
@@ -68,6 +72,8 @@ public static class PrintLooks
         if (!Themes.Contains(theme)) errors["Theme"] = [$"Choose one of: {string.Join(", ", Themes)}."];
         var terms = string.IsNullOrWhiteSpace(request.Terms) ? null : request.Terms.Trim();
         if (terms?.Length > MaxTerms) errors["Terms"] = [$"Keep the terms under {MaxTerms} characters."];
+        var format = string.IsNullOrWhiteSpace(request.Format) ? null : request.Format.Trim().ToLowerInvariant();
+        if (format is not null && !Formats.Contains(format)) errors["Format"] = [$"Choose one of: {string.Join(", ", Formats)}."];
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -82,6 +88,7 @@ public static class PrintLooks
         if (!request.KeepLogo) look.Logo = request.Logo;
         if (!request.KeepSignature) look.Signature = request.Signature;
         (look.Theme, look.Terms) = (theme, terms);
+        if (format is not null) look.Format = format;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ForBillAsync(db, ct));
     }

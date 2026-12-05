@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import type { BillPrint, PrintTheme } from '../lib/types'
+import { billFormats, type BillFormat, type BillPrint, type PrintTheme } from '../lib/types'
 import { shownError, shownDone } from '../lib/notify'
 
 /** A picture shrunk on the phone to fit `max` px and kept as PNG (clear for logos and signatures, transparent where it was). */
@@ -37,6 +37,7 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   const [signature, setSignature] = useState(initial.signature)
   const [theme, setTheme] = useState<PrintTheme>(initial.theme)
   const [terms, setTerms] = useState(initial.terms ?? '')
+  const [format, setFormat] = useState<BillFormat>(initial.format ?? 'simple')
   const [message, setMessage] = useState('')
 
   const pick = (set: (v: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
@@ -48,7 +49,7 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   async function save() {
     setMessage('')
     try {
-      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms })
+      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format })
       setMessage(shownDone(t('printLook.saved')))
       onSaved()
     } catch (err) {
@@ -81,6 +82,13 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
         {(['classic', 'modern', 'compact'] as const).map((k) => (
           <label key={k} className="flex min-h-11 items-center gap-2"><input type="radio" name="print-theme" checked={theme === k} onChange={() => setTheme(k)} className="h-5 w-5" />
             <span><b>{t(`printLook.themes.${k}`)}</b> <span className="text-sm text-muted">{t(`printLook.themeHint.${k}`)}</span></span></label>
+        ))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-sm font-semibold text-muted">{t('billFormat.label')}</legend>
+        <p className="text-sm text-muted">{t('billFormat.defaultHint')}</p>
+        {billFormats.map((k) => (
+          <label key={k} className="flex min-h-11 items-center gap-2"><input type="radio" name="bill-format" checked={format === k} onChange={() => setFormat(k)} className="h-5 w-5" /><span><b>{t(`billFormat.${k}`)}</b> <span className="text-sm text-muted">{t(`billFormat.hint.${k}`)}</span></span></label>
         ))}
       </fieldset>
       <label className="block">

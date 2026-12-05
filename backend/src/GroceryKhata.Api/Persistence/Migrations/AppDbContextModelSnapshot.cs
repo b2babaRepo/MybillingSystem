@@ -8252,6 +8252,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("tag_no");
 
+                    b.Property<DateTimeOffset?>("TagPrintedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tag_printed_at");
+
                     b.Property<string>("Tray")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
@@ -14327,6 +14331,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Format")
+                        .HasColumnType("text")
+                        .HasColumnName("format");
+
                     b.Property<string>("Logo")
                         .HasColumnType("text")
                         .HasColumnName("logo");
@@ -14570,6 +14578,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("jewellery_max_off_percent");
+
+                    b.Property<string>("JewelleryPriceCode")
+                        .HasColumnType("text")
+                        .HasColumnName("jewellery_price_code");
 
                     b.Property<bool>("JewelleryShowOnline")
                         .HasColumnType("boolean")

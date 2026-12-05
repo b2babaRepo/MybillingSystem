@@ -242,6 +242,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
           {(['in', 'sold'] as const).map((s) => <button key={s} onClick={() => setStatus(s)} aria-pressed={status === s} className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${status === s ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{t(`jwl.status.${s}`)}</button>)}
         </div>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('jwl.searchPieces')} aria-label={t('jwl.searchPieces')} className={`${box} flex-1 basis-48 bg-[#f6faf9]`} />
+        {picked.length === 0 && <button onClick={() => navigate('/jewellery/tags')} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 ${btn.outline}`}>{icon('M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z', 16)}{t('tagPrint.open')}</button>}
         {picked.length > 0 && <button onClick={() => navigate(`/jewellery/tags/${picked.join(',')}`)} className={`flex min-h-11 items-center gap-2 rounded-xl px-4 ${btn.outline}`}>{icon('M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z', 16)}{t('jwl.printTags', { count: picked.length })}</button>}
         <button onClick={() => setEditing({ id: null, draft: blankPiece })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>+ {t('jwl.addPiece')}</button>
       </div>

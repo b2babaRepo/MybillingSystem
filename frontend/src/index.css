@@ -268,3 +268,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   input:not([data-light] *)::placeholder, textarea:not([data-light] *)::placeholder { color: #6f8580; }
   img:not([data-light], [data-light] *) { filter: brightness(0.92); }
 }
+
+/* A bill on a roll, drawn from its receipt rows like a till receipt. */
+.roll-receipt { font-family: inherit; }
+.receipt .roll-receipt .roll-big { font-size: 1.35em !important; }
+.receipt .roll-receipt p:first-child { font-size: 1.4em !important; }
