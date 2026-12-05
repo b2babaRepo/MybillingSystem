@@ -137,7 +137,10 @@ public sealed record BillDto(
     DateOnly? DueOn = null,
     // The shop's own extra fields as filled on this bill.
     IReadOnlyList<BillFieldValue>? Fields = null,
-    string? DiscountReason = null);
+    string? DiscountReason = null,
+    // Old gold/silver taken in on a jewellery bill: booked inside OldMetalMode's payment, shown on the bill as its own part.
+    decimal OldMetalValue = 0,
+    PaymentMode? OldMetalMode = null);
 
 public sealed record CancelBillRequest(string? Reason);
 

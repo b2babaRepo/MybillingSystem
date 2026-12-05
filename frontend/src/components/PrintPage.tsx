@@ -1,4 +1,5 @@
 import { btn } from '../lib/buttonStyles'
+import QRCode from 'qrcode'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -128,12 +129,22 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
 }
 
 /** Receipt rows as a till receipt: centred head, dashed rules, label on the left and figure on the right. */
+/** A QR on the roll preview, drawn square by square like the printer will. */
+function ReceiptQr({ text }: { text: string }) {
+  const m = QRCode.create(text, { errorCorrectionLevel: 'M' }).modules
+  const cells: string[] = []
+  for (let r = 0; r < m.size; r++) for (let k = 0; k < m.size; k++) if (m.get(r, k)) cells.push(`M${k + 1} ${r + 1}h1v1h-1z`)
+  return <svg viewBox={`0 0 ${m.size + 2} ${m.size + 2}`} className="mx-auto my-2 w-3/5" shapeRendering="crispEdges"><path d={cells.join('')} fill="#000" /></svg>
+}
+
 export function ReceiptView({ rows }: { rows: ReceiptRow[] }) {
   return (
     <div className="roll-receipt font-mono">
       {rows.map((r, i) => {
         if ('rule' in r) return <hr key={i} className="my-1 border-0 border-t border-dashed border-black" />
         if ('gap' in r) return <div key={i} className="h-3" />
+        if ('qr' in r) return <ReceiptQr key={i} text={r.qr} />
+        if ('stamp' in r) return <p key={i} className="roll-stamp mx-auto my-2 w-fit border-4 border-black px-4 py-1 text-center font-black uppercase tracking-[0.2em]">{r.stamp}</p>
         const size = r.big ? 'roll-big font-extrabold' : r.bold ? 'font-bold' : ''
         if ('left' in r) return <p key={i} className={`flex justify-between gap-2 ${size}`}><span>{r.left}</span><span className="shrink-0 text-right">{r.right}</span></p>
         return <p key={i} className={`${size} ${r.align === 'center' ? 'text-center' : r.align === 'right' ? 'text-right' : ''}`}>{r.text}</p>

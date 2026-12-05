@@ -915,6 +915,7 @@ export const enMore = {
     viewBill: 'View / share bill',
     statementShare: '{{shop}}: khata statement for {{month}}. Previous dues ₹{{opening}}, balance due ₹{{closing}}.',
     billShare: '{{shop}}: bill of ₹{{total}}. Paid ₹{{paid}}, on khata ₹{{khata}}.',
+    billShareOld: '{{shop}}: bill of ₹{{total}}. Old gold ₹{{old}}, paid ₹{{paid}}, on khata ₹{{khata}}.',
   },
   bars: { ask: 'How many bars of {{name}}?', button: 'Enter bars (1 bar ≈ {{kg}} kg)', noPrice: 'Enter a price for every item before saving.' },
   salon: {

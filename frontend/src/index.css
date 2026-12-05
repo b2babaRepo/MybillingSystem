@@ -273,3 +273,4 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 .roll-receipt { font-family: inherit; }
 .receipt .roll-receipt .roll-big { font-size: 1.35em !important; }
 .receipt .roll-receipt p:first-child { font-size: 1.4em !important; }
+.receipt .roll-receipt .roll-stamp { font-size: 1.8em !important; }

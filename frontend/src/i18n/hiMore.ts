@@ -917,6 +917,7 @@ export const hiMore: TextsMore = {
     viewBill: 'बिल देखें / भेजें',
     statementShare: '{{shop}}: {{month}} का खाते का हिसाब। पिछला बाकी ₹{{opening}}, कुल बाकी ₹{{closing}}।',
     billShare: '{{shop}}: ₹{{total}} का बिल। मिला ₹{{paid}}, खाते में ₹{{khata}}।',
+    billShareOld: '{{shop}}: ₹{{total}} का बिल। पुराना सोना ₹{{old}}, मिला ₹{{paid}}, खाते में ₹{{khata}}।',
   },
   bars: { ask: '{{name}} की कितनी सरिया?', button: 'सरिया गिनती डालें (1 सरिया ≈ {{kg}} किलो)', noPrice: 'सेव से पहले हर सामान का दाम डालें।' },
   salon: {

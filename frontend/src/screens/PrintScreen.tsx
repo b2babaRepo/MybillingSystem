@@ -455,7 +455,10 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   const t = scoped.t.bind(scoped) as typeof ui
   const gstin = bill.gstin
   const when = new Date(bill.occurredAt).toLocaleString(lang ? localeOf(lang) : shownLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
-  const share = [t('print.billShare', { shop: shopName, total: bill.total, paid: bill.paidAmount, khata: bill.onKhata }), link].filter(Boolean).join('\n')
+  const oldIn = bill.oldMetalValue ?? 0
+  const share = [oldIn > 0
+    ? t('print.billShareOld', { shop: shopName, total: bill.total, old: oldIn, paid: Math.round((bill.paidAmount - oldIn) * 100) / 100, khata: bill.onKhata })
+    : t('print.billShare', { shop: shopName, total: bill.total, paid: bill.paidAmount, khata: bill.onKhata }), link].filter(Boolean).join('\n')
   // No GSTIN: not registered, so no tax on the bill at all.
   // A composition shop's bill of supply shows no tax. Bills keep their tax since it was stored; older ones work it out.
   const gst = gstin && !bill.billOfSupply ? storedSummary(bill.lines) ?? gstSummary(bill.lines).map((g) => ({ ...g, igst: 0 })) : []
@@ -477,12 +480,13 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
    * What was paid, part by part. Old metal taken in is booked inside the bill's main mode (so the cash book balances
    * against its purchase entry); the print takes it back out and shows it as its own line.
    */
-  const old = jewel?.oldMetalValue ?? 0
+  const old = jewel?.oldMetalValue ?? bill.oldMetalValue ?? 0
+  const oldMode = jewel?.mode ?? bill.oldMetalMode
   const paidParts: { label: string; amount: number }[] = [
     ...((bill.payments?.length ?? 0) > 0
       ? bill.payments!.map((p) => ({ mode: p.mode, label: `${t(p.mode)}${p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''}`, amount: p.amount }))
       : [{ mode: bill.paymentMode ?? '', label: bill.paymentMode ? t(bill.paymentMode) : '', amount: bill.paidAmount }])
-      .map((p) => (old > 0 && p.mode === jewel?.mode ? { ...p, amount: Math.round((p.amount - old) * 100) / 100 } : p))
+      .map((p) => (old > 0 && p.mode === oldMode ? { ...p, amount: Math.round((p.amount - old) * 100) / 100 } : p))
       .filter((p) => p.amount > 0 || old === 0),
     ...(old > 0 ? [{ label: t('roll.oldGold'), amount: old }] : []),
   ]
@@ -504,7 +508,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     if (bill.buyerGstin) rows.push({ left: t('print.buyerGstin'), right: bill.buyerGstin })
     for (const f of bill.fields ?? []) rows.push({ left: f.label, right: f.value })
     if (bill.counter) rows.push({ left: t('roll.counter'), right: bill.counter })
-    if (bill.cancelledAt) rows.push({ rule: true }, { text: t('print.cancelled'), align: 'center', big: true })
+    if (bill.cancelledAt) rows.push({ rule: true }, look?.stamp !== false ? { stamp: t('upiDue.cancelled') } : { text: t('print.cancelled'), align: 'center', big: true })
     rows.push({ rule: true })
     bill.lines.forEach((l, i) => {
       rows.push({ text: `${i + 1}. ${l.printName ?? l.name}`, bold: true })
@@ -543,7 +547,11 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     if ((bill.exchangeCredit ?? 0) > 0) rows.push({ left: t('exchange.credit', { note: bill.exchangeNoteNo ?? '' }), right: `− ${formatRupees(bill.exchangeCredit!)}` })
     for (const p of paidParts) rows.push({ left: `${t('print.paid')}${p.label ? `: ${p.label}` : ''}`, right: formatRupees(p.amount) })
     if (bill.onKhata > 0) rows.push({ left: `${t('print.balanceDue')}${bill.dueOn ? ` · ${t('print.dueBy')} ${new Date(`${bill.dueOn}T00:00:00`).toLocaleDateString('en-GB').replace(/\//g, '-')}` : ''}`, right: formatRupees(bill.onKhata), bold: true })
+    if (look?.stamp !== false && !bill.cancelledAt && bill.onKhata <= 0 && bill.total > 0) rows.push({ stamp: t('upiDue.paid') })
     rows.push({ rule: true }, { text: rupeesInWords(bill.total) })
+    if (look?.upiQr !== false && look?.upiId && bill.onKhata > 0 && !bill.cancelledAt) {
+      rows.push({ rule: true }, { text: t('upiDue.title', { amount: formatRupees(bill.onKhata) }), align: 'center', bold: true }, { qr: upiUri(look.upiId, shopName, bill.onKhata, bill.billNo ? t('upiDue.note', { no: bill.billNo }) : shopName) }, { text: `UPI: ${look.upiId}`, align: 'center' })
+    }
     if (look?.terms) rows.push({ rule: true }, { text: look.terms })
     rows.push({ gap: true }, { gap: true }, { rule: true }, { text: gstin ? `${t('print.forShop', { shop: shopName })} · ${t('print.signatory')}` : t('print.signatory'), align: 'center' })
     rows.push({ gap: true }, { text: t('btPrint.thanks'), align: 'center' })

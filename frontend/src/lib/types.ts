@@ -313,6 +313,9 @@ export interface BillView {
     counter?: string | null
     /** How the shop prints its bills: logo and signature (data URLs), style and terms. */
     print?: BillPrint | null
+    /** Old gold/silver taken in on a jewellery bill, booked inside the oldMetalMode payment. */
+    oldMetalValue?: number
+    oldMetalMode?: PaymentMode | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */

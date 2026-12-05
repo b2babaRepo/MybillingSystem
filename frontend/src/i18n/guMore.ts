@@ -539,6 +539,7 @@ const guMoreB = {
     viewBill: 'બિલ જુઓ / શેર કરો',
     statementShare: '{{shop}}: {{month}} નું ખાતાનું પત્રક. પહેલાંનું બાકી ₹{{opening}}, બાકી રકમ ₹{{closing}}.',
     billShare: '{{shop}}: ₹{{total}} નું બિલ. ચૂકવ્યા ₹{{paid}}, ખાતામાં ₹{{khata}}.',
+    billShareOld: '{{shop}}: ₹{{total}} નું બિલ. જૂનું સોનું ₹{{old}}, ચૂકવ્યા ₹{{paid}}, ખાતામાં ₹{{khata}}.',
   },
   bars: { ask: '{{name}} ના કેટલા સળિયા?', button: 'સળિયા લખો (1 સળિયો ≈ {{kg}} કિલો)', noPrice: 'સેવ કરતાં પહેલાં દરેક વસ્તુનો ભાવ લખો.' },
   salon: {
