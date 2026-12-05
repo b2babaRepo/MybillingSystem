@@ -32,12 +32,14 @@ export function PrintLookPanel() {
   return <PrintLookForm initial={current.data} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['print-look'] }); void queryClient.invalidateQueries({ queryKey: ['print'] }) }} t={t} />
 }
 
-function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: () => void; t: (key: string) => string }) {
+function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: () => void; t: (key: string, values?: Record<string, unknown>) => string }) {
   const [logo, setLogo] = useState(initial.logo)
   const [signature, setSignature] = useState(initial.signature)
   const [theme, setTheme] = useState<PrintTheme>(initial.theme)
   const [terms, setTerms] = useState(initial.terms ?? '')
   const [format, setFormat] = useState<BillFormat>(initial.format ?? 'simple')
+  const [upiQr, setUpiQr] = useState(initial.upiQr ?? true)
+  const [stamp, setStamp] = useState(initial.stamp ?? true)
   const [message, setMessage] = useState('')
 
   const pick = (set: (v: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
@@ -49,7 +51,7 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   async function save() {
     setMessage('')
     try {
-      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format })
+      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp })
       setMessage(shownDone(t('printLook.saved')))
       onSaved()
     } catch (err) {
@@ -91,6 +93,10 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
           <label key={k} className="flex min-h-11 items-center gap-2"><input type="radio" name="bill-format" checked={format === k} onChange={() => setFormat(k)} className="h-5 w-5" /><span><b>{t(`billFormat.${k}`)}</b> <span className="text-sm text-muted">{t(`billFormat.hint.${k}`)}</span></span></label>
         ))}
       </fieldset>
+      <label className="flex min-h-11 items-start gap-2"><input type="checkbox" checked={upiQr} onChange={(e) => setUpiQr(e.target.checked)} className="mt-0.5 h-5 w-5" />
+        <span><b>{t('upiDue.setting')}</b> <span className="block text-sm text-muted">{initial.upiId ? t('upiDue.settingHint', { upi: initial.upiId }) : t('upiDue.noUpi')}</span></span></label>
+      <label className="flex min-h-11 items-start gap-2"><input type="checkbox" checked={stamp} onChange={(e) => setStamp(e.target.checked)} className="mt-0.5 h-5 w-5" />
+        <span><b>{t('upiDue.stampSetting')}</b> <span className="block text-sm text-muted">{t('upiDue.stampHint')}</span></span></label>
       <label className="block">
         <span className="mb-1 block text-sm font-semibold text-muted">{t('printLook.terms')}</span>
         <textarea value={terms} onChange={(e) => setTerms(e.target.value)} rows={3} maxLength={400} placeholder={t('printLook.termsPlaceholder')}

@@ -278,7 +278,7 @@ export type PrintTheme = 'classic' | 'modern' | 'compact'
 export type BillFormat = 'simple' | 'tally' | 'billbook' | 'modern' | 'bold' | 'elegant'
 export const billFormats: BillFormat[] = ['simple', 'billbook', 'tally', 'modern', 'bold', 'elegant']
 
-export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat }
+export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null }
 
 export interface BillView {
   bill: {

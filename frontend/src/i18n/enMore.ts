@@ -595,6 +595,11 @@ export const enMore = {
     marked_one: '{{count}} tag marked as printed.', marked_other: '{{count}} tags marked as printed.',
     codeTitle: 'Secret price code word', codeHint: '10 different letters for 1 to 9 and 0 (e.g. JEWLORSTAX). Fixed-price tags then show the code instead of the price. Leave empty to show the price.', codeSaved: 'Price code saved.',
   },
+  upiDue: {
+    title: 'Scan to pay {{amount}}', hint: 'Open any UPI app (GPay, PhonePe, Paytm, BHIM) and scan.', alt: 'UPI QR to pay the amount due', note: 'Bill {{no}}',
+    paid: 'Paid', cancelled: 'Cancelled', setting: 'UPI QR for the amount due', settingHint: 'Prints on bills with money still due, to {{upi}}.',
+    noUpi: 'Add your UPI ID in shop settings first.', stampSetting: 'PAID / CANCELLED stamp', stampHint: 'Across a fully paid or cancelled bill.',
+  },
   paper: { label: 'Paper', a4: 'Full page (A4)', a5: 'Half page (A5)', r80: 'Receipt 80 mm', r58: 'Receipt 58 mm' },
   phoneCode: { button: "Code for the customer's app", sendsTo: 'Goes to {{phone}}. Check the number first.', done: 'This customer has already confirmed their khata.',
     show: 'Code: {{code}}. Tell the customer in person or on a call, not by message. It works for 24 hours.' },

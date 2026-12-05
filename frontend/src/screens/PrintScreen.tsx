@@ -35,6 +35,7 @@ import { TallyInvoice } from '../components/TallyInvoice'
 import { karat, type JewelleryBill } from '../lib/jewellery'
 import { ask, askSecret, tell } from '../lib/ask'
 import { shownError } from '../lib/notify'
+import { upiUri } from '../lib/reports'
 
 
 /**
@@ -409,6 +410,34 @@ function PainterSlip({ bill }: { bill: BillView['bill'] }) {
   )
 }
 
+/** A rubber-stamp mark across the bill: PAID once nothing is due, CANCELLED on a cancelled bill. */
+function BillStamp({ text, red }: { text: string; red: boolean }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+      <span className="rotate-[-18deg] rounded-xl border-[5px] px-8 py-2 text-6xl font-black uppercase tracking-[0.2em] opacity-25"
+        style={{ color: red ? '#b91c1c' : '#15803d', borderColor: red ? '#b91c1c' : '#15803d' }}>{text}</span>
+    </div>
+  )
+}
+
+/** A UPI QR for what is still due on the bill: the customer scans it in any UPI app with the amount and bill no. filled in. */
+function UpiDueQr({ upiId, shop, amount, note }: { upiId: string; shop: string; amount: number; note: string }) {
+  const { t } = useTranslation()
+  const [src, setSrc] = useState<string | null>(null)
+  const uri = upiUri(upiId, shop, amount, note)
+  useEffect(() => { let live = true; void QRCode.toDataURL(uri, { margin: 1, width: 240 }).then((d) => { if (live) setSrc(d) }); return () => { live = false } }, [uri])
+  return (
+    <div className="upi-due mt-4 flex items-center gap-3 rounded-md border border-gray-400 p-2 text-sm" style={{ breakInside: 'avoid' }}>
+      {src && <img src={src} alt={t('upiDue.alt')} className="h-28 w-28 shrink-0" />}
+      <div>
+        <p className="font-bold">{t('upiDue.title', { amount: formatRupees(amount) })}</p>
+        <p>{t('upiDue.hint')}</p>
+        <p className="text-gray-600">UPI: {upiId}</p>
+      </div>
+    </div>
+  )
+}
+
 /** The bill itself, for the shop and, with no onCancel, for whoever opens its link. */
 /** A cash bill made in the last 15 minutes: printing it opens the drawer. A reprint of an older bill doesn't. */
 function opensDrawerFor(bill: BillView['bill']) {
@@ -528,6 +557,8 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
           {(['none', 'original', 'duplicate', 'triplicate'] as const).map((c) => <option key={c} value={c}>{t(`print.copy.${c === 'none' ? 'noLabel' : c}`)}</option>)}
         </select>
       </>)}>
+      <div className="relative">
+      {look?.stamp !== false && (bill.cancelledAt ? <BillStamp text={t('upiDue.cancelled')} red /> : bill.onKhata <= 0 && bill.total > 0 ? <BillStamp text={t('upiDue.paid')} red={false} /> : null)}
       {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} jewel={jewel} paid={paidParts} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} when={when} /> : <>
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
       {(bill.shopAddress || gstin) && <p className="mb-3 text-sm">{[bill.shopAddress, gstin && `GSTIN ${gstin}`].filter(Boolean).join(' · ')}</p>}
@@ -678,6 +709,8 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       )}
       <p className="mt-6 text-center">{t('print.thanks')}</p>
       </>}
+      {look?.upiQr !== false && look?.upiId && bill.onKhata > 0 && !bill.cancelledAt && <UpiDueQr upiId={look.upiId} shop={shopName} amount={bill.onKhata} note={bill.billNo ? t('upiDue.note', { no: bill.billNo }) : shopName} />}
+      </div>
     </Page>
   )
 }

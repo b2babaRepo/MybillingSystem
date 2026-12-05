@@ -27,13 +27,19 @@ public sealed class PrintLook : Entity, ITenantOwned
 
     /// <summary>Which bill format opens on the print page: one of <see cref="PrintLooks.Formats"/>. Null: simple.</summary>
     public string? Format { get; set; }
+
+    /// <summary>Print a UPI QR for the amount still due (needs the shop's UPI ID). On unless switched off.</summary>
+    public bool HideUpiQr { get; set; }
+
+    /// <summary>Print a PAID or CANCELLED stamp across a fully paid or cancelled bill. On unless switched off.</summary>
+    public bool HideStamp { get; set; }
 }
 
 /// <summary>On a bill: what to print it with.</summary>
-public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple");
+public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null);
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
-public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null);
+public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null);
 
 public static class PrintLooks
 {
@@ -54,7 +60,8 @@ public static class PrintLooks
     public static async Task<BillPrintDto> ForBillAsync(AppDbContext db, CancellationToken ct)
     {
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
-        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple");
+        var upi = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.UpiId).SingleOrDefaultAsync(ct);
+        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi);
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
@@ -89,6 +96,8 @@ public static class PrintLooks
         if (!request.KeepSignature) look.Signature = request.Signature;
         (look.Theme, look.Terms) = (theme, terms);
         if (format is not null) look.Format = format;
+        if (request.UpiQr is { } qr) look.HideUpiQr = !qr;
+        if (request.Stamp is { } stamp) look.HideStamp = !stamp;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ForBillAsync(db, ct));
     }

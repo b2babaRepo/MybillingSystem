@@ -14335,6 +14335,14 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("format");
 
+                    b.Property<bool>("HideStamp")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hide_stamp");
+
+                    b.Property<bool>("HideUpiQr")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hide_upi_qr");
+
                     b.Property<string>("Logo")
                         .HasColumnType("text")
                         .HasColumnName("logo");

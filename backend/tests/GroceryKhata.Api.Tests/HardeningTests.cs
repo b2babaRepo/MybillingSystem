@@ -314,6 +314,17 @@ public sealed class HardeningTests(ApiFactory api)
         var theirs = JsonDocument.Parse(await other.GetStringAsync("/api/v1/shop/print")).RootElement;
         Assert.Equal("classic", theirs.GetProperty("theme").GetString());
         Assert.Equal(JsonValueKind.Null, theirs.GetProperty("logo").ValueKind);
+
+        // The bill format, UPI QR and PAID stamp: on by default, each switched off on its own; a format must be known.
+        Assert.True(mine.GetProperty("upiQr").GetBoolean());
+        Assert.True(mine.GetProperty("stamp").GetBoolean());
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", format = "fancy" })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", format = "billbook", upiQr = false, keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        var after = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
+        Assert.Equal("billbook", after.GetProperty("format").GetString());
+        Assert.False(after.GetProperty("upiQr").GetBoolean());
+        Assert.True(after.GetProperty("stamp").GetBoolean());
+        Assert.Equal(png, after.GetProperty("logo").GetString());
     }
 
     [Fact]
