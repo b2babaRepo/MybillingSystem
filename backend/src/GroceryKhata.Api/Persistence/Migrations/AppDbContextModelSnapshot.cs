@@ -14327,6 +14327,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BisNo")
+                        .HasColumnType("text")
+                        .HasColumnName("bis_no");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -14346,6 +14350,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<string>("Logo")
                         .HasColumnType("text")
                         .HasColumnName("logo");
+
+                    b.Property<string>("Pan")
+                        .HasColumnType("text")
+                        .HasColumnName("pan");
 
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uuid")
@@ -14582,10 +14590,25 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<decimal>("JewelleryBuybackGold")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("jewellery_buyback_gold");
+
+                    b.Property<decimal>("JewelleryBuybackSilver")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("jewellery_buyback_silver");
+
                     b.Property<decimal?>("JewelleryMaxOffPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("jewellery_max_off_percent");
+
+                    b.Property<decimal>("JewelleryOutsideOldDeduction")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("jewellery_outside_old_deduction");
 
                     b.Property<string>("JewelleryPriceCode")
                         .HasColumnType("text")

@@ -190,7 +190,8 @@ public sealed class OldMetalPurchase : Entity, ITenantOwned
 }
 
 /// <summary>The jewellery counter's owner settings: how much staff may take off making or wastage (null: no limit).</summary>
-public sealed record JewellerySettingsDto(decimal? MaxOffPercent, bool ShowOnline = false, string? PriceCode = null);
+public sealed record JewellerySettingsDto(decimal? MaxOffPercent, bool ShowOnline = false, string? PriceCode = null, decimal BuybackGold = 0, decimal BuybackSilver = 0, decimal OutsideOld = 2);
+public sealed record JewelleryDeductionsRequest(decimal BuybackGold, decimal BuybackSilver, decimal OutsideOld);
 public sealed record JewelleryPriceCodeRequest(string? Word);
 public sealed record TagsPrintedRequest(IReadOnlyList<Guid> Ids);
 public sealed record JewelleryShowOnlineRequest(bool Show);
@@ -390,16 +391,17 @@ public static class JewelleryEndpoints
         OldMetalVoucherEndpoints.Map(group);
         JewelleryEstimateEndpoints.Map(group);
         group.MapGet("/settings", async (AppDbContext db, CancellationToken ct) =>
-            TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline, s.JewelleryPriceCode)).SingleAsync(ct)));
+            TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline, s.JewelleryPriceCode, s.JewelleryBuybackGold, s.JewelleryBuybackSilver, s.JewelleryOutsideOldDeduction)).SingleAsync(ct)));
         group.MapPut("/settings/show-online", async (JewelleryShowOnlineRequest r, AppDbContext db, CancellationToken ct) =>
         {
             var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
             shop.JewelleryShowOnline = r.Show;
             await db.SaveChangesAsync(ct);
-            return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode));
+            return TypedResults.Ok(Settings(shop));
         }).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPut("/settings", SetSettingsAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPut("/settings/price-code", SetPriceCodeAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPut("/settings/deductions", SetDeductionsAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPost("/pieces/tags-printed", TagsPrintedAsync);
         return app;
     }
@@ -410,7 +412,7 @@ public static class JewelleryEndpoints
         var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
         shop.JewelleryMaxOffPercent = request.MaxOffPercent is { } p ? decimal.Round(p, 2) : null;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode));
+        return TypedResults.Ok(Settings(shop));
     }
 
     /// <summary>
@@ -425,7 +427,21 @@ public static class JewelleryEndpoints
         var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
         shop.JewelleryPriceCode = word;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode));
+        return TypedResults.Ok(Settings(shop));
+    }
+
+    private static JewellerySettingsDto Settings(Shops.Shop shop) =>
+        new(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode, shop.JewelleryBuybackGold, shop.JewelleryBuybackSilver, shop.JewelleryOutsideOldDeduction);
+
+    /// <summary>The shop's usual old-metal deductions: its own gold and silver bought back, and old gold from outside (0–30%).</summary>
+    private static async Task<IResult> SetDeductionsAsync(JewelleryDeductionsRequest request, AppDbContext db, CancellationToken ct)
+    {
+        if (new[] { request.BuybackGold, request.BuybackSilver, request.OutsideOld }.Any(p => p is < 0 or > 30 || decimal.Round(p, 2) != p))
+            return Invalid("BuybackGold", "Enter each deduction from 0 to 30%.");
+        var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
+        (shop.JewelleryBuybackGold, shop.JewelleryBuybackSilver, shop.JewelleryOutsideOldDeduction) = (request.BuybackGold, request.BuybackSilver, request.OutsideOld);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(Settings(shop));
     }
 
     /// <summary>Marks pieces' tags as printed, so "Not printed yet" lists only what still needs a tag.</summary>
@@ -732,6 +748,8 @@ public static class JewelleryEndpoints
         if (buyTags.Count > 0)
         {
             var sold = await db.JewelleryPieces.AsNoTracking().Where(p => buyTags.Contains(p.TagNo)).ToListAsync(ct);
+            // No deduction typed: the shop's usual one for its own gold or silver.
+            var usual = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new { s.JewelleryBuybackGold, s.JewelleryBuybackSilver }).SingleAsync(ct);
             var resolved = new List<OldMetalRequest>();
             foreach (var o in oldMetal!)
             {
@@ -740,7 +758,8 @@ public static class JewelleryEndpoints
                 if (p is null) return (null, $"J-{bt} is not a piece of this shop.");
                 if (p.SoldBillId is null) return (null, $"J-{bt} is still in stock: only a piece the shop sold can be bought back.");
                 if (pieceIds.Contains(p.Id)) return (null, $"J-{bt} is being sold on this bill.");
-                resolved.Add(o with { Description = $"Buyback J-{bt} {p.Name}", Metal = p.Metal, Gross = p.Gross - p.Stone, Reading = p.Purity / 10m, LessWeight = 0 });
+                resolved.Add(o with { Description = $"Buyback J-{bt} {p.Name}", Metal = p.Metal, Gross = p.Gross - p.Stone, Reading = p.Purity / 10m, LessWeight = 0,
+                    DeductionPercent = o.DeductionPercent ?? (p.Metal == "silver" ? usual.JewelleryBuybackSilver : usual.JewelleryBuybackGold) });
             }
 
             oldMetal = resolved;

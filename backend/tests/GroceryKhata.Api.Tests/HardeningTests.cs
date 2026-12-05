@@ -325,6 +325,13 @@ public sealed class HardeningTests(ApiFactory api)
         Assert.False(after.GetProperty("upiQr").GetBoolean());
         Assert.True(after.GetProperty("stamp").GetBoolean());
         Assert.Equal(png, after.GetProperty("logo").GetString());
+
+        // The shop's PAN must look like one; with the BIS number it prints under the shop's name.
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", pan = "ABC123", keepLogo = true, keepSignature = true })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", pan = "abcde1234f", bisNo = "HM/C-5190012345", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        var ids = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
+        Assert.Equal("ABCDE1234F", ids.GetProperty("pan").GetString());
+        Assert.Equal("HM/C-5190012345", ids.GetProperty("bisNo").GetString());
     }
 
     [Fact]

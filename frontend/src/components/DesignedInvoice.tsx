@@ -23,16 +23,16 @@ const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : is
  * signatures), Modern (coloured band), Bold (big title, side stripe) and Elegant (serif, centred). A jewellery bill gets
  * purity, gross/net weight, rate, metal and making columns.
  */
-export function DesignedInvoice({ design, shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, jewel, paid }: {
+export function DesignedInvoice({ design, shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, jewel, paid, pan, bisNo }: {
   design: Design; shopName: string; bill: Bill; customerName: string | null; phone: string | null; title: string; copy: string | null
   gst: { rate: number; taxable: number; cgst: number; sgst: number; igst: number }[]; igst: boolean
-  logo: string | null; signature: string | null; terms: string | null; jewel: JewelleryBill | undefined; paid: { label: string; amount: number }[]
+  logo: string | null; signature: string | null; terms: string | null; jewel: JewelleryBill | undefined; paid: { label: string; amount: number }[]; pan: string | null; bisNo: string | null
 }) {
   const { t } = useTranslation()
   const look = looks[design]
   const a = look.accent
   const line = design === 'billbook' ? 'border-[#1f2937]' : 'border-gray-300'
-  const shopLines = [bill.shopAddress, bill.gstin && `GSTIN ${bill.gstin}`].filter(Boolean) as string[]
+  const shopLines = [bill.shopAddress, [bill.gstin && `GSTIN ${bill.gstin}`, pan && `PAN ${pan}`, bisNo && `BIS ${bisNo}`].filter(Boolean).join(' · ')].filter(Boolean) as string[]
 
   const head = (() => {
     const name = <h1 className={`font-extrabold ${look.head === 'centre' ? 'text-3xl tracking-wide' : 'text-3xl'}`} style={{ color: look.head === 'band' ? '#fff' : design === 'billbook' ? '#111827' : a }}>{design === 'billbook' ? shopName.toUpperCase() : shopName}</h1>

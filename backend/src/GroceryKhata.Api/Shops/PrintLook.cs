@@ -33,13 +33,19 @@ public sealed class PrintLook : Entity, ITenantOwned
 
     /// <summary>Print a PAID or CANCELLED stamp across a fully paid or cancelled bill. On unless switched off.</summary>
     public bool HideStamp { get; set; }
+
+    /// <summary>The shop's PAN, printed under its name (asked on high-value and B2B bills).</summary>
+    public string? Pan { get; set; }
+
+    /// <summary>A jeweller's BIS registration number (hallmarking), printed under its name.</summary>
+    public string? BisNo { get; set; }
 }
 
 /// <summary>On a bill: what to print it with.</summary>
-public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null);
+public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null, string? Pan = null, string? BisNo = null);
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
-public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null);
+public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null, string? Pan = null, string? BisNo = null);
 
 public static class PrintLooks
 {
@@ -61,7 +67,7 @@ public static class PrintLooks
     {
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
         var upi = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.UpiId).SingleOrDefaultAsync(ct);
-        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi);
+        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi, look?.Pan, look?.BisNo);
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
@@ -81,6 +87,11 @@ public static class PrintLooks
         if (terms?.Length > MaxTerms) errors["Terms"] = [$"Keep the terms under {MaxTerms} characters."];
         var format = string.IsNullOrWhiteSpace(request.Format) ? null : request.Format.Trim().ToLowerInvariant();
         if (format is not null && !Formats.Contains(format)) errors["Format"] = [$"Choose one of: {string.Join(", ", Formats)}."];
+        // Missing: left as it is; empty: removed.
+        var pan = request.Pan?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(pan) && !System.Text.RegularExpressions.Regex.IsMatch(pan, "^[A-Z]{5}[0-9]{4}[A-Z]$")) errors["Pan"] = ["A PAN is 10 characters: 5 letters, 4 digits, 1 letter (ABCDE1234F)."];
+        var bis = request.BisNo?.Trim();
+        if (bis?.Length > 40) errors["BisNo"] = ["Keep the BIS number under 40 characters."];
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -98,6 +109,8 @@ public static class PrintLooks
         if (format is not null) look.Format = format;
         if (request.UpiQr is { } qr) look.HideUpiQr = !qr;
         if (request.Stamp is { } stamp) look.HideStamp = !stamp;
+        if (pan is not null) look.Pan = pan.Length == 0 ? null : pan;
+        if (bis is not null) look.BisNo = bis.Length == 0 ? null : bis;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ForBillAsync(db, ct));
     }

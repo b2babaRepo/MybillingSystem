@@ -487,6 +487,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     const rows: ReceiptRow[] = [{ text: shopName, align: 'center', big: true }]
     if (bill.shopAddress) rows.push({ text: bill.shopAddress, align: 'center' })
     if (gstin) rows.push({ text: `GSTIN ${gstin}`, align: 'center' })
+    if (look?.pan || look?.bisNo) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · '), align: 'center' })
     rows.push({ rule: true }, { text: bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill'), align: 'center', bold: true })
     if (copy !== 'none') rows.push({ text: t(`print.copy.${copy}`), align: 'center' })
     rows.push({ rule: true })
@@ -559,9 +560,9 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       </>)}>
       <div className="relative">
       {look?.stamp !== false && (bill.cancelledAt ? <BillStamp text={t('upiDue.cancelled')} red /> : bill.onKhata <= 0 && bill.total > 0 ? <BillStamp text={t('upiDue.paid')} red={false} /> : null)}
-      {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} jewel={jewel} paid={paidParts} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} when={when} /> : <>
+      {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} /> : <>
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
-      {(bill.shopAddress || gstin) && <p className="mb-3 text-sm">{[bill.shopAddress, gstin && `GSTIN ${gstin}`].filter(Boolean).join(' · ')}</p>}
+      {(bill.shopAddress || gstin || look?.pan || look?.bisNo) && <p className="mb-3 text-sm">{[bill.shopAddress, gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · ')}</p>}
       {gstin && !bill.shopAddress && <p className="mb-2 text-sm font-semibold text-due print:hidden">{t('print.shopAddressMissing')}</p>}
       {bill.cancelledAt && <p className="mb-3 border-2 border-black p-2 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
       {bill.prescription && <PrescriptionPhoto billId={bill.id} />}

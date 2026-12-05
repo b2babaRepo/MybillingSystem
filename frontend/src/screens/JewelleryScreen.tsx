@@ -337,6 +337,8 @@ const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00
 interface OldDraft { description: string; metal: Metal; gross: string; less: string; reading: string; deduction: string; testedBy: string; rate: string; buyback?: string }
 
 function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
+  // The shop's usual old-metal deductions, filled in on new lines.
+  const jwlSettings = useQuery({ queryKey: [shopId, 'jewellery', 'settings'], queryFn: () => api<{ buybackGold: number; buybackSilver: number; outsideOld: number }>('/v1/jewellery/settings') }).data
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { customers } = useCustomers(shopId)
@@ -389,7 +391,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     withoutGst,
     lines: lines.map((l) => ({ pieceId: l.pieceId, ratePerGram: Number(l.rate) || null, makingValue: l.making === '' ? null : Number(l.making), wastagePercent: l.wastage === '' ? null : Number(l.wastage) })),
     oldMetal: olds.filter((o) => (o.buyback !== undefined ? Number(o.buyback) > 0 : Number(o.gross) > 0 && Number(o.reading) > 0)).map((o) => (o.buyback !== undefined
-      ? { metal: 'gold', gross: 0, reading: 0, buybackTag: Number(o.buyback), deductionPercent: Number(o.deduction) || 0, ratePerGram: Number(o.rate) || null }
+      ? { metal: 'gold', gross: 0, reading: 0, buybackTag: Number(o.buyback), deductionPercent: o.deduction === '' ? null : Number(o.deduction) || 0, ratePerGram: Number(o.rate) || null }
       : { description: o.description || null, metal: o.metal, gross: Number(o.gross), lessWeight: Number(o.less) || null, reading: Number(o.reading), deductionPercent: Number(o.deduction) || 0, testedBy: o.testedBy || null, ratePerGram: Number(o.rate) || null })),
   }
   const quote = useQuery({
@@ -573,8 +575,8 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
         <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2"><b>{t('jwl.oldMetal')}</b>
             <span className="flex gap-2">
-              <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: '0', testedBy: '', rate: '', buyback: '' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.outline}`}>↺ {t('jwl.buyback')}</button>
-              <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: '2', testedBy: 'touchstone', rate: '' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addOld')}</button>
+              <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: '', testedBy: '', rate: '', buyback: '' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.outline}`}>↺ {t('jwl.buyback')}</button>
+              <button onClick={() => setOlds([...olds, { description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: String(jwlSettings?.outsideOld ?? 2), testedBy: 'touchstone', rate: '' }])} className={`min-h-10 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addOld')}</button>
             </span></div>
           {olds.length === 0 && <p className="text-sm text-muted">{t('jwl.oldHint')}</p>}
           {olds.map((o, i) => {
@@ -602,7 +604,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   {o.buyback === undefined && <select value={o.testedBy} onChange={(e) => upd('testedBy', e.target.value)} aria-label={t('jwl.testedBy')} className={`${box} h-9`}>
                     <option value="">{t('jwl.testedBy')}…</option><option value="touchstone">{t('jwl.touchstone')}</option><option value="xrf">XRF</option><option value="fire">{t('jwl.fireAssay')}</option></select>}
-                  <label className="flex items-center gap-2">{t('jwl.deduction')}<input value={o.deduction} onChange={(e) => upd('deduction', num(e.target.value))} inputMode="decimal" className={`${box} h-9 w-16`} />%</label>
+                  <label className="flex items-center gap-2">{t('jwl.deduction')}<input value={o.deduction} onChange={(e) => upd('deduction', num(e.target.value))} inputMode="decimal" placeholder={o.buyback !== undefined ? t('deduct.usual') : undefined} title={o.buyback !== undefined ? t('deduct.usualHint', { gold: jwlSettings?.buybackGold ?? 0, silver: jwlSettings?.buybackSilver ?? 0 }) : undefined} className={`${box} h-9 w-16`} />%</label>
                   <label className="flex items-center gap-2">{t('jwl.oldRate')}<input value={o.rate} onChange={(e) => upd('rate', num(e.target.value))} inputMode="decimal" placeholder={worked ? String(worked.ratePerGram) : ''} className={`${box} h-9 w-24`} /></label>
                   <button onClick={() => setOlds(olds.filter((_, n) => n !== i))} className={`ml-auto min-h-9 text-sm ${btn.dangerOutline}`}>{t('jwl.remove')}</button>
                 </div>

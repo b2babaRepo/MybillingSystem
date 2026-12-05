@@ -114,6 +114,15 @@ public sealed class Shop : Entity
     /// <summary>Ten different letters for 1–9 and 0: fixed-price jewellery tags print the price in this code. Null: the price shows.</summary>
     public string? JewelleryPriceCode { get; set; }
 
+    /// <summary>Buying back the shop's own gold piece: % taken off its value unless the counter types another.</summary>
+    public decimal JewelleryBuybackGold { get; set; }
+
+    /// <summary>Buying back the shop's own silver piece: % taken off.</summary>
+    public decimal JewelleryBuybackSilver { get; set; }
+
+    /// <summary>Old gold from outside (not the shop's piece): % taken off, filled in on each new line.</summary>
+    public decimal JewelleryOutsideOldDeduction { get; set; } = 2m;
+
     /// <summary>Wrong supervisor PINs in a row at this shop; kept in the database so a restart doesn't reset it.</summary>
     public int SupervisorPinFails { get; set; }
 

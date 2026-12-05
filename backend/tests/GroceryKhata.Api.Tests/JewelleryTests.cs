@@ -219,6 +219,12 @@ public sealed class JewelleryTests(ApiFactory api)
         Assert.Equal("JEWLORSTAX", (await (await shop.PutJsonAsync("/api/v1/jewellery/settings/price-code", new { word = "jewlorstax" })).ReadAsync<JewellerySettingsDto>()).PriceCode);
         Assert.Equal("JEWLORSTAX", (await shop.GetJsonAsync<JewellerySettingsDto>("/api/v1/jewellery/settings")).PriceCode);
         Assert.Null((await (await shop.PutJsonAsync("/api/v1/jewellery/settings/price-code", new { word = "" })).ReadAsync<JewellerySettingsDto>()).PriceCode);
+
+        // The usual old-metal deductions: outside gold starts at 2%; each is 0–30%.
+        Assert.Equal(2m, (await shop.GetJsonAsync<JewellerySettingsDto>("/api/v1/jewellery/settings")).OutsideOld);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutJsonAsync("/api/v1/jewellery/settings/deductions", new { buybackGold = 40m, buybackSilver = 0m, outsideOld = 2m })).StatusCode);
+        var usual = await (await shop.PutJsonAsync("/api/v1/jewellery/settings/deductions", new { buybackGold = 1.5m, buybackSilver = 5m, outsideOld = 3m })).ReadAsync<JewellerySettingsDto>();
+        Assert.Equal((1.5m, 5m, 3m), (usual.BuybackGold, usual.BuybackSilver, usual.OutsideOld));
     }
 
     [Fact]
