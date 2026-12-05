@@ -600,6 +600,7 @@ export const enMore = {
     paid: 'Paid', cancelled: 'Cancelled', setting: 'UPI QR for the amount due', settingHint: 'Prints on bills with money still due, to {{upi}}.',
     noUpi: 'Add your UPI ID in shop settings first.', stampSetting: 'PAID / CANCELLED stamp', stampHint: 'Across a fully paid or cancelled bill.',
   },
+  jwlHome: { notSet: "Today's gold rate is not updated", lastUsed: 'Bills will use the last rate, set {{date}}, until you update it.', noneYet: 'No rate set yet: set it before the first bill.', setRate: 'Set rate', sell: 'sell', buy: 'buy', newBill: 'New jewellery bill', dayClose: 'Day close' },
   paper: { label: 'Paper', a4: 'Full page (A4)', a5: 'Half page (A5)', r80: 'Receipt 80 mm', r58: 'Receipt 58 mm' },
   phoneCode: { button: "Code for the customer's app", sendsTo: 'Goes to {{phone}}. Check the number first.', done: 'This customer has already confirmed their khata.',
     show: 'Code: {{code}}. Tell the customer in person or on a call, not by message. It works for 24 hours.' },
