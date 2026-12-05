@@ -278,7 +278,13 @@ export type PrintTheme = 'classic' | 'modern' | 'compact'
 export type BillFormat = 'simple' | 'tally' | 'billbook' | 'modern' | 'bold' | 'elegant'
 export const billFormats: BillFormat[] = ['simple', 'billbook', 'tally', 'modern', 'bold', 'elegant']
 
-export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null }
+/** Parts a shop may leave off its bills (what the law asks for is not among them). */
+export type BillPart = 'logo' | 'address' | 'ids' | 'buyer' | 'words' | 'terms' | 'signature' | 'customerSign' | 'thanks'
+export const billParts: BillPart[] = ['logo', 'address', 'ids', 'buyer', 'words', 'terms', 'signature', 'customerSign', 'thanks']
+/** Bill colours to pick from (null: each format's own). */
+export const billAccents = ['#0f766e', '#1d4ed8', '#6b1423', '#7c5a1e', '#be123c', '#6d28d9', '#111827']
+
+export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null; hide?: BillPart[]; accent?: string | null }
 
 export interface BillView {
   bill: {

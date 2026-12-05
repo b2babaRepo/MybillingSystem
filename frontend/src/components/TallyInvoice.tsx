@@ -23,10 +23,10 @@ function split(l: Line, gstin: boolean, igst: boolean) {
  * state, the invoice details box, items with HSN and rate before tax, CGST/SGST (or IGST) inside the table, an HSN-wise
  * tax summary, amount and tax in words, declaration, and the signatory and customer seal boxes.
  */
-export function TallyInvoice({ shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, when, pan, bisNo }: {
+export function TallyInvoice({ shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, when, pan, bisNo, accent }: {
   shopName: string; bill: Bill; customerName: string | null; phone: string | null; title: string; copy: string | null
   gst: { rate: number; taxable: number; cgst: number; sgst: number; igst: number }[]; igst: boolean
-  logo: string | null; signature: string | null; terms: string | null; when: string; pan: string | null; bisNo: string | null
+  logo: string | null; signature: string | null; terms: string | null; when: string; pan: string | null; bisNo: string | null; accent?: string | null
 }) {
   const { t } = useTranslation()
   const gstin = !!bill.gstin && !bill.billOfSupply
@@ -54,8 +54,8 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
     <div className={`${cell} border-t-0 text-sm`}>
       <p className="text-xs text-gray-700">{head}</p>
       <p className="font-bold">{customerName ?? t('print.walkIn')}</p>
-      {bill.buyerAddress && <p className="whitespace-pre-line">{bill.buyerAddress}</p>}
-      {phone && <p>{phone}</p>}
+      {bill.buyerAddress && <p data-part="buyer" className="whitespace-pre-line">{bill.buyerAddress}</p>}
+      {phone && <p data-part="buyer">{phone}</p>}
       {bill.buyerGstin && <p>GSTIN/UIN: {bill.buyerGstin}</p>}
       {pos && <p>{t('billFormat.stateCode')}: {pos}</p>}
     </div>
@@ -67,7 +67,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
     <div className="tally-invoice text-black">
       <div className="mb-1 flex items-end justify-between">
         <span className="flex-1" />
-        <h1 className="whitespace-nowrap text-center text-lg font-extrabold">{title}</h1>
+        <h1 className="whitespace-nowrap text-center text-lg font-extrabold" style={accent ? { color: accent } : undefined}>{title}</h1>
         <span className="flex-1 text-right text-xs font-bold italic">{copy}</span>
       </div>
       {bill.cancelledAt && <p className="mb-1 border-2 border-black p-1 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
@@ -76,11 +76,11 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
           <div className="flex gap-2 border-b border-black px-1.5 py-1 text-sm">
             {logo && <img src={logo} alt="" className="h-14 w-14 shrink-0 object-contain" />}
             <div>
-              <p className="text-base font-extrabold">{shopName}</p>
-              {bill.shopAddress && <p className="whitespace-pre-line">{bill.shopAddress}</p>}
+              <p className="text-base font-extrabold" style={accent ? { color: accent } : undefined}>{shopName}</p>
+              {bill.shopAddress && <p data-part="address" className="whitespace-pre-line">{bill.shopAddress}</p>}
               {bill.gstin && <p>GSTIN/UIN: {bill.gstin}</p>}
-              {pan && <p>PAN: {pan}</p>}
-              {bisNo && <p>BIS: {bisNo}</p>}
+              {pan && <p data-part="ids">PAN: {pan}</p>}
+              {bisNo && <p data-part="ids">BIS: {bisNo}</p>}
               {bill.gstin && <p>{t('billFormat.stateCode')}: {stateLabel(bill.gstin.slice(0, 2)) ?? bill.gstin.slice(0, 2)}, Code: {bill.gstin.slice(0, 2)}</p>}
             </div>
           </div>
@@ -146,7 +146,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
           </tr>
         </tbody>
       </table>
-      <div className="border border-t-0 border-black px-1.5 py-1 text-sm">
+      <div data-part="words" className="border border-t-0 border-black px-1.5 py-1 text-sm">
         <p className="text-xs">{t('billFormat.chargeable')}</p>
         <p className="font-bold">{rupeesInWords(bill.total)}</p>
       </div>
@@ -204,7 +204,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
           <p className="text-xs">{t('print.signatory')}</p>
         </div>
       </div>
-      <div className="grid grid-cols-2 border border-t-0 border-black text-xs">
+      <div data-part="customerSign" className="grid grid-cols-2 border border-t-0 border-black text-xs">
         <div className="h-14 px-1.5 py-1">{t('billFormat.seal')}</div>
         <div className="border-l border-black" />
       </div>

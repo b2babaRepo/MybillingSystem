@@ -9,7 +9,7 @@ import type { ReceiptRow } from '../lib/escpos'
 import { shownError, shownDone } from '../lib/notify'
 
 /** A print page: back, print, WhatsApp and the paper choice (A4, 80 mm, 58 mm roll), then the shop's header and the content. */
-export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after }: {
+export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent }: {
   title: string; subtitle: string; shareText: string; phone: string | null; children: ReactNode; receipt?: () => ReceiptRow[]; pdfName?: string
   /** The shop's logo (a data URL), beside its name. */
   logo?: string | null
@@ -29,6 +29,8 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   rollRows?: () => ReceiptRow[]
   /** Shop-only panels under the bill, on every paper. */
   after?: ReactNode
+  /** The shop's bill colour (#RRGGBB): headings and bands. */
+  accent?: string | null
 }) {
   const { t } = useTranslation()
   const [btState, setBtState] = useState<string | null>(null)
@@ -85,7 +87,7 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
     if (auto && !bare) setTimeout(() => window.print(), 300)
   }, [bare])
   return (
-    <div data-light className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0'}>
+    <div data-light style={accent ? { ['--bill-accent' as string]: accent } : undefined} className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0'}>
       {rule && !bare && <style>{rule}</style>}
       {!bare && <>
       <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur print:hidden">

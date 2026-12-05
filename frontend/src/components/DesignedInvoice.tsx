@@ -23,20 +23,20 @@ const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : is
  * signatures), Modern (coloured band), Bold (big title, side stripe) and Elegant (serif, centred). A jewellery bill gets
  * purity, gross/net weight, rate, metal and making columns.
  */
-export function DesignedInvoice({ design, shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, jewel, paid, pan, bisNo }: {
+export function DesignedInvoice({ design, shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, jewel, paid, pan, bisNo, accent }: {
   design: Design; shopName: string; bill: Bill; customerName: string | null; phone: string | null; title: string; copy: string | null
   gst: { rate: number; taxable: number; cgst: number; sgst: number; igst: number }[]; igst: boolean
-  logo: string | null; signature: string | null; terms: string | null; jewel: JewelleryBill | undefined; paid: { label: string; amount: number }[]; pan: string | null; bisNo: string | null
+  logo: string | null; signature: string | null; terms: string | null; jewel: JewelleryBill | undefined; paid: { label: string; amount: number }[]; pan: string | null; bisNo: string | null; accent?: string | null
 }) {
   const { t } = useTranslation()
   const look = looks[design]
-  const a = look.accent
+  const a = accent || look.accent
   const line = design === 'billbook' ? 'border-[#1f2937]' : 'border-gray-300'
-  const shopLines = [bill.shopAddress, [bill.gstin && `GSTIN ${bill.gstin}`, pan && `PAN ${pan}`, bisNo && `BIS ${bisNo}`].filter(Boolean).join(' · ')].filter(Boolean) as string[]
+  const ids = [pan && `PAN ${pan}`, bisNo && `BIS ${bisNo}`].filter(Boolean).join(' · ')
 
   const head = (() => {
     const name = <h1 className={`font-extrabold ${look.head === 'centre' ? 'text-3xl tracking-wide' : 'text-3xl'}`} style={{ color: look.head === 'band' ? '#fff' : design === 'billbook' ? '#111827' : a }}>{design === 'billbook' ? shopName.toUpperCase() : shopName}</h1>
-    const details = shopLines.map((s) => <p key={s} className="text-sm">{s}</p>)
+    const details = <>{bill.shopAddress && <p data-part="address" className="text-sm">{bill.shopAddress}</p>}{bill.gstin && <p className="text-sm">GSTIN {bill.gstin}</p>}{ids && <p data-part="ids" className="text-sm">{ids}</p>}</>
     if (look.head === 'band') return (
       <div className="flex items-center gap-3 px-5 py-4 text-white" style={{ background: a }}>
         {logo && <img src={logo} alt="" className="h-14 w-14 rounded bg-white object-contain p-1" />}
@@ -79,8 +79,8 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
       <div className={look.box ? `border-r ${line} px-4 py-2` : ''}>
         <p className="text-xs font-bold uppercase" style={{ color: look.box ? undefined : a }}>{t('print.billToHead')}</p>
         <p className="text-lg font-bold">{customerName ?? t('print.walkIn')}</p>
-        {bill.buyerAddress && <p className="whitespace-pre-line text-sm text-gray-700">{bill.buyerAddress}</p>}
-        {phone && <p className="text-sm text-gray-700">{t('roll.phone')}: {phone}</p>}
+        {bill.buyerAddress && <p data-part="buyer" className="whitespace-pre-line text-sm text-gray-700">{bill.buyerAddress}</p>}
+        {phone && <p data-part="buyer" className="text-sm text-gray-700">{t('roll.phone')}: {phone}</p>}
         {bill.buyerGstin && <p className="text-sm">{t('print.buyerGstin')} {bill.buyerGstin}</p>}
       </div>
       <div className={look.box ? 'px-4 py-2' : ''}>
@@ -167,7 +167,7 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
       </table>
       <div className={`grid grid-cols-[1.4fr_1fr] ${look.box ? `border-t ${line}` : 'mt-3 gap-4'}`}>
         <div className={look.box ? `border-r ${line} px-4 py-2` : ''}>
-          <p className="text-sm"><b>{t('print.inWords')}</b> {rupeesInWords(bill.total)}</p>
+          <p data-part="words" className="text-sm"><b>{t('print.inWords')}</b> {rupeesInWords(bill.total)}</p>
           {(jewel?.oldMetal.length ?? 0) > 0 && (
             <div className="mt-2 text-xs">
               <b>{t('jwl.oldMetalTaken')}</b>
@@ -189,13 +189,15 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
           {bill.gstin && <p className="mt-1">{t('print.reverseCharge')}</p>}
         </div>
         <div className={`flex flex-col items-end text-sm ${look.box ? 'px-4 py-2' : ''}`}>
-          <div className="mt-8 w-40 border-t border-gray-700 pt-1 text-center text-xs text-gray-600">{t('roll.customerSign')}</div>
+          <div data-part="customerSign" className="mt-8 w-40 border-t border-gray-700 pt-1 text-center text-xs text-gray-600">{t('roll.customerSign')}</div>
+          <div data-part={bill.gstin ? undefined : 'signature'} className="flex flex-col items-end">
           <p className="mt-3 text-center font-bold">{t('print.forShop', { shop: shopName })}</p>
           {signature ? <img src={signature} alt="" className="h-12 max-w-40 object-contain" /> : <div className="h-10" />}
           <div className="w-40 border-t border-gray-700 pt-1 text-center text-xs text-gray-600">{t('print.signatory')}</div>
+          </div>
         </div>
       </div>
-      <p className="mt-3 pb-2 text-center font-semibold" style={{ color: design === 'billbook' ? undefined : a }}>{t('print.thanks')}</p>
+      <p data-part="thanks" className="mt-3 pb-2 text-center font-semibold" style={{ color: design === 'billbook' ? undefined : a }}>{t('print.thanks')}</p>
     </div>
   )
 }

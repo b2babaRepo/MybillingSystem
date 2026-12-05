@@ -4,6 +4,12 @@ import { api } from '../lib/api'
 import { btn } from '../lib/buttonStyles'
 import { karat, type MetalRates } from '../lib/jewellery'
 import { navigate } from '../router'
+import type { Girvi, Member, Order } from '../screens/JewelleryBookPanels'
+
+interface Party { kind: string; isActive: boolean; gold: number; silver: number; labourDue: number }
+
+/** Opens the jewellery counter on one tab (Girvi, Orders...). */
+const openTab = (tab: string) => { try { sessionStorage.setItem('gk-jwl-tab', tab) } catch { /* no storage */ } navigate('/jewellery') }
 
 /** The rates a jewellery counter quotes most: 24K, 22K, 18K gold and fine silver. */
 const SHOWN: { metal: 'gold' | 'silver'; purity: number }[] = [
@@ -47,11 +53,52 @@ export function JewelleryHomeCard({ shopId, isOwner }: { shopId: string; isOwner
           ))}
         </div>
       )}
+      <JewelleryBooks shopId={shopId} />
       <div className="flex flex-wrap gap-2">
         <button onClick={() => navigate('/jewellery')} className={`min-h-11 flex-1 rounded-xl px-4 ${btn.solid}`}>{t('jwlHome.newBill')}</button>
         <button onClick={() => navigate('/jewellery/tags')} className={`min-h-11 flex-1 rounded-xl px-4 ${btn.outline}`}>{t('tagPrint.open')}</button>
         {isOwner && <button onClick={() => navigate('/cashbook')} className={`min-h-11 flex-1 rounded-xl px-4 ${btn.outline}`}>{t('jwlHome.dayClose')}</button>}
       </div>
     </section>
+  )
+}
+
+/**
+ * The jeweller's running books at a glance: girvi loans out, scheme members, orders and repairs in hand, and metal
+ * lying with karigars. Each card opens its tab; red when something is overdue or late.
+ */
+function JewelleryBooks({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const book = <T,>(key: string, path: string) => ({ queryKey: [shopId, 'jewellery', key, 'home'], queryFn: () => api<T>(path), staleTime: 60_000, retry: false })
+  const girvi = useQuery(book<Girvi[]>('girvi', '/v1/jewellery/girvi?status=open')).data
+  const members = useQuery(book<Member[]>('members', '/v1/jewellery/schemes/members?status=open')).data
+  const orders = useQuery(book<Order[]>('orders', '/v1/jewellery/orders?status=open')).data
+  const parties = useQuery(book<Party[]>('parties', '/v1/jewellery/parties')).data
+  const grams = (n: number) => `${n.toLocaleString('en-IN', { maximumFractionDigits: 3 })} g`
+  const open = (kind: string) => (orders ?? []).filter((o) => o.kind === kind)
+  const karigars = (parties ?? []).filter((p) => p.kind === 'karigar' && p.isActive)
+  const cards: { tab: string; title: string; value: string | null; sub: string; alert: boolean; tone: string }[] = [
+    { tab: 'girvi', title: t('jwlHome.girvi'), value: girvi ? inr(girvi.reduce((s, g) => s + g.principalLeft, 0)) : null, tone: '#be123c',
+      sub: girvi ? t('jwlHome.girviSub', { count: girvi.length, overdue: girvi.filter((g) => g.overdue).length }) : '', alert: !!girvi?.some((g) => g.overdue) },
+    { tab: 'schemes', title: t('jwlHome.schemes'), value: members ? inr(members.reduce((s, m) => s + m.paidTotal, 0)) : null, tone: '#0b5e4f',
+      sub: members ? t('jwlHome.schemesSub', { count: members.length, missed: members.filter((m) => m.missed > 0).length }) : '', alert: !!members?.some((m) => m.missed > 0) },
+    ...(['order', 'repair'] as const).map((kind) => {
+      const list = orders ? open(kind) : null
+      return { tab: 'orders', title: t(kind === 'order' ? 'jwlHome.orders' : 'jwlHome.repairs'), value: list ? String(list.length) : null, tone: kind === 'order' ? '#1d4ed8' : '#6d28d9',
+        sub: list ? t('jwlHome.ordersSub', { ready: list.filter((o) => o.status === 'ready').length, late: list.filter((o) => o.late).length }) : '', alert: !!list?.some((o) => o.late) }
+    }),
+    { tab: 'workshop', title: t('jwlHome.karigar'), value: parties ? grams(karigars.reduce((s, p) => s + p.gold, 0)) : null, tone: '#a1460a',
+      sub: parties ? t('jwlHome.karigarSub', { count: karigars.length, labour: inr(karigars.reduce((s, p) => s + p.labourDue, 0)) }) : '', alert: false },
+  ]
+  return (
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      {cards.map((c) => (
+        <button key={c.title} onClick={() => openTab(c.tab)} className={`rounded-card bg-white p-3 text-left shadow-sm transition hover:shadow ${c.alert ? 'ring-2 ring-due/50' : ''}`} style={{ borderTop: `4px solid ${c.tone}` }}>
+          <p className="text-sm font-bold" style={{ color: c.tone }}>{c.title}</p>
+          <p className="text-lg font-extrabold">{c.value ?? '…'}</p>
+          <p className={`text-xs ${c.alert ? 'font-bold text-due' : 'text-muted'}`}>{c.sub}</p>
+        </button>
+      ))}
+    </div>
   )
 }

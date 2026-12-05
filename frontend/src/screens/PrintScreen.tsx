@@ -29,7 +29,7 @@ import { currentShift } from '../lib/shift'
 import { getSession } from '../lib/session'
 import { provisionalBill } from '../lib/provisionalBill'
 import type { ProvisionalBill } from '../lib/provisionalBill'
-import { billFormats, type BillFormat, type BillView, type Statement } from '../lib/types'
+import { billFormats, type BillFormat, type BillPart, type BillView, type Statement } from '../lib/types'
 import { DesignedInvoice } from '../components/DesignedInvoice'
 import { TallyInvoice } from '../components/TallyInvoice'
 import { karat, type JewelleryBill } from '../lib/jewellery'
@@ -312,7 +312,7 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
         {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')} ({t(bill.paymentMode)})</span><span>{formatRupees(bill.paidAmount)}</span></p>}
         {bill.onKhata > 0 && <p className="flex justify-between font-semibold"><span>{t('print.onKhata')}</span><span>{formatRupees(bill.onKhata)}</span></p>}
       </div>
-      <p className="mt-6 text-center">{t('print.thanks')}</p>
+      <p data-part="thanks" className="mt-6 text-center">{t('print.thanks')}</p>
     </Page>
   )
 }
@@ -445,7 +445,7 @@ function opensDrawerFor(bill: BillView['bill']) {
   return cash && !bill.cancelledAt && Date.now() - Date.parse(bill.occurredAt) < 15 * 60_000
 }
 
-function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean }) {
+function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
   const { t: ui, i18n } = useTranslation()
   // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
   const [lang, setLang] = useState<'' | 'en' | 'hi' | 'gu'>(bill.print?.billLanguage ?? '')
@@ -467,11 +467,16 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   const isTaxInvoice = gst.length > 0 && unset === 0
   const title = `${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${bill.billNo ? ` ${t('print.billNo', { no: bill.billNo })}` : ''}`
   const look = bill.print
+  // Parts the shop leaves off its bills, and its colour.
+  const hidden = new Set(look?.hide ?? [])
+  const shows = (part: BillPart) => !hidden.has(part)
+  const accent = look?.accent ?? null
   // Which copy this is: GST rules want the buyer's original, a duplicate for the transporter and a triplicate kept by the seller.
   const [copy, setCopy] = useState<'none' | 'original' | 'duplicate' | 'triplicate'>(isTaxInvoice ? 'original' : 'none')
   // Simple bill or the boxed GST invoice (Tally style): the shop's default, changeable here for this print.
   const [format, setFormat] = useState<BillFormat>(look?.format && billFormats.includes(look.format) ? look.format : 'simple')
-  const tally = format !== 'simple' && !bare
+  // The bill-screen preview stays simple; the Print look preview shows the chosen format.
+  const tally = format !== 'simple' && (!bare || !!designs)
 
   // A jewellery bill's weights, rates and making, for the roll receipt (the same data the A4 table shows).
   const jewel = useQuery({ queryKey: ['jewellery-bill', bill.id], queryFn: () => api<JewelleryBill>(`/v1/jewellery/bills/${bill.id}`), enabled: !!onCancel, retry: false, staleTime: Infinity }).data
@@ -495,16 +500,16 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   function billReceipt(): ReceiptRow[] {
     const date = new Date(bill.occurredAt).toLocaleDateString('en-GB').replace(/\//g, '-')
     const rows: ReceiptRow[] = [{ text: shopName, align: 'center', big: true }]
-    if (bill.shopAddress) rows.push({ text: bill.shopAddress, align: 'center' })
+    if (bill.shopAddress && shows('address')) rows.push({ text: bill.shopAddress, align: 'center' })
     if (gstin) rows.push({ text: `GSTIN ${gstin}`, align: 'center' })
-    if (look?.pan || look?.bisNo) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · '), align: 'center' })
+    if ((look?.pan || look?.bisNo) && shows('ids')) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · '), align: 'center' })
     rows.push({ rule: true }, { text: bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill'), align: 'center', bold: true })
     if (copy !== 'none') rows.push({ text: t(`print.copy.${copy}`), align: 'center' })
     rows.push({ rule: true })
     if (bill.billNo) rows.push({ left: t('billFormat.invoiceNo'), right: bill.billNo, bold: true })
     rows.push({ left: t('billFormat.dated'), right: date })
     if (customerName) rows.push({ left: t('print.billToHead'), right: customerName })
-    if (phone) rows.push({ left: t('roll.phone'), right: phone })
+    if (phone && shows('buyer')) rows.push({ left: t('roll.phone'), right: phone })
     if (bill.buyerGstin) rows.push({ left: t('print.buyerGstin'), right: bill.buyerGstin })
     for (const f of bill.fields ?? []) rows.push({ left: f.label, right: f.value })
     if (bill.counter) rows.push({ left: t('roll.counter'), right: bill.counter })
@@ -548,13 +553,13 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     for (const p of paidParts) rows.push({ left: `${t('print.paid')}${p.label ? `: ${p.label}` : ''}`, right: formatRupees(p.amount) })
     if (bill.onKhata > 0) rows.push({ left: `${t('print.balanceDue')}${bill.dueOn ? ` · ${t('print.dueBy')} ${new Date(`${bill.dueOn}T00:00:00`).toLocaleDateString('en-GB').replace(/\//g, '-')}` : ''}`, right: formatRupees(bill.onKhata), bold: true })
     if (look?.stamp !== false && !bill.cancelledAt && bill.onKhata <= 0 && bill.total > 0) rows.push({ stamp: t('upiDue.paid') })
-    rows.push({ rule: true }, { text: rupeesInWords(bill.total) })
+    if (shows('words')) rows.push({ rule: true }, { text: rupeesInWords(bill.total) })
     if (look?.upiQr !== false && look?.upiId && bill.onKhata > 0 && !bill.cancelledAt) {
       rows.push({ rule: true }, { text: t('upiDue.title', { amount: formatRupees(bill.onKhata) }), align: 'center', bold: true }, { qr: upiUri(look.upiId, shopName, bill.onKhata, bill.billNo ? t('upiDue.note', { no: bill.billNo }) : shopName) }, { text: `UPI: ${look.upiId}`, align: 'center' })
     }
-    if (look?.terms) rows.push({ rule: true }, { text: look.terms })
-    rows.push({ gap: true }, { gap: true }, { rule: true }, { text: gstin ? `${t('print.forShop', { shop: shopName })} · ${t('print.signatory')}` : t('print.signatory'), align: 'center' })
-    rows.push({ gap: true }, { text: t('btPrint.thanks'), align: 'center' })
+    if (look?.terms && shows('terms')) rows.push({ rule: true }, { text: look.terms })
+    if (gstin || shows('signature')) rows.push({ gap: true }, { gap: true }, { rule: true }, { text: gstin ? `${t('print.forShop', { shop: shopName })} · ${t('print.signatory')}` : t('print.signatory'), align: 'center' })
+    if (shows('thanks')) rows.push({ gap: true }, { text: t('btPrint.thanks'), align: 'center' })
     return rows
   }
 
@@ -562,7 +567,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     <Page title={shopName} subtitle={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
       opensDrawer={() => opensDrawerFor(bill)} rollRows={() => billReceipt()}
       after={onCancel && !bill.cancelledAt && <div className="mx-auto max-w-2xl"><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></div>}
-      logo={look?.logo} theme={look?.theme} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}
+      logo={shows('logo') ? look?.logo : null} theme={look?.theme} accent={accent} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}
       tools={(<>
         {bill.customerId && onCancel && <SendFromShop kind="bill" billId={bill.id} />}
         <select aria-label={ui('billFormat.label')} value={format} onChange={(e) => setFormat(e.target.value as BillFormat)} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
@@ -576,11 +581,11 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
         </select>
       </>)}>
       <I18nextProvider i18n={scoped}>
-      <div className="relative">
+      <div className="relative" data-hide={[...hidden].join(' ')}>
       {look?.stamp !== false && (bill.cancelledAt ? <BillStamp text={t('upiDue.cancelled')} red /> : bill.onKhata <= 0 && bill.total > 0 ? <BillStamp text={t('upiDue.paid')} red={false} /> : null)}
-      {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} /> : <>
+      {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} accent={accent} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} accent={accent} /> : <>
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
-      {(bill.shopAddress || gstin || look?.pan || look?.bisNo) && <p className="mb-3 text-sm">{[bill.shopAddress, gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · ')}</p>}
+      {(bill.shopAddress || gstin || look?.pan || look?.bisNo) && <p className="mb-3 text-sm">{bill.shopAddress && <span data-part="address">{bill.shopAddress} </span>}{[gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`].map((x, i) => x && <span key={i} data-part={i ? 'ids' : undefined}>· {x} </span>)}</p>}
       {gstin && !bill.shopAddress && <p className="mb-2 text-sm font-semibold text-due print:hidden">{t('print.shopAddressMissing')}</p>}
       {bill.cancelledAt && <p className="mb-3 border-2 border-black p-2 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
       {bill.prescription && <PrescriptionPhoto billId={bill.id} />}
@@ -591,9 +596,9 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
           <span className="text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.billToHead')}</span>
           {customerName || phone ? <>
             {customerName && <span className="text-base font-bold">{customerName}</span>}
-            {phone && <span>{phone}</span>}
+            {phone && <span data-part="buyer">{phone}</span>}
             {bill.buyerGstin && <span>{t('print.buyerGstin')} {bill.buyerGstin}</span>}
-            {bill.buyerAddress && <span>{bill.buyerAddress}</span>}
+            {bill.buyerAddress && <span data-part="buyer">{bill.buyerAddress}</span>}
           </> : <span>{t('print.walkIn')}</span>}
         </div>
         <div className="bill-details flex flex-col text-right">
@@ -660,7 +665,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       {bill.painterId && onCancel && <PainterSlip bill={bill} />}
       {/* Amount in words on the left; what was paid and what is still due on the right. */}
       <div className="bill-sums mt-4 grid grid-cols-2 items-start gap-4">
-        <div className="rounded-md bg-gray-100 p-2 text-sm">
+        <div data-part="words" className="rounded-md bg-gray-100 p-2 text-sm">
           <p className="font-semibold">{t('print.inWords')}</p>
           <p>{rupeesInWords(bill.total)}</p>
         </div>
@@ -714,13 +719,13 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       {onCancel && gstin && !bill.billOfSupply && !bill.cancelledAt && bill.total >= 50000 && <Suspense fallback={null}><EwayBill shopName={shopName} bill={bill} customerName={customerName} /></Suspense>}
       {unset > 0 && <p className="mt-1 text-sm font-semibold text-due print:hidden">{t('print.gstUnsetWarning')}</p>}
       {look?.terms && (
-        <div className="mt-4 text-xs">
+        <div data-part="terms" className="mt-4 text-xs">
           <p className="font-bold">{t('print.terms')}</p>
           <p className="whitespace-pre-line">{look.terms}</p>
         </div>
       )}
       {(gstin || look?.signature) && (
-        <div className="mt-6 flex flex-col items-end text-sm">
+        <div data-part={gstin ? undefined : 'signature'} className="mt-6 flex flex-col items-end text-sm">
           <p>{t('print.forShop', { shop: shopName })}</p>
           {look?.signature ? <img src={look.signature} alt="" className="my-1 h-14 max-w-48 object-contain" /> : <div className="h-10" />}
           <p>{t('print.signatory')}</p>
@@ -739,8 +744,8 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
  * The bill being made, drawn exactly as it will print (A4, the shop's logo, style and terms), beside the bill screen on a
  * computer. No number yet: the server gives that when the bill is saved.
  */
-export function BillPreview({ shopName, bill, customerName, phone }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null }) {
-  return <BillDocument shopName={shopName} bill={bill} customerName={customerName} phone={phone} link={null} bare />
+export function BillPreview({ shopName, bill, customerName, phone, designs }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; designs?: boolean }) {
+  return <BillDocument shopName={shopName} bill={bill} customerName={customerName} phone={phone} link={null} bare designs={designs} />
 }
 
 /** #/b/{shop}/{bill}?t={token}: a bill anyone holding the link can open, print or save as a PDF. No account needed. */

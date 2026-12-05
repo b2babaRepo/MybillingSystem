@@ -42,13 +42,21 @@ public sealed class PrintLook : Entity, ITenantOwned
 
     /// <summary>The language bills print in (en, hi, gu), whatever the app's. Null: the app's language.</summary>
     public string? BillLanguage { get; set; }
+
+    /// <summary>Parts of the bill the shop leaves off, space-separated (from <see cref="PrintLooks.Parts"/>). Null: all shown.</summary>
+    public string? HiddenParts { get; set; }
+
+    /// <summary>The bill's colour, #RRGGBB, for headings and bands. Null: each format's own.</summary>
+    public string? Accent { get; set; }
 }
 
 /// <summary>On a bill: what to print it with.</summary>
-public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null);
+public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null,
+    IReadOnlyList<string>? Hide = null, string? Accent = null);
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
-public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null);
+public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null,
+    IReadOnlyList<string>? Hide = null, string? Accent = null);
 
 public static class PrintLooks
 {
@@ -56,6 +64,9 @@ public static class PrintLooks
     public const int MaxTerms = 400;
     public static readonly string[] Themes = ["classic", "modern", "compact"];
     public static readonly string[] Formats = ["simple", "tally", "billbook", "modern", "bold", "elegant"];
+
+    /// <summary>Parts a shop may leave off its bills. Nothing the law asks for (GSTIN, HSN on a tax invoice, HUID, tax) is here.</summary>
+    public static readonly string[] Parts = ["logo", "address", "ids", "buyer", "words", "terms", "signature", "customerSign", "thanks"];
 
     public static IEndpointRouteBuilder MapPrintLook(this IEndpointRouteBuilder app)
     {
@@ -70,7 +81,8 @@ public static class PrintLooks
     {
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
         var upi = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.UpiId).SingleOrDefaultAsync(ct);
-        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi, look?.Pan, look?.BisNo, look?.BillLanguage);
+        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi, look?.Pan, look?.BisNo, look?.BillLanguage,
+            look?.HiddenParts?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], look?.Accent);
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
@@ -97,6 +109,11 @@ public static class PrintLooks
         // Missing: left as it is; empty: the app's language.
         var billLanguage = request.BillLanguage?.Trim().ToLowerInvariant();
         if (!string.IsNullOrEmpty(billLanguage) && billLanguage is not ("en" or "hi" or "gu")) errors["BillLanguage"] = ["Choose en, hi or gu."];
+        var hide = request.Hide?.Select(h => h.Trim()).Where(h => h.Length > 0).Distinct().ToArray();
+        if (hide?.FirstOrDefault(h => !Parts.Contains(h)) is { } badPart) errors["Hide"] = [$"Unknown part '{badPart}'. Choose from: {string.Join(", ", Parts)}."];
+        // Missing: left as it is; empty: each format's own colour.
+        var accent = request.Accent?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(accent) && !System.Text.RegularExpressions.Regex.IsMatch(accent, "^#[0-9a-f]{6}$")) errors["Accent"] = ["Give the colour as #RRGGBB."];
         if (bis?.Length > 40) errors["BisNo"] = ["Keep the BIS number under 40 characters."];
         if (errors.Count > 0)
         {
@@ -117,6 +134,8 @@ public static class PrintLooks
         if (request.Stamp is { } stamp) look.HideStamp = !stamp;
         if (pan is not null) look.Pan = pan.Length == 0 ? null : pan;
         if (billLanguage is not null) look.BillLanguage = billLanguage.Length == 0 ? null : billLanguage;
+        if (hide is not null) look.HiddenParts = hide.Length == 0 ? null : string.Join(' ', hide);
+        if (accent is not null) look.Accent = accent.Length == 0 ? null : accent;
         if (bis is not null) look.BisNo = bis.Length == 0 ? null : bis;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ForBillAsync(db, ct));

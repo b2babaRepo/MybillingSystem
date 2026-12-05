@@ -39,7 +39,10 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
   const { t } = useTranslation()
   const rates = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') })
   const due = useDueToday(shopId, shopName)
-  const [tab, setTab] = useState<Tab | null>(null)
+  // Opened from a Home card: straight to that tab, once.
+  const [tab, setTab] = useState<Tab | null>(() => {
+    try { const v = sessionStorage.getItem('gk-jwl-tab'); sessionStorage.removeItem('gk-jwl-tab'); return (v as Tab | null) || null } catch { return null }
+  })
   const shown: Tab = tab ?? (rates.data && rates.data.current.length === 0 ? 'rates' : 'bill')
   const tabs: { key: Tab; label: string; d: string; on: string; off: string }[] = [
     { key: 'bill', label: t('jwl.newBill'), d: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4', on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },

@@ -14327,6 +14327,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Accent")
+                        .HasColumnType("text")
+                        .HasColumnName("accent");
+
                     b.Property<string>("BillLanguage")
                         .HasColumnType("text")
                         .HasColumnName("bill_language");
@@ -14342,6 +14346,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<string>("Format")
                         .HasColumnType("text")
                         .HasColumnName("format");
+
+                    b.Property<string>("HiddenParts")
+                        .HasColumnType("text")
+                        .HasColumnName("hidden_parts");
 
                     b.Property<bool>("HideStamp")
                         .HasColumnType("boolean")

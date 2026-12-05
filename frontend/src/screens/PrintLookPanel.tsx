@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ChangeEvent } from 'react'
+import { lazy, Suspense, useMemo, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { billFormats, type BillFormat, type BillPrint, type PrintTheme } from '../lib/types'
+import { billAccents, billFormats, billParts, type BillFormat, type BillPart, type BillPrint, type BillView, type PrintTheme } from '../lib/types'
+
+const BillPreview = lazy(() => import('./PrintScreen').then((module) => ({ default: module.BillPreview })))
 import { shownError, shownDone } from '../lib/notify'
 
 /** A picture shrunk on the phone to fit `max` px and kept as PNG (clear for logos and signatures, transparent where it was). */
@@ -28,11 +30,12 @@ export function PrintLookPanel() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const current = useQuery({ queryKey: ['print-look'], queryFn: () => api<BillPrint>('/v1/shop/print') })
+  const shop = useQuery({ queryKey: ['print-look', 'shop'], queryFn: () => api<{ name: string; address?: string | null; gstin?: string | null }>('/v1/shop') }).data
   if (!current.data) return null
-  return <PrintLookForm initial={current.data} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['print-look'] }); void queryClient.invalidateQueries({ queryKey: ['print'] }) }} t={t} />
+  return <PrintLookForm shop={shop} initial={current.data} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['print-look'] }); void queryClient.invalidateQueries({ queryKey: ['print'] }) }} t={t} />
 }
 
-function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: () => void; t: (key: string, values?: Record<string, unknown>) => string }) {
+function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; address?: string | null; gstin?: string | null }; initial: BillPrint; onSaved: () => void; t: (key: string, values?: Record<string, unknown>) => string }) {
   const [logo, setLogo] = useState(initial.logo)
   const [signature, setSignature] = useState(initial.signature)
   const [theme, setTheme] = useState<PrintTheme>(initial.theme)
@@ -43,6 +46,9 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   const [pan, setPan] = useState(initial.pan ?? '')
   const [bisNo, setBisNo] = useState(initial.bisNo ?? '')
   const [billLanguage, setBillLanguage] = useState(initial.billLanguage ?? '')
+  const [hide, setHide] = useState<BillPart[]>(initial.hide ?? [])
+  const [accent, setAccent] = useState(initial.accent ?? '')
+  const toggle = (part: BillPart, shown: boolean) => setHide((h) => (shown ? h.filter((x) => x !== part) : [...h, part]))
   const [message, setMessage] = useState('')
 
   const pick = (set: (v: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
@@ -54,7 +60,7 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   async function save() {
     setMessage('')
     try {
-      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp, pan, bisNo, billLanguage })
+      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp, pan, bisNo, billLanguage, hide, accent })
       setMessage(shownDone(t('printLook.saved')))
       onSaved()
     } catch (err) {
@@ -76,8 +82,20 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
     </div>
   )
 
+  // A made-up bill drawn with what is on this form, unsaved: every change shows at once.
+  const sample = useMemo<BillView['bill']>(() => ({
+    id: '00000000-0000-0000-0000-000000000000', customerId: null, total: 2950, paidAmount: 2000, onKhata: 950, paymentMode: 'cash', occurredAt: new Date().toISOString(),
+    customerBalance: null, billNo: '2026-27/0001', gstin: shop?.gstin ?? null, shopAddress: shop?.address || t('billParts.sampleAddress'), buyerAddress: t('billParts.sampleBuyerAddress'),
+    lines: [
+      { productId: null, name: t('billParts.sampleItem1'), quantity: 2, unit: 'piece', unitPrice: 1000, amount: 2000, hsnCode: '7113', gstRate: shop?.gstin ? 3 : null },
+      { productId: null, name: t('billParts.sampleItem2'), quantity: 1, unit: 'piece', unitPrice: 950, amount: 950, hsnCode: '7113', gstRate: shop?.gstin ? 3 : null },
+    ],
+    print: { logo, signature, theme, terms: terms || null, format, upiQr, stamp, upiId: initial.upiId, pan: pan || null, bisNo: bisNo || null, billLanguage: (billLanguage || null) as BillPrint['billLanguage'], hide, accent: accent || null },
+  }) as BillView['bill'], [shop, t, logo, signature, theme, terms, format, upiQr, stamp, initial.upiId, pan, bisNo, billLanguage, hide, accent])
+
   return (
-    <section className="mt-4 flex flex-col gap-3 rounded-card bg-white p-4">
+    <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <section className="flex flex-col gap-3 rounded-card bg-white p-4">
       <h2 className="text-lg font-bold">{t('printLook.title')}</h2>
       <p className="text-sm text-muted">{t('printLook.hint')}</p>
       {picture(t('printLook.logo'), logo, setLogo)}
@@ -116,8 +134,38 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
         <textarea value={terms} onChange={(e) => setTerms(e.target.value)} rows={3} maxLength={400} placeholder={t('printLook.termsPlaceholder')}
           className="w-full rounded-[14px] border-[1.5px] border-line bg-white p-3 text-base outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" />
       </label>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-sm font-semibold text-muted">{t('billParts.title')}</legend>
+        <p className="text-sm text-muted">{t('billParts.hint')}</p>
+        <div className="grid gap-x-3 sm:grid-cols-2">
+          {billParts.map((k) => (
+            <label key={k} className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!hide.includes(k)} onChange={(e) => toggle(k, e.target.checked)} className="h-5 w-5" />{t(`billParts.${k}`)}</label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-semibold text-muted">{t('billParts.colour')}</legend>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setAccent('')} aria-pressed={!accent} className={`min-h-11 rounded-xl border px-3 text-sm font-semibold ${!accent ? 'border-brand ring-2 ring-brand/30' : 'border-line'}`}>{t('billParts.ownColour')}</button>
+          {billAccents.map((c) => (
+            <button key={c} type="button" onClick={() => setAccent(c)} aria-label={c} aria-pressed={accent === c}
+              className={`h-11 w-11 rounded-full border-2 ${accent === c ? 'border-black ring-2 ring-black/30' : 'border-white shadow'}`} style={{ background: c }} />
+          ))}
+          <label className="flex min-h-11 items-center gap-2 text-sm">{t('billParts.custom')}<input type="color" value={accent || '#0f766e'} onChange={(e) => setAccent(e.target.value)} className="h-11 w-14 cursor-pointer rounded-lg border border-line" /></label>
+        </div>
+      </fieldset>
       <Button onClick={() => void save()}>{t('save')}</Button>
       {message && <p role="status" className="text-sm font-semibold">{message}</p>}
     </section>
+    <section className="flex flex-col gap-2 rounded-card bg-white p-4 lg:sticky lg:top-20">
+      <h2 className="text-lg font-bold">{t('billParts.preview')}</h2>
+      <p className="text-sm text-muted">{t('billParts.previewHint')}</p>
+      <div className="max-h-[75vh] overflow-auto rounded-xl border border-line">
+        <Suspense fallback={<p className="p-4 text-muted">…</p>}>
+          <BillPreview key={`${format}-${billLanguage}`} shopName={shop?.name ?? ''} bill={sample} customerName={t('billParts.sampleCustomer')} phone="98765 43210" designs />
+        </Suspense>
+      </div>
+    </section>
+    </div>
   )
 }
