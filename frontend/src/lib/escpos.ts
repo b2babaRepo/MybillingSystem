@@ -3,12 +3,18 @@
  * ₹ and any font print exactly as on screen: cheap Bluetooth printers only know English letters in text mode.
  */
 
+import QRCode from 'qrcode'
+
 /** One line of a receipt. */
 export type ReceiptRow =
   | { text: string; align?: 'left' | 'center' | 'right'; bold?: boolean; big?: boolean }
   | { left: string; right: string; bold?: boolean; big?: boolean }
   | { rule: true }
   | { gap: true }
+  /** A QR code (a UPI payment link, say), drawn square in the middle. */
+  | { qr: string }
+  /** A boxed rubber-stamp word: PAID, CANCELLED. */
+  | { stamp: string }
 
 /** Printable dots across: 58 mm rolls print 384, 80 mm rolls 576. */
 export const dotsFor = (paper: string) => (paper === '58' ? 384 : 576)
@@ -43,6 +49,27 @@ export function drawReceipt(rows: ReceiptRow[], width: number): { width: number;
       continue
     }
     if ('gap' in row) { y += size / 2; continue }
+    if ('qr' in row) {
+      const m = QRCode.create(row.qr, { errorCorrectionLevel: 'M' }).modules
+      const cell = Math.max(2, Math.floor(Math.min(width * 0.6, 260) / (m.size + 2)))
+      const side = cell * (m.size + 2)
+      const left = Math.round((width - side) / 2) + cell
+      const top = y + 6 + cell
+      ops.push({ y: top, draw: (c) => { for (let r = 0; r < m.size; r++) for (let k = 0; k < m.size; k++) if (m.get(r, k)) c.fillRect(left + k * cell, top + r * cell, cell, cell) } })
+      y += side + 12
+      continue
+    }
+    if ('stamp' in row) {
+      ctx.font = `bold ${Math.round(size * 1.6)}px sans-serif`
+      const font = ctx.font
+      const w = Math.min(width - 8, ctx.measureText(row.stamp.toUpperCase()).width + size * 2)
+      const h = Math.round(size * 2.6)
+      const top = y + 6
+      const word = row.stamp.toUpperCase()
+      ops.push({ y: top, draw: (c) => { c.fillRect((width - w) / 2, top, w, 4); c.fillRect((width - w) / 2, top + h - 4, w, 4); c.fillRect((width - w) / 2, top, 4, h); c.fillRect((width + w) / 2 - 4, top, 4, h); c.font = font; c.textAlign = 'center'; c.fillText(word, width / 2, top + h * 0.68) } })
+      y += h + 12
+      continue
+    }
     ctx.font = fontOf(row.bold, row.big)
     const lineHeight = Math.round((row.big ? size * 1.4 : size) * 1.3)
     const font = ctx.font

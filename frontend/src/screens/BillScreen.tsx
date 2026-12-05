@@ -41,11 +41,12 @@ import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
 import { round2 } from '../lib/local'
 import type { BillPrint, BillView, PaymentMode, Product, Unit } from '../lib/types'
-import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri } from '../lib/reports'
+import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri, buysFromCompanies } from '../lib/reports'
 import { navigate } from '../router'
 import { useSerialsInStock, type Serial } from '../lib/serials'
 import { ask, askSecret, tell } from '../lib/ask'
 import { notify, shownError } from '../lib/notify'
+import { lineClaim, type ClaimHint } from '../lib/claimMath'
 
 // Cement, paint and hardware extras load only for those shops, keeping the kirana counter's first load small.
 const TradeBillPanel = lazy(() => import('./TradeBill').then((module) => ({ default: module.TradeBillPanel })))
@@ -58,6 +59,10 @@ interface Delivery { deliveredTo: string; site: string; vehicleNumber: string }
 export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: string; shopName: string; isOwner?: boolean }) {
   const { t } = useTranslation()
   const { products } = useProducts(shopId)
+  // Company claims (owner only: the DP stays with the owner): what a line sold below the list price earns back.
+  const claimShop = useShopSettings(shopId).data
+  const claimHints = useQuery({ queryKey: [shopId, 'company-claims', 'hints'], enabled: isOwner && buysFromCompanies(shopTypes(claimShop)), staleTime: 300_000,
+    queryFn: () => api<ClaimHint[]>('/v1/company-claims/hints') }).data
   const queryClient = useQueryClient()
   // An item with no price yet (picked from the common list): ask once, keep it on the item (owner), then bill it.
   async function addFromMenu(p: (typeof products)[number]) {
@@ -1067,6 +1072,21 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
                 )
                 const margin = ((net - p.costPrice) / net) * 100
                 return margin < 5 ? <p className={`text-xs font-semibold ${margin <= 0 ? 'text-due' : 'text-warn'}`}>{t(margin <= 0 ? 'pmonth.belowCost' : 'pmonth.thinMargin', { percent: Math.round(margin * 10) / 10 })}</p> : null
+              })()}
+              {(() => {
+                // A claim company's item: what this line earns back, with the price before GST (as the claim sheet takes it).
+                const hint = claimHints?.find((h) => h.productId === l.productId)
+                const p = hint && products.find((x) => x.id === l.productId)
+                if (!hint || !p || !(l.unitPrice > 0)) return null
+                const rate = shopState ? l.unitPrice / (1 + (garmentRate(p.hsnCode, p.gstRate, l.unitPrice) ?? 0) / 100) : l.unitPrice
+                const got = lineClaim(hint, rate, l.quantity)
+                if (!got) return null
+                return (
+                  <p className="mt-1 text-xs font-semibold text-brand-strong">
+                    <span className="rounded-full bg-brand-soft px-2 py-0.5">↩ {t('claimHint.line', { amount: formatRupees(got.perUnit), company: hint.company })}</span>
+                    {got.marginAfter !== null && <span className={`ml-1 ${got.marginAfter < 0 ? 'text-due' : 'text-muted'}`}>{t('claimHint.margin', { amount: formatRupees(got.marginAfter) })}</span>}
+                  </p>
+                )
               })()}
               {(() => {
                 // Wholesale: say when the line is at it, or how many more bring it.

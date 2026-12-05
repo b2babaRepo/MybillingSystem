@@ -34,7 +34,7 @@ export function rateMessage(rates: MetalRate[], title: string, note: string, sil
 export interface JewelleryPiece {
   id: string; tagNo: number; name: string; category: string | null; metal: Metal; purity: number; gross: number; stone: number; net: number
   wastagePercent: number; makingType: MakingType; makingValue: number; stoneValue: number; hallmarkCharge: number; huid: string | null
-  fixedPrice: number | null; sold: boolean; soldBillId: string | null; createdAt: string; onApproval: boolean; tray: string | null
+  fixedPrice: number | null; sold: boolean; soldBillId: string | null; createdAt: string; onApproval: boolean; tray: string | null; tagPrintedAt?: string | null
   stones?: { kind: string; labGrown: boolean; count: number; carat: number; shape: string | null; colour: string | null; clarity: string | null; certLab: string | null; certNo: string | null; ratePerCarat: number; value: number }[]
 }
 
@@ -44,11 +44,12 @@ export interface JewelleryLine {
   stoneValue: number; hallmarkCharge: number; huid: string | null; fixedPrice: boolean; taxable: number; gst: number
 }
 
-export interface OldMetal { description: string | null; metal: Metal; gross: number; reading: number; fine: number; ratePerGram: number; deductionPercent: number; deduction: number; value: number }
+export interface OldMetal { description: string | null; metal: Metal; gross: number; reading: number; fine: number; ratePerGram: number; deductionPercent: number; deduction: number; value: number; lessWeight?: number; testedBy?: string | null; buybackTag?: number | null }
 
 export interface JewelleryQuote {
   lines: JewelleryLine[]; taxable: number; gst: number; roundOff: number; total: number; oldMetal: OldMetal[]; oldMetalValue: number; toPay: number
   panNeeded: boolean; cashLimit: number; problems: string[]; schemeDiscount: number; khataAdvance: number
+  gstCharged: boolean; gstRegistered: boolean
 }
 
 export interface JewelleryBill { billId: string; pan: string | null; moneyPaid: number; mode: string; oldMetalValue: number; lines: JewelleryLine[]; oldMetal: OldMetal[] }
@@ -64,3 +65,11 @@ export const grams = (g: number) => `${g.toFixed(3)} g`
 
 /** The tag's code: J12 (Code 128 on the tag); the bill's search reads it back. */
 export const tagCode = (tagNo: number) => `J${tagNo}`
+
+export interface JewelleryEstimateLine { pieceId: string | null; ratePerGram: number | null; makingValue: number | null; wastagePercent: number | null }
+export interface JewelleryEstimateOld { description: string | null; metal: Metal; gross: number; reading: number; deductionPercent: number | null; ratePerGram: number | null; lessWeight?: number | null; testedBy?: string | null; buybackTag?: number | null }
+export interface JewelleryEstimate {
+  id: string; number: number; customerId: string | null; total: number; validUntil: string; billId: string | null; status: 'open' | 'billed' | 'cancelled' | 'expired'
+  request: { lines: JewelleryEstimateLine[] | null; oldMetal: JewelleryEstimateOld[] | null; withoutGst?: boolean }
+  quote: JewelleryQuote
+}

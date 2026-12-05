@@ -275,7 +275,16 @@ export interface Prescription { doctorName: string; doctorAddress: string | null
 
 export type PrintTheme = 'classic' | 'modern' | 'compact'
 
-export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null }
+export type BillFormat = 'simple' | 'tally' | 'billbook' | 'modern' | 'bold' | 'elegant'
+export const billFormats: BillFormat[] = ['simple', 'billbook', 'tally', 'modern', 'bold', 'elegant']
+
+/** Parts a shop may leave off its bills (what the law asks for is not among them). */
+export type BillPart = 'logo' | 'address' | 'ids' | 'buyer' | 'words' | 'terms' | 'signature' | 'customerSign' | 'thanks'
+export const billParts: BillPart[] = ['logo', 'address', 'ids', 'buyer', 'words', 'terms', 'signature', 'customerSign', 'thanks']
+/** Bill colours to pick from (null: each format's own). */
+export const billAccents = ['#0f766e', '#1d4ed8', '#6b1423', '#7c5a1e', '#be123c', '#6d28d9', '#111827']
+
+export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null; hide?: BillPart[]; accent?: string | null }
 
 export interface BillView {
   bill: {
@@ -310,6 +319,9 @@ export interface BillView {
     counter?: string | null
     /** How the shop prints its bills: logo and signature (data URLs), style and terms. */
     print?: BillPrint | null
+    /** Old gold/silver taken in on a jewellery bill, booked inside the oldMetalMode payment. */
+    oldMetalValue?: number
+    oldMetalMode?: PaymentMode | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */

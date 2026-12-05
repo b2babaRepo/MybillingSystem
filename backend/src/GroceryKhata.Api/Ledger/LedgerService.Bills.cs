@@ -634,7 +634,9 @@ public sealed partial class LedgerService
         var buyerAddress = bill.CustomerId is { } buyerId ? await db.Customers.AsNoTracking().Where(c => c.Id == buyerId).Select(c => c.Address).SingleAsync(cancellationToken) : null;
         // How the shop prints: logo, signature, style and terms, on the shop's copy and the customer's link alike.
         var print = await Shops.PrintLooks.ForBillAsync(db, cancellationToken);
-        return new BillView(bill with { ShopAddress = shopAddress.Length > 0 ? shopAddress : null, BuyerAddress = buyerAddress, Print = print, DueOn = dueOn }, customer);
+        var old = await db.JewelleryBills.AsNoTracking().Where(j => j.BillId == id && j.OldMetalValue > 0).Select(j => new { j.OldMetalValue, j.Mode }).SingleOrDefaultAsync(cancellationToken);
+        return new BillView(bill with { ShopAddress = shopAddress.Length > 0 ? shopAddress : null, BuyerAddress = buyerAddress, Print = print, DueOn = dueOn,
+            OldMetalValue = old?.OldMetalValue ?? 0, OldMetalMode = old?.Mode }, customer);
     }
 
     /// <summary>

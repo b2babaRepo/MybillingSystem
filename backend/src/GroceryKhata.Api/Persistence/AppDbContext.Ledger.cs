@@ -56,6 +56,98 @@ public sealed partial class AppDbContext
             b.HasIndex(p => new { p.ShopId, p.PainterId });
         });
 
+        modelBuilder.Entity<ClaimRule>(b =>
+        {
+            b.ToTable("claim_rules");
+            b.HasTenantKey();
+            b.Property(x => x.Name).HasMaxLength(80);
+            b.Property(x => x.Type).HasMaxLength(20);
+            b.Property(x => x.Percent).HasPrecision(5, 2);
+            b.Property(x => x.PerUnit).HasPrecision(12, 2);
+            b.Property(x => x.BuyQty).HasPrecision(12, 3);
+            b.Property(x => x.FreeQty).HasPrecision(12, 3);
+            b.HasIndex(x => new { x.ShopId, x.SupplierId });
+        });
+
+        modelBuilder.Entity<CompanyClaim>(b =>
+        {
+            b.ToTable("company_claims");
+            b.HasTenantKey();
+            b.Ignore(c => c.ClaimNo);
+            b.Property(c => c.FinancialYear).HasMaxLength(7);
+            b.Property(c => c.CompanyRef).HasMaxLength(60);
+            b.Property(c => c.Note).HasMaxLength(200);
+            b.Property(c => c.Status).HasMaxLength(20);
+            b.Property(c => c.Amount).HasPrecision(14, 2);
+            b.HasIndex(c => new { c.ShopId, c.FinancialYear, c.Number }).IsUnique();
+            b.HasIndex(c => new { c.ShopId, c.SupplierId });
+            b.Ignore(c => c.Expected);
+            b.Ignore(c => c.Short);
+            b.Property(c => c.ApprovedAmount).HasPrecision(14, 2);
+            b.Property(c => c.ReceivedAmount).HasPrecision(14, 2);
+            b.Property(c => c.CreditNoteNo).HasMaxLength(120);
+            b.Property(c => c.RejectReason).HasMaxLength(200);
+            b.HasIndex(c => new { c.ShopId, c.Status });
+            b.HasMany(c => c.Lines).WithOne().HasForeignKey(l => l.ClaimId).OnDelete(DeleteBehavior.Cascade);
+            b.HasMany(c => c.Events).WithOne().HasForeignKey(e => e.ClaimId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CompanyParty>(b =>
+        {
+            b.ToTable("company_parties");
+            b.HasTenantKey();
+            b.Property(x => x.PortalName).HasMaxLength(120);
+            b.Property(x => x.PortalCode).HasMaxLength(40);
+            b.Property(x => x.PortalGstin).HasMaxLength(15);
+            b.HasIndex(x => new { x.ShopId, x.SupplierId, x.CustomerId }).IsUnique();
+        });
+
+        modelBuilder.Entity<CompanyBillReport>(b =>
+        {
+            b.ToTable("company_bill_reports");
+            b.HasTenantKey();
+            b.Property(x => x.Status).HasMaxLength(12);
+            b.Property(x => x.PortalTrnNo).HasMaxLength(30);
+            b.Property(x => x.Note).HasMaxLength(200);
+            b.Property(x => x.PortalAmount).HasPrecision(14, 2);
+            b.Property(x => x.SentAmount).HasPrecision(14, 2);
+            b.HasIndex(x => new { x.ShopId, x.SupplierId, x.BillId }).IsUnique();
+            b.HasIndex(x => new { x.ShopId, x.BillId });
+        });
+
+        modelBuilder.Entity<CompanyClaimEvent>(b =>
+        {
+            b.ToTable("company_claim_events");
+            b.HasTenantKey();
+            b.Property(e => e.Kind).HasMaxLength(20);
+            b.Property(e => e.Step).HasMaxLength(30);
+            b.Property(e => e.Amount).HasPrecision(14, 2);
+            b.Property(e => e.Note).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<CompanyClaimLine>(b =>
+        {
+            b.ToTable("company_claim_lines");
+            b.HasTenantKey();
+            b.Property(l => l.BillNo).HasMaxLength(30);
+            b.Property(l => l.Customer).HasMaxLength(120);
+            b.Property(l => l.ItemName).HasMaxLength(200);
+            b.Property(l => l.Code).HasMaxLength(40);
+            b.Property(l => l.RuleName).HasMaxLength(80);
+            b.Property(l => l.Type).HasMaxLength(20);
+            b.Property(l => l.Rate).HasPrecision(14, 4);
+            b.Property(l => l.Quantity).HasPrecision(12, 3);
+            b.Property(l => l.FreeQuantity).HasPrecision(12, 3);
+            b.Property(l => l.MarginPercent).HasPrecision(5, 2);
+            foreach (var money in new[] { nameof(CompanyClaimLine.Dp), nameof(CompanyClaimLine.ListPrice), nameof(CompanyClaimLine.Difference), nameof(CompanyClaimLine.ClaimedAmount), nameof(CompanyClaimLine.MarginAmount), nameof(CompanyClaimLine.Claim) })
+            {
+                b.Property(money).HasPrecision(14, 2);
+            }
+
+            // A sale line is claimed once per rule, whichever claim it went into.
+            b.HasIndex(l => new { l.ShopId, l.BillId, l.BillLineNo, l.RuleId }).IsUnique();
+        });
+
         modelBuilder.Entity<BrandScheme>(b =>
         {
             b.ToTable("brand_schemes");
@@ -132,6 +224,39 @@ public sealed partial class AppDbContext
             b.Property(f => f.LastPushError).HasMaxLength(300);
             b.HasIndex(f => f.KeyHash).IsUnique();
             b.HasIndex(f => f.ShopId);
+        });
+
+        // Not shop-scoped on purpose, like mall feeds: a helper's code or key is looked up before any shop is chosen (see PortalHelpers).
+        modelBuilder.Entity<HelperDevice>(b =>
+        {
+            b.ToTable("helper_devices");
+            b.Property(d => d.Name).HasMaxLength(60);
+            b.Property(d => d.CodeHash).HasMaxLength(64);
+            b.Property(d => d.KeyPrefix).HasMaxLength(12);
+            b.Property(d => d.KeyHash).HasMaxLength(64);
+            b.HasIndex(d => d.KeyHash).IsUnique();
+            b.HasIndex(d => d.CodeHash).IsUnique();
+            b.HasIndex(d => d.ShopId);
+        });
+
+        modelBuilder.Entity<PortalRun>(b =>
+        {
+            b.ToTable("portal_runs");
+            b.HasTenantKey();
+            b.Property(r => r.HelperVersion).HasMaxLength(20);
+            b.Property(r => r.StoppedBecause).HasMaxLength(30);
+            b.HasMany(r => r.Items).WithOne().HasForeignKey(i => i.RunId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(r => new { r.ShopId, r.SupplierId, r.StartedAt });
+        });
+
+        modelBuilder.Entity<PortalRunItem>(b =>
+        {
+            b.ToTable("portal_run_items");
+            b.HasTenantKey();
+            b.Property(i => i.Result).HasMaxLength(20);
+            b.Property(i => i.PortalTrnNo).HasMaxLength(30);
+            b.Property(i => i.Stop).HasMaxLength(30);
+            b.HasIndex(i => new { i.ShopId, i.RunId });
         });
 
         modelBuilder.Entity<Shops.Terminal>(b =>

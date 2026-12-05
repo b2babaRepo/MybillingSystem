@@ -106,7 +106,7 @@ body {
 .receipt .print-head { flex-direction: column; align-items: center; text-align: center; gap: 0.3em; }
 .receipt .print-head > div { text-align: center; }
 /* Doubled class: beats the Modern style's teal for .text-xl, so the Total stays white on its teal bar. */
-.print-theme-modern .print-total.print-total { background: #0f766e; color: #fff; }
+.print-theme-modern .print-total.print-total { background: var(--bill-accent, #0f766e); color: #fff; }
 /* A statement on a roll: the date and details on one line, the three amounts under them. */
 .receipt .ledger tr { display: grid; grid-template-columns: auto 1fr 1fr; column-gap: 0.6em; }
 .receipt .ledger :is(th, td):nth-child(2) { grid-column: 2 / -1; }
@@ -120,11 +120,11 @@ body {
 
 /* Bill print styles (Settings → Bill print look). Modern: the shop's name on a teal band, shaded table heads.
    Compact: smaller type, so a long bill fits one A4 page. Rolls keep their own receipt layout. */
-.print-theme-modern .print-head { background: #0f766e; color: #fff; border: 0; border-radius: 10px; padding: 12px 14px; }
+.print-theme-modern .print-head { background: var(--bill-accent, #0f766e); color: #fff; border: 0; border-radius: 10px; padding: 12px 14px; }
 .print-theme-modern .print-logo { background: #fff; border-radius: 8px; padding: 2px; }
-.print-theme-modern table thead tr { background: #e6f2f0; border-color: #0f766e; }
+.print-theme-modern table thead tr { background: #e6f2f0; border-color: var(--bill-accent, #0f766e); }
 .print-theme-modern table th { padding-top: 6px; padding-bottom: 6px; }
-.print-theme-modern .text-xl { color: #0f766e; }
+.print-theme-modern .text-xl { color: var(--bill-accent, #0f766e); }
 .print-theme-compact { font-size: 13px; }
 .print-theme-compact h1 { font-size: 1.25rem; }
 .print-theme-compact .bill-lines { font-size: 12.5px; }
@@ -268,3 +268,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   input:not([data-light] *)::placeholder, textarea:not([data-light] *)::placeholder { color: #6f8580; }
   img:not([data-light], [data-light] *) { filter: brightness(0.92); }
 }
+
+/* A bill on a roll, drawn from its receipt rows like a till receipt. */
+.roll-receipt { font-family: inherit; }
+.receipt .roll-receipt .roll-big { font-size: 1.35em !important; }
+.receipt .roll-receipt p:first-child { font-size: 1.4em !important; }
+.receipt .roll-receipt .roll-stamp { font-size: 1.8em !important; }
+
+/* Parts a shop leaves off its bills (Print look): the bill names them in data-hide, each part carries data-part. */
+:is([data-hide~="logo"]) [data-part~="logo"],
+[data-hide~="address"] [data-part~="address"], [data-hide~="ids"] [data-part~="ids"], [data-hide~="buyer"] [data-part~="buyer"],
+[data-hide~="words"] [data-part~="words"], [data-hide~="terms"] [data-part~="terms"], [data-hide~="signature"] [data-part~="signature"],
+[data-hide~="customerSign"] [data-part~="customerSign"], [data-hide~="thanks"] [data-part~="thanks"] { display: none !important; }
+/* The shop's bill colour on the simple bill: its name and the total. */
+:is(.print-theme-classic, .print-theme-compact) .print-head h1 { color: var(--bill-accent, inherit); }
+.print-theme-classic .print-total { border-left: 4px solid var(--bill-accent, transparent); }

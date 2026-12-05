@@ -27,6 +27,24 @@ public sealed class Supplier : Entity, ITenantOwned
 
     /// <summary>A supplier with history is never deleted: it is put away, and its khata stays.</summary>
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// A company (principal) that pays the shop claims or schemes on what it sells: price support, a % on sales, free
+    /// goods. Its claims use only its own items and bills, and what it pays goes on this supplier's khata.
+    /// </summary>
+    public bool GivesClaims { get; set; }
+
+    /// <summary>The people at the company who pass a claim, in order ("TM", "ASM", "RSM", "Finance"). Empty: raised, then received.</summary>
+    public string[] ClaimSteps { get; set; } = [];
+
+    /// <summary>How often a claim is made: "month" or "quarter".</summary>
+    public string ClaimPeriod { get; set; } = "month";
+
+    /// <summary>The margin the company guarantees on its items (Diversey: 8%), unless an item says otherwise.</summary>
+    public decimal? DefaultMarginPercent { get; set; }
+
+    /// <summary>How sales go into this company's portal: its address, and the fixed header values (see <see cref="PortalSettings"/>), as JSON. Null: not set.</summary>
+    public string? PortalSettings { get; set; }
 }
 
 /// <summary>A supplier's bill: goods in, on credit for whatever wasn't paid at once.</summary>
@@ -146,7 +164,8 @@ public sealed class SupplierEntry : Entity, ITenantOwned
 }
 
 /// <summary>On a change, null keeps a detail and an empty value clears it.</summary>
-public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null);
+public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null,
+    bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null);
 
 /// <summary>
 /// A supplier and what the shop owes them, split by how old the unpaid bills are: payments clear the oldest bills
@@ -154,7 +173,8 @@ public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, strin
 /// </summary>
 public sealed record SupplierDto(Guid Id, string Name, string? Phone, decimal Due,
     decimal Days0To15 = 0, decimal Days16To30 = 0, decimal Over30 = 0, int OldestDays = 0,
-    string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true);
+    string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true,
+    bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null);
 
 /// <summary><see cref="Balance"/>: what was owed after this line, oldest line first.</summary>
 public sealed record SupplierEntryDto(
@@ -269,7 +289,7 @@ public static class SupplierEndpoints
 
     public static async Task<IReadOnlyList<SupplierDto>> SupplierDuesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive }).ToListAsync(ct);
+        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent }).ToListAsync(ct);
         // A cancelled bill isn't owed, so it can't be the old bill that makes a supplier look overdue.
         var cancelled = (await db.Purchases.AsNoTracking().Where(p => p.CancelledAt != null).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
         var entries = await db.SupplierEntries.AsNoTracking().Select(e => new { e.SupplierId, e.Amount, e.OccurredAt, e.PurchaseId }).ToListAsync(ct);
@@ -293,7 +313,7 @@ public static class SupplierEndpoints
                 if (days <= 15) d0 += part; else if (days <= 30) d16 += part; else d30 += part;
             }
 
-            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive);
+            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent);
         }).ToList();
     }
 
@@ -341,7 +361,9 @@ public static class SupplierEndpoints
                 ? DateOnly.FromDateTime(e.OccurredAt.ToOffset(IndiaTime.Offset).DateTime).AddDays(days) : (DateOnly?)null;
             return new SupplierEntryDto(e.Id, e.Amount, e.PurchaseId, e.Note, e.OccurredAt, r.Cancelled, e.Kind, e.Mode, e.Reference, running, due);
         }).Reverse().ToList();
-        return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, IsActive: supplier.IsActive), entries));
+        return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, IsActive: supplier.IsActive,
+            GivesClaims: supplier.GivesClaims, ClaimSteps: supplier.ClaimSteps, ClaimPeriod: supplier.ClaimPeriod,
+            DefaultMarginPercent: supplier.DefaultMarginPercent), entries));
     }
 
     /// <summary>A bill as it was entered, so it can be opened and checked later.</summary>
@@ -649,8 +671,27 @@ public static class SupplierEndpoints
             return Invalid("Address", "Keep the address under 200 letters.");
         }
 
+        if (request.DefaultMarginPercent is < 0 or > 50)
+        {
+            return Invalid("DefaultMarginPercent", "Enter the company's margin from 0 to 50%.");
+        }
+
+        if (request.ClaimPeriod is not (null or "month" or "quarter"))
+        {
+            return Invalid("ClaimPeriod", "Claims are made every month or every quarter.");
+        }
+
+        if (request.ClaimSteps is { } steps && (CleanSteps(steps).Length > 8 || steps.Any(x => x?.Trim().Length > 30)))
+        {
+            return Invalid("ClaimSteps", "Give up to 8 steps, each a short name like TM, ASM or Finance.");
+        }
+
         return request.PaymentDays is < 0 or > 365 ? Invalid("PaymentDays", "Enter the days to pay, from 0 to 365.") : null;
     }
+
+    /// <summary>The steps as typed, blanks and repeats (any case) left out, in their order.</summary>
+    private static string[] CleanSteps(string?[] steps) =>
+        steps.Select(x => x?.Trim() ?? "").Where(x => x.Length > 0).DistinctBy(x => x.ToUpperInvariant()).ToArray();
 
     private static void ApplyDetails(Supplier supplier, SupplierRequest request)
     {
@@ -659,6 +700,11 @@ public static class SupplierEndpoints
         supplier.Address = request.Address is null ? supplier.Address : Clean(request.Address);
         supplier.PaymentDays = request.PaymentDays is null ? supplier.PaymentDays : request.PaymentDays == 0 ? null : request.PaymentDays;
         supplier.IsActive = request.IsActive ?? supplier.IsActive;
+        supplier.GivesClaims = request.GivesClaims ?? supplier.GivesClaims;
+        supplier.ClaimSteps = request.ClaimSteps is null ? supplier.ClaimSteps : CleanSteps(request.ClaimSteps);
+        supplier.ClaimPeriod = request.ClaimPeriod ?? supplier.ClaimPeriod;
+        supplier.DefaultMarginPercent = request.DefaultMarginPercent is null ? supplier.DefaultMarginPercent
+            : request.DefaultMarginPercent == 0 ? null : decimal.Round(request.DefaultMarginPercent.Value, 2);
     }
 
     private static async Task<IResult> PurchaseAsync(PurchaseRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)

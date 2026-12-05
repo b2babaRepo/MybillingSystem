@@ -111,6 +111,18 @@ public sealed class Shop : Entity
     /// <summary>Jewellery: show tagged pieces in stock, priced at today's rate, on the shop's online page.</summary>
     public bool JewelleryShowOnline { get; set; }
 
+    /// <summary>Ten different letters for 1–9 and 0: fixed-price jewellery tags print the price in this code. Null: the price shows.</summary>
+    public string? JewelleryPriceCode { get; set; }
+
+    /// <summary>Buying back the shop's own gold piece: % taken off its value unless the counter types another.</summary>
+    public decimal JewelleryBuybackGold { get; set; }
+
+    /// <summary>Buying back the shop's own silver piece: % taken off.</summary>
+    public decimal JewelleryBuybackSilver { get; set; }
+
+    /// <summary>Old gold from outside (not the shop's piece): % taken off, filled in on each new line.</summary>
+    public decimal JewelleryOutsideOldDeduction { get; set; } = 2m;
+
     /// <summary>Wrong supervisor PINs in a row at this shop; kept in the database so a restart doesn't reset it.</summary>
     public int SupervisorPinFails { get; set; }
 
@@ -255,4 +267,7 @@ public enum ShopType
     /// <summary>Farm machinery dealer: ploughs, rotavators, cultivators, harrows, seed drills, sprayers and threshers sold by serial number
     /// with warranty, spare parts, and a workshop that repairs and services them.</summary>
     AgriEquipment,
+    /// <summary>Cleaning and hygiene distributor: cleaning chemicals (floor, toilet, kitchen, laundry), dispensers and
+    /// cleaning machines (scrubbers, vacuums, pressure washers) sold to hotels, hospitals and offices; company claims and portals.</summary>
+    Hygiene,
 }

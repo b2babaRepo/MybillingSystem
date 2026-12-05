@@ -27,6 +27,7 @@ public static class StarterItems
         ShopType.Medical => Medical,
         ShopType.SalesService => SalesService,
         ShopType.AgriEquipment => AgriEquipment,
+        ShopType.Hygiene => Hygiene,
         _ => [],
     };
 
@@ -70,6 +71,36 @@ public static class StarterItems
         Labour("Blade fitting labour (per set)", "Service and repair"),
         Labour("Welding / fabrication (per hour)", "Service and repair"),
         Labour("Field visit charge", "Service and repair"),
+    ];
+
+    // Cleaning chemicals by can (5 L) or litre, dispensers, small tools, and machines sold by serial number with warranty.
+    // Cleaning preparations 18% (HSN 3402), machines 18% (8479 scrubbers, 8508 vacuums, 8424 pressure washers); a CA should check.
+    private static ImportRow Chem(string name, string category, string hsn = "3402") =>
+        new(name, Unit.Piece, 0, null, category, null, null, GstRate: 18, HsnCode: hsn);
+
+    private static readonly ImportRow[] Hygiene =
+    [
+        Chem("Floor cleaner 5 L", "Floor care"),
+        Chem("Hard surface cleaner 5 L", "Floor care"),
+        Chem("Toilet bowl cleaner 5 L", "Washroom care"),
+        Chem("Glass cleaner 5 L", "Surface and glass"),
+        Chem("Dishwash liquid 5 L", "Kitchen care"),
+        Chem("Degreaser 5 L", "Kitchen care"),
+        Chem("Liquid hand wash 5 L", "Hand care"),
+        Chem("Hand sanitizer 5 L", "Hand care", "3808"),
+        Chem("Laundry detergent 20 kg", "Laundry"),
+        Chem("Disinfectant 5 L", "Disinfectants", "3808"),
+        Chem("Room freshener 5 L", "Air care", "3307"),
+        Chem("Hand wash dispenser", "Dispensers", "3924"),
+        Chem("Chemical dilution dispenser", "Dispensers", "8424"),
+        Chem("Mop set with bucket", "Cleaning tools", "9603"),
+        Chem("Microfibre cloth", "Cleaning tools", "6307"),
+        Unit1("Floor scrubber dryer", "Machines", 18, "8479"),
+        Unit1("Wet and dry vacuum cleaner", "Machines", 18, "8508"),
+        Unit1("High pressure washer", "Machines", 18, "8424"),
+        Unit1("Single disc floor machine", "Machines", 18, "8479"),
+        Labour("Machine service", "Service and repair"),
+        Labour("Staff cleaning training (per visit)", "Service and repair"),
     ];
 
     private static readonly ImportRow[] SalesService =

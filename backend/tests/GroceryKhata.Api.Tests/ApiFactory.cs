@@ -89,6 +89,14 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         return (client, auth);
     }
 
+    /// <summary>A GST-registered shop (GSTIN set): jewellery bills add 3% GST there.</summary>
+    public async Task<(HttpClient Client, AuthResponse Auth)> SignUpGstAsync(string shopName = "Sharma General Store")
+    {
+        var (client, auth) = await SignUpAsync(shopName);
+        (await client.PutAsJsonAsync("/api/v1/shop", new { name = shopName, gstin = "27AAPFU0939F1ZV" }, Json)).EnsureSuccessStatusCode();
+        return (client, auth);
+    }
+
     /// <summary>Every test client meets the admin locks like a real admin does (see AdminTestHandler): both are on, as in production.</summary>
     public new HttpClient CreateClient() => CreateDefaultClient(new AdminTestHandler());
 

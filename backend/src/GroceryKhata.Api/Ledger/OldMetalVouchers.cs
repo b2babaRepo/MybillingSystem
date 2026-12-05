@@ -86,6 +86,7 @@ public static class OldMetalVoucherEndpoints
         if (address is { Length: > 200 }) return Invalid("SellerAddress", "Keep the address under 200 letters.");
 
         var rates = (await JewelleryEndpoints.CurrentRatesAsync(db, clock, ct)).Current.ToDictionary(r => (r.Metal, r.Purity));
+        if (request.OldMetal.Any(o => o.BuybackTag is not null)) return Invalid("OldMetal", "Buy back a sold piece on a bill, not on an old metal voucher.");
         var (olds, problem) = JewelleryEndpoints.ValueOld(request.OldMetal, rates);
         if (olds is null) return Invalid("OldMetal", problem!);
         var total = olds.Sum(o => o.Value);
@@ -109,7 +110,7 @@ public static class OldMetalVoucherEndpoints
         db.OldMetalVouchers.Add(voucher);
         foreach (var o in olds)
         {
-            db.OldMetalPurchases.Add(new OldMetalPurchase { VoucherId = voucher.Id, CustomerId = request.CustomerId, Description = o.Description, Metal = o.Metal, Gross = o.Gross, Reading = o.Reading, Fine = o.Fine, RatePerGram = o.RatePerGram, DeductionPercent = o.DeductionPercent, Value = o.Value });
+            db.OldMetalPurchases.Add(new OldMetalPurchase { VoucherId = voucher.Id, CustomerId = request.CustomerId, Description = JewelleryMath.OldNote(o), Metal = o.Metal, Gross = o.Gross, Reading = o.Reading, Fine = o.Fine, RatePerGram = o.RatePerGram, DeductionPercent = o.DeductionPercent, Value = o.Value });
         }
 
         await db.SaveChangesAsync(ct);

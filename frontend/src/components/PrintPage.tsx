@@ -1,4 +1,5 @@
 import { btn } from '../lib/buttonStyles'
+import QRCode from 'qrcode'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +9,7 @@ import type { ReceiptRow } from '../lib/escpos'
 import { shownError, shownDone } from '../lib/notify'
 
 /** A print page: back, print, WhatsApp and the paper choice (A4, 80 mm, 58 mm roll), then the shop's header and the content. */
-export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer }: {
+export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent }: {
   title: string; subtitle: string; shareText: string; phone: string | null; children: ReactNode; receipt?: () => ReceiptRow[]; pdfName?: string
   /** The shop's logo (a data URL), beside its name. */
   logo?: string | null
@@ -22,6 +23,14 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   bare?: boolean
   /** Asked when printing to a Bluetooth printer: open the cash drawer after it (a cash bill just made). */
   opensDrawer?: () => boolean
+  /** The content draws its own header (the boxed GST invoice): no shop header on top. */
+  noHead?: boolean
+  /** On a roll (80 / 58 mm), draw these receipt rows instead of the page: a till receipt, not a squeezed A4 bill. */
+  rollRows?: () => ReceiptRow[]
+  /** Shop-only panels under the bill, on every paper. */
+  after?: ReactNode
+  /** The shop's bill colour (#RRGGBB): headings and bands. */
+  accent?: string | null
 }) {
   const { t } = useTranslation()
   const [btState, setBtState] = useState<string | null>(null)
@@ -57,7 +66,7 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   const [lengthMm, setLengthMm] = useState(297)
   useEffect(() => {
     const box = roll.current
-    if (!box || paper === 'a4') return
+    if (!box || paper === 'a4' || paper === 'a5') return
     const measure = () => {
       const printed = [...box.children].filter((c) => !c.classList.contains('print:hidden'))
       const bottom = Math.max(...printed.map((c) => c.getBoundingClientRect().bottom))
@@ -78,7 +87,7 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
     if (auto && !bare) setTimeout(() => window.print(), 300)
   }, [bare])
   return (
-    <div data-light className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0'}>
+    <div data-light style={accent ? { ['--bill-accent' as string]: accent } : undefined} className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0'}>
       {rule && !bare && <style>{rule}</style>}
       {!bare && <>
       <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur print:hidden">
@@ -89,6 +98,7 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
         {bt && <button onClick={() => void btPrint(false)} className="flex h-11 items-center gap-1.5 rounded-xl bg-slate-800 px-4 font-semibold text-white shadow-sm hover:bg-slate-900"><span aria-hidden>🧾</span>{t('btPrint.button')}</button>}
         <select aria-label={t('paper.label')} value={paper} onChange={(e) => { const next = e.target.value as Paper; setPaper(next); choosePaper(next) }} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
           <option value="a4">{t('paper.a4')}</option>
+          <option value="a5">{t('paper.a5')}</option>
           <option value="80">{t('paper.r80')}</option>
           <option value="58">{t('paper.r58')}</option>
         </select>
@@ -104,17 +114,43 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
           <button onClick={() => void btPrint(true)} className="font-semibold text-brand underline">{t('btPrint.change')}</button></p>
       )}
       </>}
-      <div ref={roll} className={`${paper === 'a4' || bare ? '' : `receipt receipt-${paper}`} print-theme-${theme ?? 'classic'}`}>
-        <header className="print-head mb-4 flex items-start gap-3 border-b-2 border-black pb-3">
+      {rollRows && !bare && (paper === '80' || paper === '58') ? <div ref={roll} className={`receipt receipt-${paper}`}><ReceiptView rows={rollRows()} /></div> : <div ref={roll} className={`${paper === 'a4' || paper === 'a5' || bare ? '' : `receipt receipt-${paper}`} print-theme-${theme ?? 'classic'}`}>
+        {!noHead && <header className="print-head mb-4 flex items-start gap-3 border-b-2 border-black pb-3">
           {logo && <img src={logo} alt="" className="print-logo h-16 w-16 shrink-0 object-contain" />}
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-extrabold">{title}</h1>
             <p className="text-base">{subtitle}</p>
           </div>
           {corner && <div className="shrink-0 text-right text-xs font-bold uppercase">{corner}</div>}
-        </header>
+        </header>}
         {children}
-      </div>
+      </div>}
+      {after}
+    </div>
+  )
+}
+
+/** Receipt rows as a till receipt: centred head, dashed rules, label on the left and figure on the right. */
+/** A QR on the roll preview, drawn square by square like the printer will. */
+function ReceiptQr({ text }: { text: string }) {
+  const m = QRCode.create(text, { errorCorrectionLevel: 'M' }).modules
+  const cells: string[] = []
+  for (let r = 0; r < m.size; r++) for (let k = 0; k < m.size; k++) if (m.get(r, k)) cells.push(`M${k + 1} ${r + 1}h1v1h-1z`)
+  return <svg viewBox={`0 0 ${m.size + 2} ${m.size + 2}`} className="mx-auto my-2 w-3/5" shapeRendering="crispEdges"><path d={cells.join('')} fill="#000" /></svg>
+}
+
+export function ReceiptView({ rows }: { rows: ReceiptRow[] }) {
+  return (
+    <div className="roll-receipt font-mono">
+      {rows.map((r, i) => {
+        if ('rule' in r) return <hr key={i} className="my-1 border-0 border-t border-dashed border-black" />
+        if ('gap' in r) return <div key={i} className="h-3" />
+        if ('qr' in r) return <ReceiptQr key={i} text={r.qr} />
+        if ('stamp' in r) return <p key={i} className="roll-stamp mx-auto my-2 w-fit border-4 border-black px-4 py-1 text-center font-black uppercase tracking-[0.2em]">{r.stamp}</p>
+        const size = r.big ? 'roll-big font-extrabold' : r.bold ? 'font-bold' : ''
+        if ('left' in r) return <p key={i} className={`flex justify-between gap-2 ${size}`}><span>{r.left}</span><span className="shrink-0 text-right">{r.right}</span></p>
+        return <p key={i} className={`${size} ${r.align === 'center' ? 'text-center' : r.align === 'right' ? 'text-right' : ''}`}>{r.text}</p>
+      })}
     </div>
   )
 }

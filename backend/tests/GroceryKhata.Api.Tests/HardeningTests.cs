@@ -314,6 +314,40 @@ public sealed class HardeningTests(ApiFactory api)
         var theirs = JsonDocument.Parse(await other.GetStringAsync("/api/v1/shop/print")).RootElement;
         Assert.Equal("classic", theirs.GetProperty("theme").GetString());
         Assert.Equal(JsonValueKind.Null, theirs.GetProperty("logo").ValueKind);
+
+        // The bill format, UPI QR and PAID stamp: on by default, each switched off on its own; a format must be known.
+        Assert.True(mine.GetProperty("upiQr").GetBoolean());
+        Assert.True(mine.GetProperty("stamp").GetBoolean());
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", format = "fancy" })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", format = "billbook", upiQr = false, keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        var after = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
+        Assert.Equal("billbook", after.GetProperty("format").GetString());
+        Assert.False(after.GetProperty("upiQr").GetBoolean());
+        Assert.True(after.GetProperty("stamp").GetBoolean());
+        Assert.Equal(png, after.GetProperty("logo").GetString());
+
+        // The shop's PAN must look like one; with the BIS number it prints under the shop's name.
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", pan = "ABC123", keepLogo = true, keepSignature = true })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", pan = "abcde1234f", bisNo = "HM/C-5190012345", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        var ids = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
+        Assert.Equal("ABCDE1234F", ids.GetProperty("pan").GetString());
+        Assert.Equal("HM/C-5190012345", ids.GetProperty("bisNo").GetString());
+
+        // Bills may print in another language than the app's: only English, Hindi or Gujarati.
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", billLanguage = "fr", keepLogo = true, keepSignature = true })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", billLanguage = "hi", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        Assert.Equal("hi", JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement.GetProperty("billLanguage").GetString());
+        // Parts left off and the bill colour: only known parts and a #RRGGBB colour; an empty list shows everything again.
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", hide = new[] { "gstin" }, keepLogo = true, keepSignature = true })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", accent = "red", keepLogo = true, keepSignature = true })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", hide = new[] { "logo", "thanks" }, accent = "#1D4ED8", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        var parts = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
+        Assert.Equal(["logo", "thanks"], parts.GetProperty("hide").EnumerateArray().Select(x => x.GetString() ?? "").ToArray());
+        Assert.Equal("#1d4ed8", parts.GetProperty("accent").GetString());
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", hide = Array.Empty<string>(), accent = "", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        parts = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
+        Assert.Empty(parts.GetProperty("hide").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, parts.GetProperty("accent").ValueKind);
     }
 
     [Fact]

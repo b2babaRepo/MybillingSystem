@@ -1,3 +1,4 @@
+import { JewelleryHomeCard } from '../components/JewelleryHomeCard'
 import { btn } from '../lib/buttonStyles'
 import { shownLocale } from '../i18n'
 import { lazy, Suspense } from 'react'
@@ -92,6 +93,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         <Action label={t('customers')} to="/khata" tone="bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]" icon={<CustomersIcon size={26} />} />
       </section>
 
+      {types.includes('jewellery') && <JewelleryHomeCard shopId={shopId} isOwner={isOwner} />}
       {isOwner && <PlanBanner shopId={shopId} />}
       {isOwner && <BalanceAlert />}
       {isOwner && <Suspense fallback={null}><TodaySummary today={today} shopName={settings?.name ?? ''} lowCount={lowCount} /></Suspense>}

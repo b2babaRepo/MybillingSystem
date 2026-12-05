@@ -22,7 +22,7 @@ function csvCategories(trade: string): string[] {
 }
 
 describe('trade menus', () => {
-  for (const trade of ['clothes', 'medical', 'beauty', 'hardware', 'paint', 'electrical', 'sweets', 'dairy', 'toys', 'jewellery', 'water_supply', 'woodwork', 'restaurant', 'banquet', 'lodge', 'sales_service', 'agri_equipment'] as const) {
+  for (const trade of ['clothes', 'medical', 'beauty', 'hardware', 'paint', 'electrical', 'sweets', 'dairy', 'toys', 'jewellery', 'water_supply', 'woodwork', 'restaurant', 'banquet', 'lodge', 'sales_service', 'agri_equipment', 'hygiene'] as const) {
     it(`every ${trade} master-list category has a tile`, () => {
       const tree = TRADE_MENUS[trade]!.tree!
       const missing = csvCategories(trade.replace('_', '-')).filter((c) => c !== 'Other' && !categoryByMaster(item('x', c), tree))

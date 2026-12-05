@@ -17,7 +17,7 @@ import { kgOf, todayIso, isLate, orderText } from '../lib/supplierOrders'
 import { shownError } from '../lib/notify'
 
 export interface OrderLine { productId: string; name: string; quantity: number; rate: number | null; received: number; shortClosed?: number; shortReason?: string | null; unit?: string; bags?: number | null; packUnit?: string | null }
-export interface PurchaseOrder { id: string; number: number; supplierId: string; supplierName: string; status: 'open' | 'closed' | 'cancelled' | 'draft'; note: string | null; expectedOn: string | null; createdAt: string; closedAt?: string | null; stage?: string; promiseMoves?: number; pending: number; lines: OrderLine[]; totals?: { unit: string; quantity: number }[]; bags?: number; weightKg?: number | null; unweighedLines?: number }
+export interface PurchaseOrder { id: string; number: number; supplierId: string; supplierName: string; status: 'open' | 'closed' | 'cancelled' | 'draft'; note: string | null; expectedOn: string | null; createdAt: string; closedAt?: string | null; stage?: string; promiseMoves?: number; pending: number; lines: OrderLine[]; totals?: { unit: string; quantity: number }[]; bags?: number; weightKg?: number | null; unweighedLines?: number; portalSendAt?: string | null; portalOrderNo?: string | null; portalStatus?: string | null }
 interface ReturnLine { productName: string; batchNo: string; quantity: number; value: number }
 interface SupplierReturn { id: string; number: number; value: number; daysOpen: number; settledAt: string | null; lines: ReturnLine[] }
 interface Pick { text: string; productId: string; quantity: string; rate: string; bags?: string }
@@ -97,8 +97,10 @@ function PickRows({ products, rows, onChange, withRate, listId, withBags = false
  * What the shop has asked this supplier for: open orders with what has come and what is still to come, a new order,
  * and "Goods came", which fills the bill below from what is still to come.
  */
-export function OrdersPanel({ shopId, shopName, supplierId, phone, products, onGoodsCame }: {
+export function OrdersPanel({ shopId, shopName, supplierId, phone, products, onGoodsCame, portalCompany }: {
   shopId: string; shopName: string; supplierId: string; phone: string | null; products: Product[]; onGoodsCame: (order: PurchaseOrder) => void
+  /** The company's name when it has a portal the helper fills (a claim company): its orders can be sent there. */
+  portalCompany?: string | null
 }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -167,6 +169,11 @@ export function OrdersPanel({ shopId, shopName, supplierId, phone, products, onG
               </p>
             ))}
             {(o.totals?.length ?? 0) > 0 && <p className="border-t border-line pt-1 text-xs font-semibold">{t('po.total')}: {o.totals!.map((u) => `${u.quantity} ${t(`units.${u.unit}`, { count: u.quantity })}`).join(' · ')}{Object.entries(o.lines.reduce<Record<string, number>>((m, l) => (l.bags ? { ...m, [l.packUnit ?? 'bag']: (m[l.packUnit ?? 'bag'] ?? 0) + l.bags } : m), {})).map(([u, n]) => ` · ${packs(n, u)}`).join('')}{o.weightKg ? ` · ${t('po.load', { kg: o.weightKg })}${o.unweighedLines ? ` ${t('po.loadMissing', { count: o.unweighedLines })}` : ''}` : ''}</p>}
+            {o.portalOrderNo ? <p className={`text-xs font-semibold ${o.portalStatus === 'cancelled' ? 'text-due' : 'text-brand'}`}>{o.portalStatus ? t('portalOrder.status', { no: o.portalOrderNo, status: t(`portalOrder.s.${o.portalStatus}`) }) : t('portalOrder.placed', { no: o.portalOrderNo })}</p>
+              : o.portalSendAt ? (
+                <p className="flex flex-wrap items-center gap-2 text-xs text-warn">{t('portalOrder.waiting')}
+                  <button onClick={() => void run(() => api(`/v1/suppliers/orders/${o.id}/send-to-portal`, 'DELETE'))} className="min-h-10 underline">{t('portalOrder.undo')}</button></p>
+              ) : null}
             {draft ? (
             <div className="mt-1 flex flex-wrap gap-2">
               <Button className="flex-1" onClick={() => void run(() => api(`/v1/suppliers/orders/${o.id}/place`, 'POST', {}))}>{t('supplier2.placeOrder')}</Button>
@@ -179,6 +186,10 @@ export function OrdersPanel({ shopId, shopName, supplierId, phone, products, onG
               {phone && <a href={whatsAppLink(phone, orderText(t, shopName, o.number, left.map((l) => ({ name: l.name, quantity: l.quantity - l.received, unit: l.unit, bags: l.received > 0 ? null : l.bags, packUnit: l.packUnit }))))} target="_blank" rel="noreferrer"
                 onClick={() => { if (!o.stage || o.stage === 'placed') void api(`/v1/suppliers/orders/${o.id}/stage`, 'POST', { stage: 'sent', via: 'whatsapp' }).then(refresh).catch(reportFailure) }}
                 className="flex min-h-12 items-center rounded-2xl border border-line px-3 font-semibold">{t('supplier2.sendOrder')}</a>}
+              {portalCompany && !o.portalSendAt && !o.portalOrderNo && (
+                <button onClick={() => void run(() => api(`/v1/suppliers/orders/${o.id}/send-to-portal`, 'POST'))} className="min-h-12 rounded-2xl border border-line px-3 font-semibold">
+                  {t('portalOrder.send', { company: portalCompany })}</button>
+              )}
               <button onClick={() => void finish(o, o.lines.some((l) => l.received > 0) ? 'close' : 'cancel')} className={`min-h-12 text-xs ${btn.dangerOutline}`}>
                 {t(o.lines.some((l) => l.received > 0) ? 'supplier2.closeShort' : 'supplier2.cancelOrder')}
               </button>

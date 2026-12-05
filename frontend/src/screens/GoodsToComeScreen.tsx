@@ -17,6 +17,7 @@ interface FollowUp { at: string; channel: Channel; note: string | null; newPromi
 interface Coming {
   id: string; number: number; supplierId: string; supplier: string; phone: string | null; stage: string; expectedOn: string | null; daysLate: number | null; promiseMoves: number
   pending: number; items: number; value: number; snoozedUntil: string | null; createdAt: string; note: string | null; shipments: Shipment[]; followUps: FollowUp[]
+  portalOrderNo?: string | null; portalStatus?: string | null
 }
 
 const STAGES = ['sent', 'confirmed', 'dispatched'] as const
@@ -129,6 +130,7 @@ export function GoodsToComeScreen({ shopId, shopName }: { shopId: string; shopNa
                   {o.expectedOn ? (isLate ? t('gtc.late', { count: o.daysLate! }) : o.expectedOn === todayIso() ? t('gtc.dueToday') : t('po.expected', { date: day(o.expectedOn) })) : t('gtc.noDate')}
                   {o.promiseMoves > 0 && ` · ${t('gtc.moved', { count: o.promiseMoves })}`}
                 </span>
+                {o.portalStatus && <span className={`text-xs font-semibold ${o.portalStatus === 'cancelled' ? 'text-due' : 'text-brand'}`}>{t('portalOrder.status', { no: o.portalOrderNo, status: t(`portalOrder.s.${o.portalStatus}`) })}</span>}
                 <span className="text-xs text-muted">{t('po.types', { count: o.items })} · {t('supplier2.stillToCome', { qty: o.pending })}{o.value > 0 && ` · ${formatRupees(o.value)}`}{snoozed && ` · 🔕 ${t('gtc.snoozedTill', { date: day(o.snoozedUntil!) })}`}</span>
               </span>
               <span className="shrink-0 rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-strong">{t(`gtc.stage.${o.stage}`)}</span>

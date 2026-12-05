@@ -201,6 +201,7 @@ export const en = {
     dairy: 'Milk collection centre (dairy)',
     sales_service: 'Sales & service (pumps, inverters, ACs, solar, cash counting machines, gold testers, POS, safes)',
     agri_equipment: 'Farm machinery & implements (rotavator, plough, thresher)',
+    hygiene: 'Cleaning chemicals & machines (Diversey, floor cleaner, scrubber)',
     jewellery: 'Jewellery shop (gold and silver)',
     water_supply: 'Water supply (jars)',
     beauty: 'Beauty parlour / salon',

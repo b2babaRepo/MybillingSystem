@@ -130,16 +130,16 @@ export interface ShopSettings {
   requestedTypes?: ShopType[] | null
 }
 
-export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' | 'clothes' | 'building_materials' | 'paint' | 'hardware' | 'electrical' | 'woodwork' | 'banquet' | 'restaurant' | 'lodge' | 'medical' | 'dairy' | 'sales_service' | 'jewellery' | 'agri_equipment' | 'other'
+export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' | 'clothes' | 'building_materials' | 'paint' | 'hardware' | 'electrical' | 'woodwork' | 'banquet' | 'restaurant' | 'lodge' | 'medical' | 'dairy' | 'sales_service' | 'jewellery' | 'agri_equipment' | 'hygiene' | 'other'
 /**
  * Trades that sell machines by serial number with warranty and repair them: job cards, serials, warranty claims,
  * service due. Electrical shops are in too: fans, coolers, inverters and stabilisers are sold with a serial and warranty.
  */
-export const servesUnits = (types: readonly string[]) => types.includes('sales_service') || types.includes('agri_equipment') || types.includes('electrical')
+export const servesUnits = (types: readonly string[]) => types.includes('sales_service') || types.includes('agri_equipment') || types.includes('hygiene') || types.includes('electrical')
 
-export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'agri_equipment', 'other']
+export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'agri_equipment', 'hygiene', 'other']
 /** Trades with a starter list of common items. */
-export const STARTER_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'sales_service', 'agri_equipment']
+export const STARTER_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'sales_service', 'agri_equipment', 'hygiene']
 const TRADE_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'electrical', 'woodwork']
 /** Trades where a fitter (painter, electrician, carpenter) brings customers for a commission. */
 export const COMMISSION_TYPES: ShopType[] = ['paint', 'electrical', 'woodwork']
@@ -154,6 +154,13 @@ export const SERVICE_TYPES: ShopType[] = ['beauty', 'restaurant', 'lodge', 'banq
 export function shopTypes(s?: { type?: ShopType; extraTypes?: ShopType[] | null }): ShopType[] {
   return [s?.type ?? 'kirana', ...(s?.extraTypes ?? [])]
 }
+
+/**
+ * Trades that buy from companies which pay claims on what the shop sells (Diversey, Asian Paints, Havells): the
+ * company claims screens show for these. Grocery, food, clothes and service shops don't see them.
+ */
+export const CLAIM_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'medical', 'sales_service', 'agri_equipment', 'hygiene', 'other']
+export const buysFromCompanies = (types: readonly ShopType[]) => types.some((x) => CLAIM_TYPES.includes(x))
 
 /** Building material, paint or hardware: site, challan and rates screens. */
 export const isTrade = (types: ShopType[]) => types.some((x) => TRADE_TYPES.includes(x))

@@ -77,6 +77,9 @@ public sealed class JewelleryPiece : Entity, ITenantOwned
 
     /// <summary>The tray or counter the piece is kept in, for opening and closing counts.</summary>
     public string? Tray { get; set; }
+
+    /// <summary>When its tag was last printed. Null: no tag printed yet, so it shows under "Not printed yet".</summary>
+    public DateTimeOffset? TagPrintedAt { get; set; }
 }
 
 /// <summary>A jewellery bill's own facts beside the ordinary bill: PAN, what was paid in money, and old metal taken.</summary>
@@ -187,7 +190,10 @@ public sealed class OldMetalPurchase : Entity, ITenantOwned
 }
 
 /// <summary>The jewellery counter's owner settings: how much staff may take off making or wastage (null: no limit).</summary>
-public sealed record JewellerySettingsDto(decimal? MaxOffPercent, bool ShowOnline = false);
+public sealed record JewellerySettingsDto(decimal? MaxOffPercent, bool ShowOnline = false, string? PriceCode = null, decimal BuybackGold = 0, decimal BuybackSilver = 0, decimal OutsideOld = 2);
+public sealed record JewelleryDeductionsRequest(decimal BuybackGold, decimal BuybackSilver, decimal OutsideOld);
+public sealed record JewelleryPriceCodeRequest(string? Word);
+public sealed record TagsPrintedRequest(IReadOnlyList<Guid> Ids);
 public sealed record JewelleryShowOnlineRequest(bool Show);
 
 public sealed record MetalRateDto(string Metal, int Purity, decimal SellPerGram, decimal? BuyPerGram, DateTimeOffset SetAt, bool Derived);
@@ -202,26 +208,39 @@ public sealed record JewelleryPieceRequest(
 public sealed record JewelleryPieceDto(
     Guid Id, int TagNo, string Name, string? Category, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal WastagePercent,
     string MakingType, decimal MakingValue, decimal StoneValue, decimal HallmarkCharge, string? Huid, decimal? FixedPrice, bool Sold, Guid? SoldBillId,
-    DateTimeOffset CreatedAt, bool OnApproval = false, string? Tray = null, IReadOnlyList<StoneDto>? Stones = null);
+    DateTimeOffset CreatedAt, bool OnApproval = false, string? Tray = null, IReadOnlyList<StoneDto>? Stones = null, DateTimeOffset? TagPrintedAt = null);
 
 public sealed record JewelleryLineRequest(
     Guid? PieceId, string? Name, string? Metal, int? Purity, decimal? Gross, decimal? Stone, decimal? WastagePercent, string? MakingType,
     decimal? MakingValue, decimal? StoneValue, decimal? HallmarkCharge, string? Huid, decimal? RatePerGram, decimal? FixedPrice);
 
-public sealed record OldMetalRequest(string? Description, string Metal, decimal Gross, decimal Reading, decimal? DeductionPercent, decimal? RatePerGram);
+/// <summary>Old metal: LessWeight is stones, lac and dirt taken off the gross; TestedBy is touchstone, xrf or fire.
+/// BuybackTag takes back a piece this shop sold: its net weight and purity come from the tag.</summary>
+public sealed record OldMetalRequest(string? Description, string Metal, decimal Gross, decimal Reading, decimal? DeductionPercent, decimal? RatePerGram,
+    decimal? LessWeight = null, string? TestedBy = null, int? BuybackTag = null);
 
-public sealed record JewelleryQuoteRequest(Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal, Guid? SchemeMemberId = null);
+/// <summary>WithoutGst: a GST-registered shop's choice to make this bill without GST. A shop with no GSTIN (or on
+/// composition) never collects GST, so the bill is always without it there.</summary>
+public sealed record JewelleryQuoteRequest(Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal, Guid? SchemeMemberId = null, bool WithoutGst = false);
 
 public sealed record JewelleryBillRequest(
     Guid BillId, Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal,
-    decimal MoneyPaid, PaymentMode? Mode, string? Pan, Guid? SchemeMemberId = null);
+    decimal MoneyPaid, PaymentMode? Mode, string? Pan, Guid? SchemeMemberId = null,
+    // Paid more than one way (cash + UPI + card): the parts add up to MoneyPaid. None: all by Mode.
+    IReadOnlyList<BillPaymentRequest>? Payments = null,
+    // When the khata part is due: not before today, at most 400 days ahead.
+    DateOnly? DueOn = null,
+    // Made from an estimate: its pieces keep the estimate's locked rate.
+    Guid? EstimateId = null,
+    bool WithoutGst = false);
 
 public sealed record JewelleryLineDto(
     int LineNo, Guid? PieceId, int? TagNo, string Name, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal RatePerGram,
     decimal MetalValue, decimal WastagePercent, decimal WastageValue, string MakingType, decimal MakingValue, decimal MakingAmount, decimal StoneValue,
     decimal HallmarkCharge, string? Huid, bool FixedPrice, decimal Taxable, decimal Gst);
 
-public sealed record OldMetalDto(string? Description, string Metal, decimal Gross, decimal Reading, decimal Fine, decimal RatePerGram, decimal DeductionPercent, decimal Deduction, decimal Value);
+public sealed record OldMetalDto(string? Description, string Metal, decimal Gross, decimal Reading, decimal Fine, decimal RatePerGram, decimal DeductionPercent, decimal Deduction, decimal Value,
+    decimal LessWeight = 0, string? TestedBy = null, int? BuybackTag = null);
 
 /// <summary>
 /// A bill worked out. <see cref="Total"/> is rounded to the rupee; <see cref="ToPay"/> is what is left after old
@@ -230,7 +249,9 @@ public sealed record OldMetalDto(string? Description, string Metal, decimal Gros
 /// </summary>
 public sealed record JewelleryQuoteDto(
     IReadOnlyList<JewelleryLineDto> Lines, decimal Taxable, decimal Gst, decimal RoundOff, decimal Total, IReadOnlyList<OldMetalDto> OldMetal,
-    decimal OldMetalValue, decimal ToPay, bool PanNeeded, decimal CashLimit, IReadOnlyList<string> Problems, decimal SchemeDiscount = 0, decimal KhataAdvance = 0);
+    decimal OldMetalValue, decimal ToPay, bool PanNeeded, decimal CashLimit, IReadOnlyList<string> Problems, decimal SchemeDiscount = 0, decimal KhataAdvance = 0,
+    // Gst: GST added to this bill. Registered: the shop has a GSTIN and is not on composition, so it may choose.
+    bool GstCharged = true, bool GstRegistered = true);
 
 public sealed record JewelleryBillDto(Guid BillId, string? Pan, decimal MoneyPaid, PaymentMode Mode, decimal OldMetalValue, IReadOnlyList<JewelleryLineDto> Lines, IReadOnlyList<OldMetalDto> OldMetal);
 
@@ -258,7 +279,12 @@ public static class JewelleryMath
     {
         var today = IndiaTime.Today(clock);
         var dayStart = IndiaTime.Day(today).Start;
-        var bills = await db.JewelleryBills.Where(b => b.CustomerId == customerId && b.Mode == PaymentMode.Cash && b.CreatedAt >= dayStart).SumAsync(b => (decimal?)b.MoneyPaid, ct) ?? 0;
+        // A bill paid partly in cash counts only its cash part (split parts live on the bill).
+        var paidToday = await (from jb in db.JewelleryBills
+                               join b in db.Bills on jb.BillId equals b.Id
+                               where jb.CustomerId == customerId && jb.CreatedAt >= dayStart
+                               select new { jb.Mode, jb.MoneyPaid, b.Payments }).ToListAsync(ct);
+        var bills = paidToday.Sum(x => BillPayments.PaidBy(x.Mode, x.MoneyPaid, x.Payments, PaymentMode.Cash));
         var girvi = await (from p in db.GirviPayments
                            join l in db.GirviLoans on p.LoanId equals l.Id
                            where l.CustomerId == customerId && p.Mode == PaymentMode.Cash && p.PaidOn == today && p.Amount > 0
@@ -314,12 +340,23 @@ public static class JewelleryMath
     }
 
     /// <summary>Old metal: fine weight × the pure buying rate, less the shop's deduction (melting loss, testing).</summary>
-    public static OldMetalDto Old(string? description, string metal, decimal gross, decimal reading, decimal ratePerGram, decimal deductionPercent)
+    public static OldMetalDto Old(string? description, string metal, decimal gross, decimal reading, decimal ratePerGram, decimal deductionPercent,
+        decimal lessWeight = 0, string? testedBy = null, int? buybackTag = null)
     {
-        var fine = Grams(gross * reading / 100m);
+        var fine = Grams((gross - lessWeight) * reading / 100m);
         var value = decimal.Round(fine * ratePerGram, 2);
         var deduction = decimal.Round(value * deductionPercent / 100m, 2);
-        return new OldMetalDto(description, metal, Grams(gross), reading, fine, ratePerGram, deductionPercent, deduction, value - deduction);
+        return new OldMetalDto(description, metal, Grams(gross), reading, fine, ratePerGram, deductionPercent, deduction, value - deduction, Grams(lessWeight), testedBy, buybackTag);
+    }
+
+    /// <summary>The old metal's description as stored: the less weight and test method go with it, for the melting register.</summary>
+    public static string? OldNote(OldMetalDto o)
+    {
+        var extra = new List<string>();
+        if (o.LessWeight > 0) extra.Add($"less {o.LessWeight:0.000} g");
+        if (o.TestedBy is { } by) extra.Add(by == "xrf" ? "XRF" : by == "fire" ? "fire assay" : "touchstone");
+        var text = extra.Count == 0 ? o.Description : $"{o.Description ?? "Old metal"} ({string.Join(", ", extra)})";
+        return text is { Length: > 120 } ? text[..120] : text;
     }
 
     /// <summary>The bill's sums: total rounded to the nearest rupee.</summary>
@@ -352,16 +389,20 @@ public static class JewelleryEndpoints
         group.MapPost("/bills", BillAsync);
         group.MapGet("/bills/{billId:guid}", BillDetailAsync);
         OldMetalVoucherEndpoints.Map(group);
+        JewelleryEstimateEndpoints.Map(group);
         group.MapGet("/settings", async (AppDbContext db, CancellationToken ct) =>
-            TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline)).SingleAsync(ct)));
+            TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline, s.JewelleryPriceCode, s.JewelleryBuybackGold, s.JewelleryBuybackSilver, s.JewelleryOutsideOldDeduction)).SingleAsync(ct)));
         group.MapPut("/settings/show-online", async (JewelleryShowOnlineRequest r, AppDbContext db, CancellationToken ct) =>
         {
             var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
             shop.JewelleryShowOnline = r.Show;
             await db.SaveChangesAsync(ct);
-            return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline));
+            return TypedResults.Ok(Settings(shop));
         }).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPut("/settings", SetSettingsAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPut("/settings/price-code", SetPriceCodeAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPut("/settings/deductions", SetDeductionsAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/pieces/tags-printed", TagsPrintedAsync);
         return app;
     }
 
@@ -371,7 +412,47 @@ public static class JewelleryEndpoints
         var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
         shop.JewelleryMaxOffPercent = request.MaxOffPercent is { } p ? decimal.Round(p, 2) : null;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new JewellerySettingsDto(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline));
+        return TypedResults.Ok(Settings(shop));
+    }
+
+    /// <summary>
+    /// The secret price code: ten different letters standing for 1, 2 … 9, 0 (JEWLORSTAX: J = 1 … X = 0). Fixed-price
+    /// tags then print the code, not the price, so only the shop can read it. Empty clears it.
+    /// </summary>
+    private static async Task<IResult> SetPriceCodeAsync(JewelleryPriceCodeRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var word = string.IsNullOrWhiteSpace(request.Word) ? null : request.Word.Trim().ToUpperInvariant();
+        if (word is not null && (word.Length != 10 || !word.All(char.IsAsciiLetterUpper) || word.Distinct().Count() != 10))
+            return Invalid("Word", "Use 10 different letters, one for each of 1 to 9 and 0 (for example JEWLORSTAX).");
+        var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
+        shop.JewelleryPriceCode = word;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(Settings(shop));
+    }
+
+    private static JewellerySettingsDto Settings(Shops.Shop shop) =>
+        new(shop.JewelleryMaxOffPercent, shop.JewelleryShowOnline, shop.JewelleryPriceCode, shop.JewelleryBuybackGold, shop.JewelleryBuybackSilver, shop.JewelleryOutsideOldDeduction);
+
+    /// <summary>The shop's usual old-metal deductions: its own gold and silver bought back, and old gold from outside (0–30%).</summary>
+    private static async Task<IResult> SetDeductionsAsync(JewelleryDeductionsRequest request, AppDbContext db, CancellationToken ct)
+    {
+        if (new[] { request.BuybackGold, request.BuybackSilver, request.OutsideOld }.Any(p => p is < 0 or > 30 || decimal.Round(p, 2) != p))
+            return Invalid("BuybackGold", "Enter each deduction from 0 to 30%.");
+        var shop = await db.Shops.SingleAsync(s => s.Id == db.ShopIdNow, ct);
+        (shop.JewelleryBuybackGold, shop.JewelleryBuybackSilver, shop.JewelleryOutsideOldDeduction) = (request.BuybackGold, request.BuybackSilver, request.OutsideOld);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(Settings(shop));
+    }
+
+    /// <summary>Marks pieces' tags as printed, so "Not printed yet" lists only what still needs a tag.</summary>
+    private static async Task<IResult> TagsPrintedAsync(TagsPrintedRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (request.Ids is not { Count: > 0 and <= 500 }) return Invalid("Ids", "Pick 1 to 500 pieces.");
+        var now = clock.GetUtcNow();
+        var pieces = await db.JewelleryPieces.Where(p => request.Ids.Contains(p.Id)).ToListAsync(ct);
+        foreach (var piece in pieces) piece.TagPrintedAt = now;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new { marked = pieces.Count });
     }
 
     private static IResult Invalid(string field, string message) => TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
@@ -448,7 +529,7 @@ public static class JewelleryEndpoints
 
     private static JewelleryPieceDto ToDto(JewelleryPiece p) => new(
         p.Id, p.TagNo, p.Name, p.Category, p.Metal, p.Purity, p.Gross, p.Stone, JewelleryMath.Grams(p.Gross - p.Stone), p.WastagePercent, p.MakingType,
-        p.MakingValue, p.StoneValue, p.HallmarkCharge, p.Huid, p.FixedPrice, p.SoldBillId is not null, p.SoldBillId, p.CreatedAt, Tray: p.Tray);
+        p.MakingValue, p.StoneValue, p.HallmarkCharge, p.Huid, p.FixedPrice, p.SoldBillId is not null, p.SoldBillId, p.CreatedAt, Tray: p.Tray, TagPrintedAt: p.TagPrintedAt);
 
     private static async Task<IResult> PiecesAsync(string? status, string? q, AppDbContext db, CancellationToken ct)
     {
@@ -560,7 +641,7 @@ public static class JewelleryEndpoints
 
     // ---------- quote and bill ----------
 
-    private sealed record Worked(JewelleryQuoteDto Quote, List<JewelleryPiece> Pieces);
+    internal sealed record Worked(JewelleryQuoteDto Quote, List<JewelleryPiece> Pieces);
 
     /// <summary>Works out a bill from tags (or typed lines) and today's rates. Problems are listed, not thrown.</summary>
     /// <summary>Old gold or silver valued: fine weight (gross × test reading) at the pure buying rate, less the deduction.</summary>
@@ -574,17 +655,25 @@ public static class JewelleryEndpoints
                 return (null, "Old metal needs gold or silver, its weight, the test reading (1–100%) and a deduction of 0–30%.");
             }
 
+            var less = o.LessWeight ?? 0;
+            if (less < 0 || less >= o.Gross) return (null, "Less weight (stones, lac, dirt) must be at least 0 and less than the gross weight.");
+            if (o.TestedBy is not (null or "touchstone" or "xrf" or "fire")) return (null, "Tested by must be touchstone, XRF or fire assay.");
+
             var pure = rates.TryGetValue((o.Metal, 999), out var pr) ? pr.BuyPerGram ?? pr.SellPerGram : 0;
             var rate = o.RatePerGram ?? pure;
             if (rate <= 0) return (null, $"Set today's pure {o.Metal} buying rate first.");
-            olds.Add(JewelleryMath.Old(string.IsNullOrWhiteSpace(o.Description) ? null : o.Description.Trim(), o.Metal, o.Gross, o.Reading, decimal.Round(rate, 2), o.DeductionPercent ?? 0));
+            // A typed rate far from today's is almost always a typo (₹8 for ₹8,000): refuse it rather than price the metal wrong.
+            if (o.RatePerGram is not null && pure > 0 && (rate < pure * 0.5m || rate > pure * 1.2m))
+                return (null, $"The old {o.Metal} rate ₹{rate:N0}/g is far from today's pure buying rate ₹{pure:N0}/g. Check it.");
+            olds.Add(JewelleryMath.Old(string.IsNullOrWhiteSpace(o.Description) ? null : o.Description.Trim(), o.Metal, o.Gross, o.Reading, decimal.Round(rate, 2), o.DeductionPercent ?? 0,
+                less, o.TestedBy, o.BuybackTag));
         }
 
         return (olds, null);
     }
 
-    private static async Task<(Worked? Worked, string? Problem)> WorkAsync(
-        Guid? customerId, IReadOnlyList<JewelleryLineRequest>? lines, IReadOnlyList<OldMetalRequest>? oldMetal, AppDbContext db, TimeProvider clock, CancellationToken ct, Guid? schemeMemberId = null)
+    internal static async Task<(Worked? Worked, string? Problem)> WorkAsync(
+        Guid? customerId, IReadOnlyList<JewelleryLineRequest>? lines, IReadOnlyList<OldMetalRequest>? oldMetal, AppDbContext db, TimeProvider clock, CancellationToken ct, Guid? schemeMemberId = null, bool withoutGst = false)
     {
         if (lines is not { Count: > 0 and <= 50 }) return (null, "Add between 1 and 50 pieces.");
         if (oldMetal is { Count: > 20 }) return (null, "Up to 20 old pieces on one bill.");
@@ -653,6 +742,29 @@ public static class JewelleryEndpoints
             worked.Add(JewelleryMath.Line(n, l.PieceId, tag, name, metal, purity, gross, stone, decimal.Round(rate, 2), wastage, makingType, making, stoneValue, hallmark, huid, fixedPrice));
         }
 
+        // Buyback of the shop's own piece: weight and purity come from its tag, so the counter can't mistype them.
+        var buyTags = (oldMetal ?? []).Where(o => o.BuybackTag is not null).Select(o => o.BuybackTag!.Value).ToList();
+        if (buyTags.Count != buyTags.Distinct().Count()) return (null, "The same tag is bought back twice.");
+        if (buyTags.Count > 0)
+        {
+            var sold = await db.JewelleryPieces.AsNoTracking().Where(p => buyTags.Contains(p.TagNo)).ToListAsync(ct);
+            // No deduction typed: the shop's usual one for its own gold or silver.
+            var usual = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new { s.JewelleryBuybackGold, s.JewelleryBuybackSilver }).SingleAsync(ct);
+            var resolved = new List<OldMetalRequest>();
+            foreach (var o in oldMetal!)
+            {
+                if (o.BuybackTag is not { } bt) { resolved.Add(o); continue; }
+                var p = sold.FirstOrDefault(x => x.TagNo == bt);
+                if (p is null) return (null, $"J-{bt} is not a piece of this shop.");
+                if (p.SoldBillId is null) return (null, $"J-{bt} is still in stock: only a piece the shop sold can be bought back.");
+                if (pieceIds.Contains(p.Id)) return (null, $"J-{bt} is being sold on this bill.");
+                resolved.Add(o with { Description = $"Buyback J-{bt} {p.Name}", Metal = p.Metal, Gross = p.Gross - p.Stone, Reading = p.Purity / 10m, LessWeight = 0,
+                    DeductionPercent = o.DeductionPercent ?? (p.Metal == "silver" ? usual.JewelleryBuybackSilver : usual.JewelleryBuybackGold) });
+            }
+
+            oldMetal = resolved;
+        }
+
         var (olds, oldProblem) = ValueOld(oldMetal, rates);
         if (olds is null) return (null, oldProblem);
 
@@ -696,6 +808,11 @@ public static class JewelleryEndpoints
             }
         }
 
+        // GST only from a registered shop (GSTIN, not composition), and only when it doesn't choose a bill without GST.
+        var gstShop = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new { s.Gstin, s.GstComposition }).SingleOrDefaultAsync(ct);
+        var registered = !string.IsNullOrWhiteSpace(gstShop?.Gstin) && gstShop?.GstComposition != true;
+        var charged = registered && !withoutGst;
+        if (!charged) worked = worked.Select(l => l with { Gst = 0 }).ToList();
         var (taxable, gst, roundOff, total) = JewelleryMath.Sum(worked);
         var oldValue = olds.Sum(o => o.Value);
         // Cash already taken from this customer today on jewellery bills counts towards the ₹2 lakh a day.
@@ -726,7 +843,7 @@ public static class JewelleryEndpoints
                 problems.Add("With this bill, this customer's cash this year reaches ₹10 lakh. Cash of ₹10 lakh or more in a year must be kept on record and reported (PMLA): the owner sees it in Jewellery reports.");
         }
 
-        var quote = new JewelleryQuoteDto(worked, taxable, gst, roundOff, total, olds, oldValue, total - oldValue, total >= cashRules.PanFrom, cashLimit, problems, schemeDiscount, advance);
+        var quote = new JewelleryQuoteDto(worked, taxable, gst, roundOff, total, olds, oldValue, total - oldValue, total >= cashRules.PanFrom, cashLimit, problems, schemeDiscount, advance, charged, registered);
         return (new Worked(quote, pieces), null);
     }
 
@@ -753,7 +870,7 @@ public static class JewelleryEndpoints
 
     private static async Task<IResult> QuoteAsync(JewelleryQuoteRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var (worked, problem) = await WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, request.SchemeMemberId);
+        var (worked, problem) = await WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, request.SchemeMemberId, request.WithoutGst);
         return worked is null ? Invalid("Lines", problem!) : TypedResults.Ok(worked.Quote);
     }
 
@@ -765,11 +882,25 @@ public static class JewelleryEndpoints
     private static async Task<IResult> BillAsync(JewelleryBillRequest request, ClaimsPrincipal user, AppDbContext db, LedgerService ledger, TimeProvider clock, CancellationToken ct)
     {
         if (await db.JewelleryBills.AsNoTracking().AnyAsync(b => b.BillId == request.BillId, ct)) return await BillDetailAsync(request.BillId, db, ct);
-        var mode = request.Mode ?? PaymentMode.Cash;
+        var parts = (request.Payments ?? []).Where(p => p.Amount != 0).ToList();
+        if (parts.Any(p => p.Mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card))) return Invalid("Payments", "Take cash, UPI or card.");
+        if (parts.Any(p => p.Amount < 0 || decimal.Round(p.Amount, 2) != p.Amount)) return Invalid("Payments", "Enter each amount received.");
+        if (parts.Count > 0 && parts.Sum(p => p.Amount) != request.MoneyPaid) return Invalid("Payments", "The cash, UPI and card parts must add up to the money received.");
+        // One way only: the request's mode. Split: the biggest part names the bill's mode; each part is kept on the bill.
+        var mode = parts.Count > 0 ? parts.OrderByDescending(p => p.Amount).First().Mode : request.Mode ?? PaymentMode.Cash;
         if (mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card)) return Invalid("Mode", "Take cash, UPI or card.");
         if (request.MoneyPaid < 0 || request.MoneyPaid > Money.MaxAmount || decimal.Round(request.MoneyPaid, 2) != request.MoneyPaid) return Invalid("MoneyPaid", "Enter the money received.");
+        var cashPaid = parts.Count > 0 ? parts.Where(p => p.Mode == PaymentMode.Cash).Sum(p => p.Amount) : mode == PaymentMode.Cash ? request.MoneyPaid : 0;
 
-        var (worked, problem) = await WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, request.SchemeMemberId);
+        JewelleryEstimate? estimate = null;
+        if (request.EstimateId is { } estimateId)
+        {
+            var (est, lockedLines, estProblem) = await JewelleryEstimateEndpoints.LockedAsync(estimateId, request.Lines, db, clock, ct);
+            if (est is null) return Invalid("EstimateId", estProblem!);
+            (estimate, request) = (est, request with { Lines = lockedLines });
+        }
+
+        var (worked, problem) = await WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, request.SchemeMemberId, request.WithoutGst);
         if (worked is null) return Invalid("Lines", problem!);
         var q = worked.Quote;
         if (!LedgerEndpoints.IsOwner(user) && await StaffDiscountProblemAsync(q, worked.Pieces, db, ct) is { } tooMuch) return Invalid("Lines", tooMuch);
@@ -777,7 +908,7 @@ public static class JewelleryEndpoints
         var pan = request.Pan?.Trim().ToUpperInvariant();
         if (pan is { Length: > 0 } && !PanPattern.IsMatch(pan)) return Invalid("Pan", "Enter a PAN like ABCDE1234F, or FORM 60.");
         if (q.PanNeeded && string.IsNullOrEmpty(pan)) return Invalid("Pan", "This bill is ₹2 lakh or more: enter the buyer's PAN (or FORM 60).");
-        if (mode == PaymentMode.Cash && request.MoneyPaid > q.CashLimit)
+        if (cashPaid > q.CashLimit)
         {
             return Invalid("MoneyPaid", $"Cash of the shop's limit or more from one person in a day is not allowed (s.269ST). Take at most ₹{q.CashLimit:N0} in cash today; the rest by UPI or card.");
         }
@@ -794,8 +925,16 @@ public static class JewelleryEndpoints
         // The bill: one line per piece at its GST-inclusive value; the rupee round-off rides on the last line.
         var billLines = q.Lines.Select((l, i) => new BillLineRequest(null, $"{l.Name} · {(l.TagNo is { } tg ? $"J-{tg} · " : "")}{JewelleryMath.Karat(l.Metal, l.Purity)} · {l.Net:0.000} g", 1, Unit.Piece,
             l.Taxable + l.Gst + (i == q.Lines.Count - 1 ? q.RoundOff : 0))).ToList();
-        var taxSnapshot = q.Lines.Select(_ => ((decimal?)JewelleryMath.GstPercent, (string?)"7113")).ToList();
-        var result = await ledger.CreateBillAsync(new BillRequest(request.BillId, request.CustomerId, billLines, covered, mode, null), user.UserId()!.Value, ct,
+        var taxSnapshot = q.Lines.Select(_ => (q.GstCharged ? (decimal?)JewelleryMath.GstPercent : 0m, (string?)"7113")).ToList();
+        // The bill's paid amount includes old metal, booked in the bill's main mode (as the old-metal purchase is), so the
+        // parts still add up; each money part is kept as it came.
+        IReadOnlyList<BillPaymentRequest>? billParts = null;
+        if (parts.Count > 1)
+        {
+            var main = parts.FindIndex(p => p.Mode == mode);
+            billParts = parts.Select((p, i) => i == main ? p with { Amount = p.Amount + (covered - request.MoneyPaid) } : p).ToList();
+        }
+        var result = await ledger.CreateBillAsync(new BillRequest(request.BillId, request.CustomerId, billLines, covered, mode, null, Payments: billParts, DueOn: covered < q.Total ? request.DueOn : null, WithoutGst: !q.GstCharged), user.UserId()!.Value, ct,
             isOwner: LedgerEndpoints.IsOwner(user), taxSnapshot: taxSnapshot);
         if (result.Value is not { } bill) return result.ToHttp("");
 
@@ -821,7 +960,7 @@ public static class JewelleryEndpoints
 
         foreach (var o in q.OldMetal)
         {
-            db.OldMetalPurchases.Add(new OldMetalPurchase { BillId = bill.Id, CustomerId = request.CustomerId, Description = o.Description, Metal = o.Metal, Gross = o.Gross, Reading = o.Reading, Fine = o.Fine, RatePerGram = o.RatePerGram, DeductionPercent = o.DeductionPercent, Value = o.Value });
+            db.OldMetalPurchases.Add(new OldMetalPurchase { BillId = bill.Id, CustomerId = request.CustomerId, Description = JewelleryMath.OldNote(o), Metal = o.Metal, Gross = o.Gross, Reading = o.Reading, Fine = o.Fine, RatePerGram = o.RatePerGram, DeductionPercent = o.DeductionPercent, Value = o.Value });
         }
 
         foreach (var p in worked.Pieces)
@@ -833,6 +972,8 @@ public static class JewelleryEndpoints
         {
             (member.RedeemedBillId, member.ClosedOn) = (bill.Id, IndiaTime.Today(clock));
         }
+
+        if (estimate is not null) estimate.BillId = bill.Id;
 
         // Pieces that were out on approval and are now bought: their memo line is sold.
         var pieceIds = worked.Pieces.Select(p => p.Id).ToList();

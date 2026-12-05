@@ -484,6 +484,26 @@ export const AGRI: Department[] = [
   ]),
 ]
 
+// Cleaning and hygiene distributor (Diversey and others): chemicals by use, dispensers and tools, machines, service.
+export const HYGIENE: Department[] = [
+  dept('chemicals', 'सफ़ाई केमिकल', 'Cleaning chemicals', 'સફાઈ કેમિકલ', 'spray', [
+    { key: 'floor', hi: 'फ़र्श, सतह', en: 'Floor & surface', gu: 'ફ્લોર, સપાટી', icon: 'spray', cats: ['Floor care', 'Surface and glass'], kw: /floor|surface|glass|hard ?surface|फ़्लोर/i },
+    { key: 'washroom', hi: 'टॉयलेट, वॉशरूम', en: 'Toilet & washroom', gu: 'ટોઇલેટ', icon: 'spray', cats: ['Washroom care'], kw: /toilet|washroom|urinal|bathroom|टॉयलेट/i },
+    { key: 'kitchen', hi: 'किचन, बर्तन', en: 'Kitchen & dishwash', gu: 'રસોડું', icon: 'drop', cats: ['Kitchen care'], kw: /kitchen|dish|degreas|oven|बर्तन/i },
+    { key: 'laundry', hi: 'लॉन्ड्री', en: 'Laundry', gu: 'લોન્ડ્રી', icon: 'drop', cats: ['Laundry'], kw: /laundry|detergent|softener|bleach|stain/i },
+    { key: 'hand', hi: 'हैंड वॉश, सैनिटाइज़र', en: 'Hand wash & sanitizer', gu: 'હેન્ડ વોશ', icon: 'drop', cats: ['Hand care'], kw: /hand ?wash|sanitiz|soap/i },
+    { key: 'disinfect', hi: 'कीटाणुनाशक, फ्रेशनर', en: 'Disinfectant & air care', gu: 'જંતુનાશક', icon: 'spray', cats: ['Disinfectants', 'Air care'], kw: /disinfect|freshener|air care|odou?r|phenyl/i },
+  ]),
+  dept('tools', 'डिस्पेंसर, औज़ार', 'Dispensers & tools', 'ડિસ્પેન્સર, સાધનો', 'box', [
+    { key: 'dispensers', hi: 'डिस्पेंसर', en: 'Dispensers', gu: 'ડિસ્પેન્સર', icon: 'box', cats: ['Dispensers'], kw: /dispenser|dosing/i },
+    { key: 'clean-tools', hi: 'पोछा, बाल्टी, कपड़ा', en: 'Mops, buckets & cloths', gu: 'પોતું, ડોલ', icon: 'box', cats: ['Cleaning tools'], kw: /mop|bucket|cloth|wiper|brush|trolley|pad/i },
+  ]),
+  dept('machines', 'मशीनें, सर्विस', 'Machines & service', 'મશીનો, સર્વિસ', 'wrench', [
+    { key: 'machines', hi: 'स्क्रबर, वैक्यूम, प्रेशर वॉशर', en: 'Scrubbers, vacuums & washers', gu: 'મશીનો', icon: 'wrench', cats: ['Machines'], kw: /scrubber|vacuum|pressure washer|machine|polisher/i },
+    { key: 'hygiene-service', hi: 'सर्विस, ट्रेनिंग', en: 'Service & training', gu: 'સર્વિસ', icon: 'wrench', cats: ['Service and repair'], kw: /service|repair|training|visit/i },
+  ]),
+]
+
 /** Each trade's tree and the one-tap filter its counter asks about first, besides In stock and Offer. */
 export interface TradeMenu { trade: ShopType; tree: Department[]; filter?: 'size' | 'schedule'; names: { hi: string; en: string; gu: string } }
 export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tree'> & { tree: Department[] | null }>> = {
@@ -507,6 +527,7 @@ export const TRADE_MENUS: Partial<Record<ShopType, Omit<TradeMenu, 'trade' | 'tr
   lodge: { tree: LODGE, names: { hi: 'लॉज', en: 'Lodge', gu: 'લોજ' } },
   sales_service: { tree: SALES_SERVICE, names: { hi: 'सेल्स, सर्विस', en: 'Sales & service', gu: 'સેલ્સ, સર્વિસ' } },
   agri_equipment: { tree: AGRI, names: { hi: 'कृषि यंत्र', en: 'Farm machinery', gu: 'ખેતીના સાધનો' } },
+  hygiene: { tree: HYGIENE, names: { hi: 'सफ़ाई केमिकल', en: 'Cleaning & hygiene', gu: 'સફાઈ કેમિકલ' } },
 }
 
 /** The shop's trades that have a menu, main trade first, each tree once (hardware and building material share one). */

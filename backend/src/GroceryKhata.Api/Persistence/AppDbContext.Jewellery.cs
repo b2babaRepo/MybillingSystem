@@ -255,6 +255,14 @@ public sealed partial class AppDbContext
             b.HasIndex(o => new { o.ShopId, o.VoucherId });
         });
 
+        modelBuilder.Entity<JewelleryEstimate>(b =>
+        {
+            b.ToTable("jewellery_estimates");
+            b.HasTenantKey();
+            b.Property(e => e.Total).HasPrecision(14, 2);
+            b.HasIndex(e => new { e.ShopId, e.Number }).IsUnique();
+        });
+
         modelBuilder.Entity<OldMetalVoucher>(b =>
         {
             b.ToTable("old_metal_vouchers");

@@ -104,6 +104,7 @@ const SubsidiesScreen = lazy(() => import('./screens/SubsidiesScreen').then((mod
 const LeadsScreen = lazy(() => import('./screens/LeadsScreen').then((module) => ({ default: module.LeadsScreen })))
 const AmcScreen = lazy(() => import('./screens/AmcScreen').then((module) => ({ default: module.AmcScreen })))
 const TripsScreen = lazy(() => import('./screens/TripsScreen').then((module) => ({ default: module.TripsScreen })))
+const CompanyClaimsScreen = lazy(() => import('./screens/CompanyClaimsScreen').then((module) => ({ default: module.CompanyClaimsScreen })))
 const ClaimsScreen = lazy(() => import('./screens/ClaimsScreen').then((module) => ({ default: module.ClaimsScreen })))
 const SerialsScreen = lazy(() => import('./screens/SerialsScreen').then((module) => ({ default: module.SerialsScreen })))
 const DairyScreen = lazy(() => import('./screens/DairyScreen').then((module) => ({ default: module.DairyScreen })))
@@ -316,7 +317,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   const orderMatch = path.match(/^\/o\/([0-9a-f-]+)$/)
   const productMatch = path.match(/^\/p\/([0-9a-f-]+)$/)
   const tagsMatch = path.match(/^\/tags\/([0-9a-f,-]+)$/)
-  const jwlTagsMatch = path.match(/^\/jewellery\/tags\/([0-9a-f,-]+)$/)
+  const jwlTagsMatch = path.match(/^\/jewellery\/tags(?:\/([0-9a-f,-]+))?$/)
   const printMatch = path.match(/^\/print\/(statement|bill|supplier|slip)\/([0-9a-f-]+)(?:\/(\d{4}-\d{2}))?$/)
   const isItemsPage = !!productMatch || path === '/items/pick' || path === '/stocktake' || path === '/stock-statement' || path === '/stock-health' || path === '/categories' || path === '/import' || path === '/items/common'
   const tabs: { path: string; label: string; icon: ReactNode; badge?: number }[] = [
@@ -556,6 +557,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <AppointmentsScreen shopId={shopId} shopName={shopName} />
         ) : path === '/serials' ? (
           <SerialsScreen shopId={shopId} />
+        ) : path === '/company-claims' && isOwner ? (
+          <CompanyClaimsScreen shopId={shopId} />
         ) : path === '/claims' && isOwner ? (
           <ClaimsScreen shopId={shopId} />
         ) : path === '/trips' ? (
@@ -623,7 +626,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (
-          <JewelleryTagsScreen shopId={shopId} shopName={shopName} ids={jwlTagsMatch[1].split(',')} />
+          <JewelleryTagsScreen shopId={shopId} shopName={shopName} ids={jwlTagsMatch[1] ? jwlTagsMatch[1].split(',') : []} />
         ) : tagsMatch && isOwner ? (
           <TagsScreen shopId={shopId} shopName={shopName} ids={tagsMatch[1].split(',')} />
         ) : productMatch ? (
