@@ -603,6 +603,7 @@ export const enMore = {
   jwlHome: { notSet: "Today's gold rate is not updated", lastUsed: 'Bills will use the last rate, set {{date}}, until you update it.', noneYet: 'No rate set yet: set it before the first bill.', setRate: 'Set rate', sell: 'sell', buy: 'buy', newBill: 'New jewellery bill', dayClose: 'Day close' },
   shopIds: { pan: 'Shop PAN (prints on bills)', bis: 'BIS registration no. (jewellers)' },
   deduct: { title: 'Old gold deductions', hint: 'Filled in on each old-metal line; you can still change it on the bill.', buybackGold: 'Own gold bought back', buybackSilver: 'Own silver bought back', outsideOld: 'Old gold from outside', saved: 'Deductions saved.', usual: 'usual', usualHint: 'Empty: your usual buyback deduction ({{gold}}% gold, {{silver}}% silver).' },
+  billLang: { label: 'Bill language', app: 'Bill language: as the app', setting: 'Bill language', settingHint: 'Bills print in this language whatever language the app is in. You can change it for any bill on the print page.' },
   paper: { label: 'Paper', a4: 'Full page (A4)', a5: 'Half page (A5)', r80: 'Receipt 80 mm', r58: 'Receipt 58 mm' },
   phoneCode: { button: "Code for the customer's app", sendsTo: 'Goes to {{phone}}. Check the number first.', done: 'This customer has already confirmed their khata.',
     show: 'Code: {{code}}. Tell the customer in person or on a call, not by message. It works for 24 hours.' },

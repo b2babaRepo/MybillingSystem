@@ -14327,6 +14327,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BillLanguage")
+                        .HasColumnType("text")
+                        .HasColumnName("bill_language");
+
                     b.Property<string>("BisNo")
                         .HasColumnType("text")
                         .HasColumnName("bis_no");

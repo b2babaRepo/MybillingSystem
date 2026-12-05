@@ -42,6 +42,7 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   const [stamp, setStamp] = useState(initial.stamp ?? true)
   const [pan, setPan] = useState(initial.pan ?? '')
   const [bisNo, setBisNo] = useState(initial.bisNo ?? '')
+  const [billLanguage, setBillLanguage] = useState(initial.billLanguage ?? '')
   const [message, setMessage] = useState('')
 
   const pick = (set: (v: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
@@ -53,7 +54,7 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
   async function save() {
     setMessage('')
     try {
-      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp, pan, bisNo })
+      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp, pan, bisNo, billLanguage })
       setMessage(shownDone(t('printLook.saved')))
       onSaved()
     } catch (err) {
@@ -95,6 +96,11 @@ function PrintLookForm({ initial, onSaved, t }: { initial: BillPrint; onSaved: (
           <label key={k} className="flex min-h-11 items-center gap-2"><input type="radio" name="bill-format" checked={format === k} onChange={() => setFormat(k)} className="h-5 w-5" /><span><b>{t(`billFormat.${k}`)}</b> <span className="text-sm text-muted">{t(`billFormat.hint.${k}`)}</span></span></label>
         ))}
       </fieldset>
+      <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('billLang.setting')}</span>
+        <select value={billLanguage} onChange={(e) => setBillLanguage(e.target.value as typeof billLanguage)} className="h-11 w-full rounded-xl border border-line bg-white px-2">
+          <option value="">{t('billLang.app')}</option><option value="en">English</option><option value="hi">हिंदी</option><option value="gu">ગુજરાતી</option>
+        </select>
+        <span className="mt-1 block text-sm text-muted">{t('billLang.settingHint')}</span></label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('shopIds.pan')}</span>
           <input value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="ABCDE1234F" className="h-11 w-full rounded-xl border border-line bg-white px-3 font-mono" /></label>

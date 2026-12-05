@@ -2,8 +2,8 @@ import { NotFound } from '../components/NotFound'
 import { JewelleryBreakdown } from '../components/JewelleryBreakdown'
 import { btn } from '../lib/buttonStyles'
 import { SendFromShop } from '../components/ShopWhatsApp'
-import { shownLocale } from '../i18n'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { ensureLanguage, localeOf, shownLocale } from '../i18n'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import { AttachCustomer } from '../components/AttachCustomer'
 import { Page } from '../components/PrintPage'
@@ -17,7 +17,7 @@ import { navigate } from '../router'
 import { startExchange } from '../lib/exchange'
 import { useQuery } from '@tanstack/react-query'
 import { PrescriptionPhoto } from './PharmacyAssistScreens'
-import { useTranslation } from 'react-i18next'
+import { I18nextProvider, useTranslation } from 'react-i18next'
 import { api, ApiError, NetworkError } from '../lib/api'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { rupeesInWords } from '../lib/inWords'
@@ -446,9 +446,15 @@ function opensDrawerFor(bill: BillView['bill']) {
 }
 
 function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean }) {
-  const { t } = useTranslation()
+  const { t: ui, i18n } = useTranslation()
+  // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
+  const [lang, setLang] = useState<'' | 'en' | 'hi' | 'gu'>(bill.print?.billLanguage ?? '')
+  const [langReady, setLangReady] = useState(0)
+  useEffect(() => { if (lang) void ensureLanguage(lang).then(() => setLangReady((n) => n + 1)) }, [lang])
+  const scoped = useMemo(() => (lang ? i18n.cloneInstance({ lng: lang }) : i18n), [lang, i18n, langReady]) // eslint-disable-line react-hooks/exhaustive-deps
+  const t = scoped.t.bind(scoped) as typeof ui
   const gstin = bill.gstin
-  const when = new Date(bill.occurredAt).toLocaleString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+  const when = new Date(bill.occurredAt).toLocaleString(lang ? localeOf(lang) : shownLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
   const share = [t('print.billShare', { shop: shopName, total: bill.total, paid: bill.paidAmount, khata: bill.onKhata }), link].filter(Boolean).join('\n')
   // No GSTIN: not registered, so no tax on the bill at all.
   // A composition shop's bill of supply shows no tax. Bills keep their tax since it was stored; older ones work it out.
@@ -551,13 +557,17 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       logo={look?.logo} theme={look?.theme} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}
       tools={(<>
         {bill.customerId && onCancel && <SendFromShop kind="bill" billId={bill.id} />}
-        <select aria-label={t('billFormat.label')} value={format} onChange={(e) => setFormat(e.target.value as BillFormat)} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
-          {billFormats.map((f) => <option key={f} value={f}>{t(`billFormat.${f}`)}</option>)}
+        <select aria-label={ui('billFormat.label')} value={format} onChange={(e) => setFormat(e.target.value as BillFormat)} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
+          {billFormats.map((f) => <option key={f} value={f}>{ui(`billFormat.${f}`)}</option>)}
         </select>
-        <select aria-label={t('print.copy.label')} value={copy} onChange={(e) => setCopy(e.target.value as typeof copy)} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
-          {(['none', 'original', 'duplicate', 'triplicate'] as const).map((c) => <option key={c} value={c}>{t(`print.copy.${c === 'none' ? 'noLabel' : c}`)}</option>)}
+        <select aria-label={ui('print.copy.label')} value={copy} onChange={(e) => setCopy(e.target.value as typeof copy)} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
+          {(['none', 'original', 'duplicate', 'triplicate'] as const).map((c) => <option key={c} value={c}>{ui(`print.copy.${c === 'none' ? 'noLabel' : c}`)}</option>)}
+        </select>
+        <select aria-label={ui('billLang.label')} value={lang} onChange={(e) => setLang(e.target.value as typeof lang)} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
+          <option value="">{ui('billLang.app')}</option><option value="en">English</option><option value="hi">हिंदी</option><option value="gu">ગુજરાતી</option>
         </select>
       </>)}>
+      <I18nextProvider i18n={scoped}>
       <div className="relative">
       {look?.stamp !== false && (bill.cancelledAt ? <BillStamp text={t('upiDue.cancelled')} red /> : bill.onKhata <= 0 && bill.total > 0 ? <BillStamp text={t('upiDue.paid')} red={false} /> : null)}
       {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={look?.logo ?? null} signature={look?.signature ?? null} terms={look?.terms ?? null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} /> : <>
@@ -712,6 +722,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       </>}
       {look?.upiQr !== false && look?.upiId && bill.onKhata > 0 && !bill.cancelledAt && <UpiDueQr upiId={look.upiId} shop={shopName} amount={bill.onKhata} note={bill.billNo ? t('upiDue.note', { no: bill.billNo }) : shopName} />}
       </div>
+      </I18nextProvider>
     </Page>
   )
 }

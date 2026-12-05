@@ -332,6 +332,11 @@ public sealed class HardeningTests(ApiFactory api)
         var ids = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
         Assert.Equal("ABCDE1234F", ids.GetProperty("pan").GetString());
         Assert.Equal("HM/C-5190012345", ids.GetProperty("bisNo").GetString());
+
+        // Bills may print in another language than the app's: only English, Hindi or Gujarati.
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", billLanguage = "fr", keepLogo = true, keepSignature = true })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", billLanguage = "hi", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        Assert.Equal("hi", JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement.GetProperty("billLanguage").GetString());
     }
 
     [Fact]
