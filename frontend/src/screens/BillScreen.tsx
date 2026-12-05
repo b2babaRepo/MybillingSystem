@@ -60,7 +60,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const { t } = useTranslation()
   const { products } = useProducts(shopId)
   // Company claims (owner only: the DP stays with the owner): what a line sold below the list price earns back.
-  const claimHints = useQuery({ queryKey: [shopId, 'company-claims', 'hints'], enabled: isOwner && buysFromCompanies(shopTypes(useShopSettings(shopId).data)), staleTime: 300_000,
+  const claimShop = useShopSettings(shopId).data
+  const claimHints = useQuery({ queryKey: [shopId, 'company-claims', 'hints'], enabled: isOwner && buysFromCompanies(shopTypes(claimShop)), staleTime: 300_000,
     queryFn: () => api<ClaimHint[]>('/v1/company-claims/hints') }).data
   const queryClient = useQueryClient()
   // An item with no price yet (picked from the common list): ask once, keep it on the item (owner), then bill it.

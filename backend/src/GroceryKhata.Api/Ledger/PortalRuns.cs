@@ -143,7 +143,7 @@ public static class PortalRuns
                           join c in db.Customers.AsNoTracking() on b.CustomerId equals c.Id into cs
                           from c in cs.DefaultIfEmpty()
                           select new { b.Id, b.Prefix, b.FinancialYear, b.Number, b.OccurredAt, Customer = c == null ? null : c.Name }).ToListAsync(ct);
-        return rows.ToDictionary(r => r.Id, r => (Bill.No(r.Prefix, r.FinancialYear, r.Number), IndiaTime.DayOf(r.OccurredAt), r.Customer));
+        return rows.ToDictionary(r => r.Id, r => (No: Bill.No(r.Prefix, r.FinancialYear, r.Number), Day: IndiaTime.DayOf(r.OccurredAt), Customer: (string?)r.Customer));
     }
 
     /// <summary>Every invoice in the run, as a file: bill, date, customer, result, portal number, reason.</summary>

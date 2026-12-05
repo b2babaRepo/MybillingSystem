@@ -687,7 +687,7 @@ public sealed class CompanyClaimsTests(ApiFactory api)
         var csv = Rows(await shop.GetStringAsync($"/api/v1/suppliers/{diversey}/portal-runs/{runId}/items.csv"));
         Assert.Equal("Invoice No,Invoice Date,Party,Result,Portal Trn No,Reason", csv[0]);
         Assert.Equal(4, csv.Length);
-        Assert.Contains(csv, r => r.StartsWith(a.BillNo, StringComparison.Ordinal) && r.Contains(",reported,SA300,", StringComparison.Ordinal));
+        Assert.Contains(csv, r => r.StartsWith(a.BillNo!, StringComparison.Ordinal) && r.Contains(",reported,SA300,", StringComparison.Ordinal));
 
         // Retry failed: the failed mark goes, so the next run takes it again; the reported ones are untouched.
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));

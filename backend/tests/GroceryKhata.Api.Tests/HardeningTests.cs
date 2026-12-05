@@ -342,7 +342,7 @@ public sealed class HardeningTests(ApiFactory api)
         Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", accent = "red", keepLogo = true, keepSignature = true })).StatusCode);
         (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", hide = new[] { "logo", "thanks" }, accent = "#1D4ED8", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
         var parts = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
-        Assert.Equal(["logo", "thanks"], parts.GetProperty("hide").EnumerateArray().Select(x => x.GetString()).ToArray());
+        Assert.Equal(["logo", "thanks"], parts.GetProperty("hide").EnumerateArray().Select(x => x.GetString() ?? "").ToArray());
         Assert.Equal("#1d4ed8", parts.GetProperty("accent").GetString());
         (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", hide = Array.Empty<string>(), accent = "", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
         parts = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
