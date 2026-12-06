@@ -1,0 +1,333 @@
+{
+  "kind": "ebizwiz",
+  "version": 1,
+  "confirmed": false,
+  "allowedHosts": [
+    "indiacrm.solenis.com"
+  ],
+  "login": {
+    "url": "https://indiacrm.solenis.com/",
+    "userSelector": "input[id$='txtUserName']",
+    "passwordSelector": "input[id$='txtPassword']",
+    "submitSelector": "input[id$='btnLogin']",
+    "loggedInSelector": "a[id$='lnkLogout']"
+  },
+  "formUrl": "https://indiacrm.solenis.com/DistributorSales.aspx",
+  "submitSelector": "input[id$='btnSubmit']",
+  "busySelector": "div[id$='UpdateProgress1']",
+  "header": [
+    {
+      "name": "salesType",
+      "selector": "select[id$='ddlSalesType']",
+      "kind": "Select",
+      "source": "salesType",
+      "required": true,
+      "reloads": true
+    },
+    {
+      "name": "party",
+      "selector": "input[id$='txtParty']",
+      "kind": "Lookup",
+      "source": "party",
+      "required": true,
+      "reloads": true
+    },
+    {
+      "name": "invoiceNo",
+      "selector": "input[id$='txtDistInvNo']",
+      "kind": "Text",
+      "source": "invoiceNo",
+      "required": true
+    },
+    {
+      "name": "invoiceDate",
+      "selector": "input[id$='txtDistInvDate']",
+      "kind": "Date",
+      "source": "invoiceDate",
+      "required": true,
+      "dateFormat": "dd/MM/yyyy"
+    },
+    {
+      "name": "poNo",
+      "selector": "input[id$='txtCustPONo']",
+      "kind": "Text",
+      "source": "poNo"
+    },
+    {
+      "name": "salesPerson",
+      "selector": "select[id$='ddlSalesPerson']",
+      "kind": "Select",
+      "source": "salesPerson"
+    },
+    {
+      "name": "terms",
+      "selector": "select[id$='ddlTerms']",
+      "kind": "Select",
+      "source": "terms"
+    },
+    {
+      "name": "dispatchMode",
+      "selector": "select[id$='ddlDispatchMode']",
+      "kind": "Select",
+      "source": "dispatchMode"
+    },
+    {
+      "name": "dispatchThrough",
+      "selector": "input[id$='txtDispatchThrough']",
+      "kind": "Text",
+      "source": "dispatchThrough"
+    },
+    {
+      "name": "lrNo",
+      "selector": "input[id$='txtLRNo']",
+      "kind": "Text",
+      "source": "lrNo"
+    },
+    {
+      "name": "lrDate",
+      "selector": "input[id$='txtLRDate']",
+      "kind": "Date",
+      "source": "lrDate",
+      "dateFormat": "dd/MM/yyyy"
+    },
+    {
+      "name": "remarks",
+      "selector": "textarea[id$='txtRemarks']",
+      "kind": "Text",
+      "source": "remarks"
+    }
+  ],
+  "lines": {
+    "addButton": "input[id$='btnItems']",
+    "rows": "table[id$='gvItems'] tr.gridRow",
+    "saveButton": "input[id$='btnAddItem']",
+    "fields": [
+      {
+        "name": "item",
+        "selector": "input[id$='txtItemCode']",
+        "kind": "Lookup",
+        "source": "line.itemCode",
+        "required": true,
+        "reloads": true
+      },
+      {
+        "name": "uom",
+        "selector": "select[id$='ddlUOM']",
+        "kind": "Select",
+        "source": "line.uom",
+        "required": true
+      },
+      {
+        "name": "qty",
+        "selector": "input[id$='txtQty']",
+        "kind": "Text",
+        "source": "line.quantity",
+        "required": true
+      },
+      {
+        "name": "rate",
+        "selector": "input[id$='txtRate']",
+        "kind": "Text",
+        "source": "line.rate",
+        "required": true
+      },
+      {
+        "name": "taxSet",
+        "selector": "select[id$='ddlTaxSet']",
+        "kind": "Select",
+        "source": "line.taxSet",
+        "required": true
+      }
+    ]
+  },
+  "totalSelector": "span[id$='lblTrnTotal']",
+  "lookups": {
+    "party": {
+      "input": "input[id$='txtParty']",
+      "suggestions": "ul.ui-autocomplete li"
+    },
+    "item": {
+      "input": "input[id$='txtItemCode']",
+      "suggestions": "ul.ui-autocomplete li"
+    }
+  },
+  "search": {
+    "url": "https://indiacrm.solenis.com/QuickSearch.aspx?type=DistributorSales",
+    "invoiceInput": "input[id$='txtDistInvNo']",
+    "searchButton": "input[id$='btnSearch']",
+    "resultRows": "table[id$='gvSearch'] tr.gridRow",
+    "noResults": "span[id$='lblNoRecords']:visible",
+    "invoiceCell": "td:nth-child(3)",
+    "dateCell": "td:nth-child(4)",
+    "trnNoCell": "td:nth-child(1)",
+    "dateFormat": "dd/MM/yyyy"
+  },
+  "expectedDialogs": [
+    "Record saved successfully"
+  ],
+  "success": {
+    "selector": "span[id$='lblMessage']:has-text('saved')",
+    "trnNoPattern": "Trn\\s*No\\.?\\s*[:\\-]?\\s*([A-Z]{0,4}\\d+)"
+  },
+  "claim": {
+    "formUrl": "https://indiacrm.solenis.com/ClaimEntry.aspx",
+    "fields": [
+      {
+        "name": "refNo",
+        "selector": "input[id$='txtRefNo']",
+        "kind": "Text",
+        "source": "claim.refNo",
+        "required": true
+      },
+      {
+        "name": "refDate",
+        "selector": "input[id$='txtRefDate']",
+        "kind": "Date",
+        "source": "claim.refDate",
+        "required": true,
+        "dateFormat": "dd/MM/yyyy"
+      },
+      {
+        "name": "from",
+        "selector": "input[id$='txtFromDate']",
+        "kind": "Date",
+        "source": "claim.from",
+        "required": true,
+        "dateFormat": "dd/MM/yyyy",
+        "reloads": true
+      },
+      {
+        "name": "to",
+        "selector": "input[id$='txtToDate']",
+        "kind": "Date",
+        "source": "claim.to",
+        "required": true,
+        "dateFormat": "dd/MM/yyyy",
+        "reloads": true
+      },
+      {
+        "name": "amount",
+        "selector": "input[id$='txtClaimAmount']",
+        "kind": "Text",
+        "source": "claim.amount",
+        "required": true
+      },
+      {
+        "name": "remarks",
+        "selector": "textarea[id$='txtRemarks'], input[id$='txtRemarks']",
+        "kind": "Text",
+        "source": "claim.remarks"
+      }
+    ],
+    "sentSelector": "input[value='Claim Is Sent'], button:has-text('Claim Is Sent')",
+    "success": {
+      "selector": "span[id$='lblMsg']:has-text('DC')",
+      "trnNoPattern": "DC\\s*No\\.?\\s*:?\\s*(\\S+)"
+    }
+  },
+  "order": {
+    "formUrl": "https://indiacrm.solenis.com/PlaceOrder.aspx",
+    "header": [
+      {
+        "name": "poNo",
+        "selector": "input[id$='txtPONo']",
+        "kind": "Text",
+        "source": "order.poNo",
+        "required": true
+      },
+      {
+        "name": "poDate",
+        "selector": "input[id$='txtPODate']",
+        "kind": "Date",
+        "source": "order.poDate",
+        "required": true,
+        "dateFormat": "dd/MM/yyyy"
+      },
+      {
+        "name": "orderTo",
+        "selector": "select[id$='ddlOrderTo']",
+        "kind": "Select",
+        "source": "order.orderTo",
+        "reloads": true
+      },
+      {
+        "name": "orderType",
+        "selector": "select[id$='ddlOrderType']",
+        "kind": "Select",
+        "source": "order.orderType"
+      },
+      {
+        "name": "orderPlType",
+        "selector": "select[id$='ddlOrderPlType']",
+        "kind": "Select",
+        "source": "order.orderPlType",
+        "required": true
+      },
+      {
+        "name": "remarks",
+        "selector": "textarea[id$='txtRemarks'], input[id$='txtRemarks']",
+        "kind": "Text",
+        "source": "order.remarks"
+      }
+    ],
+    "lines": {
+      "addButton": "input[id$='btnAddItem']",
+      "rows": "table[id$='gvItems'] tr.gridRow",
+      "fields": [
+        {
+          "name": "item",
+          "selector": "input[id$='txtItemCode']",
+          "kind": "Lookup",
+          "source": "line.itemCode",
+          "required": true,
+          "reloads": true
+        },
+        {
+          "name": "uom",
+          "selector": "select[id$='ddlUOM']",
+          "kind": "Select",
+          "source": "line.uom",
+          "required": true
+        },
+        {
+          "name": "qty",
+          "selector": "input[id$='txtQty']",
+          "kind": "Text",
+          "source": "line.quantity",
+          "required": true
+        }
+      ],
+      "saveButton": "input[id$='btnSaveItem']"
+    },
+    "totalSelector": "span[id$='lblTotal']",
+    "submitSelector": "input[id$='btnSubmit']",
+    "search": {
+      "url": "https://indiacrm.solenis.com/OrderSearch.aspx",
+      "invoiceInput": "input[id$='txtPONo']",
+      "searchButton": "input[id$='btnSearch']",
+      "resultRows": "table[id$='gvOrders'] tr.gridRow",
+      "noResults": "span:has-text('No records')",
+      "invoiceCell": "td:nth-child(2)",
+      "dateCell": "td:nth-child(3)",
+      "trnNoCell": "td:nth-child(1)",
+      "dateFormat": "dd/MM/yyyy"
+    },
+    "success": {
+      "selector": "span[id$='lblMsg']:has-text('Trn')",
+      "trnNoPattern": "Trn\\s*No\\.?\\s*[:\\-]?\\s*(\\S+)"
+    },
+    "status": {
+      "statusCell": "td:nth-child(5)",
+      "statuses": {
+        "Not Received": "notReceived",
+        "Part Delivery Under Transit": "partInTransit",
+        "Part Delivery": "partDelivered",
+        "Full Delivery Under Transit": "fullInTransit",
+        "Fulfilled": "fulfilled",
+        "Cancelled": "cancelled"
+      },
+      "transporterCell": "td:nth-child(7)",
+      "lrNoCell": "td:nth-child(8)"
+    }
+  }
+}

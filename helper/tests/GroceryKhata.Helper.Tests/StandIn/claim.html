@@ -1,0 +1,17 @@
+<!doctype html>
+<html><body>
+<div id="busy" style="display:none">Please wait…</div>
+<h3>Claim Entry (stand-in)</h3>
+Ref No <input id="refNo"> Ref Date <input id="refDate">
+From <input id="from"> To <input id="to">
+Claimed Amount <input id="amount"> Remarks <input id="remarks">
+<p>Items come from the period's Distributor Sales.</p>
+<button id="claimSent" type="button">Claim Is Sent</button>
+<div id="out"></div>
+<script>
+claimSent.onclick = () => {
+  window.sent = true;
+  setTimeout(() => { out.innerHTML = '<div id="claimSaved">Claim sent successfully. DC No: DC2612001</div>'; }, 200);
+};
+</script>
+</body></html>

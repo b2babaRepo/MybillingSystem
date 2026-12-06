@@ -1,0 +1,37 @@
+<!doctype html>
+<html><body>
+<div id="busy" style="display:none">Please wait…</div>
+<h3>Place Order (stand-in)</h3>
+PO No <input id="poNo"> PO Date <input id="poDate">
+Order To <select id="orderTo"><option></option><option>Mumbai WH</option><option>Head Office</option></select>
+Order Pl. Type <select id="orderPlType"><option></option><option>Fresh</option><option>Repeat</option></select>
+Remarks <input id="remarks">
+<div>Item <input id="oItem"> UOM <select id="oUom"><option></option><option>CASE</option><option>PCS</option></select>
+Qty <input id="oQty"> Rate <input id="oRate">
+<button id="addItem" type="button">Add</button> <button id="oSave" type="button">Save item</button></div>
+<table><tbody id="oRows"></tbody></table>
+Total <span id="oTotal">0.00</span>
+<button id="oSubmit" type="button">Submit</button>
+<div id="out"></div>
+<script>
+let total = 0;
+addItem.onclick = () => { oItem.value = ''; oQty.value = ''; oRate.value = ''; oUom.value = ''; };
+oSave.onclick = () => {
+  const q = parseFloat(oQty.value), r = parseFloat(oRate.value || '0');
+  // A "drop" item code goes in twice, like a double postback.
+  const times = oItem.value === 'DOUBLE' ? 2 : 1;
+  for (let i = 0; i < times; i++) {
+    const tr = document.createElement('tr'); tr.innerHTML = `<td>${oItem.value}</td><td>${oUom.value}</td><td>${q}</td><td>${r.toFixed(2)}</td>`; oRows.appendChild(tr);
+    total += q * r;
+  }
+  oTotal.textContent = total.toFixed(2);
+};
+oSubmit.onclick = () => {
+  window.placed = true;
+  const orders = JSON.parse(localStorage.getItem('orders') || '[]');
+  orders.push({ inv: poNo.value, date: poDate.value, trn: 'SO2612077' });
+  localStorage.setItem('orders', JSON.stringify(orders));
+  setTimeout(() => { out.innerHTML = '<div id="oSaved">Order placed. Trn No: SO2612077</div>'; }, 200);
+};
+</script>
+</body></html>

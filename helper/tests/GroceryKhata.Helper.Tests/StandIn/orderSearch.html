@@ -1,0 +1,19 @@
+<!doctype html>
+<html><body>
+<div id="busy" style="display:none">Please wait…</div>
+PO No <input id="q"> <button id="go" type="button">Search</button>
+<table><tbody id="found"></tbody></table>
+<div id="none" style="display:none">No records found</div>
+<script>
+go.onclick = () => {
+  busy.style.display = 'block';
+  setTimeout(() => {
+    busy.style.display = 'none';
+    found.innerHTML = '';
+    const hits = JSON.parse(localStorage.getItem('orders') || '[]').filter(s => s.inv.includes(q.value.trim()));
+    hits.forEach(s => { const tr = document.createElement('tr'); tr.innerHTML = `<td class="inv">${s.inv}</td><td class="date">${s.date}</td><td class="trn">${s.trn}</td><td class="status">${s.status || 'Not Received'}</td><td class="tr">${s.tr || ''}</td><td class="lr">${s.lr || ''}</td>`; found.appendChild(tr); });
+    none.style.display = hits.length ? 'none' : 'block';
+  }, 200);
+};
+</script>
+</body></html>
