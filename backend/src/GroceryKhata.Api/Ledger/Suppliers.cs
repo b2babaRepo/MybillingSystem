@@ -198,7 +198,9 @@ public sealed record SupplierEntryDto(
 /// <summary><see cref="Amount"/>: what was owed when the shop started here; minus when the supplier owed the shop.</summary>
 public sealed record SupplierOpeningRequest(Guid Id, decimal Amount, DateOnly? AsOf = null);
 
-public sealed record PurchaseLineDto(string Name, decimal Quantity, decimal FreeQuantity, decimal UnitCost, decimal DiscountPercent, decimal? GstRate, decimal Taxable, decimal Gst);
+/// <summary><see cref="ProductId"/>, batch, expiry month and MRP: for entering the bill again after cancelling it to correct it.</summary>
+public sealed record PurchaseLineDto(string Name, decimal Quantity, decimal FreeQuantity, decimal UnitCost, decimal DiscountPercent, decimal? GstRate, decimal Taxable, decimal Gst,
+    Guid? ProductId = null, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null);
 
 /// <summary>A supplier's bill as it was entered, line by line.</summary>
 public sealed record PurchaseDetailDto(Guid Id, string? BillNo, decimal Total, decimal Extra, DateTimeOffset OccurredAt, bool Cancelled, IReadOnlyList<PurchaseLineDto> Lines);
@@ -395,8 +397,15 @@ public static class SupplierEndpoints
 
         var ids = purchase.Lines.Select(l => l.ProductId).Distinct().ToList();
         var names = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+        var batchIds = purchase.Lines.Where(l => l.BatchId != null).Select(l => l.BatchId!.Value).ToList();
+        var batches = await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => new { b.BatchNo, b.Expiry, b.Mrp }, ct);
         return TypedResults.Ok(new PurchaseDetailDto(purchase.Id, purchase.BillNo, purchase.Total, purchase.ExtraCharges, purchase.OccurredAt, purchase.CancelledAt is not null,
-            purchase.Lines.Select(l => new PurchaseLineDto(names.GetValueOrDefault(l.ProductId) ?? "", l.Quantity, l.FreeQuantity, l.UnitCost, l.DiscountPercent, l.GstRate, l.Taxable, l.Gst)).ToList()));
+            purchase.Lines.Select(l =>
+            {
+                var batch = l.BatchId is { } bid ? batches.GetValueOrDefault(bid) : null;
+                return new PurchaseLineDto(names.GetValueOrDefault(l.ProductId) ?? "", l.Quantity, l.FreeQuantity, l.UnitCost, l.DiscountPercent, l.GstRate, l.Taxable, l.Gst,
+                    l.ProductId, batch?.BatchNo, batch?.Expiry.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), batch?.Mrp);
+            }).ToList()));
     }
 
     /// <summary>

@@ -218,6 +218,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const claimsOffered = buysFromCompanies(trades) || detail.data?.supplier?.givesClaims === true
   const [rows, setRows] = useState<Row[]>([empty])
   const [billNo, setBillNo] = useState('')
+  const [inclusive, setInclusive] = useState(false)
   const [paid, setPaid] = useState('')
   const [pay, setPay] = useState('')
   const [mode, setMode] = useState<'cash' | 'upi' | 'bank'>('cash')
@@ -350,8 +351,13 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const costEach = (r: Row) => {
     const p = products.find((x) => x.id === r.productId)
     const rate = Number(r.unitCost)
-    return r.basis === 'quintal' ? rate / 100 : r.basis === 'bag' && p?.bagSize ? rate / p.bagSize : r.basis === 'kg' && p?.weightKg ? rate * p.weightKg : rate
+    const each = r.basis === 'quintal' ? rate / 100 : r.basis === 'bag' && p?.bagSize ? rate / p.bagSize : r.basis === 'kg' && p?.weightKg ? rate * p.weightKg : rate
+    // Rates typed with GST in (some distributors print them so): the GST is taken out, as the books keep cost before GST.
+    const gst = Number(r.gst) || 0
+    return inclusive && gst > 0 ? Math.round((each / (1 + gst / 100)) * 100) / 100 : each
   }
+  // Items taxed on this bill with no HSN code on the item: the GST return wants one, so it is pointed out before saving.
+  const noHsn = [...new Set(valid.filter((r) => Number(r.gst) > 0 && !products.find((x) => x.id === r.productId)?.hsnCode).map((r) => products.find((x) => x.id === r.productId)?.name ?? ''))].filter(Boolean)
   // Two trade discounts compound: 10% then 5% is 14.5% off, as the server works it out.
   const offOf = (r: Row) => { const d1 = Number(r.discount) || 0, d2 = Number(r.disc2) || 0; return d2 > 0 ? Math.round((100 - ((100 - d1) * (100 - d2)) / 100) * 100) / 100 : d1 }
   const taxable = (r: Row) => Math.round(Number(r.quantity) * costEach(r) * (100 - offOf(r))) / 100
@@ -424,6 +430,24 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setPhotoNote(null)
     setPanel(null)
   })
+  /** Correcting a saved bill: it is cancelled (only while all its goods are still here, as for any cancel) and its lines come back into the form to fix and save again. */
+  const correctBill = async (purchaseId: string) => {
+    if (!(await confirmAsk(t('purchaseEdit.confirm')))) return
+    void run(async () => {
+      const old = await api<{ billNo: string | null; occurredAt: string; extra: number; lines: { productId: string | null; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; batchNo: string | null; expiryMonth: string | null; mrp: number | null }[] }>(`/v1/suppliers/purchases/${purchaseId}`)
+      await guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))
+      setRows(old.lines.filter((l) => l.productId).map((l) => ({
+        ...empty, productId: l.productId!, quantity: String(l.quantity), unitCost: String(l.unitCost), free: l.freeQuantity ? String(l.freeQuantity) : '', discount: l.discountPercent ? String(l.discountPercent) : '',
+        gst: l.gstRate == null ? '' : String(l.gstRate), batchNo: l.batchNo ?? '', expiry: l.expiryMonth ?? '', mrp: l.mrp == null ? '' : String(l.mrp),
+      })))
+      setBillNo(old.billNo ?? '')
+      setBillDate(old.occurredAt.slice(0, 10))
+      setExtra(old.extra ? String(old.extra) : '')
+      setInclusive(false)
+      setAct('bill'); setPanel('bill')
+      queuedNote = t('purchaseEdit.loaded')
+    })
+  }
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
   const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false,
     claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '', checked: false } : null)
@@ -596,6 +620,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
               {e.purchaseId && e.amount > 0 && (
                 <div className="flex gap-3">
                   <button onClick={() => setOpenBill(openBill === e.purchaseId ? null : e.purchaseId)} aria-expanded={openBill === e.purchaseId} className={`min-h-11 text-xs ${btn.link}`}>{t('suppliers.billLine')} {openBill === e.purchaseId ? '▴' : '▾'}</button>
+                  {!e.cancelled && <button onClick={() => void correctBill(e.purchaseId!)} className={`min-h-11 text-xs ${btn.link}`}>{t('purchaseEdit.button')}</button>}
                   {!e.cancelled && <button onClick={() => void cancelBill(e.purchaseId!)} className={`min-h-9 self-center text-xs ${btn.dangerOutline}`}>{t('suppliers.cancelBill')}</button>}
                 </div>
               )}
@@ -780,6 +805,8 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
         </div>
       ))}
       <button onClick={() => setRows([...rows, empty])} className={`min-h-11 self-start ${btn.add}`}>+ {t('suppliers.addRow')}</button>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={inclusive} onChange={(e) => setInclusive(e.target.checked)} className="h-5 w-5" />{t('purchaseGst.inclusive')}</label>
+      {noHsn.length > 0 && <p className="rounded-xl bg-warn-soft p-2 text-xs">{t('purchaseGst.noHsn', { items: noHsn.slice(0, 5).join(', ') + (noHsn.length > 5 ? ` +${noHsn.length - 5}` : '') })}</p>}
       <Field label={t('supplier2.extra')} value={extra} onChange={(e) => setExtra(e.target.value)} inputMode="text" />
       <ChargesEditor value={charges} onChange={setCharges} hasExtra={Number(extra) > 0} />
       <GodownPicker shopId={shopId} value={godown} onChange={setGodown} label="in" />

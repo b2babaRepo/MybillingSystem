@@ -72,4 +72,28 @@ public sealed class PurchaseCsvTests(ApiFactory api)
         var junk = await shop.PostJsonAsync($"/api/v1/suppliers/{supplier}/purchases/csv", new { text = "hello\nworld" });
         Assert.Equal(HttpStatusCode.BadRequest, junk.StatusCode);
     }
+
+    [Fact]
+    public async Task A_saved_bill_gives_back_its_lines_with_batches_to_correct_it_after_cancelling()
+    {
+        var (shop, _) = await api.SignUpAsync("Correct Bill Store");
+        var med = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Azee 500", unit = "strip", sellingPrice = 120m })).EnsureSuccessStatusCode();
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Shiv Pharma" })).EnsureSuccessStatusCode();
+        var expiry = DateTime.UtcNow.AddYears(1).ToString("yyyy-MM");
+        var bill = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new { id = bill, supplierId = supplier, billNo = "SP/9", paidAmount = 0m, lines = new[] { new { productId = med, quantity = 10m, unitCost = 80m, batchNo = "AZ1", expiryMonth = expiry, mrp = 130m, gstRate = 12m } } })).EnsureSuccessStatusCode();
+
+        var line = (await shop.GetJsonAsync<JsonElement>($"/api/v1/suppliers/purchases/{bill}")).GetProperty("lines")[0];
+        Assert.Equal(med, line.GetProperty("productId").GetGuid());
+        Assert.Equal("AZ1", line.GetProperty("batchNo").GetString());
+        Assert.Equal(expiry, line.GetProperty("expiryMonth").GetString());
+        Assert.Equal(130m, line.GetProperty("mrp").GetDecimal());
+
+        // Cancelled while all its goods are here, then entered again corrected (8 strips, not 10).
+        (await shop.PostJsonAsync($"/api/v1/suppliers/purchases/{bill}/cancel", new { })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new { id = Guid.CreateVersion7(), supplierId = supplier, billNo = "SP/9", paidAmount = 0m, lines = new[] { new { productId = med, quantity = 8m, unitCost = 80m, batchNo = "AZ1", expiryMonth = expiry, mrp = 130m, gstRate = 12m } } })).EnsureSuccessStatusCode();
+        Assert.Equal(8m, (await shop.GetJsonAsync<JsonElement>($"/api/v1/products/{med}")).GetProperty("stock").GetDecimal());
+    }
 }
