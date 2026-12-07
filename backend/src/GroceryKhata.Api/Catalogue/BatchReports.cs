@@ -14,6 +14,9 @@ public sealed record BatchAnalysisRow(
 /// <summary>A supplier's batches that are expired or expiring soon, with their value: what to send back to them.</summary>
 public sealed record ExpiringBySupplier(string Supplier, Guid? SupplierId, decimal Value, IReadOnlyList<BatchAnalysisRow> Batches);
 
+/// <summary>A batch with stock, for counting it on the shelf.</summary>
+public sealed record BatchStockRow(Guid BatchId, Guid ProductId, string BatchNo, DateOnly Expiry, decimal Quantity);
+
 /// <summary>Marg's batch-wise stock and sales analysis, and near-expiry stock by the supplier it came from.</summary>
 public static class BatchReports
 {
@@ -22,6 +25,7 @@ public static class BatchReports
         var group = app.MapGroup("/api/v1/batches").WithTags("Catalogue").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("/analysis", AnalysisAsync);
         group.MapGet("/expiring-by-supplier", BySupplierAsync);
+        group.MapGet("/in-stock", InStockAsync);
         return app;
     }
 
@@ -65,4 +69,9 @@ public static class BatchReports
         return rows.GroupBy(r => r.Supplier ?? "").Select(g => new ExpiringBySupplier(g.Key, ids.FirstOrDefault(s => s.Name == g.Key)?.Id, g.Sum(r => r.Value), g.OrderBy(r => r.Expiry).ToList()))
             .OrderByDescending(g => g.Value).ToList();
     }
+
+    /// <summary>Every batch with stock (the stocktake counts medicines batch by batch).</summary>
+    private static async Task<IReadOnlyList<BatchStockRow>> InStockAsync(AppDbContext db, CancellationToken ct) =>
+        await db.ProductBatches.AsNoTracking().Where(b => b.Quantity > 0).OrderBy(b => b.Expiry)
+            .Select(b => new BatchStockRow(b.Id, b.ProductId, b.BatchNo, b.Expiry, b.Quantity)).Take(10_000).ToListAsync(ct);
 }

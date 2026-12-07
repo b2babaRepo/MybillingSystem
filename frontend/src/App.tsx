@@ -16,6 +16,9 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
+import { BillTabs } from './components/BillTabs'
+import { PartyHeader } from './components/PartyHeader'
+const BILL_TAB_PATHS = ['/counter', '/suppliers', '/returns/customer', '/medical/returns']
 import { confirmAsk } from './lib/ask'
 import { useAccountLanguage } from './i18n'
 // Signed-in people (most opens) never need the sign-in screen, so it loads on demand.
@@ -478,6 +481,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
+        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <><BillTabs path={path} isOwner={isOwner} medical={medical} /><PartyHeader shopId={shopId} path={path} /></>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
         {customerMatch ? (

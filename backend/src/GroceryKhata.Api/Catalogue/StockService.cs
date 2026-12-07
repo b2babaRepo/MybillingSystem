@@ -401,6 +401,25 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
 
         var ids = request.Counts.Select(c => c.ProductId).Distinct().ToList();
         var products = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        // Medicines counted batch by batch: each batch one of the item's, once, and together the item's count.
+        var batchCounts = request.Counts.Where(c => c.Batches is { Count: > 0 }).ToList();
+        var countedBatchIds = batchCounts.SelectMany(c => c.Batches!).Select(b => b.BatchId).ToList();
+        var batchOwners = await db.ProductBatches.AsNoTracking().Where(b => countedBatchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.ProductId, ct);
+        foreach (var c in batchCounts)
+        {
+            var name = products.TryGetValue(c.ProductId, out var bp) ? bp.Name : "An item";
+            if (c.Batches!.Any(b => b.Counted < 0 || decimal.Round(b.Counted, 3) != b.Counted || batchOwners.GetValueOrDefault(b.BatchId) != c.ProductId)
+                || c.Batches!.Select(b => b.BatchId).Distinct().Count() != c.Batches!.Count)
+            {
+                return (null, new() { ["Counts"] = [$"{name}: count each of its batches once."] });
+            }
+
+            if (c.Batches!.Sum(b => b.Counted) != c.Counted)
+            {
+                return (null, new() { ["Counts"] = [$"{name}: the batches add up to {c.Batches!.Sum(b => b.Counted):0.###}, not {c.Counted:0.###}."] });
+            }
+        }
+
         var adjusted = 0;
         var unchanged = 0;
         if (await db.Stocktakes.AnyAsync(t => t.Id == request.Id, ct))
@@ -465,6 +484,18 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
                 first ? null : StockReason.CountCorrection, first ? product.CostPrice : null, first ? "First count" : "Stocktake", userId, ct);
             (correction.RefType, correction.RefId) = ("stocktake", request.Id);
             adjusted++;
+        }
+
+        // Each counted batch is set to what is on the shelf, so expiry lists and batch-wise sales go by the real strips.
+        if (countedBatchIds.Count > 0)
+        {
+            var counted = batchCounts.SelectMany(c => c.Batches!).ToDictionary(b => b.BatchId, b => b.Counted);
+            var countedItems = batchCounts.Select(c => c.ProductId).ToList();
+            // A batch of a counted item that wasn't found on the shelf is gone: it goes to zero, so the batches add up to the count.
+            foreach (var batch in await db.ProductBatches.Where(b => countedItems.Contains(b.ProductId) && (countedBatchIds.Contains(b.Id) || b.Quantity != 0)).ToListAsync(ct))
+            {
+                batch.Quantity = counted.GetValueOrDefault(batch.Id);
+            }
         }
 
         await db.SaveChangesAsync(ct);

@@ -1,28 +1,30 @@
 import { shownLocale } from '../i18n'
+import { useSyncedParty } from '../lib/billParty'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
+import { ItemGrid } from '../components/ItemGrid'
+import { blankLine, lineQty, type GridLine } from '../lib/gridLine'
+import { useProducts } from '../lib/data'
 import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
 import { DataTable } from '../components/DataTable'
 import { shownError } from '../lib/notify'
 import { RETURN_SUPPLIER_KEY } from '../lib/returnReasons'
 
-interface Expiring { id: string; productName: string; batchNo: string; expiry: string; quantity: number; value: number; expired: boolean; daysLeft: number }
+interface Expiring { id: string; productId: string; productName: string; batchNo: string; expiry: string; quantity: number; value: number; expired: boolean; daysLeft: number }
 interface Return {
   id: string; number: number; supplierName: string; value: number; daysOpen: number; creditNoteNo: string | null; creditAmount: number | null; settledAt: string | null; loss: number
   lines: { productName: string; batchNo: string; quantity: number; value: number }[]
 }
 
 const month = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { month: 'short', year: 'numeric' })
-const select = 'h-12 w-full rounded-xl border border-line bg-white px-3'
 
 /** Expiry returns: send near-expiry batches back to a distributor, then settle each return when its credit note comes. */
 export function ReturnsScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<{ id: string; name: string }[]>('/v1/suppliers') }).data ?? []
   const expiring = useQuery({ queryKey: [shopId, 'batches', 'expiring', 120], queryFn: () => api<Expiring[]>('/v1/batches/expiring?days=120') }).data ?? []
   const returns = useQuery({ queryKey: [shopId, 'returns'], queryFn: () => api<Return[]>('/v1/suppliers/returns?all=true') }).data ?? []
   const open = returns.filter((r) => !r.settledAt)
@@ -32,12 +34,17 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
     sessionStorage.removeItem(RETURN_SUPPLIER_KEY)
     return preset
   })
+  useSyncedParty('supplierId', supplierId, setSupplierId)
   // The chosen distributor's own expired and near-expiry batches (whoever's bill last brought each batch in).
   const theirs = useQuery({
     queryKey: [shopId, 'batches', 'expiring-by-supplier', 120], queryFn: () => api<{ supplierId: string | null; batches: { batchId: string; inHand: number; value: number }[] }[]>('/v1/batches/expiring-by-supplier?days=120'),
   }).data?.find((g) => g.supplierId === supplierId)?.batches.filter((b) => b.inHand > 0) ?? []
   const theirIds = new Set(theirs.map((b) => b.batchId))
-  const [picked, setPicked] = useState<Record<string, string>>({})
+  const [rows, setRows] = useState<GridLine[]>([blankLine()])
+  const { products } = useProducts(shopId)
+  const byId = new Map(products.map((p) => [p.id, p]))
+  const toRow = (e: Expiring, q: number): GridLine => ({ productId: e.productId, batchId: e.id, batchNo: e.batchNo, expiry: e.expiry.slice(0, 7), quantity: String(q), rate: '' })
+  const addRows = (more: GridLine[]) => setRows((all) => [...all.filter((r) => r.productId && !more.some((m) => m.batchId === r.batchId)), ...more, blankLine()])
   const [credit, setCredit] = useState<Record<string, { no: string; amount: string }>>({})
   const [message, setMessage] = useState('')
 
@@ -51,7 +58,10 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
       setMessage(shownError(e))
     }
   }
-  const lines = Object.entries(picked).filter(([, q]) => Number(q) > 0).map(([batchId, q]) => ({ batchId, quantity: Number(q) }))
+  // The same batch on two rows goes back as one line.
+  const perBatch = new Map<string, number>()
+  for (const r of rows) { const q = lineQty(r, byId.get(r.productId)) ?? 0; if (r.batchId && q > 0) perBatch.set(r.batchId, Math.round(((perBatch.get(r.batchId) ?? 0) + q) * 1000) / 1000) }
+  const lines = [...perBatch].map(([batchId, quantity]) => ({ batchId, quantity }))
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
@@ -59,14 +69,14 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold">{t('returns.title')}</h3>
         <p className="text-xs text-muted">{t('returns.hint')}</p>
-        <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} aria-label={t('returns.supplier')} className={select}>
-          <option value="">{t('returns.chooseSupplier')}</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
+        {!supplierId && <p className="text-sm text-muted">{t('returns.chooseSupplier')}</p>}
         {supplierId && (theirs.length > 0
-          ? <Button tone="plain" onClick={() => setPicked(Object.fromEntries(theirs.map((b) => [b.batchId, String(b.inHand)])))}>
+          ? <Button tone="plain" onClick={() => addRows(expiring.filter((e) => theirIds.has(e.id)).map((e) => toRow(e, theirs.find((b) => b.batchId === e.id)?.inHand ?? e.quantity)))}>
               {t('returnAll.pick', { count: theirs.length, value: formatRupees(theirs.reduce((n, b) => n + b.value, 0)) })}
             </Button>
           : <p className="text-xs text-muted">{t('returnAll.none')}</p>)}
+        {supplierId && <ItemGrid shopId={shopId} products={products} lines={rows} onChange={setRows} batchMode="stock" />}
+        {expiring.length > 0 && <h4 className="mt-2 text-sm font-semibold">{t('grid.expiringList')}</h4>}
         {expiring.length === 0 && <p className="text-sm text-muted">{t('batches.noneExpiring')}</p>}
         {expiring.length > 0 && (
           <table className="hidden w-full border-collapse overflow-hidden rounded-xl text-sm lg:table">
@@ -83,8 +93,7 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
                   <td className="px-2 py-1.5 text-right">{e.quantity}</td>
                   <td className="px-2 py-1.5 text-right">{formatRupees(e.value)}</td>
                   <td className="px-2 py-1 text-right">
-                    <input aria-label={`${t('returns.qty')}: ${e.productName} ${e.batchNo}`} value={picked[e.id] ?? ''} inputMode="decimal"
-                      onChange={(ev) => setPicked({ ...picked, [e.id]: ev.target.value })} className="h-9 w-24 rounded-lg border border-line px-2 text-right" />
+                    <button type="button" onClick={() => addRows([toRow(e, e.quantity)])} className="h-9 rounded-lg border border-line px-3 text-sm">{t('grid.add')}</button>
                   </td>
                 </tr>
               ))}
@@ -94,13 +103,12 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
         {expiring.map((e) => (
           <div key={e.id} className={`lg:hidden grid grid-cols-[1fr_6rem] items-center gap-2 rounded-xl p-2 text-sm ${e.expired ? 'bg-due-soft' : 'bg-warn-soft'}`}>
             <span><b>{e.productName}</b><span className="block text-xs">{t('batches.batchLine', { batch: e.batchNo, month: month(e.expiry), qty: e.quantity })} · {formatRupees(e.value)}</span></span>
-            <input aria-label={`${t('returns.qty')}: ${e.productName} ${e.batchNo}`} placeholder={t('returns.qty')} value={picked[e.id] ?? ''} inputMode="decimal"
-              onChange={(ev) => setPicked({ ...picked, [e.id]: ev.target.value })} className="h-11 rounded-lg border border-line px-2" />
+            <button type="button" onClick={() => addRows([toRow(e, e.quantity)])} className="h-11 rounded-lg border border-line px-2">{t('grid.add')}</button>
           </div>
         ))}
         <Button disabled={!supplierId || lines.length === 0} onClick={() => void run(async () => {
           await api('/v1/suppliers/returns', 'POST', { id: crypto.randomUUID(), supplierId, lines })
-          setPicked({})
+          setRows([blankLine()])
         }, t('returns.sent'))}>{t('returns.send')}</Button>
       </section>
 

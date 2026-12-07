@@ -1,4 +1,5 @@
 import { BrandSchemes } from '../components/BrandSchemes'
+import { useSyncedParty } from '../lib/billParty'
 import { ClaimPricesPanel } from '../components/ClaimPrices'
 import { ClaimRulesPanel } from '../components/ClaimRules'
 import { CompanyClaimsPanel } from '../components/CompanyClaims'
@@ -15,6 +16,8 @@ import { chargesBody, noCharges } from '../lib/landedCost'
 import { BagCheck } from './ProductScreen'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ItemPicker } from '../components/ItemPicker'
+import { PurchaseGrid } from '../components/PurchaseGrid'
+import { useWide } from '../lib/useWide'
 import { ListDetail } from '../components/ListDetail'
 import { enqueue } from '../lib/outbox'
 import { useEffect, useMemo, useState } from 'react'
@@ -59,6 +62,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<Supplier[]>('/v1/suppliers') })
   // Orders placed opens one supplier here, once.
   const [openId, setOpenId] = useState<string | null>(() => { try { const v = sessionStorage.getItem('gk-open-supplier'); sessionStorage.removeItem('gk-open-supplier'); return v } catch { return null } })
+  useSyncedParty('supplierId', openId ?? '', (id) => setOpenId(id || null))
   const [draft, setDraft] = useState({ name: '', phone: '' })
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
@@ -346,6 +350,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     await queryClient.invalidateQueries({ queryKey: ['ai-status'] })
     setAskConsent(false)
   }
+  // A medical bill on a large screen is entered as one grid; bags and serial numbers keep the card for each row.
+  const wide = useWide()
+  const gridMode = medical && wide && !rows.some((r) => { const p = products.find((x) => x.id === r.productId); return !!p && (p.tracksSerials || !!p.bagSize || p.unit === 'kg') })
   const valid = rows.filter((r) => r.productId && Number(r.quantity) > 0 && r.unitCost !== '' && (!medical || !r.batchNo.trim() || (r.expiry && Number(r.mrp) > 0)))
   // Before GST (after trade discount), then with the GST the distributor charged on top.
   const costEach = (r: Row) => {
@@ -472,6 +479,19 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const set = (i: number, key: keyof Row, value: string) => setRows(rows.map((r, x) => (x === i ? { ...r, [key]: value } : r)))
   // Typed names find an item; only an exact name sets it, so a half-typed word can't land on the wrong one.
   const choosable = products.filter((p) => !p.isService)
+  const rowNotes = (r: Row) => (
+    <>
+      {r.read && <p className="col-span-2 text-xs text-muted">{t('invoicePhoto.read', { name: r.read })}{r.problems?.length ? ` · ${r.problems.map((p) => t(`invoicePhoto.problem.${p}`)).join(', ')}` : ''}</p>}
+      {against && (() => {
+        const ordered = against.lines.find((l) => l.productId === r.productId)
+        return ordered && <p className="col-span-2 text-xs text-muted">{t('supplier2.ordered', { qty: ordered.quantity - ordered.received })}{ordered.rate != null && r.unitCost !== '' && Number(r.unitCost) !== ordered.rate ? <b className="text-due"> · {t('supplier2.rateDiffers', { rate: formatRupees(ordered.rate) })}</b> : null}</p>
+      })()}
+      {fromReceipts.length > 0 && r.productId && (() => {
+        const good = fromReceipts.flatMap((x) => x.lines).filter((l) => l.productId === r.productId).reduce((s, l) => s + l.quantity - (l.damaged ?? 0), 0)
+        return good > 0 && Number(r.quantity) > good ? <p className="col-span-2 text-xs font-semibold text-due">⚠ {t('gi.billedMore', { billed: Number(r.quantity), good })}</p> : null
+      })()}
+    </>
+  )
   const nameOf = (r: Row) => r.text ?? products.find((p) => p.id === r.productId)?.name ?? ''
   const pickItem = (i: number, text: string) => setRows(rows.map((r, x) => (x === i ? { ...r, text, productId: choosable.find((p) => p.name.toLowerCase() === text.trim().toLowerCase())?.id ?? '' } : r)))
   const shown = (detail.data?.entries ?? []).filter((e) => view === 'all' || (view === 'bills' ? e.purchaseId && e.amount > 0 : e.kind === 'payment'))
@@ -521,7 +541,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
             <span className="flex min-w-0 items-center gap-2"><span className="truncate text-xl font-extrabold">{s?.name}</span>{s?.givesClaims && <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand" title={(s.claimSteps ?? []).join(' → ')}>{t('companyClaims.badge')}</span>}</span>
             <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted">{s?.phone}{s?.phone && <span aria-hidden>·</span>}<button onClick={startEdit} className={`min-h-9 ${btn.link}`}>{t('supplier2.edit')}</button></span>
           </span>
-          <span className={`shrink-0 text-right text-2xl font-extrabold ${s && s.due < 0 ? 'text-jama' : s && s.due > 0 ? 'text-due' : 'text-muted'}`}>{s ? formatRupees(Math.abs(s.due)) : '–'}{s && s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>
+          {/* The bill header above shows what is owed; a jewellery-only shop has no header, so it stays here. */}
+          {trades.every((x) => x === 'jewellery') && <span className={`shrink-0 text-right text-2xl font-extrabold ${s && s.due < 0 ? 'text-jama' : s && s.due > 0 ? 'text-due' : 'text-muted'}`}>{s ? formatRupees(Math.abs(s.due)) : '–'}{s && s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <button onClick={() => { setAct('pay'); setPanel('pay') }} aria-pressed={act === 'pay'} className={action('pay')}>{dot('pay', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5')}{t('suppliers.pay')}</button>
@@ -675,7 +696,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       )}
 
       {panel === 'bill' && (
-        <Drawer title={`${t('suppliers.bill')} · ${s?.name ?? ''}`} onClose={() => setPanel(null)}>
+        <Drawer wide={gridMode} title={`${t('suppliers.bill')} · ${s?.name ?? ''}`} onClose={() => setPanel(null)}>
       {fromReceipts.length > 0 && (
         <p className="flex items-start justify-between gap-2 rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">
           <span>{t('receipt.onBill', { numbers: fromReceipts.map((r) => r.number).join(', #') })}</span>
@@ -738,17 +759,12 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       )}
       <Field label={t('suppliers.billNo')} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
       <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.billDate')}</span><input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={input} /></label>
-      {rows.map((r, i) => (
+      {gridMode ? (
+        <PurchaseGrid rows={rows} products={products} choosable={choosable} nameOf={nameOf} pickItem={pickItem} set={set} lineTotal={lineTotal} notes={rowNotes}
+          onRemove={(i) => setRows(rows.length > 1 ? rows.filter((_, x) => x !== i) : [empty])} />
+      ) : rows.map((r, i) => (
         <div key={i} className={`grid grid-cols-2 gap-2 ${r.problems?.length ? 'rounded-xl bg-warn-soft p-2' : ''}`}>
-          {r.read && <p className="col-span-2 text-xs text-muted">{t('invoicePhoto.read', { name: r.read })}{r.problems?.length ? ` · ${r.problems.map((p) => t(`invoicePhoto.problem.${p}`)).join(', ')}` : ''}</p>}
-          {against && (() => {
-            const ordered = against.lines.find((l) => l.productId === r.productId)
-            return ordered && <p className="col-span-2 text-xs text-muted">{t('supplier2.ordered', { qty: ordered.quantity - ordered.received })}{ordered.rate != null && r.unitCost !== '' && Number(r.unitCost) !== ordered.rate ? <b className="text-due"> · {t('supplier2.rateDiffers', { rate: formatRupees(ordered.rate) })}</b> : null}</p>
-          })()}
-          {fromReceipts.length > 0 && r.productId && (() => {
-            const good = fromReceipts.flatMap((x) => x.lines).filter((l) => l.productId === r.productId).reduce((s, l) => s + l.quantity - (l.damaged ?? 0), 0)
-            return good > 0 && Number(r.quantity) > good ? <p className="col-span-2 text-xs font-semibold text-due">⚠ {t('gi.billedMore', { billed: Number(r.quantity), good })}</p> : null
-          })()}
+          {rowNotes(r)}
           <ItemPicker products={choosable} text={nameOf(r)} placeholder={t('supplier2.itemSearch')} onText={(text) => pickItem(i, text)} onPick={(p) => pickItem(i, p.name)} className="col-span-2" />
           <input aria-label={t('suppliers.qty')} placeholder={t('suppliers.qty')} value={r.quantity} onChange={(e) => set(i, 'quantity', e.target.value)} inputMode="decimal" className={input} />
           <input aria-label={t('suppliers.cost')} placeholder={t('suppliers.cost')} value={r.unitCost} onChange={(e) => set(i, 'unitCost', e.target.value)} inputMode="decimal" className={input} />

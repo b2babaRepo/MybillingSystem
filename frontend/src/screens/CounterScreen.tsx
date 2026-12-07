@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { parseStripQty } from '../lib/stripQty'
+import { useSyncedParty } from '../lib/billParty'
 import { useTranslation } from 'react-i18next'
 import { ask } from '../lib/ask'
 import { barcodeIndex, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
@@ -191,6 +193,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
     }))
   }
 
+  useSyncedParty('customerId', tab.customerId, setCustomer)
+
   function enter() {
     if (mode === 'customer') {
       const c = customerHits[pick]
@@ -221,12 +225,14 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   }
   // What is being typed in a qty or rate box ("1." on the way to "1.5"), kept as text until it is a number.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const draftProps = (key: string, value: number, commit: (n: number) => void) => ({
+  // A parser lets a box take more than digits: the qty box reads "2+4" as 2 strips and 4 tablets.
+  const draftProps = (key: string, value: number, commit: (n: number) => void, parse?: (raw: string) => number | null) => ({
     value: drafts[key] ?? String(value),
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = e.target.value.replace(/[^\d.]/g, '')
+      const raw = e.target.value.replace(parse ? /[^\d.+]/g : /[^\d.]/g, '')
       setDrafts((d) => ({ ...d, [key]: raw }))
-      if (raw !== '' && Number.isFinite(Number(raw))) commit(Number(raw))
+      const n = parse ? parse(raw) : raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null
+      if (n !== null) commit(n)
     },
     onBlur: () => setDrafts((d) => { const { [key]: _gone, ...rest } = d; return rest }),
   })
@@ -326,12 +332,14 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   }
 
   // The counter's keys work wherever the focus is on this screen.
-  const keys = useRef<{ park: () => Promise<void>; newTab: () => void; openPay: () => void; save: (print: boolean) => Promise<void>; rateChange: () => void; repeat: () => void; removeLast: () => void } | null>(null)
+  const keys = useRef<{ park: () => Promise<void>; newTab: () => void; openPay: () => void; save: (print: boolean) => Promise<void>; rateChange: () => void; repeat: () => void; removeLast: () => void; batchLast: () => void } | null>(null)
   useEffect(() => {
     keys.current = {
       park, newTab, openPay, save, rateChange,
       repeat: () => { const l = tab.cart[tab.cart.length - 1]; const p = l && products.find((x) => x.id === l.productId); if (p) add(p, l.quantity, true) },
       removeLast: () => setTab((x) => ({ ...x, cart: x.cart.slice(0, -1) })),
+      // F8: the batch list for the last line (medicines only).
+      batchLast: () => { const i = tab.cart.length - 1; const p = i >= 0 ? productById.get(tab.cart[i].productId ?? '') : undefined; if (p && (p.schedule || medical)) setBatchFor(i) },
     }
   })
   useEffect(() => {
@@ -346,6 +354,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
         F4: () => { setText('@'); box.current?.focus() },
         F6: () => k.rateChange(),
         F7: () => k.repeat(),
+        F8: () => k.batchLast(),
         F9: () => k.removeLast(),
         F10: () => k.openPay(),
         F12: () => void k.save(true),
@@ -427,7 +436,6 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           )}
           <button onClick={() => setTab((x) => ({ ...x, exclusive: !x.exclusive }))} aria-pressed={tab.exclusive}
             className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>
-          {customer && customer.balance > 0 && <p className="text-right text-sm"><span className={muted}>{t('billCounter.owes', { amount: '' })}</span><b className="block tabular-nums text-[var(--bl-due)]">{formatRupees(customer.balance)}</b></p>}
         </div>
 
         <div className={`${card} border-[var(--bl-accent)] p-1.5`}>
@@ -448,7 +456,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
         <div className={`${card} p-3`}>
           {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
             <table className="w-full text-sm">
-              <thead><tr className={`text-left text-xs uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 xl:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
+              <thead><tr className={`text-left text-xs uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
               <tbody>
                 {tab.cart.map((l, i) => {
                   const p = l.productId ? productById.get(l.productId) : undefined
@@ -461,7 +469,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
                         {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}</td>
                     {/* Only medicines go out by batch (oldest expiry first); a grocery item has no batch to show. */}
-                    <td className="relative hidden py-2 text-xs xl:table-cell">
+                    <td className="relative hidden py-2 text-xs lg:table-cell">
                       {!(p?.schedule || medical) ? <span className={muted}>—</span> : (
                         <button onClick={() => setBatchFor(batchFor === i ? null : i)} aria-expanded={batchFor === i} className={`rounded-lg px-1.5 py-1 text-left hover:bg-[var(--bl-card2)] ${l.batchId ? 'font-semibold' : muted}`}>
                           {l.batchLabel ?? t('billLook.batchAuto')}
@@ -484,7 +492,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                         </div>
                       )}
                     </td>
-                    <td className="py-1.5"><input aria-label={t('print.qty')} inputMode="decimal" {...draftProps(`${i}:q`, l.quantity, (n) => setQty(i, n))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
+                    <td className="py-1.5"><input aria-label={t('print.qty')} inputMode="decimal" placeholder={p?.unitsPerPack ? '2+4' : undefined} {...draftProps(`${i}:q`, l.quantity, (n) => setQty(i, n), p?.unitsPerPack ? (raw) => parseStripQty(raw, p.unitsPerPack) : undefined)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
                     {/* A rate typed by hand is the counter's own: the line leaves its offer. */}
                     <td className="py-1.5"><input aria-label={t('print.rate')} inputMode="decimal" {...draftProps(`${i}:r`, l.unitPrice, (n) => setLine(i, { unitPrice: n, offerId: null, offerName: null }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
                     {/* Disc %: off the regular price; typing one sets the rate, and the line leaves its offer. */}

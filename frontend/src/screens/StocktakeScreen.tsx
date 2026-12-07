@@ -16,7 +16,9 @@ import { packGroups, sizeOf } from '../lib/packGroups'
 import { shownError } from '../lib/notify'
 
 /** What one item's count holds: the total in its unit, and for items kept in bags the bags and the loose part. */
-interface Count { bags?: string; loose?: string; quintal?: boolean; cost?: string; price?: string }
+interface Count { bags?: string; loose?: string; quintal?: boolean; cost?: string; price?: string; batches?: Record<string, string> }
+/** A medicine's batch on the books, counted on its own. */
+interface StockBatch { batchId: string; productId: string; batchNo: string; expiry: string; quantity: number }
 
 /**
  * Buying cost and selling price beside the count, for an item that has none yet (a shop just set up from the common
@@ -42,12 +44,33 @@ function PriceBoxes({ p, parts, onChange }: { p: Product; parts: Count; onChange
  * One item's count box, in the units the shelf is counted in: a bag item takes "3 बोरी + 20 kg" (saved as 170 kg and
  * 3 sealed bags); a kg item can be typed in quintal (1.5 → 150 kg); anything else is one number in its own unit.
  */
-function CountBox({ p, value, parts, onChange, big }: {
-  p: Product; value: string; parts: Count; onChange: (total: string, parts: Count) => void; big?: boolean
+function CountBox({ p, value, parts, onChange, big, batches }: {
+  p: Product; value: string; parts: Count; onChange: (total: string, parts: Count) => void; big?: boolean; batches?: StockBatch[]
 }) {
   const { t } = useTranslation()
   const box = `rounded-xl border border-line px-2 text-right ${big ? 'h-11 text-lg lg:h-9' : 'h-9'}`
   const unit = t(`units.${p.unit}`, { count: 2 })
+  // A medicine kept by batch: one box per batch, the item's count their sum (so a short strip is pinned to its batch).
+  if (batches && batches.length > 0) {
+    const set = (batchId: string, typed: string) => {
+      const next = { ...(parts.batches ?? {}), [batchId]: typed }
+      const filled = Object.values(next).some((v) => v.trim() !== '')
+      const total = Object.values(next).reduce((n, v) => n + (Number(v) || 0), 0)
+      onChange(filled ? String(Math.round(total * 1000) / 1000) : '', { ...parts, batches: next })
+    }
+    return (
+      <span className="flex flex-col items-end gap-1 text-sm">
+        {batches.map((b) => (
+          <label key={b.batchId} className="flex items-center gap-1">
+            <span className="text-xs text-muted">{b.batchNo} · {b.expiry.slice(0, 7)} · {t('stockBatch.books', { qty: b.quantity })}</span>
+            <input value={parts.batches?.[b.batchId] ?? ''} onChange={(e) => set(b.batchId, e.target.value)} inputMode="decimal"
+              aria-label={`${t('stock.counted')}: ${p.name} ${b.batchNo}`} placeholder="0" className={`${box} w-20`} />
+          </label>
+        ))}
+        {value && <span className="text-xs font-semibold text-brand-strong">= {value} {unit}</span>}
+      </span>
+    )
+  }
   if (p.bagSize) {
     const size = p.bagSize
     const set = (next: Count) => {
@@ -106,6 +129,8 @@ export function StocktakeScreen({ shopId }: { shopId: string }) {
     } catch { /* storage off: the count lasts while the screen is open */ }
   }, [counts, parts, draftKey])
   const resumed = !!draft && Object.values(draft.counts).some((v) => v.trim() !== '')
+  const stockBatches = useQuery({ queryKey: [shopId, 'batches', 'in-stock'], queryFn: () => api<StockBatch[]>('/v1/batches/in-stock'), retry: false }).data ?? []
+  const batchesOf = (productId: string) => stockBatches.filter((b) => b.productId === productId)
   const setCount = (id: string, total: string, next: Count) => { setCounts((c) => ({ ...c, [id]: total })); setParts((x) => ({ ...x, [id]: next })) }
   const [stocktakeId, setStocktakeId] = useState(uuidv7)
   // Opened from the home card: today's category only, until "all" is tapped.
@@ -151,7 +176,15 @@ export function StocktakeScreen({ shopId }: { shopId: string }) {
       if (priced.length > 0) await api('/v1/products/rates', 'PUT', { rates: priced })
       const done = counted.length === 0 ? { adjusted: 0, unchanged: 0 } : await api<{ adjusted: number; unchanged: number }>('/v1/stocktakes', 'POST', {
         id: stocktakeId,
-        counts: counted.map(([productId, value]) => ({ productId, counted: Number(value), bags: parts[productId]?.bags?.trim() ? Number(parts[productId].bags) : null })),
+        counts: counted.map(([productId, value]) => {
+          // Counted batch by batch: every batch of the item goes (one left empty was not found: 0).
+          const mine = batchesOf(productId)
+          const typed = parts[productId]?.batches
+          return {
+            productId, counted: Number(value), bags: parts[productId]?.bags?.trim() ? Number(parts[productId].bags) : null,
+            ...(mine.length > 0 && typed ? { batches: mine.map((b) => ({ batchId: b.batchId, counted: Number(typed[b.batchId]) || 0 })) } : {}),
+          }
+        }),
       })
       setResult(t('stock.stocktakeDone', done))
       void queryClient.invalidateQueries({ queryKey: [shopId] })
@@ -238,7 +271,7 @@ export function StocktakeScreen({ shopId }: { shopId: string }) {
                 <td className={`whitespace-nowrap px-2 py-1.5 text-right ${p.stock < 0 ? 'font-semibold text-due' : ''}`}>{p.stock} {t(`units.${p.unit}`, { count: p.stock })}</td>
                 <td className="px-2 py-1.5 text-xs text-muted">{l && when ? (l.byHand ? <span className="text-warn">{t('stock.lastInHand', { date: when, qty: l.quantity })}</span> : t('stock.lastIn', { date: when, qty: l.quantity, supplier: l.supplier })) : '—'}</td>
                 <td className="px-2 py-1 text-right">
-                  <CountBox p={p} value={counts[p.id] ?? ''} parts={parts[p.id] ?? {}} onChange={(total, next) => setCount(p.id, total, next)} />
+                  <CountBox p={p} batches={batchesOf(p.id)} value={counts[p.id] ?? ''} parts={parts[p.id] ?? {}} onChange={(total, next) => setCount(p.id, total, next)} />
                 </td>
                 <td className={`px-2 py-1.5 text-right font-bold ${diff == null ? 'text-muted' : diff < 0 ? 'text-due' : diff > 0 ? 'text-brand-strong' : 'text-muted'}`}>{diff == null ? '—' : diff > 0 ? `+${diff}` : diff}</td>
                 <td className={`px-3 py-1.5 text-right ${value == null ? 'text-muted' : value < 0 ? 'text-due' : value > 0 ? 'text-jama' : 'text-muted'}`}>{value == null ? '—' : `${value > 0 ? '+' : ''}${formatRupees(value)}`}</td>
@@ -281,7 +314,7 @@ export function StocktakeScreen({ shopId }: { shopId: string }) {
                 })()}
               </span>
             </span>
-            <CountBox big p={p} value={counts[p.id] ?? ''} parts={parts[p.id] ?? {}} onChange={(total, next) => setCount(p.id, total, next)} />
+            <CountBox big p={p} batches={batchesOf(p.id)} value={counts[p.id] ?? ''} parts={parts[p.id] ?? {}} onChange={(total, next) => setCount(p.id, total, next)} />
             {(() => {
               // Desktop: the difference against the books, so a shortfall stands out while counting.
               const c = counts[p.id]?.trim()

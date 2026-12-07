@@ -173,7 +173,10 @@ public sealed record StockMovementDto(
     DateTimeOffset OccurredAt);
 
 /// <summary><see cref="Bags"/>: sealed bags counted on the shelf (items kept in bags), beside the total in the item's unit.</summary>
-public sealed record StocktakeCount(Guid ProductId, decimal Counted, decimal? Bags = null);
+/// <summary><see cref="Batches"/>: for a medicine kept by batch, how many of each batch were counted (they add up to <see cref="Counted"/>).</summary>
+public sealed record StocktakeCount(Guid ProductId, decimal Counted, decimal? Bags = null, IReadOnlyList<BatchCount>? Batches = null);
+
+public sealed record BatchCount(Guid BatchId, decimal Counted);
 
 public sealed record StocktakeRequest(Guid Id, IReadOnlyList<StocktakeCount>? Counts);
 

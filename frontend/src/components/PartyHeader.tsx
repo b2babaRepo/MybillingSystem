@@ -1,0 +1,106 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api } from '../lib/api'
+import { setBillParty, useBillParty } from '../lib/billParty'
+import { useCustomers } from '../lib/data'
+import { formatRupees } from '../lib/format'
+import { useShopSettings } from '../lib/reports'
+import { GST_STATES, stateLabel } from '../lib/states'
+
+interface Supplier { id: string; name: string; phone: string | null; due: number; gstin?: string | null; paymentDays?: number | null; isActive?: boolean; drugLicenceExpiry?: string | null }
+interface Pick { id: string; name: string; sub: string }
+
+const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
+
+/** The party box under the bill tabs: one customer for sale and sale return, one supplier for purchase and purchase return. */
+export function PartyHeader({ shopId, path }: { shopId: string; path: string }) {
+  const { t, i18n } = useTranslation()
+  const buying = path === '/suppliers' || path === '/medical/returns'
+  const party = useBillParty()
+  const id = buying ? party.supplierId : party.customerId
+  const shopState = stateOfGstin(useShopSettings(shopId).data?.gstin)
+
+  const { customers } = useCustomers(shopId)
+  const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<Supplier[]>('/v1/suppliers'), enabled: buying }).data ?? []
+  const customer = buying ? null : customers.find((c) => c.id === id) ?? null
+  const supplier = buying ? suppliers.find((s) => s.id === id) ?? null : null
+  const details = useQuery({
+    queryKey: [shopId, 'bill-details', id],
+    queryFn: () => api<{ gstin: string | null; state: string | null }>(`/v1/customers/${id}/bill-details`),
+    enabled: !buying && !!id,
+  }).data
+  const expiring = useQuery({
+    queryKey: [shopId, 'batches', 'expiring-by-supplier', 120],
+    queryFn: () => api<{ supplierId: string | null; batches: { inHand: number }[] }[]>('/v1/batches/expiring-by-supplier?days=120'),
+    enabled: path === '/medical/returns' && !!id,
+  }).data?.find((g) => g.supplierId === id)?.batches.filter((b) => b.inHand > 0).length ?? 0
+
+  const [text, setText] = useState<string | null>(null)
+  const name = customer?.name ?? supplier?.name ?? ''
+  const q = (text ?? '').trim().toLowerCase()
+  const all: Pick[] = buying
+    ? suppliers.filter((s) => s.isActive !== false).map((s) => ({ id: s.id, name: s.name, sub: s.phone ?? '' }))
+    : customers.map((c) => ({ id: c.id, name: c.name, sub: c.phone ?? '' }))
+  const hits = text === null ? [] : all.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sub.includes(q)).slice(0, 6)
+  const choose = (pid: string) => { setBillParty(buying ? { supplierId: pid } : { customerId: pid }); setText(null) }
+
+  const gstin = buying ? supplier?.gstin ?? null : details?.gstin ?? null
+  const supply = stateOfGstin(gstin) ?? (!buying && details?.state && GST_STATES[details.state] ? details.state : null) ?? shopState
+  const interState = !!shopState && !!supply && supply !== shopState
+  const balance = buying ? supplier?.due ?? 0 : customer?.balance ?? 0
+  const date = (d: string) => new Date(d).toLocaleDateString(i18n.language, { month: 'short', year: 'numeric' })
+  const licenceOk = supplier?.drugLicenceExpiry ? new Date(supplier.drugLicenceExpiry) >= new Date(new Date().toDateString()) : null
+  const note = !id ? null
+    : path === '/counter' ? (customer?.creditLimit ? t('partyHead.limit', { amount: formatRupees(customer.creditLimit) }) : null)
+    : path === '/returns/customer' ? t('partyHead.refundKhata')
+    : path === '/suppliers' ? (supplier?.paymentDays ? t('partyHead.payDays', { days: supplier.paymentDays }) : null)
+    : t('partyHead.expiring', { count: expiring })
+
+  return (
+    <section aria-label={t('partyHead.title')} className="mx-4 mt-2 rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200 print:hidden">
+      <div className="grid gap-3 sm:grid-cols-[2fr_1.3fr_1fr]">
+        <div className="relative">
+          <label htmlFor="bill-party" className="text-xs text-gray-500">{buying ? t('partyHead.supplier') : t('partyHead.customer')}</label>
+          <div className="flex gap-1">
+            <input id="bill-party" autoComplete="off" value={text ?? name} placeholder={buying ? t('partyHead.findSupplier') : t('partyHead.walkIn')}
+              onFocus={() => setText('')} onBlur={() => setTimeout(() => setText(null), 150)} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
+          </div>
+          {hits.length > 0 && (
+            <ul role="listbox" className="absolute z-30 mt-1 w-full rounded-lg bg-white text-sm shadow-lg ring-1 ring-gray-200">
+              {hits.map((p, i) => (
+                <li key={p.id} role="option" aria-selected={i === 0}>
+                  <button onMouseDown={(e) => { e.preventDefault(); choose(p.id) }} className={`flex w-full justify-between px-3 py-2 text-left hover:bg-gray-50 ${i === 0 ? 'bg-gray-50' : ''}`}>
+                    <span>{p.name}</span><span className="text-xs text-gray-400">{p.sub}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="text-sm">
+          <p className="text-xs text-gray-500">GSTIN</p>
+          <p>{gstin || <span className="text-gray-400">{t('partyHead.unregistered')}</span>}</p>
+          <p className="mt-1 text-xs text-gray-500">{t('partyHead.supply')}</p>
+          <p>{stateLabel(supply) ?? '—'}</p>
+        </div>
+        <div>
+          <p className="text-xs text-gray-500">{buying ? t('partyHead.youOwe') : t('partyHead.theyOwe')}</p>
+          <p className={`text-lg font-semibold ${balance > 0 ? 'text-amber-700' : 'text-gray-700'}`}>{id ? formatRupees(balance) : '—'}</p>
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+        {shopState && path !== '/counter' && <span className={`rounded-md px-2 py-1 ${interState ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>{interState ? t('partyHead.igst') : t('partyHead.local')}</span>}
+        {note && <span className="rounded-md bg-gray-100 px-2 py-1 text-gray-600">{note}</span>}
+        {licenceOk !== null && supplier?.drugLicenceExpiry && (
+          <span className={`rounded-md px-2 py-1 ${licenceOk ? 'bg-gray-100 text-gray-600' : 'bg-red-50 text-red-700'}`}>
+            {licenceOk ? t('partyHead.licenceOk', { date: date(supplier.drugLicenceExpiry) }) : t('partyHead.licenceOver', { date: date(supplier.drugLicenceExpiry) })}
+          </span>
+        )}
+      </div>
+    </section>
+  )
+}

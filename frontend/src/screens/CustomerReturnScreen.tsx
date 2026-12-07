@@ -1,19 +1,20 @@
 import { shownLocale } from '../i18n'
+import { useSyncedParty } from '../lib/billParty'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ItemGrid } from '../components/ItemGrid'
 import { Button } from '../components/ui'
+import { blankLine, lineQty, type GridLine } from '../lib/gridLine'
 import { api } from '../lib/api'
-import { useCustomers, useProducts } from '../lib/data'
+import { useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 import { RETURN_REASONS, type ReturnReasonKind } from '../lib/returnReasons'
 
-interface Line { productId: string; quantity: string; rate: string; batchNo: string; expiry: string }
 interface Saved { id: string; noteNo: string; reason: ReturnReasonKind; total: number; restocked: boolean; occurredAt: string; customerName: string | null; items: string[] }
 interface Apart { at: string; noteNo: string; name: string; quantity: number; value: number; reason: ReturnReasonKind; batchNo: string | null }
 
-const blank = (): Line => ({ productId: '', quantity: '', rate: '', batchNo: '', expiry: '' })
 const cell = 'h-11 w-full rounded-lg border border-line bg-white px-2 text-sm'
 const day = (iso: string) => new Date(iso).toLocaleDateString(shownLocale())
 
@@ -25,32 +26,30 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { products } = useProducts(shopId)
-  const { customers } = useCustomers(shopId)
   const saved = useQuery({ queryKey: [shopId, 'sale-returns'], queryFn: () => api<Saved[]>('/v1/returns') }).data ?? []
   const apart = useQuery({ queryKey: [shopId, 'sale-returns', 'apart'], queryFn: () => api<Apart[]>('/v1/returns/non-saleable') }).data ?? []
-  const [lines, setLines] = useState<Line[]>([blank()])
+  const [lines, setLines] = useState<GridLine[]>([blankLine()])
   const [reason, setReason] = useState<ReturnReasonKind | ''>('')
   const [customerId, setCustomerId] = useState('')
+  useSyncedParty('customerId', customerId, setCustomerId)
   const [mode, setMode] = useState<'cash' | 'upi' | 'card' | 'bank'>('cash')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const offShelf = reason === 'expired' || reason === 'damaged'
-  const set = (i: number, patch: Partial<Line>) => setLines((all) => {
-    const next = all.map((l, j) => (j === i ? { ...l, ...patch } : l))
-    return next[next.length - 1].productId ? [...next, blank()] : next
-  })
-  const ready = lines.filter((l) => l.productId && Number(l.quantity) > 0)
-  const total = ready.reduce((s, l) => s + Math.round(Number(l.quantity) * Number(l.rate || 0) * 100) / 100, 0)
+  const byId = new Map(products.map((p) => [p.id, p]))
+  const qty = (l: GridLine) => lineQty(l, byId.get(l.productId)) ?? 0
+  const ready = lines.filter((l) => l.productId && qty(l) > 0)
+  const total = ready.reduce((s, l) => s + Math.round(qty(l) * Number(l.rate || 0) * 100) / 100, 0)
   const save = async () => {
     setBusy(true); setMessage('')
     try {
       const r = await api<Saved>('/v1/returns', 'POST', {
         id: crypto.randomUUID(), reason, customerId: customerId || null, refundMode: customerId ? null : mode, note: note.trim() || null,
-        lines: ready.map((l) => ({ productId: l.productId, quantity: Number(l.quantity), rate: Number(l.rate || 0), batchNo: l.batchNo.trim() || null, expiryMonth: l.expiry || null })),
+        lines: ready.map((l) => ({ productId: l.productId, quantity: qty(l), rate: Number(l.rate || 0), batchNo: l.batchNo.trim() || null, expiryMonth: l.expiry || null })),
       })
       setMessage(t('custReturn.saved', { no: r.noteNo, amount: formatRupees(r.total) }))
-      setLines([blank()]); setReason(''); setNote('')
+      setLines([blankLine()]); setReason(''); setNote('')
       await queryClient.invalidateQueries({ queryKey: [shopId] })
     } catch (e) { setMessage(shownError(e)) }
     setBusy(false)
@@ -60,34 +59,10 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h2 className="text-lg font-bold">{t('custReturn.title')}</h2>
         <p className="text-xs text-muted">{t('custReturn.hint')}</p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-sm">
-            <thead><tr className="text-left text-xs text-muted">
-              <th className="w-[36%] p-1">{t('custReturn.item')}</th><th className="p-1">{t('batches.quantity')}</th><th className="p-1">{t('custReturn.rate')}</th>
-              <th className="p-1">{t('batches.batchNo')}</th><th className="p-1">{t('batches.expiry')}</th>
-            </tr></thead>
-            <tbody>
-              {lines.map((l, i) => (
-                <tr key={i}>
-                  <td className="p-1"><select aria-label={t('custReturn.item')} value={l.productId} className={cell}
-                    onChange={(e) => { const p = products.find((x) => x.id === e.target.value); set(i, { productId: e.target.value, rate: l.rate || String(p?.sellingPrice ?? '') }) }}>
-                    <option value="">—</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select></td>
-                  <td className="p-1"><input aria-label={t('batches.quantity')} inputMode="decimal" value={l.quantity} onChange={(e) => set(i, { quantity: e.target.value })} className={cell} /></td>
-                  <td className="p-1"><input aria-label={t('custReturn.rate')} inputMode="decimal" value={l.rate} onChange={(e) => set(i, { rate: e.target.value })} className={cell} /></td>
-                  <td className="p-1"><input aria-label={t('batches.batchNo')} value={l.batchNo} onChange={(e) => set(i, { batchNo: e.target.value })} className={cell} /></td>
-                  <td className="p-1"><input aria-label={t('batches.expiry')} type="month" value={l.expiry} onChange={(e) => set(i, { expiry: e.target.value })} className={cell} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ItemGrid shopId={shopId} products={products} lines={lines} onChange={setLines} batchMode="free" rateLabel={t('custReturn.rate')} startRate={(p) => p.sellingPrice} />
         <div className="grid gap-2 sm:grid-cols-3">
           <select aria-label={t('returnReason.pick')} value={reason} onChange={(e) => setReason(e.target.value as ReturnReasonKind)} className={cell}>
             <option value="">{t('returnReason.pick')}</option>{RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
-          </select>
-          <select aria-label={t('custReturn.customer')} value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={cell}>
-            <option value="">{t('custReturn.walkIn')}</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           {!customerId && (
             <select aria-label={t('creditNote.refundBy')} value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className={cell}>
