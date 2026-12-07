@@ -26,7 +26,7 @@ import { useQuery } from '@tanstack/react-query'
 import { BillTotalsBox } from '../components/BillTotalsBox'
 import { ItemInfoPanel } from '../components/ItemInfoPanel'
 
-interface Batch { id: string; batchNo: string; expiry: string; mrp: number; quantity: number; expired: boolean; daysLeft: number }
+interface Batch { id: string; batchNo: string; expiry: string; mrp: number; quantity: number; expired: boolean; daysLeft: number; rateA?: number | null; rateB?: number | null; rateC?: number | null }
 const batchLabel = (b: Batch) => `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.expiry.slice(2, 4)}`
 
 /** One bill on the counter: its lines, its customer, and when its first item went on (for the bill's entry time). */
@@ -89,6 +89,11 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const hits = mode === 'customer' ? customerHits.length : results.length
 
   const customer = customers.find((c) => c.id === tab.customerId) ?? null
+  /** Marg's sale rates: a picked batch sells at the customer's rate (B or C) if it has one, else its rate A; none: the line keeps its price. */
+  const batchRate = (b: Batch): { unitPrice: number } | Record<string, never> => {
+    const r = customer?.priceGroup === 'rate_b' ? b.rateB ?? b.rateA : customer?.priceGroup === 'rate_c' ? b.rateC ?? b.rateA : b.rateA
+    return r && r > 0 ? { unitPrice: r } : {}
+  }
   const setTab = (f: (x: Tab) => Tab) => setTabs((all) => all.map((x, i) => (i === at ? f(x) : x)))
   const focusBox = () => setTimeout(() => (inRow ? rowBox : box).current?.focus(), 0)
 
@@ -384,7 +389,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       else if (e.key === 'Enter') {
         e.preventDefault(); e.stopPropagation()
         const b = batchPick > 0 ? usable[batchPick - 1] : null
-        setLine(batchFor, b ? { batchId: b.id, batchLabel: batchLabel(b) } : { batchId: null, batchLabel: null })
+        setLine(batchFor, b ? { batchId: b.id, batchLabel: batchLabel(b), ...batchRate(b), ...(batchRate(b).unitPrice ? { offerId: null, offerName: null } : {}) } : { batchId: null, batchLabel: null })
         setBatchFor(null); box.current?.focus()
       }
     }
@@ -545,11 +550,12 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                           {batches.data?.length === 0 && <p className={`px-2 py-2 ${muted}`}>{t('billLook.noBatches')}</p>}
                           {batches.data?.map((b) => (
                             <button key={b.id} role="option" aria-selected={l.batchId === b.id} disabled={b.expired}
-                              onClick={() => { setLine(i, { batchId: b.id, batchLabel: batchLabel(b) }); setBatchFor(null) }}
+                              onClick={() => { setLine(i, { batchId: b.id, batchLabel: batchLabel(b), ...batchRate(b), ...(batchRate(b).unitPrice ? { offerId: null, offerName: null } : {}) }); setBatchFor(null) }}
                               className={`grid w-full grid-cols-[1fr_auto] gap-x-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] disabled:opacity-40 ${!b.expired && batchPick > 0 && batches.data?.filter((x) => !x.expired)[batchPick - 1]?.id === b.id ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>
                               <b>{batchLabel(b)}</b><span className="tabular-nums">{formatRupees(b.mrp)}</span>
                               <span className={b.expired || b.daysLeft < NEAR_EXPIRY_DAYS ? 'text-[var(--bl-due)]' : muted}>{b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
                               <span className={`tabular-nums ${muted}`}>{t('billCounter.stock', { n: formatStripQty(b.quantity, productById.get(batchProduct ?? '')?.unitsPerPack) })}</span>
+                              {(b.rateA || b.rateB || b.rateC) && <span className={`col-span-2 text-xs tabular-nums ${muted}`}>{t('rateLevel.shown', { a: b.rateA ?? '—', b: b.rateB ?? '—', c: b.rateC ?? '—' })}</span>}
                             </button>
                           ))}
                         </div>

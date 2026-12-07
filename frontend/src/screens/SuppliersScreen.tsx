@@ -42,7 +42,7 @@ interface Entry { id: string; amount: number; purchaseId: string | null; note: s
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; gst: string; read?: string; problems?: string[]
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; gst: string; read?: string; problems?: string[]
   /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
   serials?: string }
 
@@ -413,7 +413,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     const saved = await send('/v1/suppliers/purchases', {
       id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
       lines: valid.map((r) => ({
-        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null,
+        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null, rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
@@ -493,7 +493,22 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     </>
   )
   const nameOf = (r: Row) => r.text ?? products.find((p) => p.id === r.productId)?.name ?? ''
-  const pickItem = (i: number, text: string) => setRows(rows.map((r, x) => (x === i ? { ...r, text, productId: choosable.find((p) => p.name.toLowerCase() === text.trim().toLowerCase())?.id ?? '' } : r)))
+  const pickItem = (i: number, text: string) => {
+    const id = choosable.find((p) => p.name.toLowerCase() === text.trim().toLowerCase())?.id ?? ''
+    const was = rows[i]?.productId
+    setRows(rows.map((r, x) => (x === i ? { ...r, text, productId: id } : r)))
+    if (!id || id === was) return
+    // As Marg does: a new line starts with the item's GST and MRP and the rate last paid (this supplier's first), all editable.
+    const p = products.find((x) => x.id === id)
+    const fill = (from: Partial<Row>) => setRows((now) => now.map((r, x) => (x === i && r.productId === id
+      ? { ...r, ...Object.fromEntries(Object.entries(from).filter(([k, v]) => v !== '' && !r[k as keyof Row])) } : r)))
+    fill({ gst: p?.gstRate != null ? String(p.gstRate) : '', mrp: p?.mrp ? String(p.mrp) : '' })
+    const ptr = p?.ptr ? String(p.ptr) : ''
+    void api<{ supplier: string; rate: number; mrp: number | null; discountPercent: number }[]>(`/v1/suppliers/item-purchases/${id}`).then((past) => {
+      const last = past.find((x) => x.supplier === detail.data?.supplier.name) ?? past[0]
+      fill(last ? { unitCost: String(last.rate), mrp: last.mrp ? String(last.mrp) : '', discount: last.discountPercent ? String(last.discountPercent) : '' } : { unitCost: ptr })
+    }).catch(() => fill({ unitCost: ptr }))
+  }
   const shown = (detail.data?.entries ?? []).filter((e) => view === 'all' || (view === 'bills' ? e.purchaseId && e.amount > 0 : e.kind === 'payment'))
 
   const s = detail.data?.supplier

@@ -9,8 +9,8 @@ import type { Product } from '../lib/types'
 import { ItemPicker } from './ItemPicker'
 
 /** The purchase row fields this grid edits (the screen's own row has more). */
-export interface PurchaseGridRow { productId: string; quantity: string; unitCost: string; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; gst: string }
-type Key = 'quantity' | 'unitCost' | 'batchNo' | 'expiry' | 'mrp' | 'free' | 'discount' | 'disc2' | 'scheme' | 'saleRate' | 'gst'
+export interface PurchaseGridRow { productId: string; quantity: string; unitCost: string; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; gst: string }
+type Key = 'quantity' | 'unitCost' | 'batchNo' | 'expiry' | 'mrp' | 'free' | 'discount' | 'disc2' | 'scheme' | 'saleRate' | 'rateB' | 'rateC' | 'gst'
 
 interface Props<R extends PurchaseGridRow> {
   shopId: string
@@ -51,9 +51,9 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
     <div className="overflow-x-auto rounded-xl bg-white p-2">
       <table className="w-full min-w-[1000px] table-fixed text-sm">
         <thead><tr className="text-left text-xs text-muted">
-          <th className="w-[22%] p-1">{t('grid.item')}</th><th className="w-[9%] p-1">{t('grid.batch')}</th><th className="w-[10%] p-1">{t('grid.expiry')}</th>
+          <th className="w-[20%] p-1">{t('grid.item')}</th><th className="w-[9%] p-1">{t('grid.batch')}</th><th className="w-[10%] p-1">{t('grid.expiry')}</th>
           <th className="w-[6%] p-1">{t('grid.qty')}</th><th className="w-[8%] p-1">{t('purchaseGrid.free')}</th><th className="w-[7%] p-1">PTR</th>
-          <th className="w-[9%] p-1">{t('purchaseGrid.disc')}</th><th className="w-[6%] p-1">MRP</th><th className="w-[7%] p-1">GST</th>
+          <th className="w-[9%] p-1">{t('purchaseGrid.disc')}</th><th className="w-[6%] p-1">MRP</th><th className="w-[9%] p-1">GST · B/C</th>
           <th className="w-[6%] p-1 text-right">{t('purchaseGrid.margin')}</th><th className="w-[8%] p-1 text-right">{t('grid.amount')}</th><th className="w-[2%]" />
         </tr></thead>
         <tbody>
@@ -93,6 +93,11 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
                   <select aria-label={t('pmonth.purchaseGst')} value={r.gst} onChange={(e) => set(i, 'gst', e.target.value)} className={cell}>
                     <option value="">—</option>{['0', '5', '12', '18', '28', '40'].map((g) => <option key={g} value={g}>{g}%</option>)}
                   </select>
+                  {/* Marg's Rate B and C for this batch (Rate A is "Sell at"). */}
+                  <div className="mt-1 flex gap-1">
+                    <input aria-label={t('rateLevel.b')} placeholder="B" value={r.rateB ?? ''} onChange={(e) => set(i, 'rateB', e.target.value)} inputMode="decimal" className={cell} />
+                    <input aria-label={t('rateLevel.c')} placeholder="C" value={r.rateC ?? ''} onChange={(e) => set(i, 'rateC', e.target.value)} inputMode="decimal" className={cell} />
+                  </div>
                 </td>
                 <td className={`p-1 pt-2.5 text-right ${margin === null ? '' : margin < 10 ? 'font-semibold text-due' : 'text-brand-strong'}`}>{margin === null ? '' : `${margin}%`}</td>
                 <td className="p-1 pt-2.5 text-right">{total ? formatRupees(Math.round(total * 100) / 100) : ''}</td>

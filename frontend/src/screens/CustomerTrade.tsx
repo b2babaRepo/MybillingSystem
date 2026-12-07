@@ -155,6 +155,8 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
           <option value="retail">{t('hwp4.retail')}</option>
           <option value="contractor">{t('hwp4.contractor')}</option>
           <option value="dealer">{t('hwp4.dealer')}</option>
+          <option value="rate_b">{t('rateLevel.b')}</option>
+          <option value="rate_c">{t('rateLevel.c')}</option>
         </select>
       </label>
 

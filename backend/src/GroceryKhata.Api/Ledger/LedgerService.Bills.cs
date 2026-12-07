@@ -34,6 +34,14 @@ public sealed partial class LedgerService
                              from sh in db.Shops.AsNoTracking().Where(sh => sh.Id == tenant.ShopId)
                              select c.PriceGroup == "contractor" ? sh.ContractorDiscountPercent : c.PriceGroup == "dealer" ? sh.DealerDiscountPercent : 0m).FirstOrDefaultAsync(cancellationToken)
                     : 0m;
+                // A customer on rate B or C may be billed at that rate of the batch the line goes out from, by a helper too.
+                var rateLevel = request.CustomerId is { } levelCustomer
+                    ? await db.Customers.AsNoTracking().Where(c => c.Id == levelCustomer).Select(c => c.PriceGroup).FirstOrDefaultAsync(cancellationToken)
+                    : null;
+                var lineBatchIds = rateLevel is "rate_b" or "rate_c" ? request.Lines?.Where(l => l.BatchId is not null).Select(l => l.BatchId!.Value).Distinct().ToList() ?? [] : [];
+                var levelRates = lineBatchIds.Count == 0 ? new Dictionary<Guid, decimal?>()
+                    : await db.ProductBatches.AsNoTracking().Where(b => lineBatchIds.Contains(b.Id))
+                        .ToDictionaryAsync(b => b.Id, b => rateLevel == "rate_b" ? b.RateB : b.RateC, cancellationToken);
                 if (request.Lines is not { Count: > 0 and <= 200 })
                 {
                     errors[nameof(request.Lines)] = ["Add between 1 and 200 items."];
@@ -136,6 +144,7 @@ public sealed partial class LedgerService
                         // Whole bags at the owner's bag price (per unit, to the paisa).
                         && !(line.Bags is > 0 && product is { BagPrice: { } bagPrice, BagSize: { } perBag } && perBag > 0 && line.UnitPrice >= decimal.Round(bagPrice / perBag, 2) - 0.01m)
                         && !(groupOff > 0 && product is { SellingPrice: > 0 } listed && line.UnitPrice >= decimal.Round(listed.SellingPrice * (1 - (groupOff / 100)), 2))
+                        && !(line.BatchId is { } lineBatch && levelRates.GetValueOrDefault(lineBatch) is { } levelRate && line.UnitPrice >= levelRate)
                         && DiscountProblem(name, product, line.UnitPrice, staffMaxDiscount) is { } tooLow)
                     {
                         errors[field] = [tooLow];

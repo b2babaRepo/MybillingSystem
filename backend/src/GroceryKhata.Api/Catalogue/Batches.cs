@@ -31,6 +31,13 @@ public sealed class ProductBatch : Entity, ITenantOwned
     public decimal Quantity { get; set; }
 
     public DateTimeOffset ReceivedAt { get; set; }
+
+    /// <summary>Marg's three sale rates for this batch (GST included): A for everyone, B and C for customers put on them. Null: the item's own price.</summary>
+    public decimal? RateA { get; set; }
+
+    public decimal? RateB { get; set; }
+
+    public decimal? RateC { get; set; }
 }
 
 /// <summary>How much of a batch a bill took, so cancelling the bill puts it back on that batch.</summary>
@@ -50,7 +57,7 @@ public sealed class BatchSale : Entity, ITenantOwned
 /// <summary><see cref="ExpiryMonth"/>: "2027-05" (the month printed on the pack).</summary>
 public sealed record BatchRequest(Guid Id, string? BatchNo, string? ExpiryMonth, decimal Mrp, decimal? CostPrice, decimal Quantity, decimal FreeQuantity = 0, bool Opening = false);
 
-public sealed record BatchDto(Guid Id, Guid ProductId, string BatchNo, DateOnly Expiry, decimal Mrp, decimal? CostPrice, decimal Quantity, bool Expired, int DaysLeft);
+public sealed record BatchDto(Guid Id, Guid ProductId, string BatchNo, DateOnly Expiry, decimal Mrp, decimal? CostPrice, decimal Quantity, bool Expired, int DaysLeft, decimal? RateA = null, decimal? RateB = null, decimal? RateC = null);
 
 public sealed record ExpiringDto(Guid Id, Guid ProductId, string ProductName, string BatchNo, DateOnly Expiry, decimal Quantity, decimal Value, bool Expired, int DaysLeft);
 
@@ -75,7 +82,7 @@ public static class Batches
     }
 
     private static BatchDto ToDto(ProductBatch b, DateOnly today) =>
-        new(b.Id, b.ProductId, b.BatchNo, b.Expiry, b.Mrp, b.CostPrice, b.Quantity, b.Expiry < today, b.Expiry.DayNumber - today.DayNumber);
+        new(b.Id, b.ProductId, b.BatchNo, b.Expiry, b.Mrp, b.CostPrice, b.Quantity, b.Expiry < today, b.Expiry.DayNumber - today.DayNumber, b.RateA, b.RateB, b.RateC);
 
     private static async Task<IResult> ListAsync(Guid productId, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {

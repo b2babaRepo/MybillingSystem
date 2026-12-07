@@ -213,7 +213,7 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null)
+    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null)
 {
     /// <summary>Both trade discounts as one: 10% then 5% is 14.5% off, not 15%.</summary>
     public decimal TotalDiscount => Discount2Percent <= 0 ? DiscountPercent : decimal.Round(100 - ((100 - DiscountPercent) * (100 - Discount2Percent) / 100), 2);
@@ -782,7 +782,8 @@ public static class SupplierEndpoints
         // A product can come in two batches on one bill, but not the same batch twice.
         if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchNo?.Trim().ToUpperInvariant())).Distinct().Count() != lines.Count
             || lines.Any(l => !products.ContainsKey(l.ProductId) || !Money.IsValidQuantity(l.Quantity) || l.UnitCost < 0 || l.UnitCost > Money.MaxAmount || decimal.Round(l.UnitCost, 2) != l.UnitCost
-                || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.GstRate is < 0 or > 40)
+                || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.RateB is < 0 or > Money.MaxAmount || l.RateC is < 0 or > Money.MaxAmount
+                || (l.Mrp is { } lineMrp && (l.RateB > lineMrp || l.RateC > lineMrp)) || l.GstRate is < 0 or > 40)
             || Math.Abs(request.Extra) > Money.MaxAmount || decimal.Round(request.Extra, 2) != request.Extra
             || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
         {
@@ -925,6 +926,10 @@ public static class SupplierEndpoints
             {
                 await Batches.FollowMrpAsync(db, product, line.Mrp!.Value, today, ct);
                 batch = await Batches.AddToBatchAsync(db, line.ProductId, line.BatchNo.Trim().ToUpperInvariant(), Batches.ParseExpiry(line.ExpiryMonth)!.Value, line.Mrp!.Value, unitCost, units, now, ct);
+                // Marg's Rate A, B and C for the batch, when typed (A is the bill's sale rate).
+                if (line.SaleRate is > 0 and var rateA && rateA <= line.Mrp!.Value) batch.RateA = decimal.Round(rateA, 2);
+                if (line.RateB is > 0 and var rateB) batch.RateB = decimal.Round(rateB, 2);
+                if (line.RateC is > 0 and var rateC) batch.RateC = decimal.Round(rateC, 2);
             }
 
             // A new sale rate typed on the bill (Marg's "update sale rate") goes on the item, never above the pack's MRP.

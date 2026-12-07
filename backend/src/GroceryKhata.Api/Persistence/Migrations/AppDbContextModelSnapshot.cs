@@ -2649,6 +2649,21 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("numeric(14,3)")
                         .HasColumnName("quantity");
 
+                    b.Property<decimal?>("RateA")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("rate_a");
+
+                    b.Property<decimal?>("RateB")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("rate_b");
+
+                    b.Property<decimal?>("RateC")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("rate_c");
+
                     b.Property<DateTimeOffset>("ReceivedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("received_at");

@@ -464,13 +464,13 @@ public static class TradeEndpoints
     }
 
     /// <summary>The state a customer lives in, by its GST code. Empty clears it.</summary>
-    /// <summary>Retail (empty), contractor or dealer: what the customer pays off the list price.</summary>
+    /// <summary>Retail (empty), contractor or dealer (a percent off the list price), or rate B or C (the batch's own rate, as in Marg).</summary>
     private static async Task<IResult> SetPriceGroupAsync(Guid id, PriceGroupRequest request, AppDbContext db, CancellationToken ct)
     {
         var group = string.IsNullOrWhiteSpace(request.PriceGroup) || request.PriceGroup == "retail" ? null : request.PriceGroup.Trim().ToLowerInvariant();
-        if (group is not (null or "contractor" or "dealer"))
+        if (group is not (null or "contractor" or "dealer" or "rate_b" or "rate_c"))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["PriceGroup"] = ["Choose retail, contractor or dealer."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["PriceGroup"] = ["Choose retail, contractor, dealer, rate B or rate C."] });
         }
 
         var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
