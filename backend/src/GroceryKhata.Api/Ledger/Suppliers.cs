@@ -43,6 +43,12 @@ public sealed class Supplier : Entity, ITenantOwned
     /// <summary>The margin the company guarantees on its items (Diversey: 8%), unless an item says otherwise.</summary>
     public decimal? DefaultMarginPercent { get; set; }
 
+    /// <summary>A drug distributor's licence number (form 20B/21B). A pharmacy may buy medicines only from a licensed seller.</summary>
+    public string? DrugLicence { get; set; }
+
+    /// <summary>When that licence runs out: buying after it warns the shop.</summary>
+    public DateOnly? DrugLicenceExpiry { get; set; }
+
     /// <summary>How sales go into this company's portal: its address, and the fixed header values (see <see cref="PortalSettings"/>), as JSON. Null: not set.</summary>
     public string? PortalSettings { get; set; }
 }
@@ -165,7 +171,8 @@ public sealed class SupplierEntry : Entity, ITenantOwned
 
 /// <summary>On a change, null keeps a detail and an empty value clears it.</summary>
 public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null,
-    bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null);
+    bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null,
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null);
 
 /// <summary>
 /// A supplier and what the shop owes them, split by how old the unpaid bills are: payments clear the oldest bills
@@ -174,7 +181,8 @@ public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, strin
 public sealed record SupplierDto(Guid Id, string Name, string? Phone, decimal Due,
     decimal Days0To15 = 0, decimal Days16To30 = 0, decimal Over30 = 0, int OldestDays = 0,
     string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true,
-    bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null);
+    bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null,
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null);
 
 /// <summary><see cref="Balance"/>: what was owed after this line, oldest line first.</summary>
 public sealed record SupplierEntryDto(
@@ -197,7 +205,11 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null);
+    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null)
+{
+    /// <summary>Both trade discounts as one: 10% then 5% is 14.5% off, not 15%.</summary>
+    public decimal TotalDiscount => Discount2Percent <= 0 ? DiscountPercent : decimal.Round(100 - ((100 - DiscountPercent) * (100 - Discount2Percent) / 100), 2);
+}
 
 /// <summary><see cref="Id"/> is made by the app, so a repeated tap saves once.</summary>
 public sealed record PurchaseRequest(Guid Id, Guid SupplierId, string? BillNo, IReadOnlyList<PurchaseLineRequest>? Lines, decimal PaidAmount, PaymentMode? PaymentMode, DateOnly? BillDate = null, decimal Extra = 0, Guid? OrderId = null,
@@ -289,7 +301,7 @@ public static class SupplierEndpoints
 
     public static async Task<IReadOnlyList<SupplierDto>> SupplierDuesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent }).ToListAsync(ct);
+        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry }).ToListAsync(ct);
         // A cancelled bill isn't owed, so it can't be the old bill that makes a supplier look overdue.
         var cancelled = (await db.Purchases.AsNoTracking().Where(p => p.CancelledAt != null).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
         var entries = await db.SupplierEntries.AsNoTracking().Select(e => new { e.SupplierId, e.Amount, e.OccurredAt, e.PurchaseId }).ToListAsync(ct);
@@ -313,7 +325,7 @@ public static class SupplierEndpoints
                 if (days <= 15) d0 += part; else if (days <= 30) d16 += part; else d30 += part;
             }
 
-            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent);
+            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry);
         }).ToList();
     }
 
@@ -363,7 +375,7 @@ public static class SupplierEndpoints
         }).Reverse().ToList();
         return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, IsActive: supplier.IsActive,
             GivesClaims: supplier.GivesClaims, ClaimSteps: supplier.ClaimSteps, ClaimPeriod: supplier.ClaimPeriod,
-            DefaultMarginPercent: supplier.DefaultMarginPercent), entries));
+            DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry), entries));
     }
 
     /// <summary>A bill as it was entered, so it can be opened and checked later.</summary>
@@ -686,6 +698,11 @@ public static class SupplierEndpoints
             return Invalid("ClaimSteps", "Give up to 8 steps, each a short name like TM, ASM or Finance.");
         }
 
+        if (request.DrugLicence?.Trim().Length > 60)
+        {
+            return Invalid("DrugLicence", "Keep the drug licence number under 60 letters.");
+        }
+
         return request.PaymentDays is < 0 or > 365 ? Invalid("PaymentDays", "Enter the days to pay, from 0 to 365.") : null;
     }
 
@@ -705,6 +722,8 @@ public static class SupplierEndpoints
         supplier.ClaimPeriod = request.ClaimPeriod ?? supplier.ClaimPeriod;
         supplier.DefaultMarginPercent = request.DefaultMarginPercent is null ? supplier.DefaultMarginPercent
             : request.DefaultMarginPercent == 0 ? null : decimal.Round(request.DefaultMarginPercent.Value, 2);
+        supplier.DrugLicence = request.DrugLicence is null ? supplier.DrugLicence : Clean(request.DrugLicence)?.ToUpperInvariant();
+        supplier.DrugLicenceExpiry = request.DrugLicence is "" ? null : request.DrugLicenceExpiry ?? supplier.DrugLicenceExpiry;
     }
 
     private static async Task<IResult> PurchaseAsync(PurchaseRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
@@ -720,7 +739,7 @@ public static class SupplierEndpoints
         // A product can come in two batches on one bill, but not the same batch twice.
         if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchNo?.Trim().ToUpperInvariant())).Distinct().Count() != lines.Count
             || lines.Any(l => !products.ContainsKey(l.ProductId) || !Money.IsValidQuantity(l.Quantity) || l.UnitCost < 0 || l.UnitCost > Money.MaxAmount || decimal.Round(l.UnitCost, 2) != l.UnitCost
-                || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.GstRate is < 0 or > 40)
+                || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.GstRate is < 0 or > 40)
             || Math.Abs(request.Extra) > Money.MaxAmount || decimal.Round(request.Extra, 2) != request.Extra
             || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
         {
@@ -865,9 +884,15 @@ public static class SupplierEndpoints
                 batch = await Batches.AddToBatchAsync(db, line.ProductId, line.BatchNo.Trim().ToUpperInvariant(), Batches.ParseExpiry(line.ExpiryMonth)!.Value, line.Mrp!.Value, unitCost, units, now, ct);
             }
 
+            // A new sale rate typed on the bill (Marg's "update sale rate") goes on the item, never above the pack's MRP.
+            if (line.SaleRate is > 0 and var rate && (line.Mrp is not { } packMrp || rate <= packMrp))
+            {
+                product.SellingPrice = decimal.Round(rate, 2);
+            }
+
             purchase.Lines.Add(new PurchaseLine
             {
-                ProductId = line.ProductId, Quantity = line.Quantity, UnitCost = line.UnitCost, FreeQuantity = line.FreeQuantity, DiscountPercent = line.DiscountPercent, BatchId = batch?.Id,
+                ProductId = line.ProductId, Quantity = line.Quantity, UnitCost = line.UnitCost, FreeQuantity = line.FreeQuantity, DiscountPercent = line.TotalDiscount, BatchId = batch?.Id,
                 GstRate = line.GstRate, Taxable = Taxable(line), Gst = LineTotal(line) - Taxable(line), FromReceipt = fromReceipt, LandedUnitCost = unitCost,
                 Bags = line.Bags is > 0 and <= 100_000 ? line.Bags : null,
             });
@@ -875,7 +900,7 @@ public static class SupplierEndpoints
             {
                 db.StockMovements.Add(new StockMovement
                 {
-                    RefType = "purchase", RefId = purchase.Id, ProductId = line.ProductId, Kind = StockMovementKind.Purchase, Quantity = units - fromReceipt, CostPrice = unitCost,
+                    RefType = "purchase", RefId = purchase.Id, ProductId = line.ProductId, BatchId = batch?.Id, Kind = StockMovementKind.Purchase, Quantity = units - fromReceipt, CostPrice = unitCost,
                     // Bags already counted in on a receipt aren't counted again: only the share that came with this bill.
                     Bags = line.Bags is > 0 and <= 100_000 ? decimal.Round(line.Bags.Value * (units - fromReceipt) / units, 3) : null,
                     OccurredAt = now, CreatedByUserId = userId, Note = batch is null ? "Supplier bill" : $"Supplier bill · batch {batch.BatchNo}",
@@ -953,7 +978,7 @@ public static class SupplierEndpoints
 
     /// <summary>The line's value before GST: paid units at the rate, less the trade discount. Free units cost nothing.</summary>
     private static decimal Taxable(PurchaseLineRequest l) =>
-        decimal.Round(l.Quantity * l.UnitCost * (100 - l.DiscountPercent) / 100, 2, MidpointRounding.AwayFromZero);
+        decimal.Round(l.Quantity * l.UnitCost * (100 - l.TotalDiscount) / 100, 2, MidpointRounding.AwayFromZero);
 
     /// <summary>What the line costs on the bill: its value plus the GST charged on it.</summary>
     private static decimal LineTotal(PurchaseLineRequest l) =>

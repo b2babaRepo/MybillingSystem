@@ -106,6 +106,18 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>Medicines: tablets in a strip (10, 15). Stock stays in strips; a loose sale takes that fraction of one. Null: sold whole only.</summary>
     public int? UnitsPerPack { get; set; }
 
+    /// <summary>Medicines: the salt and strength ("Paracetamol 500 mg"), so the counter can offer a substitute with the same salt.</summary>
+    public string? Salt { get; set; }
+
+    /// <summary>Medicines: the company that makes it (Cipla, Sun Pharma).</summary>
+    public string? Manufacturer { get; set; }
+
+    /// <summary>Where it sits in the shop (rack A3), shown at the counter so a helper finds it fast.</summary>
+    public string? Rack { get; set; }
+
+    /// <summary>Price to retailer: what the stockist charges per unit before GST, as printed on medicine price lists.</summary>
+    public decimal? Ptr { get; set; }
+
     /// <summary>Sales &amp; service: each unit has its own serial number (a pump, an inverter), kept from stock-in to sale for warranty claims.</summary>
     public bool TracksSerials { get; set; }
 
@@ -276,6 +288,9 @@ public sealed class StockMovement : Entity, ITenantOwned
 
     /// <summary>For purchases: what the shop paid per unit this time.</summary>
     public decimal? CostPrice { get; set; }
+
+    /// <summary>The batch that came in with it (opening, receive or purchase), for batch-wise stock history. Null: not batch-wise.</summary>
+    public Guid? BatchId { get; set; }
 
     /// <summary>Sealed bags in (+) or out (−) with this movement, beside the weight; null when not counted in bags.</summary>
     public decimal? Bags { get; set; }

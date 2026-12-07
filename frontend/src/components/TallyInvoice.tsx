@@ -79,6 +79,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
               <p className="text-base font-extrabold" style={accent ? { color: accent } : undefined}>{shopName}</p>
               {bill.shopAddress && <p data-part="address" className="whitespace-pre-line">{bill.shopAddress}</p>}
               {bill.gstin && <p>GSTIN/UIN: {bill.gstin}</p>}
+              {bill.drugLicence && <p>{bill.drugLicence}</p>}
               {pan && <p data-part="ids">PAN: {pan}</p>}
               {bisNo && <p data-part="ids">BIS: {bisNo}</p>}
               {bill.gstin && <p>{t('billFormat.stateCode')}: {stateLabel(bill.gstin.slice(0, 2)) ?? bill.gstin.slice(0, 2)}, Code: {bill.gstin.slice(0, 2)}</p>}

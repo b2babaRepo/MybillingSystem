@@ -183,6 +183,24 @@ public sealed class HardeningTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task The_counter_sees_the_next_bill_number_before_saving_and_looking_takes_nothing()
+    {
+        var (shop, _) = await api.SignUpAsync("Next Number Store");
+        (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Next Number Store", billPrefix = "NN" })).EnsureSuccessStatusCode();
+        async Task<string> NextAsync() => JsonDocument.Parse(await shop.GetStringAsync("/api/v1/bills/next-number")).RootElement.GetProperty("billNo").GetString()!;
+
+        var first = await NextAsync();
+        Assert.StartsWith("NN/", first);
+        Assert.EndsWith("/0001", first);
+        Assert.Equal(first, await NextAsync()); // a look doesn't use the number up
+
+        var saved = await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Atta", quantity = 1m, unitPrice = 50m } }, paidAmount = 50m, paymentMode = "cash" });
+        saved.EnsureSuccessStatusCode();
+        Assert.Equal(first, JsonDocument.Parse(await saved.Content.ReadAsStringAsync()).RootElement.GetProperty("billNo").GetString());
+        Assert.EndsWith("/0002", await NextAsync());
+    }
+
+    [Fact]
     public async Task A_bill_passcode_guards_cancelling_a_bill_and_needs_the_old_one_to_change()
     {
         var (shop, _) = await api.SignUpAsync("Passcode Store");

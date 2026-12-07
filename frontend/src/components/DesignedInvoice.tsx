@@ -36,7 +36,7 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
 
   const head = (() => {
     const name = <h1 className={`font-extrabold ${look.head === 'centre' ? 'text-3xl tracking-wide' : 'text-3xl'}`} style={{ color: look.head === 'band' ? '#fff' : design === 'billbook' ? '#111827' : a }}>{design === 'billbook' ? shopName.toUpperCase() : shopName}</h1>
-    const details = <>{bill.shopAddress && <p data-part="address" className="text-sm">{bill.shopAddress}</p>}{bill.gstin && <p className="text-sm">GSTIN {bill.gstin}</p>}{ids && <p data-part="ids" className="text-sm">{ids}</p>}</>
+    const details = <>{bill.shopAddress && <p data-part="address" className="text-sm">{bill.shopAddress}</p>}{bill.gstin && <p className="text-sm">GSTIN {bill.gstin}</p>}{bill.drugLicence && <p className="text-sm">{bill.drugLicence}</p>}{ids && <p data-part="ids" className="text-sm">{ids}</p>}</>
     if (look.head === 'band') return (
       <div className="flex items-center gap-3 px-5 py-4 text-white" style={{ background: a }}>
         {logo && <img src={logo} alt="" className="h-14 w-14 rounded bg-white object-contain p-1" />}

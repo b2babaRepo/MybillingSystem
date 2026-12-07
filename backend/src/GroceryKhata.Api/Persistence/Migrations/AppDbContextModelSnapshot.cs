@@ -2427,6 +2427,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("label_printed_at");
 
+                    b.Property<string>("Manufacturer")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("manufacturer");
+
                     b.Property<int?>("MasterItemId")
                         .HasColumnType("integer")
                         .HasColumnName("master_item_id");
@@ -2472,10 +2477,20 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("price_on_request");
 
+                    b.Property<decimal?>("Ptr")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("ptr");
+
                     b.Property<string>("PurchaseUnit")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("purchase_unit");
+
+                    b.Property<string>("Rack")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("rack");
 
                     b.Property<decimal?>("ReorderLevel")
                         .HasPrecision(12, 3)
@@ -2486,6 +2501,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(12, 3)
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("reserved");
+
+                    b.Property<string>("Salt")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("salt");
 
                     b.Property<string>("Schedule")
                         .HasMaxLength(20)
@@ -2907,6 +2927,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("bags");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
 
                     b.Property<Guid?>("BillId")
                         .HasColumnType("uuid")
@@ -12115,6 +12139,15 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")
                         .HasColumnName("default_margin_percent");
+
+                    b.Property<string>("DrugLicence")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("drug_licence");
+
+                    b.Property<DateOnly?>("DrugLicenceExpiry")
+                        .HasColumnType("date")
+                        .HasColumnName("drug_licence_expiry");
 
                     b.Property<bool>("GivesClaims")
                         .HasColumnType("boolean")

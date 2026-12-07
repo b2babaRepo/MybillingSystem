@@ -87,6 +87,11 @@ export interface Product {
   schedule?: DrugSchedule | null
   /** Medicines: tablets in a strip; a loose sale is that fraction of a strip. */
   unitsPerPack?: number | null
+  /** Medicines: salt and strength ("Paracetamol 500 mg"), maker, rack in the shop, and price to retailer. */
+  salt?: string | null
+  manufacturer?: string | null
+  rack?: string | null
+  ptr?: number | null
   /** Sales & service: each unit has a serial number, picked on the bill. */
   tracksSerials?: boolean
   warrantyMonths?: number | null
@@ -322,6 +327,8 @@ export interface BillView {
     /** Old gold/silver taken in on a jewellery bill, booked inside the oldMetalMode payment. */
     oldMetalValue?: number
     oldMetalMode?: PaymentMode | null
+    /** A medical shop's drug licence numbers and pharmacist, printed under the GSTIN. */
+    drugLicence?: string | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */

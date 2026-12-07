@@ -24,6 +24,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
   return (
     <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
       <Receive shopId={shopId} />
+      <OpeningGrid shopId={shopId} />
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">{t('batches.expiring')}</h3>
@@ -129,6 +130,73 @@ function Receive({ shopId }: { shopId: string }) {
         </>
       )}
       {message && <p className="text-sm font-semibold text-brand-deep">{message}</p>}
+    </section>
+  )
+}
+
+interface OpeningRow { productId: string; batchNo: string; expiry: string; mrp: string; cost: string; quantity: string }
+const blankRow = (): OpeningRow => ({ productId: '', batchNo: '', expiry: '', mrp: '', cost: '', quantity: '' })
+const cell = 'h-10 w-full rounded-lg border border-line bg-white px-2 text-sm'
+
+/** Day one: the shelf as it stands, many medicines and batches in one grid, saved as opening stock (not as purchases). */
+function OpeningGrid({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const { products } = useProducts(shopId)
+  const [open, setOpen] = useState(false)
+  const [rows, setRows] = useState<OpeningRow[]>([blankRow(), blankRow(), blankRow()])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const set = (i: number, patch: Partial<OpeningRow>) => setRows((all) => {
+    const next = all.map((r, j) => (j === i ? { ...r, ...patch } : r))
+    // A new empty row appears once the last one is used, so typing never stops for a button.
+    return next[next.length - 1].productId ? [...next, blankRow()] : next
+  })
+  const ready = rows.filter((r) => r.productId && r.batchNo.trim() && r.expiry && Number(r.mrp) > 0 && Number(r.quantity) > 0)
+  const save = async () => {
+    setBusy(true); setMessage(null)
+    const failed: OpeningRow[] = []
+    let errorText = ''
+    for (const r of ready) {
+      try {
+        await api(`/v1/products/${r.productId}/batches`, 'POST', { id: crypto.randomUUID(), batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp), costPrice: r.cost ? Number(r.cost) : null, quantity: Number(r.quantity), opening: true })
+      } catch (e) { failed.push(r); errorText = shownError(e) }
+    }
+    setBusy(false)
+    await queryClient.invalidateQueries({ queryKey: [shopId] })
+    // Saved rows leave the grid; any the server refused stay, with why.
+    setRows([...failed, blankRow()])
+    setMessage(failed.length ? `${t('openingGrid.saved', { count: ready.length - failed.length })} · ${errorText}` : t('openingGrid.saved', { count: ready.length }))
+  }
+  if (!open) return <Button tone="plain" onClick={() => setOpen(true)}>{t('openingGrid.open')}</Button>
+  return (
+    <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+      <h3 className="font-bold">{t('openingGrid.title')}</h3>
+      <p className="text-xs text-muted">{t('openingGrid.hint')}</p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead><tr className="text-left text-xs text-muted">
+            <th className="w-[34%] p-1">{t('batches.medicine')}</th><th className="p-1">{t('batches.batchNo')}</th><th className="p-1">{t('batches.expiry')}</th>
+            <th className="p-1">MRP</th><th className="p-1">{t('openingGrid.cost')}</th><th className="p-1">{t('batches.quantity')}</th>
+          </tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td className="p-1"><select aria-label={t('batches.medicine')} value={r.productId} onChange={(e) => set(i, { productId: e.target.value, mrp: r.mrp || String(products.find((p) => p.id === e.target.value)?.mrp ?? '') })} className={cell}>
+                  <option value="">—</option>{products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select></td>
+                <td className="p-1"><input aria-label={t('batches.batchNo')} value={r.batchNo} onChange={(e) => set(i, { batchNo: e.target.value })} className={cell} /></td>
+                <td className="p-1"><input aria-label={t('batches.expiry')} type="month" value={r.expiry} onChange={(e) => set(i, { expiry: e.target.value })} className={cell} /></td>
+                <td className="p-1"><input aria-label="MRP" inputMode="decimal" value={r.mrp} onChange={(e) => set(i, { mrp: e.target.value })} className={cell} /></td>
+                <td className="p-1"><input aria-label={t('openingGrid.cost')} inputMode="decimal" value={r.cost} onChange={(e) => set(i, { cost: e.target.value })} className={cell} /></td>
+                <td className="p-1"><input aria-label={t('batches.quantity')} inputMode="decimal" value={r.quantity} onChange={(e) => set(i, { quantity: e.target.value })} className={cell} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {message && <p className="text-sm font-semibold">{message}</p>}
+      <Button onClick={() => void save()} disabled={busy || ready.length === 0}>{t('openingGrid.save', { count: ready.length })}</Button>
     </section>
   )
 }

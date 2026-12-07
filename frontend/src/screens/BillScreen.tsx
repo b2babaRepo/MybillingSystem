@@ -323,7 +323,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customerId}/bill-details`),
     enabled: !!shopState && !!customerId,
   }).data
-  // The server follows a registered buyer's GSTIN over anything chosen here, so the screen must say the same.
+  // With no delivery state chosen (this screen hides the choice for them), the server follows a registered buyer's GSTIN, so the screen says the same.
   const buyerState = buyer?.gstin && buyer.gstin.length === 15 && GST_STATES[buyer.gstin.slice(0, 2)] ? buyer.gstin.slice(0, 2) : null
   useEffect(() => {
     if (!buyer || stateOffered.current === customerId) return

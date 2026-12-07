@@ -48,7 +48,7 @@ public sealed class BatchSale : Entity, ITenantOwned
 }
 
 /// <summary><see cref="ExpiryMonth"/>: "2027-05" (the month printed on the pack).</summary>
-public sealed record BatchRequest(Guid Id, string? BatchNo, string? ExpiryMonth, decimal Mrp, decimal? CostPrice, decimal Quantity, decimal FreeQuantity = 0);
+public sealed record BatchRequest(Guid Id, string? BatchNo, string? ExpiryMonth, decimal Mrp, decimal? CostPrice, decimal Quantity, decimal FreeQuantity = 0, bool Opening = false);
 
 public sealed record BatchDto(Guid Id, Guid ProductId, string BatchNo, DateOnly Expiry, decimal Mrp, decimal? CostPrice, decimal Quantity, bool Expired, int DaysLeft);
 
@@ -122,10 +122,11 @@ public static class Batches
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await FollowMrpAsync(db, product, request.Mrp, today, ct);
-        await AddToBatchAsync(db, productId, batchNo, expiry, request.Mrp, cost, units, now, ct);
+        var batch = await AddToBatchAsync(db, productId, batchNo, expiry, request.Mrp, cost, units, now, ct);
         db.StockMovements.Add(new StockMovement
         {
-            Id = request.Id, ProductId = productId, Kind = StockMovementKind.Purchase, Quantity = units, CostPrice = cost,
+            // Opening stock entered batch by batch (the shelf on day one) is kept apart from goods bought.
+            Id = request.Id, ProductId = productId, BatchId = batch.Id, Kind = request.Opening ? StockMovementKind.Opening : StockMovementKind.Purchase, Quantity = units, CostPrice = cost,
             Note = $"Batch {batchNo} exp {expiry:MM/yy}", OccurredAt = now, CreatedByUserId = user.UserId()!.Value,
         });
         product.CostPrice = cost ?? product.CostPrice;
@@ -192,7 +193,8 @@ public static class Batches
     /// batches are left alone. Returns an error when the unexpired batches don't have enough (an expired pack can't be sold).
     /// Each line gets its batch numbers and expiry, and the cost of the batches it came from.
     /// </summary>
-    public static async Task<string?> AllocateAsync(AppDbContext db, Guid billId, IReadOnlyList<BillLine> lines, IReadOnlyCollection<Guid> productIds, DateOnly today, CancellationToken ct)
+    public static async Task<string?> AllocateAsync(AppDbContext db, Guid billId, IReadOnlyList<BillLine> lines, IReadOnlyCollection<Guid> productIds, DateOnly today, CancellationToken ct,
+        IReadOnlyDictionary<int, Guid>? chosen = null)
     {
         if (productIds.Count == 0)
         {
@@ -211,7 +213,10 @@ public static class Batches
         {
             var left = line.Quantity;
             var taken = new List<(ProductBatch Batch, decimal Quantity)>();
-            foreach (var batch in batches.Where(b => b.ProductId == line.ProductId && b.Expiry >= today && b.Quantity > 0).OrderBy(b => b.Expiry).ThenBy(b => b.ReceivedAt))
+            // The batch the counter picked goes first (the pack in hand), then the one expiring first.
+            var picked = chosen?.GetValueOrDefault(line.LineNo);
+            foreach (var batch in batches.Where(b => b.ProductId == line.ProductId && b.Expiry >= today && b.Quantity > 0)
+                         .OrderBy(b => b.Id == picked ? 0 : 1).ThenBy(b => b.Expiry).ThenBy(b => b.ReceivedAt))
             {
                 var take = Math.Min(left, batch.Quantity);
                 batch.Quantity -= take;

@@ -38,7 +38,12 @@ public sealed record ProductRequest(
     string? Description = null,
     bool PriceOnRequest = false,
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null);
 
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(
@@ -58,7 +63,12 @@ public sealed record ProductUpdate(
     bool? PriceOnRequest = null,
     // Null keeps them; 0 free services clears both.
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null);
 
 /// <summary><see cref="IsLow"/>: out of stock, or at/below the reorder level.</summary>
 public sealed record ProductDto(
@@ -122,7 +132,12 @@ public sealed record ProductDto(
     string? Description = null,
     bool PriceOnRequest = false,
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null);
 
 public sealed record OutTodayRequest(bool Out);
 
@@ -171,7 +186,12 @@ public sealed record ImportRow(
     // Made to order or a service the shop sells (a dish, an extra bed, DJ hire): never counted as stock.
     bool Uncounted = false,
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null);
 
 /// <summary>One item's new rate on the "today's rates" screen.</summary>
 /// <summary><see cref="CostPrice"/>: the buying cost too, when sent (null keeps it).</summary>

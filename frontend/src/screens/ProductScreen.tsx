@@ -270,6 +270,10 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     hsn: product.hsnCode ?? '',
     schedule: product.schedule ?? '',
     perPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
+    salt: product.salt ?? '',
+    maker: product.manufacturer ?? '',
+    rack: product.rack ?? '',
+    ptr: product.ptr ? String(product.ptr) : '',
     serials: !!product.tracksSerials,
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
     freeServices: product.freeServices ? String(product.freeServices) : '',
@@ -321,7 +325,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     wholesaleMinQty: Number(form.wholesale) ? Number(form.wholesaleMin) || null : null,
     description: form.description.trim(),
     priceOnRequest: form.priceOnRequest,
-    ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0 } : {}),
+    ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
+      salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0 } : {}),
     ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0, freeServices: form.serials ? Number(form.freeServices) || 0 : 0, freeServiceEveryDays: Number(form.freeEvery) || null } : {}),
     isActive,
   })
@@ -458,6 +463,16 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       </label>
       <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.priceOnRequest} onChange={(e) => setForm({ ...form, priceOnRequest: e.target.checked })} className="h-5 w-5" />{t('productPage.priceOnRequest')}</label>
       {medical && !product.isService && <Field label={t('loose.perPack')} value={form.perPack} onChange={set('perPack')} inputMode="numeric" placeholder="10" />}
+      {medical && !product.isService && (
+        <>
+          <Field label={t('pharmaItem.salt')} value={form.salt} onChange={set('salt')} placeholder="Paracetamol 500 mg" />
+          <div className="grid grid-cols-3 gap-2">
+            <Field label={t('pharmaItem.maker')} value={form.maker} onChange={set('maker')} placeholder="Cipla" />
+            <Field label={t('pharmaItem.rack')} value={form.rack} onChange={set('rack')} placeholder="A3" />
+            <Field label={t('pharmaItem.ptr')} value={form.ptr} onChange={set('ptr')} inputMode="decimal" placeholder="₹" />
+          </div>
+        </>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-muted">{t('stock.gst')}</span>

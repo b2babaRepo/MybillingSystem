@@ -82,6 +82,16 @@ public sealed partial class LedgerService
                     till.LastBillAt = clock.GetUtcNow();
                 }
 
+                // Wholesale "rate + GST": turn each pre-GST rate into the GST-inclusive price the rest of the bill works with.
+                if (request.TaxExclusive && !request.WithoutGst)
+                {
+                    request = request with
+                    {
+                        Lines = request.Lines.Select(l => l.ProductId is { } pid && products.GetValueOrDefault(pid)?.GstRate is { } rate && rate > 0
+                            ? l with { UnitPrice = decimal.Round(l.UnitPrice * (1 + (rate / 100)), 2, MidpointRounding.AwayFromZero) } : l).ToList(),
+                    };
+                }
+
                 var lines = new List<BillLine>();
                 for (var i = 0; i < request.Lines.Count; i++)
                 {
@@ -481,7 +491,8 @@ public sealed partial class LedgerService
 
                 // Medicines kept by batch leave the batch that expires first; expired stock stops the bill.
                 if (await Catalogue.Batches.AllocateAsync(db, bill.Id, lines, sold.Select(x => x.ProductId).ToList(),
-                        DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime), cancellationToken) is { } shortage)
+                        DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime), cancellationToken,
+                        request.Lines.Select((l, i) => (No: i + 1, l.BatchId)).Where(x => x.BatchId is not null).ToDictionary(x => x.No, x => x.BatchId!.Value)) is { } shortage)
                 {
                     return LedgerResult<BillDto>.Invalid(nameof(request.Lines), shortage);
                 }
@@ -635,8 +646,12 @@ public sealed partial class LedgerService
         // How the shop prints: logo, signature, style and terms, on the shop's copy and the customer's link alike.
         var print = await Shops.PrintLooks.ForBillAsync(db, cancellationToken);
         var old = await db.JewelleryBills.AsNoTracking().Where(j => j.BillId == id && j.OldMetalValue > 0).Select(j => new { j.OldMetalValue, j.Mode }).SingleOrDefaultAsync(cancellationToken);
+        var pharmacy = await db.PharmacyProfiles.AsNoTracking().Select(p => new { p.LicenceForm20, p.LicenceForm21, p.PharmacistName, p.PharmacistRegNo }).SingleOrDefaultAsync(cancellationToken);
+        var licences = pharmacy is null ? null : string.Join(", ", new[] { pharmacy.LicenceForm20, pharmacy.LicenceForm21 }.Where(n => !string.IsNullOrWhiteSpace(n)));
+        var drugLicence = string.IsNullOrEmpty(licences) ? null
+            : $"DL No. {licences}" + (string.IsNullOrWhiteSpace(pharmacy!.PharmacistName) ? "" : $" · Pharmacist {pharmacy.PharmacistName}" + (string.IsNullOrWhiteSpace(pharmacy.PharmacistRegNo) ? "" : $" (Reg. {pharmacy.PharmacistRegNo})"));
         return new BillView(bill with { ShopAddress = shopAddress.Length > 0 ? shopAddress : null, BuyerAddress = buyerAddress, Print = print, DueOn = dueOn,
-            OldMetalValue = old?.OldMetalValue ?? 0, OldMetalMode = old?.Mode }, customer);
+            OldMetalValue = old?.OldMetalValue ?? 0, OldMetalMode = old?.Mode, DrugLicence = drugLicence }, customer);
     }
 
     /// <summary>
@@ -648,10 +663,11 @@ public sealed partial class LedgerService
     {
         bill.BillOfSupply = composition;
         bill.BuyerGstin = buyerGstin;
-        // Place of supply: a registered buyer's own state; else the state the goods were delivered to; else the shop's.
+        // Place of supply (IGST Act s.10): where the goods' movement ends, so the state the counter says they go to comes
+        // first (the shop's own state for a buyer collecting at the counter); else a registered buyer's own state; else the shop's.
         var shopState = bill.Gstin is { Length: 15 } ? bill.Gstin[..2] : null;
-        bill.PlaceOfSupply = buyerGstin is { Length: 15 } && GstExport.States.ContainsKey(buyerGstin[..2]) ? buyerGstin[..2]
-            : deliveredTo is not null && GstExport.States.ContainsKey(deliveredTo) ? deliveredTo : shopState;
+        bill.PlaceOfSupply = deliveredTo is not null && GstExport.States.ContainsKey(deliveredTo) ? deliveredTo
+            : buyerGstin is { Length: 15 } && GstExport.States.ContainsKey(buyerGstin[..2]) ? buyerGstin[..2] : shopState;
         if (composition)
         {
             return;
@@ -807,6 +823,21 @@ public sealed partial class LedgerService
         var floor = priced.Parts.Sum(ps => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice))) - (priced.Bill?.Amount ?? 0) - pointsOff;
         var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));
         return asked >= floor - (0.01m * requested.Count);
+    }
+
+    /// <summary>
+    /// The number the next bill dated <paramref name="at"/> will most likely get, for the counter's header ("next: MB/2026-27/0043").
+    /// Only a look: nothing is taken, so a bill saved meanwhile at another counter can move it on by one.
+    /// </summary>
+    public async Task<string> PeekBillNoAsync(DateTimeOffset? at, CancellationToken cancellationToken)
+    {
+        var year = FinancialYear(OccurredAt(at));
+        var last = (await db.Database.SqlQuery<int>($"""
+            SELECT last_number AS "Value" FROM bill_counters
+            WHERE shop_id = NULLIF(current_setting('app.shop_id', true), '')::uuid AND financial_year = {year}
+            """).ToListAsync(cancellationToken)).SingleOrDefault();
+        var prefix = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.BillPrefix).SingleAsync(cancellationToken);
+        return Bill.No(prefix, year, last + 1);
     }
 
     private async Task<int> NextBillNumberAsync(string year, CancellationToken cancellationToken)

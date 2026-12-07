@@ -173,6 +173,17 @@ public sealed class TradeTests(ApiFactory api)
         var other = await Bill(buyer);
         Assert.Equal(("07AAACD1234E1ZB", 180m, 0m), (other.BuyerGstin, other.Lines[0].Igst, other.Lines[0].Cgst));
         Assert.Equal("07", other.PlaceOfSupply);
+        // The registered out-of-state buyer collects at the counter: supply ends in the shop's state, so CGST and SGST.
+        var collected = await Bill(buyer, "08");
+        Assert.Equal(("08", 0m, 90m), (collected.PlaceOfSupply, collected.Lines[0].Igst, collected.Lines[0].Cgst));
+
+        // Wholesale "rate + GST": ₹1000 before 18% GST bills ₹1180, the tax added on top.
+        var exclusive = await (await shop.PostJsonAsync("/api/v1/bills", new
+        {
+            id = Guid.CreateVersion7(), customerId = buyer, paidAmount = 0m, taxExclusive = true,
+            lines = new[] { new { productId = cement.Id, quantity = 1m, unitPrice = 1000m } },
+        })).ReadAsync<BillDto>();
+        Assert.Equal((1180m, 1000m, 180m), (exclusive.Total, exclusive.Lines[0].TaxableValue!.Value, exclusive.Lines[0].Igst!.Value));
         await shop.PutAsJsonAsync("/api/v1/shop", settings with { Gstin = "08ABCDE1234F1Z0", GstComposition = true });
         var supply = await Bill(null);
         Assert.Equal((true, (decimal?)null), (supply.BillOfSupply, supply.Lines[0].TaxableValue));

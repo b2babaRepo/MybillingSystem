@@ -62,6 +62,7 @@ const SalesByScreen = lazy(() => import('./screens/SalesByScreen').then((module)
 const StocktakeScreen = lazy(() => import('./screens/StocktakeScreen').then((module) => ({ default: module.StocktakeScreen })))
 const DuesScreen = lazy(() => import('./screens/DuesScreen').then((module) => ({ default: module.DuesScreen })))
 const StaffSalesScreen = lazy(() => import('./screens/StaffSalesScreen').then((module) => ({ default: module.StaffSalesScreen })))
+const CounterScreen = lazy(() => import('./screens/CounterScreen').then((module) => ({ default: module.CounterScreen })))
 const JewelleryScreen = lazy(() => import('./screens/JewelleryScreen').then((module) => ({ default: module.JewelleryScreen })))
 const JewelleryTagsScreen = lazy(() => import('./screens/JewelleryTagsScreen').then((module) => ({ default: module.JewelleryTagsScreen })))
 const TagsScreen = lazy(() => import('./screens/TagsScreen').then((module) => ({ default: module.TagsScreen })))
@@ -336,6 +337,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   const sideGroups: { key: string; title: string; add?: { path: string; label: string }; links: { path: string; label: string }[] }[] = [
     { key: 'sell', title: t('menu.sell'), add: { path: '/bill', label: t('menu.addBill') }, links: [
       ...(trades.includes('jewellery') ? [{ path: '/jewellery', label: t('jwl.title') }] : []),
+      // Every trade but jewellery (its own counter weighs and rates each piece): keyboard billing.
+      ...(trades.some((x) => x !== 'jewellery') ? [{ path: '/counter', label: t('billCounter.title') }] : []),
       { path: '/find-bill', label: t('billList.title') },
       { path: '/exchange-slips', label: t('slip.register') },
       { path: '/vouchers', label: t('gift.link') },
@@ -470,7 +473,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       </header>
 
       {/* Desktop width: billing and the item list use the room; the other pages stay a readable width. */}
-      <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? 'lg:max-w-6xl 2xl:max-w-[1500px]' : 'lg:max-w-4xl xl:max-w-5xl'}`}>
+      <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
@@ -623,6 +626,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <RatesScreen shopId={shopId} />
         ) : path === '/painters' ? (
           <PaintersScreen shopId={shopId} shopName={shopName} />
+        ) : path === '/counter' ? (
+          <CounterScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (

@@ -164,6 +164,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.Description = Short(request.Description, 1000);
         product.PriceOnRequest = request.PriceOnRequest;
         (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, request.FreeServices, request.FreeServiceEveryDays);
+        (product.Salt, product.Manufacturer, product.Rack, product.Ptr) = (Short(request.Salt, 120), Short(request.Manufacturer, 80), Short(request.Rack, 20), CleanPtr(request.Ptr));
         product.BagPrice = product.BagSize is not null && request.BagPrice is > 0 and var bp && Money.IsValidAmount(bp) ? bp : null;
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);
@@ -245,6 +246,12 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         {
             (product.FreeServices, product.FreeServiceEveryDays) = (null, null);
         }
+
+        // Medicine details: null keeps each, empty clears it.
+        product.Salt = request.Salt is null ? product.Salt : Short(request.Salt, 120);
+        product.Manufacturer = request.Manufacturer is null ? product.Manufacturer : Short(request.Manufacturer, 80);
+        product.Rack = request.Rack is null ? product.Rack : Short(request.Rack, 20);
+        product.Ptr = request.Ptr is null ? product.Ptr : CleanPtr(request.Ptr);
         // Null keeps the MRP; 0 clears it.
         product.Mrp = request.Mrp is { } mrp ? CleanMrp(mrp, product.SellingPrice) : product.Mrp;
         // Null keeps it (older apps); an empty string clears it.
@@ -760,7 +767,11 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.PhotoReports, p.PhotoReportNote, p.BillName, p.StyleName, p.Size, p.Colour, p.Uncounted, p.OutOn, null, p.BagSize, 0, 0, p.PurchaseUnit, p.WeightKg,
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
-        p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays);
+        p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr);
+
+    /// <summary>A price to retailer above 0 with paise at most; 0 or less clears it.</summary>
+    private static decimal? CleanPtr(decimal? ptr) => ptr is > 0 and < 10_000_000 ? decimal.Round(ptr.Value, 2) : null;
 
     /// <summary>An MRP below the selling price is a typing slip. At the price it stays: it's what stops a bill going above it.</summary>
     private static decimal? CleanMrp(decimal? mrp, decimal sellingPrice) =>

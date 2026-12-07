@@ -30,6 +30,10 @@ public static class LedgerEndpoints
             return await ledger.GetStatementAsync(id, period, ct) is { } statement ? Results.Ok(statement) : Results.NotFound();
         });
 
+        // The counter's header shows the next bill number before the bill is saved; ?at= for a bill dated back (its year's series).
+        group.MapGet("/bills/next-number", async (DateTimeOffset? at, LedgerService ledger, CancellationToken ct) =>
+            Results.Ok(new { billNo = await ledger.PeekBillNoAsync(at, ct) }));
+
         group.MapGet("/bills/{id:guid}", async (Guid id, LedgerService ledger, CancellationToken ct) =>
             await ledger.GetBillAsync(id, ct) is { } bill ? Results.Ok(bill) : Results.NotFound());
 

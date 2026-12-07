@@ -33,13 +33,13 @@ import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownDone, shownError } from '../lib/notify'
 
-interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null }
+interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[]
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; gst: string; read?: string; problems?: string[]
   /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
   serials?: string }
 
@@ -221,7 +221,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [extra, setExtra] = useState('')
   const [charges, setCharges] = useState<Charges>(noCharges)
   const [godown, setGodown] = useState('')
-  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string } | null>(null)
+  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string } | null>(null)
   const [opening, setOpening] = useState({ amount: '', owed: true, asOf: '' })
   const [view, setView] = useState<'all' | 'bills' | 'payments'>('all')
   // One view at a time: the tab below the header, and a drawer for paying or adding a bill.
@@ -331,7 +331,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     const rate = Number(r.unitCost)
     return r.basis === 'quintal' ? rate / 100 : r.basis === 'bag' && p?.bagSize ? rate / p.bagSize : r.basis === 'kg' && p?.weightKg ? rate * p.weightKg : rate
   }
-  const taxable = (r: Row) => Math.round(Number(r.quantity) * costEach(r) * (100 - (Number(r.discount) || 0))) / 100
+  // Two trade discounts compound: 10% then 5% is 14.5% off, as the server works it out.
+  const offOf = (r: Row) => { const d1 = Number(r.discount) || 0, d2 = Number(r.disc2) || 0; return d2 > 0 ? Math.round((100 - ((100 - d1) * (100 - d2)) / 100) * 100) / 100 : d1 }
+  const taxable = (r: Row) => Math.round(Number(r.quantity) * costEach(r) * (100 - offOf(r))) / 100
   const lineTotal = (r: Row) => taxable(r) + Math.round(taxable(r) * (Number(r.gst) || 0)) / 100
   const total = valid.reduce((sum, r) => sum + lineTotal(r), 0) + (Number(extra) || 0)
 
@@ -377,7 +379,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     const saved = await send('/v1/suppliers/purchases', {
       id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
       lines: valid.map((r) => ({
-        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0,
+        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
@@ -400,10 +402,11 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   })
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
   const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false,
-    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '' } : null)
+    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '' } : null)
   const saveDetails = () => run(async () => {
     await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, isActive: editing!.active,
-      givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0 })
+      givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0,
+      drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null })
     setEditing(null)
   })
   const saveOpening = () => run(async () => {
@@ -491,6 +494,12 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           <Field label={t('supplier2.gstin')} value={editing.gstin} onChange={(e) => setEditing({ ...editing, gstin: e.target.value })} maxLength={15} autoCapitalize="characters" />
           <Field label={t('supplier2.address')} value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} maxLength={200} />
           <Field label={t('supplier2.days')} value={editing.days} onChange={(e) => setEditing({ ...editing, days: e.target.value })} inputMode="numeric" />
+          {medical && (
+            <>
+              <Field label={t('pharmaBuy.licence')} value={editing.licence} onChange={(e) => setEditing({ ...editing, licence: e.target.value })} />
+              <Field label={t('pharmaBuy.licenceExpiry')} type="date" value={editing.licenceExpiry} onChange={(e) => setEditing({ ...editing, licenceExpiry: e.target.value })} />
+            </>
+          )}
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} className="h-5 w-5" />{t('supplier2.active')}</label>
           {/* A company that pays claims on what the shop sells (Diversey): its claims use only its own items and bills. */}
           {claimsOffered && <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
@@ -653,6 +662,10 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           {photoNote.differs && photoNote.printed != null ? t('invoicePhoto.totalDiffers', { printed: formatRupees(photoNote.printed), lines: formatRupees(photoNote.lines) }) : t('invoicePhoto.check')}
         </p>
       )}
+      {/* A pharmacy buys medicines only from a licensed distributor: say so when the licence is missing or has run out. */}
+      {medical && s && (!s.drugLicence || (s.drugLicenceExpiry && s.drugLicenceExpiry < new Date().toISOString().slice(0, 10))) && (
+        <p role="alert" className="rounded-lg bg-due-soft px-3 py-2 text-sm font-semibold text-due">{s.drugLicence ? t('pharmaBuy.licenceExpired', { date: s.drugLicenceExpiry }) : t('pharmaBuy.noLicence')}</p>
+      )}
       <Field label={t('suppliers.billNo')} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
       <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.billDate')}</span><input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={input} /></label>
       {rows.map((r, i) => (
@@ -692,6 +705,11 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
               <input aria-label={t('batches.batchNo')} placeholder={t('batches.batchNo')} value={r.batchNo} onChange={(e) => set(i, 'batchNo', e.target.value)} className={input} />
               <input aria-label={t('batches.expiry')} type="month" value={r.expiry} onChange={(e) => set(i, 'expiry', e.target.value)} className={input} />
               <input aria-label="MRP" placeholder="MRP" value={r.mrp} onChange={(e) => set(i, 'mrp', e.target.value)} inputMode="decimal" className={input} />
+              {/* A scheme like "10+1": one free for every ten bought, worked into the free units. */}
+              <input aria-label={t('pharmaBuy.scheme')} placeholder={t('pharmaBuy.scheme')} value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)}
+                onBlur={() => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }} className={input} />
+              <input aria-label={t('pharmaBuy.disc2')} placeholder={t('pharmaBuy.disc2')} value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={input} />
+              <input aria-label={t('pharmaBuy.saleRate')} placeholder={t('pharmaBuy.saleRate')} value={r.saleRate ?? ''} onChange={(e) => set(i, 'saleRate', e.target.value)} inputMode="decimal" className={input} />
             </>
           )}
           <input aria-label={t('batches.free')} placeholder={t('batches.free')} value={r.free} onChange={(e) => set(i, 'free', e.target.value)} inputMode="decimal" className={input} />
