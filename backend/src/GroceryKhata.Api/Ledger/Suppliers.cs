@@ -299,9 +299,33 @@ public static class SupplierEndpoints
         group.MapGet("/purchases/{id:guid}/landed", LotAsync);
         group.MapPost("/purchases/{id:guid}/charges", AddChargesAsync);
         group.MapGet("/lots", LotsAsync);
+        group.MapGet("/item-purchases/{productId:guid}", ItemPurchasesAsync);
         group.MapPut("/{id:guid}", ChangeAsync);
         group.MapPost("/purchases/{id:guid}/cancel", CancelPurchaseAsync).RequireBillPasscode();
         return app;
+    }
+
+    /// <summary>
+    /// An item's latest purchases, newest first: who sold it, on which bill, the rate and what each unit really cost after
+    /// discount and free goods (before GST). The counter shows the last one and the margin it leaves; owner only.
+    /// </summary>
+    private static async Task<IResult> ItemPurchasesAsync(Guid productId, int? take, AppDbContext db, CancellationToken ct)
+    {
+        var rows = await (from l in db.PurchaseLines.AsNoTracking()
+                          join pu in db.Purchases.AsNoTracking() on l.PurchaseId equals pu.Id
+                          join s in db.Suppliers.AsNoTracking() on pu.SupplierId equals s.Id
+                          join b in db.ProductBatches.AsNoTracking() on l.BatchId equals b.Id into bs
+                          from b in bs.DefaultIfEmpty()
+                          where l.ProductId == productId && pu.CancelledAt == null
+                          orderby pu.OccurredAt descending, pu.CreatedAt descending
+                          select new { s.Name, pu.BillNo, pu.OccurredAt, l.Quantity, l.FreeQuantity, l.UnitCost, l.DiscountPercent, l.Taxable, l.LandedUnitCost, BatchNo = b == null ? null : b.BatchNo, Mrp = b == null ? (decimal?)null : b.Mrp })
+                         .Take(Math.Clamp(take ?? 10, 1, 50)).ToListAsync(ct);
+        return Results.Ok(rows.Select(r =>
+        {
+            var units = r.Quantity + r.FreeQuantity;
+            var each = r.LandedUnitCost ?? (units > 0 ? Math.Round(r.Taxable / units, 2) : r.UnitCost);
+            return new ItemPurchaseRow(r.Name, r.BillNo, DateOnly.FromDateTime(r.OccurredAt.ToOffset(IndiaTime.Offset).DateTime), r.Quantity, r.FreeQuantity, r.UnitCost, r.DiscountPercent, each, r.BatchNo, r.Mrp);
+        }).ToList());
     }
 
     private static async Task<IReadOnlyList<SupplierDto>> ListAsync(AppDbContext db, TimeProvider clock, CancellationToken ct) =>
@@ -1158,3 +1182,5 @@ await db.GoodsReceipts.Where(r => r.PurchaseId == id).ExecuteUpdateAsync(s => s.
         db.Expenses.Add(new Expense { Amount = amount, Category = ExpenseCategory.Purchase, Mode = mode, Note = "Supplier payment", OccurredAt = at, CreatedByUserId = userId });
     }
 }
+
+public sealed record ItemPurchaseRow(string Supplier, string? BillNo, DateOnly Date, decimal Quantity, decimal Free, decimal Rate, decimal DiscountPercent, decimal CostEach, string? BatchNo, decimal? Mrp);

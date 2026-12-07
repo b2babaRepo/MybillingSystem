@@ -12,3 +12,17 @@ export function parseStripQty(text: string, perPack?: number | null): number | n
   if (!perPack || perPack <= 0) return null
   return Math.round((whole + Number(m[2]) / perPack) * 1000) / 1000
 }
+
+/**
+ * Stock in strips shown as Marg and the shelf count it: "8:9" is 8 strips and 9 loose tablets; whole strips show as
+ * "8". Items with no strip size show the plain number.
+ */
+export function formatStripQty(quantity: number, perPack?: number | null): string {
+  if (!perPack || perPack <= 0) return String(Math.round(quantity * 1000) / 1000)
+  const sign = quantity < 0 ? '-' : ''
+  const q = Math.abs(quantity)
+  let strips = Math.floor(q + 1e-9)
+  let tablets = Math.round((q - strips) * perPack)
+  if (tablets >= perPack) { strips += 1; tablets = 0 }
+  return tablets ? `${sign}${strips}:${tablets}` : `${sign}${strips}`
+}

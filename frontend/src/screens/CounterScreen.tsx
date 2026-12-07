@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { parseStripQty } from '../lib/stripQty'
+import { formatStripQty, parseStripQty } from '../lib/stripQty'
 import { useSyncedParty } from '../lib/billParty'
 import { useTranslation } from 'react-i18next'
 import { ask } from '../lib/ask'
@@ -390,7 +390,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                 <li key={p.id} role="option" aria-selected={i === pick}>
                   <button onClick={() => { add(p, qty); focusBox() }} className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
                     <span className="min-w-0"><span className="font-semibold">{itemName(p)}</span> <span className={`text-xs ${muted}`}>{[p.barcode && /^\d{1,6}$/.test(p.barcode) ? `#${p.barcode}` : null, p.category].filter(Boolean).join(' · ')}</span></span>
-                    <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: p.stock })}</span>
+                    <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(p.stock, p.unitsPerPack) })}</span>
                     <span className="text-right font-bold tabular-nums">{formatRupees(p.sellingPrice)}{p.mrp && p.mrp > p.sellingPrice ? <span className={`block text-xs font-normal line-through ${muted}`}>{formatRupees(p.mrp)}</span> : null}</span>
                   </button>
                 </li>
@@ -467,7 +467,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       <span className={`block text-xs ${muted}`}>{[t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}</span>
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
-                        {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}</td>
+                        {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}
+                      {(p?.schedule || medical) && l.productId && <NearExpiryNote shopId={shopId} productId={l.productId} batchId={l.batchId ?? null} />}
+                      {isOwner && l.productId && <LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + (p?.gstRate ?? 0) / 100))} />}</td>
                     {/* Only medicines go out by batch (oldest expiry first); a grocery item has no batch to show. */}
                     <td className="relative hidden py-2 text-xs lg:table-cell">
                       {!(p?.schedule || medical) ? <span className={muted}>—</span> : (
@@ -485,8 +487,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                               onClick={() => { setLine(i, { batchId: b.id, batchLabel: batchLabel(b) }); setBatchFor(null) }}
                               className="grid w-full grid-cols-[1fr_auto] gap-x-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] disabled:opacity-40">
                               <b>{batchLabel(b)}</b><span className="tabular-nums">{formatRupees(b.mrp)}</span>
-                              <span className={b.expired || b.daysLeft < 90 ? 'text-[var(--bl-due)]' : muted}>{b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
-                              <span className={`tabular-nums ${muted}`}>{t('billCounter.stock', { n: b.quantity })}</span>
+                              <span className={b.expired || b.daysLeft < NEAR_EXPIRY_DAYS ? 'text-[var(--bl-due)]' : muted}>{b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
+                              <span className={`tabular-nums ${muted}`}>{t('billCounter.stock', { n: formatStripQty(b.quantity, productById.get(batchProduct ?? '')?.unitsPerPack) })}</span>
                             </button>
                           ))}
                         </div>
@@ -577,5 +579,72 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       </aside>
       </div>
     </div>
+  )
+}
+
+/** Days left under which a batch counts as near expiry (six months, as pharmacies and Marg treat it). */
+const NEAR_EXPIRY_DAYS = 180
+
+/**
+ * Warns on a medicine line when the batch it will go out from (the one picked, else the one expiring first) runs out
+ * within six months, so the counter can tell the customer or pick a fresher batch (F8).
+ */
+function NearExpiryNote({ shopId, productId, batchId }: { shopId: string; productId: string; batchId: string | null }) {
+  const { t } = useTranslation()
+  const list = useQuery({ queryKey: [shopId, 'batches', productId], queryFn: () => api<Batch[]>(`/v1/products/${productId}/batches`) }).data
+  const b = batchId ? list?.find((x) => x.id === batchId) : list?.find((x) => !x.expired && x.quantity > 0)
+  if (!b || b.expired || b.daysLeft >= NEAR_EXPIRY_DAYS) return null
+  const fresher = list?.some((x) => x.id !== b.id && !x.expired && x.quantity > 0 && x.daysLeft >= NEAR_EXPIRY_DAYS)
+  return (
+    <span role="alert" className="mt-0.5 block rounded-lg bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">
+      ⚠ {t('nearExpiry.line', { batch: batchLabel(b), days: b.daysLeft })}{fresher ? ` · ${t('nearExpiry.fresher')}` : ''}
+    </span>
+  )
+}
+
+interface ItemPurchase { supplier: string; billNo: string | null; date: string; quantity: number; free: number; rate: number; discountPercent: number; costEach: number; batchNo: string | null; mrp: number | null }
+
+/**
+ * The owner's view of a line: who last sold the item to the shop, on which bill, what each unit really cost (after
+ * discount and free goods), and the margin left at this bill's price; GST is out of both sides. Clicking it lists
+ * the item's last ten purchases, to compare suppliers and rates.
+ */
+function LastBought({ shopId, productId, saleBeforeGst }: { shopId: string; productId: string; saleBeforeGst: number }) {
+  const { t, i18n } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const list = useQuery({
+    queryKey: [shopId, 'item-purchases', productId],
+    queryFn: () => api<ItemPurchase[]>(`/v1/suppliers/item-purchases/${productId}?take=10`),
+    staleTime: 60_000,
+  }).data ?? []
+  const last = list[0]
+  if (!last) return null
+  const marginOf = (cost: number) => (saleBeforeGst > 0 ? Math.round(((saleBeforeGst - cost) / saleBeforeGst) * 1000) / 10 : null)
+  const margin = marginOf(last.costEach)
+  const day = (d: string) => new Date(d).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: '2-digit' })
+  const cheapest = Math.min(...list.map((x) => x.costEach))
+  return (
+    <span className="mt-0.5 block text-xs text-[var(--bl-muted)]">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-left underline decoration-dotted underline-offset-2">
+        {t('lastBought.line', { supplier: last.supplier, bill: last.billNo ?? '—', date: day(last.date), cost: formatRupees(last.costEach) })}
+      </button>
+      {margin !== null && <b className={margin < 10 ? 'text-[var(--bl-due)]' : 'text-[var(--bl-accent)]'}> · {t('lastBought.margin', { percent: margin })}</b>}
+      {open && (
+        <table aria-label={t('lastBought.history')} className="mt-1 w-full max-w-xl text-xs tabular-nums">
+          <thead><tr className="text-left"><th className="pr-2 font-normal">{t('lastBought.supplier')}</th><th className="pr-2 font-normal">{t('lastBought.bill')}</th><th className="pr-2 font-normal">{t('lastBought.date')}</th>
+            <th className="pr-2 text-right font-normal">{t('lastBought.qty')}</th><th className="pr-2 text-right font-normal">{t('lastBought.rate')}</th><th className="pr-2 text-right font-normal">MRP</th><th className="text-right font-normal">{t('lastBought.costEach')}</th></tr></thead>
+          <tbody>
+            {list.map((x, i) => (
+              <tr key={i} className={x.costEach === cheapest && list.length > 1 ? 'font-semibold text-[var(--bl-accent)]' : ''}>
+                <td className="pr-2">{x.supplier}</td><td className="pr-2">{x.billNo ?? '—'}{x.batchNo ? ` · ${x.batchNo}` : ''}</td><td className="pr-2">{day(x.date)}</td>
+                <td className="pr-2 text-right">{x.quantity}{x.free ? `+${x.free}` : ''}</td>
+                <td className="pr-2 text-right">{formatRupees(x.rate)}{x.discountPercent ? ` −${x.discountPercent}%` : ''}</td>
+                <td className="pr-2 text-right">{x.mrp != null ? formatRupees(x.mrp) : '—'}</td><td className="text-right">{formatRupees(x.costEach)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </span>
   )
 }

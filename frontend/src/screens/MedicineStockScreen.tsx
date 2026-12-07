@@ -1,4 +1,5 @@
 import { shownLocale } from '../i18n'
+import { formatStripQty } from '../lib/stripQty'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,7 +13,7 @@ import { RETURN_SUPPLIER_KEY } from '../lib/returnReasons'
 import { navigate } from '../router'
 
 interface Batch { id: string; batchNo: string; expiry: string; mrp: number; costPrice: number | null; quantity: number; expired: boolean; daysLeft: number }
-interface Expiring { id: string; productName: string; batchNo: string; expiry: string; quantity: number; value: number; expired: boolean; daysLeft: number }
+interface Expiring { id: string; productId: string; productName: string; batchNo: string; expiry: string; quantity: number; value: number; expired: boolean; daysLeft: number }
 
 const month = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { month: 'short', year: 'numeric' })
 const select = 'h-12 w-full rounded-xl border border-line bg-white px-3'
@@ -23,6 +24,8 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
   const [days, setDays] = useState(90)
   const expiring = useQuery({ queryKey: [shopId, 'batches', 'expiring', days], queryFn: () => api<Expiring[]>(`/v1/batches/expiring?days=${days}`) }).data ?? []
   const lost = expiring.filter((e) => e.expired).reduce((s, e) => s + e.value, 0)
+  const perPack = new Map(useProducts(shopId).products.map((p) => [p.id, p.unitsPerPack]))
+  const shown = (e: Expiring) => formatStripQty(e.quantity, perPack.get(e.productId))
   return (
     <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
       <Receive shopId={shopId} />
@@ -46,7 +49,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
                 { key: 'name', header: t('batches.medicine'), sortValue: (e) => e.productName, filter: { kind: 'text', value: (e) => e.productName }, render: (e) => <span className="font-semibold">{e.productName}</span>, csv: (e) => e.productName },
                 { key: 'batch', header: t('batches.batchNo'), width: 'w-32', sortValue: (e) => e.batchNo, filter: { kind: 'text', value: (e) => e.batchNo }, render: (e) => <span className="font-mono text-xs">{e.batchNo}</span>, csv: (e) => e.batchNo },
                 { key: 'expiry', header: t('batches.expiry'), width: 'w-28', sortValue: (e) => e.expiry, render: (e) => month(e.expiry), csv: (e) => e.expiry },
-                { key: 'qty', header: t('batches.quantity'), align: 'right', width: 'w-20', sortValue: (e) => e.quantity, render: (e) => e.quantity, csv: (e) => e.quantity },
+                { key: 'qty', header: t('batches.quantity'), align: 'right', width: 'w-20', sortValue: (e) => e.quantity, render: (e) => shown(e), csv: (e) => e.quantity },
                 { key: 'value', header: t('stockTable.value'), align: 'right', width: 'w-28', sortValue: (e) => e.value, render: (e) => <b>{formatRupees(e.value)}</b>, csv: (e) => e.value },
                 { key: 'left', header: t('reorderTable.daysLeft'), width: 'w-36', sortValue: (e) => e.daysLeft,
                   filter: { kind: 'select', value: (e) => (e.expired ? 'expired' : e.daysLeft <= 30 ? 'soon' : 'later'), options: (['expired', 'soon', 'later'] as const).map((k) => ({ value: k, label: t(`medTable.${k}`) })) },
@@ -57,7 +60,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
         )}
         {expiring.map((e) => (
           <div key={e.id} className={`lg:hidden flex justify-between gap-2 rounded-xl p-2 text-sm ${e.expired ? 'bg-due-soft' : e.daysLeft <= 30 ? 'bg-warn-soft' : 'bg-ground'}`}>
-            <span><b>{e.productName}</b><span className="block text-xs">{t('batches.batchLine', { batch: e.batchNo, month: month(e.expiry), qty: e.quantity })} · {e.expired ? t('batches.expired') : t('batches.daysLeft', { count: e.daysLeft })}</span></span>
+            <span><b>{e.productName}</b><span className="block text-xs">{t('batches.batchLine', { batch: e.batchNo, month: month(e.expiry), qty: shown(e) })} · {e.expired ? t('batches.expired') : t('batches.daysLeft', { count: e.daysLeft })}</span></span>
             <span className="shrink-0 font-semibold">{formatRupees(e.value)}</span>
           </div>
         ))}
@@ -113,7 +116,7 @@ function Receive({ shopId }: { shopId: string }) {
                   <tr key={b.id} className={b.expired ? 'bg-due-soft text-due' : b.daysLeft <= 30 ? 'bg-warn-soft' : ''}>
                     <td className="px-2 py-1.5 font-mono text-xs">{b.batchNo}</td>
                     <td className="px-2 py-1.5">{month(b.expiry)}{b.expired ? ` · ${t('batches.expired')}` : ''}</td>
-                    <td className="px-2 py-1.5 text-right">{b.quantity}</td>
+                    <td className="px-2 py-1.5 text-right">{formatStripQty(b.quantity, medicines.find((p) => p.id === productId)?.unitsPerPack)}</td>
                     <td className="px-2 py-1.5 text-right">{formatRupees(b.mrp)}</td>
                     <td className="px-2 py-1.5 text-right">{b.costPrice != null ? formatRupees(b.costPrice) : '—'}</td>
                   </tr>

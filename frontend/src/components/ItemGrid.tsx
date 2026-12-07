@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { formatStripQty } from '../lib/stripQty'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
@@ -68,7 +69,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
                     </button>
                   )}
                   {batchFor === i && p && (
-                    <BatchList shopId={shopId} productId={p.id} onClose={() => setBatchFor(null)}
+                    <BatchList shopId={shopId} productId={p.id} perPack={p.unitsPerPack} onClose={() => setBatchFor(null)}
                       onPick={(b) => { set(i, { batchId: b.id, batchNo: b.batchNo, expiry: b.expiry.slice(0, 7), rate: String(startRate?.(p, b) ?? l.rate) }); setBatchFor(null) }} />
                   )}
                 </td>
@@ -125,7 +126,7 @@ function ItemSearch({ products, product, onPick, autoFocus }: { products: Produc
   )
 }
 
-function BatchList({ shopId, productId, onPick, onClose }: { shopId: string; productId: string; onPick: (b: GridBatch) => void; onClose: () => void }) {
+function BatchList({ shopId, productId, perPack, onPick, onClose }: { shopId: string; productId: string; perPack?: number | null; onPick: (b: GridBatch) => void; onClose: () => void }) {
   const { t } = useTranslation()
   const batches = useQuery({ queryKey: [shopId, 'batches', productId], queryFn: () => api<GridBatch[]>(`/v1/products/${productId}/batches`) })
   const list = [...(batches.data ?? [])].sort((a, b) => a.expiry.localeCompare(b.expiry))
@@ -138,7 +139,7 @@ function BatchList({ shopId, productId, onPick, onClose }: { shopId: string; pro
       {list.map((b, i) => (
         <button key={b.id} type="button" role="option" aria-selected={i === 0} autoFocus={i === 0} onClick={() => onPick(b)}
           className={`flex w-full justify-between px-3 py-1.5 text-left hover:bg-gray-50 focus:bg-gray-100 ${b.expired ? 'text-red-700' : ''}`}>
-          <span>{b.batchNo} · {mmyy(b.expiry)}{b.expired ? ` · ${t('grid.expired')}` : ''}</span><span className="text-xs text-muted">{t('grid.inHand', { n: b.quantity })}</span>
+          <span>{b.batchNo} · {mmyy(b.expiry)}{b.expired ? ` · ${t('grid.expired')}` : ''}</span><span className="text-xs text-muted">{t('grid.inHand', { n: formatStripQty(b.quantity, perPack) })}</span>
         </button>
       ))}
       <button type="button" onClick={onClose} className="w-full border-t border-line px-3 py-1.5 text-left text-xs text-muted">{t('grid.close')}</button>

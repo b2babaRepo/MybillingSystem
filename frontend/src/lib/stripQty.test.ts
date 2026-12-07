@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseStripQty } from './stripQty'
+import { formatStripQty, parseStripQty } from './stripQty'
 
 describe('parseStripQty', () => {
   it('reads whole strips', () => expect(parseStripQty('3', 10)).toBe(3))
@@ -8,4 +8,14 @@ describe('parseStripQty', () => {
   it('needs a strip size for loose', () => expect(parseStripQty('2+4', null)).toBeNull())
   it('rejects text and blanks', () => { expect(parseStripQty('abc', 10)).toBeNull(); expect(parseStripQty(' ', 10)).toBeNull() })
   it('reads decimals for loose goods', () => expect(parseStripQty('1.5')).toBe(1.5))
+})
+
+describe('formatStripQty', () => {
+  it('shows strips and loose tablets', () => expect(formatStripQty(8.9, 10)).toBe('8:9'))
+  it('shows whole strips alone', () => expect(formatStripQty(3, 10)).toBe('3'))
+  it('rounds to the nearest tablet', () => expect(formatStripQty(2.267, 15)).toBe('2:4'))
+  it('carries a full strip of tablets', () => expect(formatStripQty(1.999, 10)).toBe('2'))
+  it('reads back what parseStripQty wrote', () => expect(formatStripQty(parseStripQty('5+5', 10)!, 10)).toBe('5:5'))
+  it('leaves items without strips as numbers', () => expect(formatStripQty(1.5)).toBe('1.5'))
+  it('keeps the sign of a shortfall', () => expect(formatStripQty(-0.5, 10)).toBe('-0:5'))
 })
