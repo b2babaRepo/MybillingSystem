@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ItemGrid } from '../components/ItemGrid'
+import { ReturnAgainstBill } from '../components/ReturnAgainstBill'
 import { Button } from '../components/ui'
 import { blankLine, lineQty, type GridLine } from '../lib/gridLine'
 import { api } from '../lib/api'
@@ -57,6 +58,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   }
   return (
     <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
+      <ReturnAgainstBill shopId={shopId} />
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h2 className="text-lg font-bold">{t('custReturn.title')}</h2>
         <p className="text-xs text-muted">{t('custReturn.hint')}</p>
