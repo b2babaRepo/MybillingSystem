@@ -633,6 +633,7 @@ export const hiMore: TextsMore = {
   purchaseGrid: { free: 'मुफ़्त', disc: 'छूट 1 + 2', margin: 'मार्जिन', sell: 'बिक्री दर' },
   nearExpiry: { line: 'एक्सपायरी पास: {{batch}}, {{days}} दिन बचे', fresher: 'नया बैच स्टॉक में है (F8)' },
   lastBought: { line: 'पिछली खरीद: {{supplier}} · {{bill}} · {{date}} · {{cost}} प्रति', margin: 'मार्जिन {{percent}}%', history: 'पिछली खरीदें', supplier: 'सप्लायर', bill: 'बिल', date: 'तारीख', qty: 'मात्रा', rate: 'दर', costEach: 'प्रति लागत' },
+  counterBox: { placeholder: 'आइटम स्कैन करें या लिखें', hint: 'कोड, नाम या शॉर्ट कोड · / कैटेगरी · @ ग्राहक · 3* मात्रा' },
   pharmaItem: { salt: 'साल्ट और ताकत', maker: 'कंपनी', rack: 'रैक', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: GST जोड़ने पर दाम MRP {{mrp}} से ऊपर है। रेट कम करें।', igst: 'IGST · {{state}}', local: 'लोकल GST', supplyTo: 'माल किस राज्य जाएगा', auto: 'अपने आप', collected: '{{state}} · यहीं से ले गए', rateGst: 'रेट + GST', gstAdded: 'GST ऊपर से जुड़ा', rack: 'रैक {{rack}}', noBatches: 'स्टॉक में कोई बैच नहीं', expired: 'एक्सपायर', daysLeft: '{{n}} दिन बाकी', batch: 'बैच', batchAuto: 'अपने आप · पहले पुरानी एक्सपायरी', gst: 'GST', nextItem: 'अगला सामान टाइप या स्कैन करें', label: 'स्क्रीन का रूप', midnight: 'मिडनाइट', daylight: 'डेलाइट', total: 'कुल देय', walkInShort: 'नकद ग्राहक' },
   paper: { label: 'काग़ज़', a4: 'पूरा पेज (A4)', a5: 'आधा पेज (A5)', r80: 'रसीद 80 mm', r58: 'रसीद 58 mm' },

@@ -631,6 +631,7 @@ export const enMore = {
   purchaseGrid: { free: 'Free', disc: 'Disc 1 + 2', margin: 'Margin', sell: 'Sell at' },
   nearExpiry: { line: 'Near expiry: {{batch}}, {{days}} days left', fresher: 'a fresher batch is in stock (F8)' },
   lastBought: { line: 'Last bought: {{supplier}} · {{bill}} · {{date}} · {{cost}} each', margin: 'margin {{percent}}%', history: 'Past purchases', supplier: 'Supplier', bill: 'Bill', date: 'Date', qty: 'Qty', rate: 'Rate', costEach: 'Cost each' },
+  counterBox: { placeholder: 'Scan or type an item', hint: 'Code, name or short code · / category · @ customer · 3* quantity' },
   pharmaItem: { salt: 'Salt and strength', maker: 'Company', rack: 'Rack', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: with GST added the price is above its MRP {{mrp}}. Lower the rate.', igst: 'IGST · {{state}}', local: 'Local GST', supplyTo: 'Goods go to (state)', auto: 'Auto', collected: '{{state}} · collected here', rateGst: 'Rate + GST', gstAdded: 'GST added on top', rack: 'Rack {{rack}}', noBatches: 'No batches in stock', expired: 'Expired', daysLeft: '{{n}} days left', batch: 'Batch', batchAuto: 'Auto · oldest expiry first', gst: 'GST', nextItem: 'Type or scan next item', label: 'Screen look', midnight: 'Midnight', daylight: 'Daylight', total: 'Total payable', walkInShort: 'Walk-in customer' },
   paper: { label: 'Paper', a4: 'Full page (A4)', a5: 'Half page (A5)', r80: 'Receipt 80 mm', r58: 'Receipt 58 mm' },

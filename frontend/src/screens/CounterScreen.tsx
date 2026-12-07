@@ -424,18 +424,6 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
         ))}
         <button onClick={newTab} className={`h-10 rounded-xl px-3 text-sm ${ghost}`}>+ {t('billCounter.newBill')} <span className={`text-xs ${muted}`}>F2</span></button>
           <div className="ml-auto flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-center">
-          <div className="rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-total-bg)] flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[var(--bl-total-ink)] ">
-            <p className="text-xs uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
-            <p title={t('billCounter.items', { count: tab.cart.length })} className="text-3xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
-            <p className="hidden text-sm opacity-70 2xl:block">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
-            {/* Offers the bill took by itself (buy-get, combos, slabs, bill offers), and what the customer saved in all. */}
-            {billed.applied.length > 0 && (
-              <ul className="mt-3 space-y-1 border-t border-white/15 pt-2 text-sm">
-                {billed.applied.map((a) => <li key={a.offerId} className="flex justify-between gap-2"><span>🏷 {a.offerName}</span><span className="tabular-nums">−{formatRupees(a.saved)}</span></li>)}
-              </ul>
-            )}
-            {saved > 0 && <p className="mt-2 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
-          </div>
           <div className={`${card} p-1.5`}>
             {paying && (
               <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -458,12 +446,46 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           </div>
           </div>
       </header>
-        <div className={`${card} flex flex-wrap items-center gap-3 px-4 py-3`}>
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bl-card2)] text-sm font-bold text-[var(--bl-accent)]">{customer ? customer.name.slice(0, 2).toUpperCase() : '—'}</div>
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold">{customer ? customer.name : t('billLook.walkInShort')}</p>
-            <p className={`text-sm ${muted}`}>{customer ? <button onClick={() => setCustomer('')} className="underline">{t('billCounter.walkIn')}</button> : <button onClick={() => { setText('@'); focusBox() }} className="underline">{t('billCounter.addCustomer')}</button>} <span className="text-xs">F4</span></p>
+
+        {/* Search on the left half, the total payable on the right: the same height, side by side. */}
+        <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
+        <div className={`${card} border-[var(--bl-accent)] lg:min-h-[104px]`}>
+          <div className="relative flex items-center gap-3 px-4 pt-4">
+            <span aria-hidden className="text-xl text-[var(--bl-accent)]">🔍</span>
+            <input ref={box} autoFocus value={text} onChange={(e) => { setText(e.target.value); setPick(0) }} aria-label={t('billCounter.search')} placeholder={t('counterBox.placeholder')} title={t('billCounter.search')}
+              onFocus={() => setInRow(false)} onKeyDown={boxKeys}
+              className="h-11 min-w-0 flex-1 bg-transparent text-xl font-medium outline-none placeholder:font-normal placeholder:text-[var(--bl-muted)]" />
+            {category && <span className="rounded-full bg-[var(--bl-soft)] px-3 py-1 text-sm font-semibold text-[var(--bl-accent)]">{category}</span>}
           </div>
+          <p className={`px-4 pb-3 pl-12 text-xs ${muted}`}>{t('counterBox.hint')}</p>
+          {text.startsWith('/') && !category && (
+            <div className="flex flex-wrap gap-2 border-t border-[var(--bl-line)] p-2">{categories.slice(0, 24).map((c) => <button key={c} onClick={() => { setText(`/${c} `); focusBox() }} className={`rounded-full px-3 py-1.5 text-sm ${ghost}`}>{c}</button>)}</div>
+          )}
+          {!inRow && resultList}
+        </div>
+        <div className="flex flex-col justify-center rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-total-bg)] px-6 py-4 text-[var(--bl-total-ink)] lg:min-h-[104px]">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
+              <p className="mt-1 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
+              {saved > 0 && <p className="mt-1 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
+            </div>
+            <p className="text-5xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
+          </div>
+          {/* Offers the bill took by itself (buy-get, combos, slabs, bill offers), and what the customer saved in all. */}
+          {billed.applied.length > 0 && (
+            <ul className="mt-3 space-y-1 border-t border-white/15 pt-2 text-sm">
+              {billed.applied.map((a) => <li key={a.offerId} className="flex justify-between gap-2"><span>🏷 {a.offerName}</span><span className="tabular-nums">−{formatRupees(a.saved)}</span></li>)}
+            </ul>
+          )}
+        </div>
+        </div>
+        {miss && <p role="alert" className="text-sm font-semibold text-[var(--bl-due)]">{t('billCounter.noCode', { code: miss })}</p>}
+        {hits === 0 && query.trim().length >= 2 && !miss && <p className={`text-sm ${muted}`}>{t('billCounter.noMatch', { text: query.trim() })}</p>}
+
+        <div className={`${card} p-3`}>
+          {/* The customer is picked in the party header above; how GST goes on this bill sits with its items. */}
+          <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
           {shopState && (
             <label className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${interState ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
               {interState ? t('billLook.igst', { state: GST_STATES[supplyState!] ?? supplyState }) : t('billLook.local')}
@@ -476,24 +498,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           )}
           <button onClick={() => setTab((x) => ({ ...x, exclusive: !x.exclusive }))} aria-pressed={tab.exclusive}
             className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>
-        </div>
-
-        <div className={`${card} border-[var(--bl-accent)] p-1.5`}>
-          <div className="relative">
-            <input ref={box} autoFocus value={text} onChange={(e) => { setText(e.target.value); setPick(0) }} aria-label={t('billCounter.search')} placeholder={t('billCounter.search')}
-              onFocus={() => setInRow(false)} onKeyDown={boxKeys}
-              className="h-12 w-full rounded-xl bg-transparent px-3 text-lg outline-none placeholder:text-[var(--bl-muted)]" />
-            {category && <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-[var(--bl-soft)] px-3 py-1 text-sm font-semibold text-[var(--bl-accent)]">{category}</span>}
           </div>
-          {text.startsWith('/') && !category && (
-            <div className="flex flex-wrap gap-2 border-t border-[var(--bl-line)] p-2">{categories.slice(0, 24).map((c) => <button key={c} onClick={() => { setText(`/${c} `); focusBox() }} className={`rounded-full px-3 py-1.5 text-sm ${ghost}`}>{c}</button>)}</div>
-          )}
-          {!inRow && resultList}
-        </div>
-        {miss && <p role="alert" className="text-sm font-semibold text-[var(--bl-due)]">{t('billCounter.noCode', { code: miss })}</p>}
-        {hits === 0 && query.trim().length >= 2 && !miss && <p className={`text-sm ${muted}`}>{t('billCounter.noMatch', { text: query.trim() })}</p>}
-
-        <div className={`${card} p-3`}>
           {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
             <table className="w-full text-base">
               <thead><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>

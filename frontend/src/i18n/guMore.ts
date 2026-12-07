@@ -255,6 +255,7 @@ const guMoreB = {
   purchaseGrid: { free: 'મફત', disc: 'છૂટ 1 + 2', margin: 'માર્જિન', sell: 'વેચાણ દર' },
   nearExpiry: { line: 'એક્સપાયરી નજીક: {{batch}}, {{days}} દિવસ બાકી', fresher: 'નવો બેચ સ્ટોકમાં છે (F8)' },
   lastBought: { line: 'છેલ્લી ખરીદી: {{supplier}} · {{bill}} · {{date}} · {{cost}} દીઠ', margin: 'માર્જિન {{percent}}%', history: 'અગાઉની ખરીદી', supplier: 'સપ્લાયર', bill: 'બિલ', date: 'તારીખ', qty: 'જથ્થો', rate: 'દર', costEach: 'એક દીઠ ખર્ચ' },
+  counterBox: { placeholder: 'આઇટમ સ્કેન કરો અથવા લખો', hint: 'કોડ, નામ અથવા શોર્ટ કોડ · / કેટેગરી · @ ગ્રાહક · 3* જથ્થો' },
   pharmaItem: { salt: 'સોલ્ટ અને સ્ટ્રેન્થ', maker: 'કંપની', rack: 'રેક', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: GST ઉમેરતાં ભાવ MRP {{mrp}} થી ઉપર છે. રેટ ઓછો કરો.', igst: 'IGST · {{state}}', local: 'લોકલ GST', supplyTo: 'માલ કયા રાજ્યમાં જશે', auto: 'આપમેળે', collected: '{{state}} · અહીંથી લઈ ગયા', rateGst: 'રેટ + GST', gstAdded: 'GST ઉપરથી ઉમેર્યો', rack: 'રેક {{rack}}', noBatches: 'સ્ટોકમાં કોઈ બેચ નથી', expired: 'એક્સપાયર', daysLeft: '{{n}} દિવસ બાકી', batch: 'બેચ', batchAuto: 'આપમેળે · પહેલા જૂની એક્સપાયરી', gst: 'GST', nextItem: 'આગળની વસ્તુ ટાઇપ કે સ્કેન કરો', label: 'સ્ક્રીનનો દેખાવ', midnight: 'મિડનાઇટ', daylight: 'ડેલાઇટ', total: 'કુલ ચૂકવવાનું', walkInShort: 'રોકડ ગ્રાહક' },
   paper: { label: 'કાગળ', a4: 'આખું પાનું (A4)', a5: 'અડધું પાનું (A5)', r80: 'રસીદ 80 mm', r58: 'રસીદ 58 mm' },
