@@ -341,7 +341,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     enabled: sendsGoods && deliversGoods && !!customerId,
   }).data?.filter((s) => s.site).slice(0, 2).map((s) => s.site).join(', ')
   // Schedule H, H1 and X medicines need the doctor and patient on the bill; H1 and X also the doctor's address (the register).
-  const [rx, setRx] = useState({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '' })
+  const [rx, setRx] = useState({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
   // A link to go with the bill on WhatsApp. It waits for the sync, and offline the message simply goes without one.
   const [savedId, setSavedId] = useState<string | null>(null)
   const billLink = useQuery({
@@ -509,11 +509,13 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const reference = upiNow && utr.length >= 6 ? utr : null
   const schedules = cart.map((l) => products.find((p) => p.id === l.productId)?.schedule).filter((s) => s === 'h' || s === 'h1' || s === 'x')
   const needsAddress = schedules.some((s) => s === 'h1' || s === 'x')
+  // Schedule X: the prescription's date too, as it is dispensed only once.
+  const needsDate = schedules.some((s) => s === 'x')
   // Serialised units go out by serial number, one per unit (the warranty runs from this bill).
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const serialLines = cart.filter((l) => l.productId && products.find((p) => p.id === l.productId)?.tracksSerials)
   const serialsMissing = serialLines.some((l) => (picked[l.productId!] ?? []).length !== l.quantity)
-  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3))
+  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
 
   /** separate: a line of its own at its quantity (a weighed packet), not added onto the same item's line. */
   function add(line: CartLine, separate = false) {
@@ -631,7 +633,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       serials: Object.entries(picked).flatMap(([productId, list]) => list.map((serialNo) => ({ productId, serialNo }))),
       exchangeNoteId: exchange?.noteId ?? null, exchangeCredit,
       payments, placeOfSupply: (picksState && deliveredTo) || null, entrySeconds: billSeconds(startedAt.current, savedAt), withoutGst: picksState && withoutGst, godownId: fromGodown || null,
-      prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null } : null,
+      prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       fields: billFieldLabels.map((label) => ({ label, value: (fieldValues[label] ?? '').trim() })).filter((f) => f.value),
       dueOn: customer && round2(due - paidAmount) > 0 && dueOn ? dueOn : null,
     })
@@ -639,7 +641,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     setDueOn('')
     setLoanRef('')
     setCreditAsked(false)
-    setRx({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '' })
+    setRx({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
     setPicked({})
     setSavedId(result.id)
     setUpiPart(null)
@@ -1435,6 +1437,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               <div className="grid grid-cols-2 gap-2">
                 <Field label={t('rx.patient')} value={rx.patientName} onChange={(e) => setRx({ ...rx, patientName: e.target.value })} />
                 <Field label={t('rx.patientAddress')} value={rx.patientAddress} onChange={(e) => setRx({ ...rx, patientAddress: e.target.value })} />
+                {needsDate && <Field label={t('xRegister.prescribedOn')} type="date" value={rx.prescribedOn} onChange={(e) => setRx({ ...rx, prescribedOn: e.target.value })} />}
               </div>
             </div>
           )}

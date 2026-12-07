@@ -40,6 +40,9 @@ public sealed class CreditNote : Entity, ITenantOwned
 
     public required string Reason { get; set; }
 
+    /// <summary>The reason picked from the list; expired and damaged goods are kept off the shelf. Null: older notes.</summary>
+    public ReturnReason? ReasonKind { get; set; }
+
     public decimal Total { get; set; }
 
     /// <summary>The goods went back on the shelf (not damaged or missing).</summary>
@@ -107,7 +110,7 @@ public sealed record CreditNoteLineRequest(int LineNo, decimal Quantity);
 /// right like a bill's). <see cref="ShiftId"/>: the cashier's shift whose drawer a cash refund came out of.
 /// </summary>
 public sealed record CreditNoteRequest(Guid Id, string? Reason, IReadOnlyList<CreditNoteLineRequest>? Lines, bool Restock = true, bool Exchange = false, IReadOnlyList<string>? Serials = null,
-    PaymentMode? RefundMode = null, DateTimeOffset? OccurredAt = null, Guid? ShiftId = null);
+    PaymentMode? RefundMode = null, DateTimeOffset? OccurredAt = null, Guid? ShiftId = null, ReturnReason? ReasonKind = null);
 
 public sealed record CreditNoteLineDto(int BillLineNo, string Name, decimal Quantity, decimal Amount, decimal TaxableValue, decimal Cgst, decimal Sgst, decimal Igst);
 
@@ -174,7 +177,9 @@ public static class CreditNotes
         // What each line still has to give back after earlier credit notes.
         var returned = (await db.CreditNoteLines.AsNoTracking().Where(l => db.CreditNotes.Any(n => n.Id == l.CreditNoteId && n.BillId == billId)).ToListAsync(ct))
             .GroupBy(l => l.BillLineNo).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
-        var reason = request.Reason?.Trim();
+        // A reason picked from the list stands for itself; expired or damaged goods never go back on the shelf.
+        var reason = string.IsNullOrWhiteSpace(request.Reason) && request.ReasonKind is { } picked ? picked.ToString() : request.Reason?.Trim();
+        if (SaleReturns.KeepsOffShelf(request.ReasonKind)) request = request with { Restock = false };
         var asked = (request.Lines ?? []).Where(l => l.Quantity > 0).ToList();
         if (request.Id == Guid.Empty || reason is not { Length: >= 3 and <= 200 } || asked.Count == 0
             || asked.Any(a => bill.Lines.SingleOrDefault(l => l.LineNo == a.LineNo) is not { } line || !Money.IsValidQuantity(a.Quantity)
@@ -233,7 +238,7 @@ public static class CreditNotes
         var refundMode = request.RefundMode is PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card or PaymentMode.Bank ? request.RefundMode.Value : bill.PaymentMode ?? PaymentMode.Cash;
         var note = new CreditNote
         {
-            Id = request.Id, BillId = billId, CustomerId = bill.CustomerId, FinancialYear = year, Number = number, Reason = reason!,
+            Id = request.Id, BillId = billId, CustomerId = bill.CustomerId, FinancialYear = year, Number = number, Reason = reason!, ReasonKind = request.ReasonKind,
             Total = total, Restocked = request.Restock, OccurredAt = now, CreatedByUserId = userId, Lines = lines, ForExchange = request.Exchange,
             RefundMode = request.Exchange || bill.CustomerId is not null ? null : refundMode,
             ApprovedByUserId = await Shops.Supervisor.ApproverAsync(http),

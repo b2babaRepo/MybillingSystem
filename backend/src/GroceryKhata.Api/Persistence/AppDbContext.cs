@@ -81,6 +81,10 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
 
+    public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
+
+    public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
+
     public DbSet<CreditNoteLine> CreditNoteLines => Set<CreditNoteLine>();
 
     public DbSet<Purchase> Purchases => Set<Purchase>();

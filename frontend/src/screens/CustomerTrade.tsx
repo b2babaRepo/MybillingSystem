@@ -26,6 +26,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   const challans = useQuery({ queryKey: [shopId, 'challans', customer.id], queryFn: () => api<Challan[]>(`/v1/challans?customerId=${customer.id}`) }).data ?? []
   const details = useQuery({ queryKey: [shopId, 'bill-details', customer.id], queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customer.id}/bill-details`) }).data
   const [limit, setLimit] = useState<string | null>(null)
+  const [limitMode, setLimitMode] = useState<'staff' | 'block' | 'warn'>(customer.creditLimitMode ?? 'staff')
   const [delivering, setDelivering] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [paid, setPaid] = useState('0')
@@ -76,7 +77,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   })
 
   const saveLimit = () => run(async () => {
-    await api(`/v1/customers/${customer.id}/credit-limit`, 'PUT', { creditLimit: limit ? Number(limit) : null })
+    await api(`/v1/customers/${customer.id}/credit-limit`, 'PUT', { creditLimit: limit ? Number(limit) : null, mode: limitMode })
     setLimit(null)
   })
 
@@ -115,7 +116,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
             <span className="flex flex-col">
               <span className="text-sm text-muted">{t('trade.creditLimit')}</span>
               <span className={`text-lg font-bold ${over ? 'text-due' : ''}`}>
-                {customer.creditLimit ? formatRupees(customer.creditLimit) : t('trade.noLimit')}{over ? ` · ${t('trade.crossed')}` : ''}
+                {customer.creditLimit ? formatRupees(customer.creditLimit) : t('trade.noLimit')}{customer.creditLimit && customer.creditLimitMode && customer.creditLimitMode !== 'staff' ? ` · ${t(`limitMode.${customer.creditLimitMode}`)}` : ''}{over ? ` · ${t('trade.crossed')}` : ''}
               </span>
             </span>
           </span>
@@ -137,6 +138,10 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
           <label className="sr-only" htmlFor="credit-limit">{t('trade.creditLimit')}</label>
           <input id="credit-limit" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d]/g, ''))} inputMode="numeric" placeholder="₹"
             className="h-12 min-w-0 flex-1 rounded-xl border border-line px-3 text-lg font-bold" />
+          {/* What a bill past the limit does: stop helpers (the owner decides), stop everyone, or only warn. */}
+          <select aria-label={t('limitMode.label')} value={limitMode} onChange={(e) => setLimitMode(e.target.value as typeof limitMode)} className="h-12 rounded-xl border border-line bg-white px-2 text-sm">
+            {(['staff', 'block', 'warn'] as const).map((m) => <option key={m} value={m}>{t(`limitMode.${m}`)}</option>)}
+          </select>
           <button disabled={busy} onClick={() => void saveLimit()} className={`h-12 px-4 rounded-xl ${btn.solid}`}>{t('trade.save')}</button>
         </div>
       )}

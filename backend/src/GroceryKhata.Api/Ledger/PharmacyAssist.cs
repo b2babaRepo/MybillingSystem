@@ -97,9 +97,10 @@ public static class PharmacyAssist
     /// plus a safety margin of half that again (at least 2 days of sales). The suggestion covers a month of sales and
     /// the delivery time, less what's on the shelf and on its way. Grouped by the supplier it last came from.
     /// </summary>
-    private static async Task<IReadOnlyList<ReorderGroupDto>> ReorderAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IReadOnlyList<ReorderGroupDto>> ReorderAsync(int? days, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var (needs, last) = await NeedsAsync(db, clock, ct);
+        // How many days of sales to order for (Marg's "sale × days"): a month unless the shop asks otherwise.
+        var (needs, last) = await NeedsAsync(db, clock, ct, days is >= 7 and <= 120 ? days.Value : 30);
         var suppliers = await db.Suppliers.AsNoTracking().ToDictionaryAsync(s => s.Id, s => new { s.Name, s.Phone }, ct);
         // Everyone who has delivered each item, with what helps choose between them.
         var productIds = needs.Select(n => n.ProductId).ToList();
@@ -125,14 +126,14 @@ public static class PharmacyAssist
     }
 
     /// <summary>Every item to order now (the current shop), with its days left, delivery days and reorder point.</summary>
-    internal static async Task<(List<ReorderLineDto> Lines, Dictionary<Guid, (Guid SupplierId, decimal? UnitCost)> Last)> NeedsAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
+    internal static async Task<(List<ReorderLineDto> Lines, Dictionary<Guid, (Guid SupplierId, decimal? UnitCost)> Last)> NeedsAsync(AppDbContext db, TimeProvider clock, CancellationToken ct, int coverDays = 30)
     {
         var rates = await Catalogue.Cover.RatesAsync(db, clock, ct);
         // Items that sold in the last 90 days: an empty shelf for a whole month hides their sales from the 30-day rate.
         var since = clock.GetUtcNow().AddDays(-90);
         var soldBefore = (await db.StockMovements.AsNoTracking().Where(m => m.Kind == Catalogue.StockMovementKind.Sale && m.OccurredAt >= since)
             .Select(m => m.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
-        var products = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService && !p.Uncounted).Select(p => new { p.Id, p.Name, p.Stock, p.Reserved, p.ReorderLevel }).ToListAsync(ct);
+        var products = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService && !p.Uncounted).Select(p => new { p.Id, p.Name, p.Stock, p.Reserved, p.ReorderLevel, p.MaxStock }).ToListAsync(ct);
         // Who to order each item from: the preferred supplier, else the best recent rate (see SupplierItems.DefaultsAsync).
         var last = await SupplierItems.DefaultsAsync(db, clock, ct);
         var lead = await LeadDaysAsync(db, ct);
@@ -163,8 +164,9 @@ public static class PharmacyAssist
                 continue;
             }
 
-            // A month at the steady rate plus the wait and safety margin, less the shelf and what's coming; at least the reorder level.
-            var target = Math.Max((daily * 30) + (point ?? 0), p.ReorderLevel ?? 0);
+            // The days asked for (a month by default) at the steady rate plus the wait and safety margin, less the shelf and
+            // what's coming; at least the reorder level. An item with a max level fills up to it instead (Marg's min/max).
+            var target = p.MaxStock is { } max ? Math.Max(max, p.ReorderLevel ?? 0) : Math.Max((daily * coverDays) + (point ?? 0), p.ReorderLevel ?? 0);
             // Out of stock and nothing coming: at least one of an item that has sold lately, even with no rate to go by. An item
             // that never sells isn't ordered just because it is at zero (a discontinued item, or one picked from the master list
             // and never stocked); to keep one anyway, give it a reorder level.

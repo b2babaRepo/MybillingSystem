@@ -27,9 +27,9 @@ const batchLabel = (b: Batch) => `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.ex
 /** One bill on the counter: its lines, its customer, and when its first item went on (for the bill's entry time). */
 /** pos: the state the goods go to, when the counter chose one (null: the buyer's GSTIN state, else here). exclusive: wholesale "rate + GST". */
 /** rx: the doctor and patient, for Schedule H, H1 and X medicines (the register needs them). */
-interface Rx { doctorName: string; doctorAddress: string; doctorRegNo: string; patientName: string; patientAddress: string }
+interface Rx { doctorName: string; doctorAddress: string; doctorRegNo: string; patientName: string; patientAddress: string; prescribedOn: string }
 interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; pos: string | null; exclusive: boolean; rx: Rx }
-const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '' })
+const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
 const emptyTab = (): Tab => ({ cart: [], customerId: '', startedAt: null, pos: null, exclusive: false, rx: emptyRx() })
 const MAX_TABS = 5
 const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card']
@@ -120,7 +120,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const rx = tab.rx ?? emptyRx()
   const schedules = tab.cart.map((l) => (l.productId ? productById.get(l.productId)?.schedule : null)).filter((x) => x === 'h' || x === 'h1' || x === 'x')
   const needsAddress = schedules.some((x) => x === 'h1' || x === 'x')
-  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3))
+  const needsDate = schedules.some((x) => x === 'x')
+  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
   const setRx = (patch: Partial<Rx>) => setTab((x) => ({ ...x, rx: { ...(x.rx ?? emptyRx()), ...patch } }))
   const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + round2(l.quantity * l.unitPrice), 0))
   const listTotal = sumOf(tab.cart.map((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && p.sellingPrice > l.unitPrice ? { ...l, unitPrice: p.sellingPrice } : l }))
@@ -307,7 +308,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       const placeOfSupply = tab.pos ?? (!gstinState && buyer?.state && buyer.state !== shopState ? buyer.state : null)
       const result = await saveBill(shopId, gstUp(billed.lines), customer && { id: customer.id, name: customer.name }, paid2, main, {
         payments, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply,
-        prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null } : null,
+        prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       })
       notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
       setLastSaved(result.id)
@@ -529,6 +530,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
               <input key={k} aria-label={t(label)} placeholder={t(label)} value={rx[k]} onChange={(e) => setRx({ [k]: e.target.value })}
                 className="w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" />
             ))}
+            {needsDate && <label className="block text-xs">{t('xRegister.prescribedOn')}<input type="date" value={rx.prescribedOn} onChange={(e) => setRx({ prescribedOn: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}
           </div>
         )}
         <div className={`${card} p-4`}>
@@ -559,6 +562,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                 <span>{h.label ?? t('hold.walkIn')} · {t('billCounter.items', { count: h.lines })}</span><b>{formatRupees(h.total)}</b>
               </button>
             ))}
+            {needsDate && <label className="block text-xs">{t('xRegister.prescribedOn')}<input type="date" value={rx.prescribedOn} onChange={(e) => setRx({ prescribedOn: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}
           </div>
         )}
       </aside>

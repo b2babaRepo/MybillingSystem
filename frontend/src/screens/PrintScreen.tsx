@@ -35,6 +35,7 @@ import { TallyInvoice } from '../components/TallyInvoice'
 import { karat, type JewelleryBill } from '../lib/jewellery'
 import { ask, askSecret, tell } from '../lib/ask'
 import { shownError } from '../lib/notify'
+import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
 
 
@@ -193,6 +194,9 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
   // Units sold by serial: which ones are coming back, when it isn't all of them.
   const [serials, setSerials] = useState('')
   const [restock, setRestock] = useState(true)
+  // Why it came back, from the list: expired or damaged goods never go back on the shelf.
+  const [kind, setKind] = useState('')
+  const offShelf = kind === 'expired' || kind === 'damaged'
   // Exchange: the goods' value stays as credit for a new bill instead of going back as money.
   const [exchange, setExchange] = useState(false)
   const [refundMode, setRefundMode] = useState<'cash' | 'upi' | 'card' | 'bank'>('cash')
@@ -205,7 +209,7 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
     setMessage('')
     try {
       const body = {
-        id: crypto.randomUUID(), reason: reason.trim(), restock, exchange, refundMode: !customerId && !exchange ? refundMode : undefined, serials: serials.split(/[\s,]+/).filter(Boolean),
+        id: crypto.randomUUID(), reason: reason.trim(), reasonKind: kind || null, restock: restock && !offShelf, exchange, refundMode: !customerId && !exchange ? refundMode : undefined, serials: serials.split(/[\s,]+/).filter(Boolean),
         lines: Object.entries(qty).filter(([, q]) => Number(q) > 0).map(([lineNo, q]) => ({ lineNo: Number(lineNo), quantity: Number(q) })),
         // When it happened (a return made offline reaches the server later) and whose drawer a cash refund came from.
         occurredAt: new Date().toISOString(), shiftId: currentShift(shopId)?.id ?? null,
@@ -266,6 +270,10 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
             ) : null
           })}
           {lines.some((l) => l.batch?.includes('S/N')) && <input aria-label={t('creditNote.serials')} placeholder={t('creditNote.serials')} value={serials} onChange={(e) => setSerials(e.target.value)} className="h-11 rounded-lg border border-line px-3" />}
+          <select aria-label={t('returnReason.pick')} value={kind} onChange={(e) => setKind(e.target.value)} className="h-11 rounded-lg border border-line bg-white px-2">
+            <option value="">{t('returnReason.pick')}</option>
+            {RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
+          </select>
           <input aria-label={t('creditNote.reason')} placeholder={t('creditNote.reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="h-11 rounded-lg border border-line px-3" />
           {!customerId && !exchange && (
             <label className="flex items-center justify-between gap-2 text-sm">{t('creditNote.refundBy')}
@@ -274,8 +282,8 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
               </select>
             </label>
           )}
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} className="h-5 w-5" />{t('creditNote.restock')}</label>
-          <button disabled={reason.trim().length < 3 || !Object.values(qty).some((q) => Number(q) > 0)} onClick={() => void save()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{exchange ? t('exchange.next') : t('creditNote.save')}</button>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={restock && !offShelf} disabled={offShelf} onChange={(e) => setRestock(e.target.checked)} className="h-5 w-5" />{offShelf ? t('returnReason.keptApart') : t('creditNote.restock')}</label>
+          <button disabled={(reason.trim().length < 3 && !kind) || !Object.values(qty).some((q) => Number(q) > 0)} onClick={() => void save()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{exchange ? t('exchange.next') : t('creditNote.save')}</button>
           {message && <p className="text-sm text-due">{message}</p>}
         </div>
       )}
@@ -445,6 +453,38 @@ function opensDrawerFor(bill: BillView['bill']) {
   return cash && !bill.cancelledAt && Date.now() - Date.parse(bill.occurredAt) < 15 * 60_000
 }
 
+/** The bill as the e-way bill portal's bulk-upload JSON and, for a registered buyer, the e-invoice JSON, to upload there by hand. */
+function GstFiles({ billId, b2b }: { billId: string; b2b: boolean }) {
+  const { t } = useTranslation()
+  const [notes, setNotes] = useState<string[]>([])
+  const [error, setError] = useState('')
+  async function get(kind: 'eway' | 'einvoice') {
+    setError(''); setNotes([])
+    try {
+      const result = await api<{ file: unknown; warnings: string[] }>(`/v1/bills/${billId}/${kind}.json`)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(result.file, null, 2)], { type: 'application/json' }))
+      link.download = `${kind}-${billId.slice(0, 8)}.json`
+      link.click()
+      URL.revokeObjectURL(link.href)
+      setNotes(result.warnings)
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 402 ? t('gstExport.paid') : e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div className="mt-4 flex flex-col gap-1 print:hidden">
+      <div className="flex flex-wrap gap-2">
+        <button className={btn.outline + ' h-10 rounded-xl px-3 text-sm'} onClick={() => void get('eway')}>{t('gstFiles.eway')}</button>
+        {b2b && <button className={btn.outline + ' h-10 rounded-xl px-3 text-sm'} onClick={() => void get('einvoice')}>{t('gstFiles.einvoice')}</button>}
+      </div>
+      <p className="text-xs text-muted">{t('gstFiles.irnNote')}</p>
+      {notes.map((n) => <p key={n} className="text-xs text-due">{t(`gstFiles.warn_${n}`)}</p>)}
+      {error && <p className="text-xs text-due">{error}</p>}
+    </div>
+  )
+}
+
 function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
   const { t: ui, i18n } = useTranslation()
   // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
@@ -567,7 +607,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   return (
     <Page title={shopName} subtitle={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
       opensDrawer={() => opensDrawerFor(bill)} rollRows={() => billReceipt()}
-      after={onCancel && !bill.cancelledAt && <div className="mx-auto max-w-2xl"><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></div>}
+      after={!bill.cancelledAt && (onCancel || (gstin && !bare)) && <div className="mx-auto max-w-2xl">{gstin && !bare && <GstFiles billId={bill.id} b2b={!!bill.buyerGstin} />}{onCancel && <><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></>}</div>}
       logo={shows('logo') ? look?.logo : null} theme={look?.theme} accent={accent} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}
       tools={(<>
         {bill.customerId && onCancel && <SendFromShop kind="bill" billId={bill.id} />}

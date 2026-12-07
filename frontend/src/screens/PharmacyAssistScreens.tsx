@@ -52,7 +52,9 @@ export function RefillsScreen({ shopId, shopName }: { shopId: string; shopName: 
 export function ReorderScreen({ shopId, shopName, general = false }: { shopId: string; shopName: string; general?: boolean }) {
   // general: any trade's shop (items and suppliers); otherwise a medical shop's wording (medicines and distributors).
   const { t } = useTranslation()
-  const groups = useQuery({ queryKey: [shopId, 'reorder'], queryFn: () => api<ReorderGroup[]>('/v1/pharmacy/reorder') }).data
+  // How many days of sales to order for (Marg's sale × days); items with a max level fill up to it instead.
+  const [days, setDays] = useState(30)
+  const groups = useQuery({ queryKey: [shopId, 'reorder', days], queryFn: () => api<ReorderGroup[]>(`/v1/pharmacy/reorder?days=${days}`) }).data
   // Per item, who gets how much. Unset: all of the suggestion to the group's supplier.
   const [alloc, setAlloc] = useState<Record<string, Part[]>>({})
   const [splitting, setSplitting] = useState<string | null>(null)
@@ -96,6 +98,13 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
   return (
     <div className="flex flex-col gap-3 p-4 pb-28">
       <p className="text-sm text-muted">{t(general ? 'reorder.hintAll' : 'reorder.hint')}</p>
+      <label className="flex items-center gap-2 text-sm">
+        {t('reorderDays.label')}
+        <select className="h-10 rounded-lg border border-line bg-white px-2" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {[7, 15, 30, 45, 60, 90].map((d) => <option key={d} value={d}>{t('reorderDays.days', { count: d })}</option>)}
+        </select>
+        <span className="text-xs text-muted">{t('reorderDays.maxNote')}</span>
+      </label>
       {Object.values(saved).map((m) => <p key={m} className="rounded-card bg-brand-soft p-3 text-sm text-brand-deep">{m}</p>)}
       {groups?.length === 0 && <p className="rounded-card bg-white p-3 text-sm text-muted">{t('reorder.none')}</p>}
       {(() => {

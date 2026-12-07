@@ -78,6 +78,7 @@ public sealed partial class AppDbContext
             b.Property(p => p.Manufacturer).HasMaxLength(80);
             b.Property(p => p.Rack).HasMaxLength(20);
             b.Property(p => p.Ptr).HasPrecision(12, 2);
+            b.Property(p => p.MaxStock).HasPrecision(12, 3);
             b.Property(p => p.Description).HasMaxLength(1000);
             b.Property(p => p.Category).HasMaxLength(60);
             b.Property(p => p.IsActive).HasDefaultValue(true);

@@ -118,6 +118,12 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>Price to retailer: what the stockist charges per unit before GST, as printed on medicine price lists.</summary>
     public decimal? Ptr { get; set; }
 
+    /// <summary>The most to keep on the shelf: a reorder fills up to this (Marg's max level). Null: worked out from sales.</summary>
+    public decimal? MaxStock { get; set; }
+
+    /// <summary>A narcotic or psychotropic medicine under the NDPS Act: its movements make the NDPS register.</summary>
+    public bool Narcotic { get; set; }
+
     /// <summary>Sales &amp; service: each unit has its own serial number (a pump, an inverter), kept from stock-in to sale for warranty claims.</summary>
     public bool TracksSerials { get; set; }
 

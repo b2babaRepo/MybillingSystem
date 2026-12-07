@@ -26,6 +26,15 @@ public sealed class PharmaPurchaseTests(ApiFactory api)
         var detail = await shop.GetJsonAsync<JsonElement>($"/api/v1/suppliers/{supplier}");
         Assert.Contains("DL-20B-123", detail.GetRawText());
         Assert.Contains("2027-03-31", detail.GetRawText());
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("supplier").GetProperty("drugLicenceCheckedOn").ValueKind);
+
+        // The owner looked it up on ONDLS and ticked it: today is kept. A new number clears it.
+        (await shop.PutJsonAsync($"/api/v1/suppliers/{supplier}", new { id = supplier, name = "Shiv Pharma", licenceChecked = true })).EnsureSuccessStatusCode();
+        detail = await shop.GetJsonAsync<JsonElement>($"/api/v1/suppliers/{supplier}");
+        Assert.NotEqual(JsonValueKind.Null, detail.GetProperty("supplier").GetProperty("drugLicenceCheckedOn").ValueKind);
+        (await shop.PutJsonAsync($"/api/v1/suppliers/{supplier}", new { id = supplier, name = "Shiv Pharma", drugLicence = "DL-21B-999" })).EnsureSuccessStatusCode();
+        detail = await shop.GetJsonAsync<JsonElement>($"/api/v1/suppliers/{supplier}");
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("supplier").GetProperty("drugLicenceCheckedOn").ValueKind);
 
         // 10% then 5% is 14.5% off: 10 × ₹100 → ₹855 taxable. The new sale rate goes on the item.
         var purchase = Guid.CreateVersion7();

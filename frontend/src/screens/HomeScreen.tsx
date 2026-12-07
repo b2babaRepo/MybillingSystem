@@ -60,6 +60,11 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
   const { t } = useTranslation()
   const { today } = useToday(shopId)
   const { products } = useProducts(shopId)
+  // Today's gross profit, for the owner only: sales before GST less what the goods cost.
+  const profit = useQuery({
+    queryKey: [shopId, 'profit-today'], queryFn: () => api<{ sales: number; cost: number; profit: number; marginPercent: number | null; linesWithoutCost: number }>('/v1/dashboard/profit-today'),
+    enabled: isOwner, retry: false, staleTime: 60_000,
+  }).data
   const masterUpdates = useQuery({ queryKey: [shopId, 'master-updates'], queryFn: () => api<{ changes: unknown[] }>('/v1/master-items/updates'), enabled: isOwner, retry: false, staleTime: 600_000 }).data
   const lowCount = products.filter((p) => p.isLow).length
   // Same key as the backup screen, so taking a backup there clears this at once.
@@ -84,6 +89,13 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
           <Split label={t('upi')} amount={today?.upi} className="bg-blue-50 text-blue-800" />
           <Split label={t('creditShort')} amount={today?.udhaar} className="bg-orange-50 text-orange-800" />
         </div>
+        {profit && profit.sales > 0 && (
+          <div className="flex items-baseline justify-between rounded-xl bg-emerald-50 px-3 py-2 text-emerald-900">
+            <span className="text-sm font-semibold">{t('profitToday.title')}</span>
+            <span className="text-lg font-bold">{formatRupees(profit.profit)}{profit.marginPercent != null && <span className="ml-1 text-xs font-medium">({profit.marginPercent}%)</span>}</span>
+          </div>
+        )}
+        {profit && profit.linesWithoutCost > 0 && <p className="text-xs text-muted">{t('profitToday.noCost', { count: profit.linesWithoutCost })}</p>}
       </section>
 
       <section className="mx-4 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">

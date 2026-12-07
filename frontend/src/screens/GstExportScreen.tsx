@@ -38,6 +38,24 @@ export function GstExportScreen() {
   // Return deadlines and tax to pay mean something only to a shop registered for GST.
   const registered = !!useQuery({ queryKey: ['gst-shop'], queryFn: () => api<{ gstin: string | null }>('/v1/shop'), staleTime: 300_000 }).data?.gstin
 
+  const [gstr1Notes, setGstr1Notes] = useState<string[]>([])
+
+  /** GSTR-1 as the JSON the GST portal's offline tool imports; what isn't in it (CDNR, missing HSN) is listed under the button. */
+  async function gstr1() {
+    setError(''); setGstr1Notes([])
+    try {
+      const result = await api<{ file: unknown; warnings: string[] }>(`/v1/gst/gstr1.json?month=${month}`)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(result.file, null, 2)], { type: 'application/json' }))
+      link.download = `gstr1-${month}.json`
+      link.click()
+      URL.revokeObjectURL(link.href)
+      setGstr1Notes(result.warnings)
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 402 ? t('gstExport.paid') : shownError(e))
+    }
+  }
+
   async function send() {
     setError('')
     try {
@@ -173,6 +191,8 @@ export function GstExportScreen() {
               <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void downloadCsv(`/v1/gst/sales-register.csv?month=${month}`, `sales-register-${month}.csv`)}>{t('gstExport.salesRegister')}</Button>
               <Button className="lg:self-end lg:px-10" disabled={data.bills + data.cancelled === 0} onClick={() => void send()}>{t('gstExport.send')}</Button>
               <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void downloadCsv(`/v1/suppliers/register?month=${month}`, `purchase-register-${month}.csv`)}>{t('supplier2.register')}</Button>
+              {registered && <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void gstr1()}>{t('gstr1.download')}</Button>}
+              {gstr1Notes.length > 0 && <ul className="list-disc pl-5 text-sm text-warn">{gstr1Notes.map((n) => <li key={n}>{n}</li>)}</ul>}
             </>
           : <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => navigate('/plan')}>{t('gstExport.upgrade')}</Button>}
         <p className="text-xs text-muted">{t('gstExport.hint')}</p>

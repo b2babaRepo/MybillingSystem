@@ -33,7 +33,7 @@ import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownDone, shownError } from '../lib/notify'
 
-interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null }
+interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
@@ -199,6 +199,13 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   )
 }
 
+/** The government's licence check (ONDLS) needs a person to solve its captcha: copy the number, then open the page. */
+const ondlsUrl = 'https://statedrugs.gov.in/SFDA/third-part-licence-verification.html'
+function verifyOnOndls(licence: string) {
+  void navigator.clipboard?.writeText(licence.trim().toUpperCase()).catch(() => undefined)
+  window.open(ondlsUrl, '_blank', 'noopener,noreferrer')
+}
+
 function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopName: string; id: string; onBack: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -221,7 +228,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [extra, setExtra] = useState('')
   const [charges, setCharges] = useState<Charges>(noCharges)
   const [godown, setGodown] = useState('')
-  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string } | null>(null)
+  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string; checked: boolean } | null>(null)
   const [opening, setOpening] = useState({ amount: '', owed: true, asOf: '' })
   const [view, setView] = useState<'all' | 'bills' | 'payments'>('all')
   // One view at a time: the tab below the header, and a drawer for paying or adding a bill.
@@ -402,11 +409,11 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   })
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
   const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false,
-    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '' } : null)
+    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '', checked: false } : null)
   const saveDetails = () => run(async () => {
     await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, isActive: editing!.active,
       givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0,
-      drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null })
+      drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null, licenceChecked: editing!.checked })
     setEditing(null)
   })
   const saveOpening = () => run(async () => {
@@ -498,6 +505,14 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
             <>
               <Field label={t('pharmaBuy.licence')} value={editing.licence} onChange={(e) => setEditing({ ...editing, licence: e.target.value })} />
               <Field label={t('pharmaBuy.licenceExpiry')} type="date" value={editing.licenceExpiry} onChange={(e) => setEditing({ ...editing, licenceExpiry: e.target.value })} />
+              {/* The app can't check a licence itself (the government page needs a person), so the owner checks and ticks. */}
+              <p className="text-xs text-muted">{s?.drugLicenceCheckedOn && editing.licence.trim().toUpperCase() === (s.drugLicence ?? '') ? t('pharmaBuy.checkedOn', { date: s.drugLicenceCheckedOn }) : t('pharmaBuy.notVerified')}</p>
+              {editing.licence.trim() && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="button" onClick={() => verifyOnOndls(editing.licence)} className="rounded-full border border-line px-3 py-1.5 text-sm font-semibold">{t('pharmaBuy.verify')}</button>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.checked} onChange={(e) => setEditing({ ...editing, checked: e.target.checked })} />{t('pharmaBuy.checkedToday')}</label>
+                </div>
+              )}
             </>
           )}
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} className="h-5 w-5" />{t('supplier2.active')}</label>
@@ -665,6 +680,14 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       {/* A pharmacy buys medicines only from a licensed distributor: say so when the licence is missing or has run out. */}
       {medical && s && (!s.drugLicence || (s.drugLicenceExpiry && s.drugLicenceExpiry < new Date().toISOString().slice(0, 10))) && (
         <p role="alert" className="rounded-lg bg-due-soft px-3 py-2 text-sm font-semibold text-due">{s.drugLicence ? t('pharmaBuy.licenceExpired', { date: s.drugLicenceExpiry }) : t('pharmaBuy.noLicence')}</p>
+      )}
+      {/* A licence typed in but not looked up on the government page in the last year. */}
+      {medical && s?.drugLicence && !(s.drugLicenceExpiry && s.drugLicenceExpiry < new Date().toISOString().slice(0, 10))
+        && (!s.drugLicenceCheckedOn || Date.now() - new Date(s.drugLicenceCheckedOn).getTime() > 365 * 86_400_000) && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
+          {s.drugLicenceCheckedOn ? t('pharmaBuy.checkAgain', { date: s.drugLicenceCheckedOn }) : t('pharmaBuy.notVerified')}
+          <button type="button" onClick={() => verifyOnOndls(s.drugLicence!)} className="font-semibold underline">{t('pharmaBuy.verify')}</button>
+        </p>
       )}
       <Field label={t('suppliers.billNo')} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
       <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.billDate')}</span><input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={input} /></label>

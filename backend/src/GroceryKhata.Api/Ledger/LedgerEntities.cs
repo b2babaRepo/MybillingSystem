@@ -25,6 +25,12 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>The most this customer may owe; a bill that would cross it warns the shop (it doesn't block). Null: none.</summary>
     public decimal? CreditLimit { get; set; }
 
+    /// <summary>
+    /// What a bill past <see cref="CreditLimit"/> does: "staff" (helpers are stopped, the owner decides; the default),
+    /// "block" (no one can, the owner included) or "warn" (it goes through; the counter only says so).
+    /// </summary>
+    public string CreditLimitMode { get; set; } = "staff";
+
     /// <summary>The shop lets this customer put app orders on their khata (up to <see cref="CreditLimit"/>).</summary>
     public bool OnlineKhata { get; set; }
 

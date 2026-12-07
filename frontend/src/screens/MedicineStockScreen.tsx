@@ -25,6 +25,8 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
     <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
       <Receive shopId={shopId} />
       <OpeningGrid shopId={shopId} />
+      <BySupplier shopId={shopId} />
+      <BatchAnalysis shopId={shopId} />
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">{t('batches.expiring')}</h3>
@@ -197,6 +199,58 @@ function OpeningGrid({ shopId }: { shopId: string }) {
       </div>
       {message && <p className="text-sm font-semibold">{message}</p>}
       <Button onClick={() => void save()} disabled={busy || ready.length === 0}>{t('openingGrid.save', { count: ready.length })}</Button>
+    </section>
+  )
+}
+
+interface AnalysisRow { batchId: string; medicine: string; batchNo: string; expiry: string; mrp: number; cost: number | null; received: number; sold: number; inHand: number; value: number; supplier: string | null; daysLeft: number }
+interface SupplierGroup { supplier: string; supplierId: string | null; value: number; batches: AnalysisRow[] }
+
+/** Near-expiry stock by the supplier it came from: what to send back to whom, most value first. */
+function BySupplier({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const groups = useQuery({ queryKey: [shopId, 'batches', 'by-supplier'], queryFn: () => api<SupplierGroup[]>('/v1/batches/expiring-by-supplier?days=90') }).data ?? []
+  if (groups.length === 0) return null
+  return (
+    <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+      <h3 className="font-bold">{t('batchReport.bySupplier')}</h3>
+      <p className="text-xs text-muted">{t('batchReport.bySupplierHint')}</p>
+      {groups.map((g) => (
+        <details key={g.supplier} className="rounded-xl bg-ground p-2 text-sm">
+          <summary className="flex cursor-pointer justify-between gap-2"><b>{g.supplier || t('batchReport.noSupplier')}</b><span className="font-semibold">{formatRupees(g.value)} · {t('supTable.items', { count: g.batches.length })}</span></summary>
+          {g.batches.map((b) => (
+            <div key={b.batchId} className="mt-1 flex justify-between gap-2 border-t border-line pt-1">
+              <span>{b.medicine}<span className="block text-xs text-muted">{t('batches.batchLine', { batch: b.batchNo, month: month(b.expiry), qty: b.inHand })} · {b.daysLeft < 0 ? t('batches.expired') : t('batches.daysLeft', { count: b.daysLeft })}</span></span>
+              <span className="shrink-0">{formatRupees(b.value)}</span>
+            </div>
+          ))}
+        </details>
+      ))}
+    </section>
+  )
+}
+
+/** Batch-wise stock and sales (Marg's analysis): received, sold in the period, in hand, value at cost, supplier. */
+function BatchAnalysis({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const rows = useQuery({ queryKey: [shopId, 'batches', 'analysis'], queryFn: () => api<AnalysisRow[]>('/v1/batches/analysis') }).data ?? []
+  if (rows.length === 0) return null
+  return (
+    <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+      <h3 className="font-bold">{t('batchReport.title')}</h3>
+      <p className="text-xs text-muted">{t('batchReport.hint')}</p>
+      <DataTable label={t('batchReport.title')} rows={rows} rowKey={(r) => r.batchId} download="batch-stock-sales" defaultSort={{ key: 'name', dir: 1 }}
+        columns={[
+          { key: 'name', header: t('batches.medicine'), sortValue: (r) => r.medicine, filter: { kind: 'text', value: (r) => r.medicine }, render: (r) => <span className="font-semibold">{r.medicine}</span>, csv: (r) => r.medicine },
+          { key: 'batch', header: t('batches.batchNo'), width: 'w-24', sortValue: (r) => r.batchNo, render: (r) => <span className="font-mono text-xs">{r.batchNo}</span>, csv: (r) => r.batchNo },
+          { key: 'expiry', header: t('batches.expiry'), width: 'w-24', sortValue: (r) => r.expiry, render: (r) => <span className={r.daysLeft < 0 ? 'text-due' : r.daysLeft <= 90 ? 'text-warn' : ''}>{month(r.expiry)}</span>, csv: (r) => r.expiry },
+          { key: 'in', header: t('batchReport.received'), align: 'right', width: 'w-20', sortValue: (r) => r.received, render: (r) => r.received, csv: (r) => r.received },
+          { key: 'sold', header: t('batchReport.sold'), align: 'right', width: 'w-24', sortValue: (r) => r.sold, render: (r) => r.sold, csv: (r) => r.sold },
+          { key: 'hand', header: t('batchReport.inHand'), align: 'right', width: 'w-20', sortValue: (r) => r.inHand, render: (r) => <b>{r.inHand}</b>, csv: (r) => r.inHand },
+          { key: 'value', header: t('stockTable.value'), align: 'right', width: 'w-24', sortValue: (r) => r.value, render: (r) => formatRupees(r.value), csv: (r) => r.value },
+          { key: 'supplier', header: t('batchReport.supplier'), width: 'w-32', sortValue: (r) => r.supplier ?? '', filter: { kind: 'text', value: (r) => r.supplier ?? '' }, render: (r) => r.supplier ?? '—', csv: (r) => r.supplier ?? '' },
+        ]}
+        footer={[t('supTable.items', { count: rows.length }), '', '', String(rows.reduce((n, r) => n + r.received, 0)), String(rows.reduce((n, r) => n + r.sold, 0)), String(rows.reduce((n, r) => n + r.inHand, 0)), formatRupees(rows.reduce((n, r) => n + r.value, 0)), '']} />
     </section>
   )
 }

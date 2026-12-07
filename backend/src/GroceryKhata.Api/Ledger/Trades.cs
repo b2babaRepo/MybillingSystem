@@ -88,7 +88,7 @@ public sealed record ChallanDto(
 /// <summary>Make open challans into one invoice (the bill that goes on the khata).</summary>
 public sealed record InvoiceChallansRequest(Guid Id, IReadOnlyList<Guid>? ChallanIds, decimal PaidAmount, PaymentMode? PaymentMode);
 
-public sealed record CreditLimitRequest(decimal? CreditLimit);
+public sealed record CreditLimitRequest(decimal? CreditLimit, string? Mode = null);
 
 public sealed record CreditDaysRequest(int? CreditDays);
 
@@ -364,9 +364,15 @@ public static class TradeEndpoints
             return TypedResults.NotFound();
         }
 
+        if (request.Mode is not (null or "staff" or "block" or "warn"))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Mode"] = ["Choose what a bill past the limit does: stop helpers, stop everyone, or only warn."] });
+        }
+
         customer.CreditLimit = request.CreditLimit is > 0 ? request.CreditLimit : null;
+        customer.CreditLimitMode = request.Mode ?? customer.CreditLimitMode;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Balance, customer.CreditLimit));
+        return TypedResults.Ok(new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Balance, customer.CreditLimit, CreditLimitMode: customer.CreditLimitMode));
     }
 
     /// <summary>How many days the customer has to pay (1 to 365); null or 0 clears it.</summary>

@@ -49,6 +49,12 @@ public sealed class Supplier : Entity, ITenantOwned
     /// <summary>When that licence runs out: buying after it warns the shop.</summary>
     public DateOnly? DrugLicenceExpiry { get; set; }
 
+    /// <summary>
+    /// The day the shop last looked the licence up on the government's ONDLS page (or its state's) and found it good.
+    /// The app can't check it itself: that page needs a person (captcha). Null: typed in, never checked.
+    /// </summary>
+    public DateOnly? DrugLicenceCheckedOn { get; set; }
+
     /// <summary>How sales go into this company's portal: its address, and the fixed header values (see <see cref="PortalSettings"/>), as JSON. Null: not set.</summary>
     public string? PortalSettings { get; set; }
 }
@@ -172,7 +178,7 @@ public sealed class SupplierEntry : Entity, ITenantOwned
 /// <summary>On a change, null keeps a detail and an empty value clears it.</summary>
 public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null,
     bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null,
-    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null);
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, bool LicenceChecked = false);
 
 /// <summary>
 /// A supplier and what the shop owes them, split by how old the unpaid bills are: payments clear the oldest bills
@@ -182,7 +188,7 @@ public sealed record SupplierDto(Guid Id, string Name, string? Phone, decimal Du
     decimal Days0To15 = 0, decimal Days16To30 = 0, decimal Over30 = 0, int OldestDays = 0,
     string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true,
     bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null,
-    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null);
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, DateOnly? DrugLicenceCheckedOn = null);
 
 /// <summary><see cref="Balance"/>: what was owed after this line, oldest line first.</summary>
 public sealed record SupplierEntryDto(
@@ -301,7 +307,7 @@ public static class SupplierEndpoints
 
     public static async Task<IReadOnlyList<SupplierDto>> SupplierDuesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry }).ToListAsync(ct);
+        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn }).ToListAsync(ct);
         // A cancelled bill isn't owed, so it can't be the old bill that makes a supplier look overdue.
         var cancelled = (await db.Purchases.AsNoTracking().Where(p => p.CancelledAt != null).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
         var entries = await db.SupplierEntries.AsNoTracking().Select(e => new { e.SupplierId, e.Amount, e.OccurredAt, e.PurchaseId }).ToListAsync(ct);
@@ -325,11 +331,11 @@ public static class SupplierEndpoints
                 if (days <= 15) d0 += part; else if (days <= 30) d16 += part; else d30 += part;
             }
 
-            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry);
+            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn);
         }).ToList();
     }
 
-    private static async Task<IResult> AddAsync(SupplierRequest request, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> AddAsync(SupplierRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var name = request.Name?.Trim();
         if (request.Id == Guid.Empty || name is not { Length: >= 2 and <= 120 })
@@ -345,7 +351,7 @@ public static class SupplierEndpoints
         if (!await db.Suppliers.AnyAsync(s => s.Id == request.Id, ct))
         {
             var supplier = new Supplier { Id = request.Id, Name = name, Phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim() };
-            ApplyDetails(supplier, request);
+            ApplyDetails(supplier, request, IndiaTime.Today(clock));
             db.Suppliers.Add(supplier);
             await db.SaveChangesAsync(ct);
         }
@@ -375,7 +381,7 @@ public static class SupplierEndpoints
         }).Reverse().ToList();
         return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, IsActive: supplier.IsActive,
             GivesClaims: supplier.GivesClaims, ClaimSteps: supplier.ClaimSteps, ClaimPeriod: supplier.ClaimPeriod,
-            DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry), entries));
+            DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry, DrugLicenceCheckedOn: supplier.DrugLicenceCheckedOn), entries));
     }
 
     /// <summary>A bill as it was entered, so it can be opened and checked later.</summary>
@@ -710,7 +716,7 @@ public static class SupplierEndpoints
     private static string[] CleanSteps(string?[] steps) =>
         steps.Select(x => x?.Trim() ?? "").Where(x => x.Length > 0).DistinctBy(x => x.ToUpperInvariant()).ToArray();
 
-    private static void ApplyDetails(Supplier supplier, SupplierRequest request)
+    private static void ApplyDetails(Supplier supplier, SupplierRequest request, DateOnly today)
     {
         static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         supplier.Gstin = request.Gstin is null ? supplier.Gstin : Clean(request.Gstin)?.ToUpperInvariant();
@@ -722,8 +728,12 @@ public static class SupplierEndpoints
         supplier.ClaimPeriod = request.ClaimPeriod ?? supplier.ClaimPeriod;
         supplier.DefaultMarginPercent = request.DefaultMarginPercent is null ? supplier.DefaultMarginPercent
             : request.DefaultMarginPercent == 0 ? null : decimal.Round(request.DefaultMarginPercent.Value, 2);
-        supplier.DrugLicence = request.DrugLicence is null ? supplier.DrugLicence : Clean(request.DrugLicence)?.ToUpperInvariant();
+        var licence = request.DrugLicence is null ? supplier.DrugLicence : Clean(request.DrugLicence)?.ToUpperInvariant();
+        // A different number hasn't been checked yet, whatever the old one was.
+        if (licence != supplier.DrugLicence) supplier.DrugLicenceCheckedOn = null;
+        supplier.DrugLicence = licence;
         supplier.DrugLicenceExpiry = request.DrugLicence is "" ? null : request.DrugLicenceExpiry ?? supplier.DrugLicenceExpiry;
+        if (request.LicenceChecked && supplier.DrugLicence is not null) supplier.DrugLicenceCheckedOn = today;
     }
 
     private static async Task<IResult> PurchaseAsync(PurchaseRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
@@ -984,7 +994,7 @@ public static class SupplierEndpoints
     private static decimal LineTotal(PurchaseLineRequest l) =>
         Taxable(l) + (l.GstRate is { } rate ? decimal.Round(Taxable(l) * rate / 100, 2, MidpointRounding.AwayFromZero) : 0);
 
-    private static async Task<IResult> ChangeAsync(Guid id, SupplierRequest request, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> ChangeAsync(Guid id, SupplierRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         if (DetailsProblem(request) is { } problem)
         {
@@ -1004,7 +1014,7 @@ public static class SupplierEndpoints
         }
 
         (supplier.Name, supplier.Phone) = (name, string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim());
-        ApplyDetails(supplier, request);
+        ApplyDetails(supplier, request, IndiaTime.Today(clock));
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
     }

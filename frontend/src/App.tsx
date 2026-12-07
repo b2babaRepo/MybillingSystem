@@ -62,6 +62,8 @@ const SalesByScreen = lazy(() => import('./screens/SalesByScreen').then((module)
 const StocktakeScreen = lazy(() => import('./screens/StocktakeScreen').then((module) => ({ default: module.StocktakeScreen })))
 const DuesScreen = lazy(() => import('./screens/DuesScreen').then((module) => ({ default: module.DuesScreen })))
 const StaffSalesScreen = lazy(() => import('./screens/StaffSalesScreen').then((module) => ({ default: module.StaffSalesScreen })))
+const CustomerReturnScreen = lazy(() => import('./screens/CustomerReturnScreen').then((module) => ({ default: module.CustomerReturnScreen })))
+const XRegisterScreen = lazy(() => import('./screens/XRegisterScreen').then((module) => ({ default: module.XRegisterScreen })))
 const CounterScreen = lazy(() => import('./screens/CounterScreen').then((module) => ({ default: module.CounterScreen })))
 const JewelleryScreen = lazy(() => import('./screens/JewelleryScreen').then((module) => ({ default: module.JewelleryScreen })))
 const JewelleryTagsScreen = lazy(() => import('./screens/JewelleryTagsScreen').then((module) => ({ default: module.JewelleryTagsScreen })))
@@ -338,7 +340,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
     { key: 'sell', title: t('menu.sell'), add: { path: '/bill', label: t('menu.addBill') }, links: [
       ...(trades.includes('jewellery') ? [{ path: '/jewellery', label: t('jwl.title') }] : []),
       // Every trade but jewellery (its own counter weighs and rates each piece): keyboard billing.
-      ...(trades.some((x) => x !== 'jewellery') ? [{ path: '/counter', label: t('billCounter.title') }] : []),
+      ...(trades.some((x) => x !== 'jewellery') ? [{ path: '/counter', label: t('billCounter.title') }, { path: '/returns/customer', label: t('custReturn.title') }] : []),
       { path: '/find-bill', label: t('billList.title') },
       { path: '/exchange-slips', label: t('slip.register') },
       { path: '/vouchers', label: t('gift.link') },
@@ -383,7 +385,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/stocktake', label: t('side.stocktake') },
       { path: '/stock-statement', label: t('sl.statement') },
       { path: '/stock-health', label: t('sh.title') },
-      ...(medical ? [{ path: '/medical/stock', label: t('batches.link') }, { path: '/medical/h1', label: t('rx.register') }, { path: '/medical/refills', label: t('refills.link') }] : []),
+      ...(medical ? [{ path: '/medical/stock', label: t('batches.link') }, { path: '/medical/h1', label: t('rx.register') }, { path: '/medical/x', label: t('xRegister.title') }, { path: '/medical/ndps', label: t('ndps.title') }, { path: '/medical/refills', label: t('refills.link') }] : []),
       ...(medical && isOwner ? [{ path: '/medical/returns', label: t('returns.link') }, { path: '/medical/month', label: t('pmonth.link') }] : []),
       ...(isOwner ? [{ path: '/categories', label: t('cat.title') }, { path: '/rates', label: t('bulk.menu') }] : []),
     ] },
@@ -586,6 +588,12 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <PharmacyMonthScreen shopId={shopId} />
         ) : path === '/medical/returns' && isOwner ? (
           <ReturnsScreen shopId={shopId} />
+        ) : path === '/returns/customer' ? (
+          <CustomerReturnScreen shopId={shopId} />
+        ) : path === '/medical/ndps' ? (
+          <XRegisterScreen shopId={shopId} shopName={shopName} ndps />
+        ) : path === '/medical/x' ? (
+          <XRegisterScreen shopId={shopId} shopName={shopName} />
         ) : path === '/medical/h1' ? (
           <H1RegisterScreen shopId={shopId} shopName={shopName} />
         ) : path === '/medical/stock' ? (

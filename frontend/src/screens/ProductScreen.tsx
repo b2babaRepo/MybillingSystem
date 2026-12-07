@@ -274,6 +274,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     maker: product.manufacturer ?? '',
     rack: product.rack ?? '',
     ptr: product.ptr ? String(product.ptr) : '',
+    maxStock: product.maxStock ? String(product.maxStock) : '',
+    narcotic: !!product.narcotic,
     serials: !!product.tracksSerials,
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
     freeServices: product.freeServices ? String(product.freeServices) : '',
@@ -306,6 +308,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     costPrice: form.cost ? Number(form.cost) : null,
     category: form.category.trim() || null,
     reorderLevel: form.reorder ? Number(form.reorder) : null,
+    maxStock: Number(form.maxStock) || 0,
     gstRate: form.gst === '' ? null : Number(form.gst),
     hsnCode: form.hsn.trim() || null,
     replaceTax: true,
@@ -326,7 +329,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     description: form.description.trim(),
     priceOnRequest: form.priceOnRequest,
     ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
-      salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0 } : {}),
+      salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0, narcotic: form.narcotic } : {}),
     ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0, freeServices: form.serials ? Number(form.freeServices) || 0 : 0, freeServiceEveryDays: Number(form.freeEvery) || null } : {}),
     isActive,
   })
@@ -402,6 +405,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />
         <Field label={t('stock.reorderLevel')} value={form.reorder} onChange={set('reorder')} inputMode="decimal" />
       </div>
+      {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} />}
       <CategoryInput shopId={shopId} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
       {!product.isService && (
         <label className="block">
@@ -446,6 +450,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
             {(['g', 'h', 'h1', 'x'] as const).map((s) => <option key={s} value={s}>{t(`rx.schedule_${s}`)}</option>)}
           </select>
         </label>
+      )}
+      {medical && !product.isService && (
+        <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.narcotic} onChange={(e) => setForm({ ...form, narcotic: e.target.checked })} className="h-5 w-5" />{t('ndps.tick')}</label>
       )}
       {service && !product.isService && (
         <div className="grid grid-cols-2 items-end gap-2">

@@ -224,6 +224,11 @@ public sealed partial class LedgerService
                 {
                     errors[nameof(request.Prescription)] = [rxError];
                 }
+                else if (prescription is not null && await Prescriptions.AlreadyDispensedAsync(db, prescription,
+                    lines.Where(l => l.ProductId is not null && products[l.ProductId.Value].Schedule == DrugSchedule.X).Select(l => l.ProductId!.Value).Distinct().ToList(), cancellationToken) is { } repeat)
+                {
+                    errors[nameof(request.Prescription)] = [$"{repeat}: already dispensed on this prescription. A Schedule X prescription is filled only once."];
+                }
 
                 // Serialised units (a pump, an inverter) go out by serial number, one per unit, for the warranty.
                 if (errors.Count == 0 && await Catalogue.Serials.CheckAsync(db, lines, products, request.Serials, cancellationToken) is { } serialError)
@@ -508,9 +513,13 @@ public sealed partial class LedgerService
                         ? await AdjustBalanceAsync(owingCustomerId, delta, cancellationToken)
                         : await BalanceAsync(owingCustomerId, cancellationToken);
                     // A helper can't take a customer past their credit limit; the owner sees the warning and decides.
-                    if (!isOwner && delta > 0 && await db.Customers.Where(c => c.Id == owingCustomerId).Select(c => c.CreditLimit).SingleAsync(cancellationToken) is { } limit && balance > limit)
+                    // "block" stops everyone, the owner too; "warn" stops no one (the counter says so).
+                    var rule = await db.Customers.Where(c => c.Id == owingCustomerId).Select(c => new { c.CreditLimit, c.CreditLimitMode }).SingleAsync(cancellationToken);
+                    if (delta > 0 && rule.CreditLimit is { } limit && balance > limit && (rule.CreditLimitMode == "block" || (rule.CreditLimitMode != "warn" && !isOwner)))
                     {
-                        return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), $"This bill takes the customer past their ₹{limit:0.##} credit limit. Take more payment now, or ask the owner.");
+                        return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), rule.CreditLimitMode == "block"
+                            ? $"This bill takes the customer past their ₹{limit:0.##} credit limit, which is set to stop every bill. Take more payment now."
+                            : $"This bill takes the customer past their ₹{limit:0.##} credit limit. Take more payment now, or ask the owner.");
                     }
                 }
 
@@ -632,7 +641,7 @@ public sealed partial class LedgerService
         }
 
         var customer = bill.CustomerId is { } customerId
-            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup)).SingleAsync(cancellationToken)
+            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode)).SingleAsync(cancellationToken)
             : null;
         // What went on the khata is due the customer's credit days after the bill.
         // A date agreed on the bill (harvest-time credit) wins over credit days.

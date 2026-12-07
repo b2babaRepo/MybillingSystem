@@ -165,6 +165,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.PriceOnRequest = request.PriceOnRequest;
         (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, request.FreeServices, request.FreeServiceEveryDays);
         (product.Salt, product.Manufacturer, product.Rack, product.Ptr) = (Short(request.Salt, 120), Short(request.Manufacturer, 80), Short(request.Rack, 20), CleanPtr(request.Ptr));
+        (product.MaxStock, product.Narcotic) = (CleanMax(request.MaxStock), request.Narcotic ?? false);
         product.BagPrice = product.BagSize is not null && request.BagPrice is > 0 and var bp && Money.IsValidAmount(bp) ? bp : null;
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);
@@ -252,6 +253,9 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.Manufacturer = request.Manufacturer is null ? product.Manufacturer : Short(request.Manufacturer, 80);
         product.Rack = request.Rack is null ? product.Rack : Short(request.Rack, 20);
         product.Ptr = request.Ptr is null ? product.Ptr : CleanPtr(request.Ptr);
+        // Null keeps the max level; 0 clears it.
+        product.MaxStock = request.MaxStock is null ? product.MaxStock : CleanMax(request.MaxStock);
+        product.Narcotic = request.Narcotic ?? product.Narcotic;
         // Null keeps the MRP; 0 clears it.
         product.Mrp = request.Mrp is { } mrp ? CleanMrp(mrp, product.SellingPrice) : product.Mrp;
         // Null keeps it (older apps); an empty string clears it.
@@ -768,7 +772,10 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
         p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
-        p.Salt, p.Manufacturer, p.Rack, p.Ptr);
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic);
+
+    /// <summary>A max stock level above 0 (three decimals at most); 0 or less clears it.</summary>
+    private static decimal? CleanMax(decimal? max) => max is > 0 and < 10_000_000 ? decimal.Round(max.Value, 3) : null;
 
     /// <summary>A price to retailer above 0 with paise at most; 0 or less clears it.</summary>
     private static decimal? CleanPtr(decimal? ptr) => ptr is > 0 and < 10_000_000 ? decimal.Round(ptr.Value, 2) : null;

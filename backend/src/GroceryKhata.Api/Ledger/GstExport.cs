@@ -51,6 +51,7 @@ public static class GstExport
         group.MapGet("/month", MonthAsync);
         group.MapGet("/export.zip", ExportAsync).RequireFeature(Features.GstExport);
         group.MapGet("/sales-register.csv", SalesRegisterAsync).RequireFeature(Features.GstExport);
+        group.MapGet("/gstr1.json", Gstr1Async).RequireFeature(Features.GstExport);
         group.MapGet("/ledgers", LedgersAsync);
         group.MapPut("/ledgers", SaveLedgersAsync);
         return app;
@@ -95,6 +96,98 @@ public static class GstExport
         }
 
         return LedgerDefaults.ToDictionary(x => x.Key, x => saved.TryGetValue(x.Key, out var name) && !string.IsNullOrWhiteSpace(name) ? name.Trim() : x.Value);
+    }
+
+    /// <summary>
+    /// B2CL: an invoice to an unregistered buyer in another state above this value is reported invoice by invoice
+    /// (₹1 lakh since 1 Aug 2024; it was ₹2.5 lakh). Below it, B2C sales go in B2CS, summed by state and rate.
+    /// </summary>
+    private const decimal B2clLimit = 100_000m;
+
+    /// <summary>
+    /// GSTR-1 as the JSON the GST portal's offline tool imports: B2B invoice by invoice, B2CL, B2CS (net of the month's
+    /// B2C credit notes) and the HSN summary split B2B/B2C. Credit notes to registered buyers (CDNR) are not in it yet:
+    /// the "warnings" list says so, and the CA adds them. A working aid, as the Tally files are: the CA checks it and files.
+    /// </summary>
+    private static async Task<IResult> Gstr1Async(string? month, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
+    {
+        if (IndiaTime.ParseMonth(month ?? IndiaTime.Today(clock).ToString("yyyy-MM", CultureInfo.InvariantCulture)) is not { } period)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["month"] = ["Use a month like 2026-10."] });
+        }
+
+        var d = await LoadAsync(db, tenant, period, ct);
+        if (d.ShopGstin is null || d.Composition)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["month"] = [d.Composition ? "A composition shop files CMP-08 and GSTR-4, not GSTR-1." : "Add the shop's GSTIN first: GSTR-1 is for GST-registered shops."] });
+        }
+
+        var home = d.ShopGstin[..2];
+        static decimal R(decimal x) => decimal.Round(x, 2, MidpointRounding.AwayFromZero);
+        static string Day(DateTimeOffset at) => at.ToOffset(IndiaTime.Offset).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
+        var taxed = d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply).ToList();
+        object Items(Bill b, bool inter) => b.Lines.GroupBy(l => l.GstRate ?? 0).OrderBy(g => g.Key).Select((g, i) =>
+        {
+            var t = g.Select(LineTax).ToList();
+            var (txval, c, s2, ig) = (R(t.Sum(x => x.Taxable)), R(t.Sum(x => x.Cgst)), R(t.Sum(x => x.Sgst)), R(t.Sum(x => x.Igst)));
+            return (object)new Dictionary<string, object>
+            {
+                ["num"] = i + 1,
+                ["itm_det"] = inter
+                    ? new Dictionary<string, object> { ["txval"] = txval, ["rt"] = g.Key, ["iamt"] = ig, ["csamt"] = 0 }
+                    : new Dictionary<string, object> { ["txval"] = txval, ["rt"] = g.Key, ["camt"] = c, ["samt"] = s2, ["csamt"] = 0 },
+            };
+        }).ToList();
+        string Pos(Bill b) => b.PlaceOfSupply is { Length: 2 } p ? p : b.BuyerGstin is { Length: >= 2 } g && IsValidGstin(g) ? g[..2] : home;
+        bool Registered(Bill b) => b.BuyerGstin is { } g && IsValidGstin(g);
+
+        var b2b = taxed.Where(Registered).GroupBy(b => b.BuyerGstin!).OrderBy(g => g.Key).Select(g => new Dictionary<string, object>
+        {
+            ["ctin"] = g.Key,
+            ["inv"] = g.Select(b => new Dictionary<string, object>
+            {
+                ["inum"] = b.BillNo, ["idt"] = Day(b.OccurredAt), ["val"] = R(b.Total), ["pos"] = Pos(b), ["rchrg"] = "N", ["inv_typ"] = "R", ["itms"] = Items(b, Pos(b) != home),
+            }).ToList(),
+        }).ToList();
+        var large = taxed.Where(b => !Registered(b) && Pos(b) != home && b.Total > B2clLimit).ToList();
+        var b2cl = large.GroupBy(Pos).OrderBy(g => g.Key).Select(g => new Dictionary<string, object>
+        {
+            ["pos"] = g.Key,
+            ["inv"] = g.Select(b => new Dictionary<string, object> { ["inum"] = b.BillNo, ["idt"] = Day(b.OccurredAt), ["val"] = R(b.Total), ["itms"] = Items(b, true) }).ToList(),
+        }).ToList();
+
+        // B2CS: the rest of the unregistered sales, by state and rate, less the month's credit notes on such bills.
+        var small = taxed.Where(b => !Registered(b) && !large.Contains(b)).SelectMany(b => b.Lines.Select(l => (Pos: Pos(b), Rate: l.GstRate ?? 0, Tax: LineTax(l), Sign: 1m)));
+        var smallReturns = d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && !Registered(nb) && !(Pos(nb) != home && nb.Total > B2clLimit))
+            .SelectMany(n => n.Lines.Select(l => (Pos: Pos(d.NoteBills[n.BillId]), Rate: l.GstRate ?? 0, Tax: (l.TaxableValue, l.Cgst, l.Sgst, l.Igst), Sign: -1m)));
+        var b2cs = small.Concat(smallReturns).GroupBy(x => (x.Pos, x.Rate)).OrderBy(g => g.Key.Pos).ThenBy(g => g.Key.Rate).Select(g =>
+        {
+            var inter = g.Key.Pos != home;
+            var row = new Dictionary<string, object> { ["sply_ty"] = inter ? "INTER" : "INTRA", ["pos"] = g.Key.Pos, ["typ"] = "OE", ["rt"] = g.Key.Rate, ["txval"] = R(g.Sum(x => x.Sign * x.Tax.Item1)) };
+            if (inter) row["iamt"] = R(g.Sum(x => x.Sign * x.Tax.Item4));
+            else { row["camt"] = R(g.Sum(x => x.Sign * x.Tax.Item2)); row["samt"] = R(g.Sum(x => x.Sign * x.Tax.Item3)); }
+            row["csamt"] = 0;
+            return row;
+        }).Where(r => (decimal)r["txval"] != 0).ToList();
+
+        var hsn = GstReturns.Hsn(SaleLines(d), ReturnLines(d));
+        List<Dictionary<string, object>> HsnRows(string section) => hsn.Where(h => h.Section == section).Select((h, i) => new Dictionary<string, object>
+        {
+            ["num"] = i + 1, ["hsn_sc"] = h.Hsn == "No HSN" ? "" : h.Hsn, ["uqc"] = h.Uqc, ["qty"] = h.Quantity, ["rt"] = h.Rate ?? 0,
+            ["txval"] = R(h.Taxable), ["iamt"] = R(h.Igst), ["camt"] = R(h.Cgst), ["samt"] = R(h.Sgst), ["csamt"] = 0,
+        }).ToList();
+
+        var warnings = new List<string>();
+        var b2bNotes = d.Notes.Count(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && Registered(nb));
+        if (b2bNotes > 0) warnings.Add($"{b2bNotes} credit note(s) to registered buyers (CDNR) are not in this file: the CA adds them.");
+        var noHsn = hsn.Count(h => h.Hsn == "No HSN");
+        if (noHsn > 0) warnings.Add($"{noHsn} HSN row(s) have no HSN code: add HSN codes to those items before filing.");
+        var file = new Dictionary<string, object>
+        {
+            ["gstin"] = d.ShopGstin, ["fp"] = $"{period.Month:D2}{period.Year}", ["b2b"] = b2b, ["b2cl"] = b2cl, ["b2cs"] = b2cs,
+            ["hsn"] = new Dictionary<string, object> { ["hsn_b2b"] = HsnRows("B2B"), ["hsn_b2c"] = HsnRows("B2C") },
+        };
+        return TypedResults.Ok(new { file, warnings, counts = new { b2b = b2b.Sum(x => ((List<Dictionary<string, object>>)x["inv"]).Count), b2cl = large.Count, b2cs = b2cs.Count } });
     }
 
     private static async Task<IResult> LedgersAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct)
