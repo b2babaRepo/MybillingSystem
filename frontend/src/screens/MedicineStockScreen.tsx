@@ -8,6 +8,8 @@ import { useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { DataTable } from '../components/DataTable'
 import { shownError } from '../lib/notify'
+import { RETURN_SUPPLIER_KEY } from '../lib/returnReasons'
+import { navigate } from '../router'
 
 interface Batch { id: string; batchNo: string; expiry: string; mrp: number; costPrice: number | null; quantity: number; expired: boolean; daysLeft: number }
 interface Expiring { id: string; productName: string; batchNo: string; expiry: string; quantity: number; value: number; expired: boolean; daysLeft: number }
@@ -224,6 +226,9 @@ function BySupplier({ shopId }: { shopId: string }) {
               <span className="shrink-0">{formatRupees(b.value)}</span>
             </div>
           ))}
+          {g.supplierId && (
+            <Button tone="plain" className="mt-2 h-10" onClick={() => { sessionStorage.setItem(RETURN_SUPPLIER_KEY, g.supplierId!); navigate('/medical/returns') }}>{t('returnAll.send')}</Button>
+          )}
         </details>
       ))}
     </section>

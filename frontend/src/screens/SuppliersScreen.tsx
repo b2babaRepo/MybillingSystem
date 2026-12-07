@@ -270,6 +270,20 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       setReading(false)
     }
   }
+  /** A distributor's CSV export of their bill: read by the server into the same draft a photo gives, with this distributor's remembered names. */
+  const readCsv = async (file: File) => {
+    setMessage('')
+    try {
+      if (file.size > 500_000) throw new Error(t('purchaseCsv.tooBig'))
+      const draft = await api<InvoiceDraft>(`/v1/suppliers/${id}/purchases/csv`, 'POST', { text: await file.text() })
+      applyDraft(draft)
+      // The photo's note speaks of a photo: a file gets its own.
+      setPhotoNote(null)
+      setMessage(t('purchaseCsv.read', { count: draft.lines.length, check: draft.lines.filter((l) => l.problems.length > 0).length }))
+    } catch (e) {
+      setMessage(shownError(e))
+    }
+  }
   /** The read bill's lines into the rows, for the owner to check. */
   function applyDraft(draft: InvoiceDraft) {
       if (draft.lines.length === 0) throw new Error(t('invoicePhoto.nothing'))
@@ -394,6 +408,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
     if (!saved) queuedNote = t('suppliers.queued')
+    // What the distributor called each item, so their next file or photo matches by itself.
+    const picks = valid.filter((r) => r.read && r.productId).map((r) => ({ name: r.read!, productId: r.productId }))
+    if (picks.length > 0) await api(`/v1/suppliers/${id}/item-names`, 'POST', { picks }).catch(() => undefined)
     // The uploaded photo is now a purchase: it leaves the waiting list.
     if (fromUpload) { await api(`/v1/suppliers/uploads/${fromUpload}/used`, 'POST', { purchaseId: null }).catch(() => undefined); setFromUpload(null) }
     setRows([empty])
@@ -646,6 +663,11 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           <button onClick={() => setAgainst(null)} className={`min-h-11 shrink-0 ${btn.link}`}>{t('supplier2.clearOrder')}</button>
         </p>
       )}
+      <label className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand font-bold text-brand-strong`}>
+        📄 {t('purchaseCsv.button')}
+        <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only"
+          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readCsv(file) }} />
+      </label>
       {ai?.canReadPhotos && (ai.consentedAt ? (
         <label className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-brand font-bold text-brand-strong ${reading ? 'opacity-50' : ''}`}>
           📷 {reading ? t('invoicePhoto.reading') : t('invoicePhoto.button')}

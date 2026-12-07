@@ -12519,6 +12519,49 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("supplier_items", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.SupplierItemName", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "SupplierId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("supplier_item_names", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Ledger.SupplierReturn", b =>
                 {
                     b.Property<Guid>("Id")

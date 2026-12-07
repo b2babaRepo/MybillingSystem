@@ -7,6 +7,7 @@ import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
 import { DataTable } from '../components/DataTable'
 import { shownError } from '../lib/notify'
+import { RETURN_SUPPLIER_KEY } from '../lib/returnReasons'
 
 interface Expiring { id: string; productName: string; batchNo: string; expiry: string; quantity: number; value: number; expired: boolean; daysLeft: number }
 interface Return {
@@ -25,7 +26,17 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
   const expiring = useQuery({ queryKey: [shopId, 'batches', 'expiring', 120], queryFn: () => api<Expiring[]>('/v1/batches/expiring?days=120') }).data ?? []
   const returns = useQuery({ queryKey: [shopId, 'returns'], queryFn: () => api<Return[]>('/v1/suppliers/returns?all=true') }).data ?? []
   const open = returns.filter((r) => !r.settledAt)
-  const [supplierId, setSupplierId] = useState('')
+  // Another screen (near expiry by supplier) can open this one with its distributor chosen.
+  const [supplierId, setSupplierId] = useState(() => {
+    const preset = sessionStorage.getItem(RETURN_SUPPLIER_KEY) ?? ''
+    sessionStorage.removeItem(RETURN_SUPPLIER_KEY)
+    return preset
+  })
+  // The chosen distributor's own expired and near-expiry batches (whoever's bill last brought each batch in).
+  const theirs = useQuery({
+    queryKey: [shopId, 'batches', 'expiring-by-supplier', 120], queryFn: () => api<{ supplierId: string | null; batches: { batchId: string; inHand: number; value: number }[] }[]>('/v1/batches/expiring-by-supplier?days=120'),
+  }).data?.find((g) => g.supplierId === supplierId)?.batches.filter((b) => b.inHand > 0) ?? []
+  const theirIds = new Set(theirs.map((b) => b.batchId))
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [credit, setCredit] = useState<Record<string, { no: string; amount: string }>>({})
   const [message, setMessage] = useState('')
@@ -51,6 +62,11 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
         <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)} aria-label={t('returns.supplier')} className={select}>
           <option value="">{t('returns.chooseSupplier')}</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
+        {supplierId && (theirs.length > 0
+          ? <Button tone="plain" onClick={() => setPicked(Object.fromEntries(theirs.map((b) => [b.batchId, String(b.inHand)])))}>
+              {t('returnAll.pick', { count: theirs.length, value: formatRupees(theirs.reduce((n, b) => n + b.value, 0)) })}
+            </Button>
+          : <p className="text-xs text-muted">{t('returnAll.none')}</p>)}
         {expiring.length === 0 && <p className="text-sm text-muted">{t('batches.noneExpiring')}</p>}
         {expiring.length > 0 && (
           <table className="hidden w-full border-collapse overflow-hidden rounded-xl text-sm lg:table">
@@ -60,7 +76,7 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
             </thead>
             <tbody className="divide-y divide-line">
               {expiring.map((e) => (
-                <tr key={e.id} className={e.expired ? 'bg-due-soft/60' : ''}>
+                <tr key={e.id} className={`${e.expired ? 'bg-due-soft/60' : ''} ${theirIds.has(e.id) ? 'font-semibold outline outline-1 outline-brand' : ''}`}>
                   <td className="px-2 py-1.5 font-semibold">{e.productName}</td>
                   <td className="px-2 py-1.5 font-mono text-xs">{e.batchNo}</td>
                   <td className="px-2 py-1.5">{month(e.expiry)}{e.expired ? ` · ${t('batches.expired')}` : ''}</td>

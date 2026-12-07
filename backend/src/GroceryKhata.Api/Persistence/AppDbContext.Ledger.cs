@@ -302,6 +302,14 @@ public sealed partial class AppDbContext
             b.Property(n => n.ReasonKind).HasConversion<string>().HasMaxLength(20);
         });
 
+        modelBuilder.Entity<SupplierItemName>(b =>
+        {
+            b.ToTable("supplier_item_names");
+            b.HasTenantKey();
+            b.Property(n => n.Name).HasMaxLength(120);
+            b.HasIndex(n => new { n.ShopId, n.SupplierId, n.Name }).IsUnique();
+        });
+
         modelBuilder.Entity<SaleReturn>(b =>
         {
             b.ToTable("sale_returns");

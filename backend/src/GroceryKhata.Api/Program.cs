@@ -199,6 +199,7 @@ app.MapCreditNotes();
 app.MapSaleReturns();
 app.MapBatchReports();
 app.MapGstDocuments();
+app.MapPurchaseCsv();
 app.MapMasterItems();
 app.MapRazorpay();
 app.MapSuppliers();

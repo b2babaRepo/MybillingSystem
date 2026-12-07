@@ -79,6 +79,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Supplier> Suppliers => Set<Supplier>();
 
+    public DbSet<SupplierItemName> SupplierItemNames => Set<SupplierItemName>();
+
     public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
 
     public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
