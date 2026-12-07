@@ -25,8 +25,8 @@ interface Props {
   startRate?: (p: Product, b?: GridBatch) => number | null
   /** Extra columns at the end of each row (reason, bill, …). */
   extra?: { header: string; render: (l: GridLine, i: number) => ReactNode }[]
-  /** Show goods value and GST under the grid (rates include GST). */
-  totals?: { interState: boolean }
+  /** Show goods value and GST under the grid; rates include GST unless beforeGst (a purchase return at cost). */
+  totals?: { interState: boolean; beforeGst?: boolean }
 }
 
 /** The item grid every bill tab shares: item by name, salt or barcode; batch from a list that puts the batch expiring first at the top; quantity in strips and loose. */
@@ -101,9 +101,9 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
         const priced = lines.filter((l) => l.productId && Number(l.rate) > 0)
         return (
           <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-stretch">
-            <ItemInfoPanel shopId={shopId} product={byId.get(line.productId)} batchId={line.batchId || null} batchNo={line.batchNo} rate={Number(line.rate) || null} className="flex-1" />
-            {totals && rateLabel && <BillTotalsBox interState={totals.interState}
-              lines={priced.map((l) => ({ amount: lineAmount(lineQty(l, byId.get(l.productId)) ?? 0, Number(l.rate)), gstRate: byId.get(l.productId)?.gstRate, includesGst: true }))} />}
+            <ItemInfoPanel shopId={shopId} product={byId.get(line.productId)} batchId={line.batchId || null} batchNo={line.batchNo} rate={rateLabel ? Number(line.rate) || null : null} className="flex-1" />
+            {totals && <BillTotalsBox interState={totals.interState}
+              lines={priced.map((l) => ({ amount: lineAmount(lineQty(l, byId.get(l.productId)) ?? 0, Number(l.rate)), gstRate: byId.get(l.productId)?.gstRate, includesGst: !totals.beforeGst }))} />}
           </div>
         )
       })()}

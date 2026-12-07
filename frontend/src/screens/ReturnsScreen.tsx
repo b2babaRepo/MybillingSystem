@@ -1,5 +1,6 @@
 import { shownLocale } from '../i18n'
 import { useSyncedParty } from '../lib/billParty'
+import { useShopSettings } from '../lib/reports'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,6 +36,10 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
     return preset
   })
   useSyncedParty('supplierId', supplierId, setSupplierId)
+  // Marg's debit note: the goods at cost plus GST, IGST for a distributor in another state.
+  const supplierGstin = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<{ id: string; gstin: string | null }[]>('/v1/suppliers') }).data?.find((x) => x.id === supplierId)?.gstin
+  const shopGstin = useShopSettings(shopId).data?.gstin
+  const interState = !!shopGstin && !!supplierGstin && shopGstin.slice(0, 2) !== supplierGstin.slice(0, 2)
   // The chosen distributor's own expired and near-expiry batches (whoever's bill last brought each batch in).
   const theirs = useQuery({
     queryKey: [shopId, 'batches', 'expiring-by-supplier', 120], queryFn: () => api<{ supplierId: string | null; batches: { batchId: string; inHand: number; value: number }[] }[]>('/v1/batches/expiring-by-supplier?days=120'),
@@ -43,7 +48,7 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
   const [rows, setRows] = useState<GridLine[]>([blankLine()])
   const { products } = useProducts(shopId)
   const byId = new Map(products.map((p) => [p.id, p]))
-  const toRow = (e: Expiring, q: number): GridLine => ({ productId: e.productId, batchId: e.id, batchNo: e.batchNo, expiry: e.expiry.slice(0, 7), quantity: String(q), rate: '' })
+  const toRow = (e: Expiring, q: number): GridLine => ({ productId: e.productId, batchId: e.id, batchNo: e.batchNo, expiry: e.expiry.slice(0, 7), quantity: String(q), rate: e.quantity > 0 ? String(Math.round((e.value / e.quantity) * 100) / 100) : '' })
   const addRows = (more: GridLine[]) => setRows((all) => [...all.filter((r) => r.productId && !more.some((m) => m.batchId === r.batchId)), ...more, blankLine()])
   const [credit, setCredit] = useState<Record<string, { no: string; amount: string }>>({})
   const [message, setMessage] = useState('')
@@ -75,7 +80,8 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
               {t('returnAll.pick', { count: theirs.length, value: formatRupees(theirs.reduce((n, b) => n + b.value, 0)) })}
             </Button>
           : <p className="text-xs text-muted">{t('returnAll.none')}</p>)}
-        {supplierId && <ItemGrid shopId={shopId} products={products} lines={rows} onChange={setRows} batchMode="stock" />}
+        {supplierId && <ItemGrid shopId={shopId} products={products} lines={rows} onChange={setRows} batchMode="stock"
+          startRate={(p, b) => b?.costPrice ?? p.costPrice} totals={{ interState, beforeGst: true }} />}
         {expiring.length > 0 && <h4 className="mt-2 text-sm font-semibold">{t('grid.expiringList')}</h4>}
         {expiring.length === 0 && <p className="text-sm text-muted">{t('batches.noneExpiring')}</p>}
         {expiring.length > 0 && (

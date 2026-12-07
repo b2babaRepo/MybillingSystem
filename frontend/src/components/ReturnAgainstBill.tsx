@@ -20,7 +20,7 @@ export function ReturnAgainstBill({ shopId }: { shopId: string }) {
   useEffect(() => { const h = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(h) }, [typed])
   const params = new URLSearchParams({ q, from: iso(new Date(Date.now() - 183 * 86_400_000)), to: iso(new Date()), status: 'all' })
   const found = useQuery({ queryKey: [shopId, 'bills', 'list', 'return', q], queryFn: () => api<{ bills: Found[] }>(`/v1/bills/list?${params}`), enabled: q.length >= 2 }).data?.bills
-  const open = (b: Found) => navigate(`/print/bill/${b.id}`)
+  const open = (b: Found) => { sessionStorage.setItem('openReturn', b.id); navigate(`/print/bill/${b.id}`) }
   const hits = (found ?? []).filter((b) => !b.cancelled).slice(0, 6)
   return (
     <section className="flex flex-col gap-2 rounded-xl bg-white p-4">

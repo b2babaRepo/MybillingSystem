@@ -188,7 +188,13 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
   function lineTotal(back: { lineNo: number; quantity: number }[]) {
     return Math.round(back.reduce((sum, b) => { const l = lines[b.lineNo - 1]; return sum + (l && l.quantity > 0 ? (l.amount / l.quantity) * b.quantity : 0) }, 0) * 100) / 100
   }
-  const [open, setOpen] = useState(false)
+  // Come from "Return against a bill": the return form is open and in view.
+  const [open, setOpen] = useState(() => sessionStorage.getItem('openReturn') === billId)
+  useEffect(() => {
+    if (sessionStorage.getItem('openReturn') !== billId) return
+    sessionStorage.removeItem('openReturn')
+    setTimeout(() => document.getElementById('bill-actions')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300)
+  }, [billId])
   const [qty, setQty] = useState<Record<number, string>>({})
   const [reason, setReason] = useState('')
   // Units sold by serial: which ones are coming back, when it isn't all of them.
