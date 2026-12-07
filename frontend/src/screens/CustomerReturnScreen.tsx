@@ -10,6 +10,7 @@ import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
+import { lineAmount } from '../lib/stripQty'
 import { RETURN_REASONS, type ReturnReasonKind } from '../lib/returnReasons'
 
 interface Saved { id: string; noteNo: string; reason: ReturnReasonKind; total: number; restocked: boolean; occurredAt: string; customerName: string | null; items: string[] }
@@ -40,7 +41,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   const byId = new Map(products.map((p) => [p.id, p]))
   const qty = (l: GridLine) => lineQty(l, byId.get(l.productId)) ?? 0
   const ready = lines.filter((l) => l.productId && qty(l) > 0)
-  const total = ready.reduce((s, l) => s + Math.round(qty(l) * Number(l.rate || 0) * 100) / 100, 0)
+  const total = ready.reduce((s, l) => s + lineAmount(qty(l), Number(l.rate || 0)), 0)
   const save = async () => {
     setBusy(true); setMessage('')
     try {
@@ -59,7 +60,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h2 className="text-lg font-bold">{t('custReturn.title')}</h2>
         <p className="text-xs text-muted">{t('custReturn.hint')}</p>
-        <ItemGrid shopId={shopId} products={products} lines={lines} onChange={setLines} batchMode="free" rateLabel={t('custReturn.rate')} startRate={(p) => p.sellingPrice} />
+        <ItemGrid shopId={shopId} products={products} lines={lines} onChange={setLines} totals={{ interState: false }} batchMode="free" rateLabel={t('custReturn.rate')} startRate={(p) => p.sellingPrice} />
         <div className="grid gap-2 sm:grid-cols-3">
           <select aria-label={t('returnReason.pick')} value={reason} onChange={(e) => setReason(e.target.value as ReturnReasonKind)} className={cell}>
             <option value="">{t('returnReason.pick')}</option>{RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}

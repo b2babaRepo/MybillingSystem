@@ -21,7 +21,7 @@ const select = 'h-12 w-full rounded-xl border border-line bg-white px-3'
 /** Medicines by batch: receive a batch (batch no., expiry, MRP, cost, free units), see each medicine's batches, and what is expiring. */
 export function MedicineStockScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
-  const [days, setDays] = useState(90)
+  const [days, setDays] = useState(180)
   const expiring = useQuery({ queryKey: [shopId, 'batches', 'expiring', days], queryFn: () => api<Expiring[]>(`/v1/batches/expiring?days=${days}`) }).data ?? []
   const lost = expiring.filter((e) => e.expired).reduce((s, e) => s + e.value, 0)
   const perPack = new Map(useProducts(shopId).products.map((p) => [p.id, p.unitsPerPack]))
@@ -36,7 +36,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold">{t('batches.expiring')}</h3>
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label={t('batches.within')} className="h-10 rounded-xl border border-line bg-white px-2 text-sm">
-            {[30, 90, 180].map((d) => <option key={d} value={d}>{t('batches.days', { count: d })}</option>)}
+            {[30, 90, 180, 365].map((d) => <option key={d} value={d}>{t('batches.days', { count: d })}</option>)}
           </select>
         </div>
         <p className="text-xs text-muted">{t('batches.expiringHint')}</p>
@@ -251,7 +251,8 @@ function BatchAnalysis({ shopId }: { shopId: string }) {
         columns={[
           { key: 'name', header: t('batches.medicine'), sortValue: (r) => r.medicine, filter: { kind: 'text', value: (r) => r.medicine }, render: (r) => <span className="font-semibold">{r.medicine}</span>, csv: (r) => r.medicine },
           { key: 'batch', header: t('batches.batchNo'), width: 'w-24', sortValue: (r) => r.batchNo, render: (r) => <span className="font-mono text-xs">{r.batchNo}</span>, csv: (r) => r.batchNo },
-          { key: 'expiry', header: t('batches.expiry'), width: 'w-24', sortValue: (r) => r.expiry, render: (r) => <span className={r.daysLeft < 0 ? 'text-due' : r.daysLeft <= 90 ? 'text-warn' : ''}>{month(r.expiry)}</span>, csv: (r) => r.expiry },
+          { key: 'expiry', header: t('batches.expiry'), width: 'w-40', sortValue: (r) => r.expiry, render: (r) => <span className={`whitespace-nowrap ${r.daysLeft < 0 ? 'font-semibold text-due' : r.daysLeft < 180 ? 'font-semibold text-warn' : ''}`}>{month(r.expiry)}{r.daysLeft < 0 ? <span className="ml-1 rounded bg-due/10 px-1 text-[10px]">{t('batches.expired')}</span> : r.inHand > 0 && r.daysLeft < 180 ? <span className="ml-1 rounded bg-warn-soft px-1 text-[10px]">{t('nearExpiry.short')}</span> : null}</span>, csv: (r) => r.expiry },
+          { key: 'mrp', header: 'MRP', align: 'right', width: 'w-20', sortValue: (r) => r.mrp, render: (r) => formatRupees(r.mrp), csv: (r) => r.mrp },
           { key: 'in', header: t('batchReport.received'), align: 'right', width: 'w-20', sortValue: (r) => r.received, render: (r) => r.received, csv: (r) => r.received },
           { key: 'sold', header: t('batchReport.sold'), align: 'right', width: 'w-24', sortValue: (r) => r.sold, render: (r) => r.sold, csv: (r) => r.sold },
           { key: 'hand', header: t('batchReport.inHand'), align: 'right', width: 'w-20', sortValue: (r) => r.inHand, render: (r) => <b>{r.inHand}</b>, csv: (r) => r.inHand },

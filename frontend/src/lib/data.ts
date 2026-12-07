@@ -1,3 +1,4 @@
+import { lineAmount } from './stripQty'
 import { phoneOk } from './phone'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { currentShift } from './shift'
@@ -225,7 +226,7 @@ export async function saveBill(
   extras: { withoutGst?: boolean; payments?: { mode: PaymentMode; amount: number; reference?: string | null }[]; site?: string | null; vehicleNumber?: string | null; painterId?: string | null; prescription?: { doctorName: string; doctorAddress: string | null; doctorRegNo: string | null; patientName: string; patientAddress: string | null; prescribedOn?: string | null } | null; serials?: { productId: string; serialNo: string }[]; exchangeNoteId?: string | null; exchangeCredit?: number; placeOfSupply?: string | null; taxExclusive?: boolean; entrySeconds?: number | null; godownId?: string | null; fields?: { label: string; value: string }[]; dueOn?: string | null; billOfferId?: string | null; loyaltyPoints?: number | null; loyaltyCode?: string | null; supervisorPin?: string | null; discountReason?: string | null } = {},
 ) {
   const id = uuidv7()
-  const total = round2(lines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
+  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0))
   await enqueue({
     id,
     shopId,

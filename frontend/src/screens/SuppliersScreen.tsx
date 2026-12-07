@@ -760,7 +760,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       <Field label={t('suppliers.billNo')} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
       <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.billDate')}</span><input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={input} /></label>
       {gridMode ? (
-        <PurchaseGrid rows={rows} products={products} choosable={choosable} nameOf={nameOf} pickItem={pickItem} set={set} lineTotal={lineTotal} notes={rowNotes}
+        <PurchaseGrid shopId={shopId} supplierGstin={detail.data?.supplier.gstin} rows={rows} products={products} choosable={choosable} nameOf={nameOf} pickItem={pickItem} set={set} lineTotal={lineTotal} notes={rowNotes}
           onRemove={(i) => setRows(rows.length > 1 ? rows.filter((_, x) => x !== i) : [empty])} />
       ) : rows.map((r, i) => (
         <div key={i} className={`grid grid-cols-2 gap-2 ${r.problems?.length ? 'rounded-xl bg-warn-soft p-2' : ''}`}>

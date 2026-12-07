@@ -175,7 +175,7 @@ public static class SaleReturns
             ProductBatch? batch = null;
             if (batchNo is not null && Batches.ParseExpiry(a.ExpiryMonth) is { } expiry)
             {
-                batch = await Batches.AddToBatchAsync(db, a.ProductId, batchNo, expiry, product.Mrp ?? a.Rate, product.CostPrice, a.Quantity, now, ct);
+                batch = await Batches.AddToBatchAsync(db, a.ProductId, batchNo, expiry, product.Mrp ?? a.Rate, product.CostPrice, a.Quantity, now, ct, keepRates: true);
             }
 
             db.StockMovements.Add(new StockMovement

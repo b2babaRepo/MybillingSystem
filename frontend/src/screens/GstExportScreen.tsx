@@ -34,7 +34,8 @@ export function GstExportScreen() {
   const now = new Date(nowMs)
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
   const [error, setError] = useState('')
-  const data = useQuery({ queryKey: ['gst', month], queryFn: () => api<GstMonth>(`/v1/gst/month?month=${month}`), retry: false }).data
+  const monthQuery = useQuery({ queryKey: ['gst', month], queryFn: () => api<GstMonth>(`/v1/gst/month?month=${month}`), retry: false })
+  const data = monthQuery.data
   // Return deadlines and tax to pay mean something only to a shop registered for GST.
   const registered = !!useQuery({ queryKey: ['gst-shop'], queryFn: () => api<{ gstin: string | null }>('/v1/shop'), staleTime: 300_000 }).data?.gstin
 
@@ -98,6 +99,7 @@ export function GstExportScreen() {
     <ReportShell page="gst" title={t('rv.gstTitle')} isOwner view={view} onView={setView} ticks={ticks}>
       <label className="flex flex-col gap-1"><span className="text-sm font-medium text-muted">{t('gstExport.month')}</span>
         <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-12 rounded-xl border border-line bg-white px-3 text-lg outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" /></label>
+      {monthQuery.isError && <p className="text-due">{monthQuery.error.message}</p>}
       {data && registered && !data.composition && view === 'chart' && (
         <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
           <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm print:shadow-none">

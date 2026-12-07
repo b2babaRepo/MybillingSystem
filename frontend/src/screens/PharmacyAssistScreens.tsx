@@ -208,7 +208,7 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
                     <Fragment key={`${l.productId}-${part}`}>
                       <tr className={l.stock <= 0 ? 'bg-due-soft/40' : ''}>
                         <td className="px-2 py-2 text-muted">{n + 1}</td>
-                        <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}</td>
+                        <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}{l.company && <span className="block text-xs font-normal text-muted">{l.company}</span>}</td>
                         <td className={`px-2 py-2 text-right ${l.stock <= 0 ? 'font-semibold text-due' : ''}`}>{l.stock}</td>
                         <td className="px-2 py-2 text-right">{l.soldLast30Days}</td>
                         <td className="px-2 py-2 text-right">{l.daysLeft != null ? Math.floor(l.daysLeft) : '—'}</td>

@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { formatStripQty } from '../lib/stripQty'
+import { formatStripQty, lineAmount } from '../lib/stripQty'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
+import { BillTotalsBox } from './BillTotalsBox'
+import { ItemInfoPanel } from './ItemInfoPanel'
 import { blankLine, lineQty, type GridBatch, type GridLine } from '../lib/gridLine'
 import type { Product } from '../lib/types'
 
@@ -23,10 +25,15 @@ interface Props {
   startRate?: (p: Product, b?: GridBatch) => number | null
   /** Extra columns at the end of each row (reason, bill, …). */
   extra?: { header: string; render: (l: GridLine, i: number) => ReactNode }[]
+  /** Show goods value and GST under the grid (rates include GST). */
+  totals?: { interState: boolean }
 }
 
 /** The item grid every bill tab shares: item by name, salt or barcode; batch from a list that puts the batch expiring first at the top; quantity in strips and loose. */
-export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLabel, startRate, extra = [] }: Props) {
+export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLabel, startRate, extra = [], totals }: Props) {
+  const [infoAt, setInfoAt] = useState<number | null>(null)
+  // After a batch, on to its quantity, as in Marg.
+  const qtyBox = (i: number) => document.querySelectorAll<HTMLInputElement>(`input[aria-label="${t('grid.qty')}"]`)[i]
   const { t } = useTranslation()
   const byId = new Map(products.map((p) => [p.id, p]))
   const [batchFor, setBatchFor] = useState<number | null>(null)
@@ -37,10 +44,10 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
   const remove = (i: number) => { const next = lines.filter((_, j) => j !== i); onChange(next.length ? next : [blankLine()]) }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto lg:overflow-visible">
       <table className="w-full min-w-[680px] text-sm">
         <thead><tr className="text-left text-xs text-muted">
-          <th className="w-[34%] p-1">{t('grid.item')}</th><th className="w-[20%] p-1">{t('grid.batch')}</th><th className="p-1">{t('grid.qty')}</th>
+          <th className="w-[30%] p-1">{t('grid.item')}</th><th className="w-[28%] p-1">{t('grid.batch')}</th><th className="p-1">{t('grid.qty')}</th>
           {rateLabel && <><th className="p-1">{rateLabel}</th><th className="p-1 text-right">{t('grid.amount')}</th></>}
           {extra.map((c) => <th key={c.header} className="p-1">{c.header}</th>)}
           <th className="w-8" />
@@ -50,16 +57,16 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
             const p = byId.get(l.productId)
             const q = lineQty(l, p)
             return (
-              <tr key={i} className="align-top">
+              <tr key={i} className={`align-top ${infoAt === i ? 'bg-gray-50' : ''}`} onFocusCapture={() => setInfoAt(i)}>
                 <td className="p-1">
-                  <ItemSearch products={products} product={p} autoFocus={i === lines.length - 1 && i > 0}
+                  <ItemSearch products={products} product={p} autoFocus={i === lines.length - 1 && i > 0 && batchFor === null}
                     onPick={(np) => { set(i, { productId: np.id, batchId: '', batchNo: '', expiry: '', quantity: l.quantity || '1', rate: String(startRate?.(np) ?? '') }); if (np.unitsPerPack || np.salt) setBatchFor(i) }} />
                   {p?.salt && <p className="px-1 text-xs text-muted">{p.salt}{p.unitsPerPack ? ` · ${t('grid.perStrip', { n: p.unitsPerPack })}` : ''}</p>}
                 </td>
                 <td className="relative p-1">
                   {batchMode === 'free' ? (
                     <div className="flex gap-1">
-                      <input aria-label={t('grid.batch')} value={l.batchNo} onFocus={() => p && setBatchFor(i)} onChange={(e) => set(i, { batchNo: e.target.value, batchId: '' })} className={cell} />
+                      <input aria-label={t('grid.batch')} value={l.batchNo} onFocus={() => p && setBatchFor(i)} onChange={(e) => set(i, { batchNo: e.target.value, batchId: '' })} className={`${cell} min-w-20`} />
                       <input aria-label={t('grid.expiry')} type="month" value={l.expiry} onChange={(e) => set(i, { expiry: e.target.value })} className={`${cell} w-32`} />
                     </div>
                   ) : (
@@ -70,7 +77,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
                   )}
                   {batchFor === i && p && (
                     <BatchList shopId={shopId} productId={p.id} perPack={p.unitsPerPack} onClose={() => setBatchFor(null)}
-                      onPick={(b) => { set(i, { batchId: b.id, batchNo: b.batchNo, expiry: b.expiry.slice(0, 7), rate: String(startRate?.(p, b) ?? l.rate) }); setBatchFor(null) }} />
+                      onPick={(b) => { set(i, { batchId: b.id, batchNo: b.batchNo, expiry: b.expiry.slice(0, 7), rate: String(startRate?.(p, b) ?? l.rate) }); setBatchFor(null); setTimeout(() => qtyBox(i)?.select(), 0) }} />
                   )}
                 </td>
                 <td className="p-1">
@@ -80,7 +87,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
                 </td>
                 {rateLabel && <>
                   <td className="p-1"><input aria-label={rateLabel} inputMode="decimal" value={l.rate} onChange={(e) => set(i, { rate: e.target.value })} className={cell} /></td>
-                  <td className="p-1 pt-3 text-right">{p && q ? formatRupees(Math.round(q * Number(l.rate || 0) * 100) / 100) : ''}</td>
+                  <td className="p-1 pt-3 text-right">{p && q ? formatRupees(lineAmount(q, Number(l.rate || 0))) : ''}</td>
                 </>}
                 {extra.map((c) => <td key={c.header} className="p-1">{c.render(l, i)}</td>)}
                 <td className="p-1 pt-2">{l.productId && <button type="button" onClick={() => remove(i)} aria-label={t('grid.remove')} className="h-8 w-8 rounded-lg text-muted hover:bg-ground">×</button>}</td>
@@ -89,6 +96,17 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
           })}
         </tbody>
       </table>
+      {lines.some((l) => l.productId) && (() => {
+        const line = lines[infoAt !== null && infoAt < lines.length && lines[infoAt].productId ? infoAt : lines.filter((l) => l.productId).length - 1] ?? lines[0]
+        const priced = lines.filter((l) => l.productId && Number(l.rate) > 0)
+        return (
+          <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-stretch">
+            <ItemInfoPanel shopId={shopId} product={byId.get(line.productId)} batchId={line.batchId || null} batchNo={line.batchNo} rate={Number(line.rate) || null} className="flex-1" />
+            {totals && rateLabel && <BillTotalsBox interState={totals.interState}
+              lines={priced.map((l) => ({ amount: lineAmount(lineQty(l, byId.get(l.productId)) ?? 0, Number(l.rate)), gstRate: byId.get(l.productId)?.gstRate, includesGst: true }))} />}
+          </div>
+        )
+      })()}
     </div>
   )
 }

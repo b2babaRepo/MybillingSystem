@@ -44,6 +44,25 @@ public sealed class SaleReturnTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Goods_back_into_their_batch_keep_that_batchs_cost_and_mrp()
+    {
+        var (shop, _) = await api.SignUpAsync("Batch Cost Store");
+        var med = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Paracip 500", unit = "strip", sellingPrice = 34m })).EnsureSuccessStatusCode();
+        var expiry = DateTime.UtcNow.AddYears(2).ToString("yyyy-MM");
+        (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "PT01", expiryMonth = expiry, mrp = 45m, costPrice = 25m, quantity = 10m, opening = true })).EnsureSuccessStatusCode();
+        // A later, cheaper batch moves the item's own cost and MRP away from PT01's.
+        (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "PB01", expiryMonth = expiry, mrp = 40m, costPrice = 15m, quantity = 10m, opening = true })).EnsureSuccessStatusCode();
+
+        (await shop.PostJsonAsync("/api/v1/returns", new { id = Guid.CreateVersion7(), reason = "wrong_item", lines = new[] { new { productId = med, quantity = 1m, rate = 34m, batchNo = "PT01", expiryMonth = expiry } } })).EnsureSuccessStatusCode();
+
+        var pt01 = (await shop.GetJsonAsync<JsonElement[]>($"/api/v1/products/{med}/batches")).Single(b => b.GetProperty("batchNo").GetString() == "PT01");
+        Assert.Equal(11m, pt01.GetProperty("quantity").GetDecimal());
+        Assert.Equal(25m, pt01.GetProperty("costPrice").GetDecimal());
+        Assert.Equal(45m, pt01.GetProperty("mrp").GetDecimal());
+    }
+
+    [Fact]
     public async Task A_credit_limit_can_stop_everyone_or_only_warn()
     {
         var (shop, _) = await api.SignUpAsync("Limit Store");

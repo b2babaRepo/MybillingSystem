@@ -1,4 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { GST_STATES } from '../lib/states'
+import { useShopSettings } from '../lib/reports'
+import { BillTotalsBox } from './BillTotalsBox'
+import { ItemInfoPanel } from './ItemInfoPanel'
 import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
 import type { Product } from '../lib/types'
@@ -9,6 +13,9 @@ export interface PurchaseGridRow { productId: string; quantity: string; unitCost
 type Key = 'quantity' | 'unitCost' | 'batchNo' | 'expiry' | 'mrp' | 'free' | 'discount' | 'disc2' | 'scheme' | 'saleRate' | 'gst'
 
 interface Props<R extends PurchaseGridRow> {
+  shopId: string
+  /** The supplier's GSTIN: another state's means IGST. */
+  supplierGstin?: string | null
   rows: R[]
   products: Product[]
   choosable: Pick<Product, 'id' | 'name'>[]
@@ -28,11 +35,19 @@ const cell = 'h-9 w-full rounded-md border border-line bg-white px-1.5 text-sm'
  * The medical purchase bill as one grid, a row per line: batch and expiry, quantity and free, PTR, two discounts, MRP,
  * GST, and the margin left on MRP after what the strip really cost (free goods make each one cheaper).
  */
-export function PurchaseGrid<R extends PurchaseGridRow>({ rows, products, choosable, nameOf, pickItem, set, lineTotal, notes, onRemove }: Props<R>) {
+export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin, rows, products, choosable, nameOf, pickItem, set, lineTotal, notes, onRemove }: Props<R>) {
   const { t } = useTranslation()
   const byId = new Map(products.map((p) => [p.id, p]))
+  const [infoAt, setInfoAt] = useState<number | null>(null)
+  const stateOf = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
+  const shopState = stateOf(useShopSettings(shopId).data?.gstin)
+  const supplierState = stateOf(supplierGstin)
+  const interState = !!shopState && !!supplierState && shopState !== supplierState
+  const current = rows[infoAt !== null && infoAt < rows.length ? infoAt : Math.max(0, rows.filter((r) => r.productId).length - 1)]
+  const priced = rows.filter((r) => r.productId && Number(r.quantity) > 0 && r.unitCost !== '')
   const scheme = (i: number, r: R) => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }
   return (
+    <div className="flex shrink-0 flex-col gap-2">
     <div className="overflow-x-auto rounded-xl bg-white p-2">
       <table className="w-full min-w-[1000px] table-fixed text-sm">
         <thead><tr className="text-left text-xs text-muted">
@@ -50,7 +65,7 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ rows, products, choosa
             const sell = Number(r.saleRate) > 0 ? Number(r.saleRate) : Number(r.mrp)
             const margin = sell > 0 && each > 0 ? Math.round(((sell - each) / sell) * 1000) / 10 : null
             return (
-              <tr key={i} className="align-top">
+              <tr key={i} className={`align-top ${infoAt === i ? 'bg-gray-50' : ''}`} onFocusCapture={() => setInfoAt(i)}>
                 <td className="p-1">
                   <ItemPicker products={choosable} text={nameOf(r)} placeholder={t('supplier2.itemSearch')} onText={(text) => pickItem(i, text)} onPick={(np) => pickItem(i, np.name)} />
                   {p?.salt && <p className="px-1 text-xs text-muted">{p.salt}</p>}
@@ -87,6 +102,17 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ rows, products, choosa
           })}
         </tbody>
       </table>
+    </div>
+    <div className="flex flex-col gap-2 lg:flex-row lg:items-stretch">
+      <ItemInfoPanel shopId={shopId} product={current ? byId.get(current.productId) : undefined} batchNo={current?.batchNo} rate={Number(current?.saleRate) || null} className="flex-1 bg-white" />
+      <BillTotalsBox interState={interState} className="bg-white"
+        lines={priced.map((r) => {
+          const gross = (Number(r.quantity) || 0) * (Number(r.unitCost) || 0)
+          const total = lineTotal(r)
+          const gst = Number(r.gst) || 0
+          return { amount: total, gstRate: gst, includesGst: true, discount: Math.max(0, gross - total / (1 + gst / 100)) }
+        })} />
+    </div>
     </div>
   )
 }

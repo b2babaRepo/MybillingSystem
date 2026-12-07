@@ -16,5 +16,29 @@ public static class Money
 
     /// <summary>Line amount, rounded half away from zero to the paisa, as shopkeepers round.</summary>
     public static decimal LineAmount(decimal quantity, decimal unitPrice) =>
-        decimal.Round(quantity * unitPrice, 2, MidpointRounding.AwayFromZero);
+        decimal.Round(ExactQuantity(quantity) * unitPrice, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>
+    /// A quantity kept to 3 places that stands for a fraction of a pack, like 1 strip and 5 of 15 tablets (1.333), taken
+    /// as the exact fraction (4/3), so 1 strip + 5 tablets at ₹30 a strip is ₹40.00, not ₹39.99. Packs of up to 100.
+    /// </summary>
+    public static decimal ExactQuantity(decimal quantity)
+    {
+        if (decimal.Round(quantity, 3) != quantity || decimal.Round(quantity, 2) == quantity)
+        {
+            return quantity;
+        }
+
+        for (var d = 3; d <= 100; d++)
+        {
+            var n = decimal.Round(quantity * d);
+            var exact = n / d;
+            if (Math.Abs(exact - quantity) <= 0.0005m && decimal.Round(exact, 3, MidpointRounding.AwayFromZero) == quantity)
+            {
+                return exact;
+            }
+        }
+
+        return quantity;
+    }
 }

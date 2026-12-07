@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatStripQty, parseStripQty } from './stripQty'
+import { exactQty, formatStripQty, lineAmount, parseStripQty } from './stripQty'
 
 describe('parseStripQty', () => {
   it('reads whole strips', () => expect(parseStripQty('3', 10)).toBe(3))
@@ -18,4 +18,13 @@ describe('formatStripQty', () => {
   it('reads back what parseStripQty wrote', () => expect(formatStripQty(parseStripQty('5+5', 10)!, 10)).toBe('5:5'))
   it('leaves items without strips as numbers', () => expect(formatStripQty(1.5)).toBe('1.5'))
   it('keeps the sign of a shortfall', () => expect(formatStripQty(-0.5, 10)).toBe('-0:5'))
+})
+
+describe('lineAmount', () => {
+  it('takes a part strip exactly', () => {
+    expect(lineAmount(1.333, 30)).toBe(40)
+    expect(lineAmount(0.267, 15)).toBe(4)
+    expect(exactQty(2.5)).toBe(2.5)
+    expect(lineAmount(1.234, 10)).toBe(12.34)
+  })
 })

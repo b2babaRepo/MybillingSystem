@@ -26,3 +26,21 @@ export function formatStripQty(quantity: number, perPack?: number | null): strin
   if (tablets >= perPack) { strips += 1; tablets = 0 }
   return tablets ? `${sign}${strips}:${tablets}` : `${sign}${strips}`
 }
+
+/**
+ * A quantity kept to 3 places that stands for part of a pack (1 strip and 5 of 15 tablets is 1.333) taken as the exact
+ * fraction (4/3), so its amount matches the shelf: 1 strip + 5 tablets at ₹30 a strip is ₹40.00, not ₹39.99.
+ * Same rule as the server's Money.ExactQuantity.
+ */
+export function exactQty(q: number): number {
+  const r3 = Math.round(q * 1000) / 1000
+  if (Math.abs(r3 - q) > 1e-9 || Math.abs(Math.round(q * 100) / 100 - q) < 1e-9) return q
+  for (let d = 3; d <= 100; d++) {
+    const exact = Math.round(q * d) / d
+    if (Math.abs(exact - q) <= 0.0005 && Math.abs(Math.round(exact * 1000) / 1000 - q) < 1e-9) return exact
+  }
+  return q
+}
+
+/** A line's amount to the paisa, with a part-pack quantity taken exactly. */
+export const lineAmount = (quantity: number, unitPrice: number) => Math.round((exactQty(quantity) * unitPrice + Number.EPSILON) * 100) / 100

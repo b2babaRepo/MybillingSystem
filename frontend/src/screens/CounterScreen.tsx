@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { formatStripQty, parseStripQty } from '../lib/stripQty'
+import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
 import { useSyncedParty } from '../lib/billParty'
 import { savedLook } from '../lib/billLook'
 import { useTranslation } from 'react-i18next'
-import { ask } from '../lib/ask'
+import { ask, confirmAsk } from '../lib/ask'
 import { barcodeIndex, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
 import { billSeconds } from '../lib/billTimer'
 import { saveBill, useCustomers, useProducts, type CartLine } from '../lib/data'
@@ -23,6 +23,8 @@ import { rankItems } from '../lib/counterSearch'
 import { api } from '../lib/api'
 import { GST_STATES } from '../lib/states'
 import { useQuery } from '@tanstack/react-query'
+import { BillTotalsBox } from '../components/BillTotalsBox'
+import { ItemInfoPanel } from '../components/ItemInfoPanel'
 
 interface Batch { id: string; batchNo: string; expiry: string; mrp: number; quantity: number; expired: boolean; daysLeft: number }
 const batchLabel = (b: Batch) => `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.expiry.slice(2, 4)}`
@@ -115,7 +117,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const needsDate = schedules.some((x) => x === 'x')
   const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
   const setRx = (patch: Partial<Rx>) => setTab((x) => ({ ...x, rx: { ...(x.rx ?? emptyRx()), ...patch } }))
-  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + round2(l.quantity * l.unitPrice), 0))
+  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + lineAmount(l.quantity, l.unitPrice), 0))
   const listTotal = sumOf(tab.cart.map((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && p.sellingPrice > l.unitPrice ? { ...l, unitPrice: p.sellingPrice } : l }))
   const total = sumOf(billed.lines)
   const saved = round2(listTotal - total)
@@ -131,6 +133,15 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const interState = !!shopState && !!supplyState && supplyState !== shopState
   // The batch picker: which line it is open for, and that item's batches (expiring first).
   const [batchFor, setBatchFor] = useState<number | null>(null)
+  /** What the line's item cost, when its rate before GST is under it; null when the rate covers the cost. */
+  const belowCostOf = (l: CartLine): number | null => {
+    const p = l.productId ? productById.get(l.productId) : undefined
+    const cost = p?.costPrice
+    if (!p || !cost || l.unitPrice <= 0) return null
+    return round2(l.unitPrice / (1 + (p.gstRate ?? 0) / 100)) < cost ? cost : null
+  }
+  // The line the item panel describes: the one last touched, else the newest.
+  const [infoAt, setInfoAt] = useState<number | null>(null)
   const batchProduct = batchFor != null ? tab.cart[batchFor]?.productId ?? null : null
   const batches = useQuery({
     queryKey: [shopId, 'batches', batchProduct],
@@ -289,6 +300,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
     const aboveMrp = gstUp(billed.lines).find((l) => { const m = l.productId ? productById.get(l.productId)?.mrp : null; return !!m && l.unitPrice > m })
     if (rxMissing) { notify.error(new Error(t(needsAddress ? 'rx.neededH1' : 'rx.needed'))); return }
     if (aboveMrp) { notify.error(new Error(t('billLook.aboveMrp', { name: aboveMrp.name, mrp: formatRupees(productById.get(aboveMrp.productId!)!.mrp!) }))); return }
+    // Marg's below-cost alert: a rate (before GST) under what the item cost is asked about, not stopped.
+    const belowCost = gstUp(billed.lines).filter((l) => belowCostOf(l) !== null)
+    if (belowCost.length && !(await confirmAsk(t('belowCost.confirm', { names: belowCost.map((l) => l.name).join(', ') })))) return
     const parts2 = paying ? parts : [{ mode: 'cash' as PaymentMode, amount: total }]
     const paid2 = round2(Math.min(total, parts2.reduce((s, p) => s + p.amount, 0)))
     if (paid2 < total && !customer) { notify.error(new Error(t('billCounter.needCustomer'))); setText('@'); focusBox(); return }
@@ -508,10 +522,11 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                   const notes = l.productId && ((p?.schedule || medical) || isOwner)
                   return (
                   <Fragment key={i}>
-                  <tr className="border-t border-[var(--bl-line)]">
+                  <tr className={`border-t border-[var(--bl-line)] ${infoAt === i ? 'bg-[var(--bl-card2)]' : ''}`} onFocusCapture={() => setInfoAt(i)} onClick={() => setInfoAt(i)}>
                     <td className={`py-2 tabular-nums ${muted}`}>{String(i + 1).padStart(2, '0')}</td>
                     <td className="py-2.5"><span className="text-lg font-semibold">{l.name}</span>
                       <span className={`block text-sm ${muted}`}>{[t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}</span>
+                      {isOwner && belowCostOf({ ...l, unitPrice: billPrice(l) }) !== null && <span role="alert" className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">⚠ {t('belowCost.tag', { cost: formatRupees(belowCostOf({ ...l, unitPrice: billPrice(l) })!) })}</span>}
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
                         {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}
@@ -548,7 +563,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
                     <td className={`py-2 text-right tabular-nums ${muted}`}>{p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
-                    <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(round2(l.quantity * billPrice(l)))}</td>
+                    <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(lineAmount(l.quantity, billPrice(l)))}</td>
                     <td className="py-1.5 text-right"><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)]">✕</button></td>
                   </tr>
                   {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
@@ -571,6 +586,17 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
             </table>
           )}
         </div>
+        {tab.cart.length > 0 && (() => {
+          const line = tab.cart[infoAt !== null && infoAt < tab.cart.length ? infoAt : tab.cart.length - 1]
+          const lp = line.productId ? productById.get(line.productId) : undefined
+          return (
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch">
+              <ItemInfoPanel shopId={shopId} product={lp} batchId={line.batchId} rate={billPrice(line)} showCost={isOwner} className={`${card} flex-1`} />
+              <BillTotalsBox interState={interState} className={card}
+                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice), gstRate: l.productId ? productById.get(l.productId)?.gstRate : null, includesGst: true }))} />
+            </div>
+          )
+        })()}
         <p className={`hidden text-xs lg:block ${muted}`}>{t('billCounter.keysLine')}</p>
       </section>
 
@@ -578,8 +604,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
         {/* Rx details and parked bills side by side; the total and its buttons sit in the header, always in view. */}
         <div className="grid gap-3 lg:grid-cols-2 empty:hidden">
         {schedules.length > 0 && (
-          <div className={`${card} space-y-2 p-4`}>
-            <p className="text-sm font-semibold text-due">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
+          <div className={`${card} grid gap-2 p-4 sm:grid-cols-2 lg:col-span-2 lg:grid-cols-3`}>
+            <p className="text-sm font-semibold text-due sm:col-span-2 lg:col-span-3">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
             {([['doctorName', 'rx.doctor'], ['doctorRegNo', 'rx.regNo'], ['doctorAddress', needsAddress ? 'rx.doctorAddressRequired' : 'rx.doctorAddress'], ['patientName', 'rx.patient'], ['patientAddress', 'rx.patientAddress']] as const).map(([k, label]) => (
               <input key={k} aria-label={t(label)} placeholder={t(label)} value={rx[k]} onChange={(e) => setRx({ [k]: e.target.value })}
                 className="w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" />

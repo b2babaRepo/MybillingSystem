@@ -155,8 +155,11 @@ public static class Batches
     public static DateOnly? ParseExpiry(string? month) =>
         DateOnly.TryParseExact($"{month}-01", "yyyy-MM-dd", out var first) ? first.AddMonths(1).AddDays(-1) : null;
 
-    /// <summary>Adds units to a batch on the shelf (same number and expiry), or starts one. The caller moves the item's stock.</summary>
-    public static async Task<ProductBatch> AddToBatchAsync(AppDbContext db, Guid productId, string batchNo, DateOnly expiry, decimal mrp, decimal? cost, decimal units, DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// Adds units to a batch on the shelf (same number and expiry), or starts one. The caller moves the item's stock.
+    /// With <paramref name="keepRates"/> (goods coming back, not bought) a batch already on the shelf keeps its own MRP and cost.
+    /// </summary>
+    public static async Task<ProductBatch> AddToBatchAsync(AppDbContext db, Guid productId, string batchNo, DateOnly expiry, decimal mrp, decimal? cost, decimal units, DateTimeOffset now, CancellationToken ct, bool keepRates = false)
     {
         var batch = db.ProductBatches.Local.SingleOrDefault(b => b.ProductId == productId && b.BatchNo == batchNo && b.Expiry == expiry)
             ?? await db.ProductBatches.SingleOrDefaultAsync(b => b.ProductId == productId && b.BatchNo == batchNo && b.Expiry == expiry, ct);
@@ -165,7 +168,7 @@ public static class Batches
             batch = new ProductBatch { ProductId = productId, BatchNo = batchNo, Expiry = expiry, Mrp = mrp, CostPrice = cost, ReceivedAt = now };
             db.ProductBatches.Add(batch);
         }
-        else
+        else if (!keepRates)
         {
             (batch.Mrp, batch.CostPrice) = (mrp, cost ?? batch.CostPrice);
         }
