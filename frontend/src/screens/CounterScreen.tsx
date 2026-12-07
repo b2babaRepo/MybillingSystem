@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { formatStripQty, parseStripQty } from '../lib/stripQty'
 import { useSyncedParty } from '../lib/billParty'
+import { savedLook } from '../lib/billLook'
 import { useTranslation } from 'react-i18next'
 import { ask } from '../lib/ask'
 import { barcodeIndex, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
@@ -35,13 +36,6 @@ const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '',
 const emptyTab = (): Tab => ({ cart: [], customerId: '', startedAt: null, pos: null, exclusive: false, rx: emptyRx() })
 const MAX_TABS = 5
 const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card']
-/** The counter's two looks from the design canvas; the shopkeeper picks one and this device remembers it. */
-const LOOKS = ['midnight', 'daylight'] as const
-type Look = (typeof LOOKS)[number]
-const LOOK_KEY = 'gk-bill-look'
-function savedLook(): Look {
-  try { const v = localStorage.getItem(LOOK_KEY); return v === 'midnight' || v === 'daylight' ? v : 'daylight' } catch { return 'daylight' }
-}
 
 /**
  * The bill counter: billing from the keyboard without the full bill form, the way trading billing software works.
@@ -69,12 +63,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const rowBox = useRef<HTMLInputElement>(null)
   /** Typing in the table's last row: its results open there, and the next add stays in that row. */
   const [inRow, setInRow] = useState(false)
-  const [look, setLook] = useState<Look>(savedLook)
-  function chooseLook(l: Look) {
-    setLook(l)
-    try { localStorage.setItem(LOOK_KEY, l) } catch { /* the choice lasts this visit */ }
-    focusBox()
-  }
+  // Midnight or Daylight: chosen in shop settings.
+  const [look] = useState(savedLook)
   const byCode = useMemo(() => barcodeIndex(products), [products])
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
   // Every item is findable, priced or not: one with no rate yet (sold by weight, or new) gets its rate typed on the line.
@@ -366,13 +356,35 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
     return () => window.removeEventListener('keydown', onKey)
   }, [tabs.length])
 
+  // The open batch list works from the keyboard like Marg's: ↑ ↓ to move, Enter to pick, Esc to close.
+  const [batchPick, setBatchPick] = useState(0)
+  useEffect(() => { setBatchPick(0) }, [batchFor])
+  useEffect(() => {
+    if (batchFor === null) return
+    const onKey = (e: KeyboardEvent) => {
+      const usable = (batches.data ?? []).filter((b) => !b.expired)
+      const count = usable.length + 1 // "Auto" first
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setBatchFor(null) }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); setBatchPick((n) => Math.min(n + 1, count - 1)) }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); setBatchPick((n) => Math.max(n - 1, 0)) }
+      else if (e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation()
+        const b = batchPick > 0 ? usable[batchPick - 1] : null
+        setLine(batchFor, b ? { batchId: b.id, batchLabel: batchLabel(b) } : { batchId: null, batchLabel: null })
+        setBatchFor(null); box.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
+
   const boxKeys = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setPick((p) => Math.min(p + 1, Math.max(0, hits - 1))) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => Math.max(0, p - 1)) }
     else if (e.key === 'Escape') setText('')
     else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); enter() }
   }
-  const cell = 'h-10 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-2 text-right tabular-nums outline-none focus:border-[var(--bl-accent)] focus:ring-2 focus:ring-[var(--bl-accent)]/25'
+  const cell = 'h-11 w-full rounded-lg text-base border border-[var(--bl-line)] bg-transparent px-2 text-right tabular-nums outline-none focus:border-[var(--bl-accent)] focus:ring-2 focus:ring-[var(--bl-accent)]/25'
   const card = 'rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-card)]'
   const ghost = 'border border-[var(--bl-line)] bg-transparent text-[var(--bl-ink)] hover:bg-[var(--bl-card2)]'
   const solid = 'bg-[var(--bl-accent)] font-bold text-[var(--bl-on-accent)]'
@@ -399,6 +411,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   ) : null
   return (
     <div className="bill-look m-2 flex min-h-[calc(100vh-5rem)] flex-col gap-4 rounded-[24px] p-4 lg:m-3 lg:p-5" data-look={look}>
+
+      <div className="flex flex-col gap-4">
+      <section className="flex min-w-0 flex-1 flex-col gap-3">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-xl font-bold">{t('billCounter.title')}</h1>
         {tabs.map((x, i) => (
@@ -408,16 +423,41 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           </button>
         ))}
         <button onClick={newTab} className={`h-10 rounded-xl px-3 text-sm ${ghost}`}>+ {t('billCounter.newBill')} <span className={`text-xs ${muted}`}>F2</span></button>
-        <div role="group" aria-label={t('billLook.label')} className="ml-auto flex rounded-xl border border-[var(--bl-line)] bg-[var(--bl-card)] p-1">
-          {LOOKS.map((l) => (
-            <button key={l} onClick={() => chooseLook(l)} aria-pressed={look === l}
-              className={`h-9 rounded-lg px-3 text-sm ${look === l ? solid : muted}`}>{t(`billLook.${l}`)}</button>
-          ))}
-        </div>
+          <div className="ml-auto flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-center">
+          <div className="rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-total-bg)] flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[var(--bl-total-ink)] ">
+            <p className="text-xs uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
+            <p title={t('billCounter.items', { count: tab.cart.length })} className="text-3xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
+            <p className="hidden text-sm opacity-70 2xl:block">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
+            {/* Offers the bill took by itself (buy-get, combos, slabs, bill offers), and what the customer saved in all. */}
+            {billed.applied.length > 0 && (
+              <ul className="mt-3 space-y-1 border-t border-white/15 pt-2 text-sm">
+                {billed.applied.map((a) => <li key={a.offerId} className="flex justify-between gap-2"><span>🏷 {a.offerName}</span><span className="tabular-nums">−{formatRupees(a.saved)}</span></li>)}
+              </ul>
+            )}
+            {saved > 0 && <p className="mt-2 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
+          </div>
+          <div className={`${card} p-1.5`}>
+            {paying && (
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                {PAY_MODES.map((m) => (
+                  <label key={m} className="flex w-40 items-center gap-2"><span className="w-12 text-sm font-semibold">{t(m)}</span>
+                    <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className={cell} /></label>
+                ))}
+                {left > 0 ? <p className="text-sm font-bold text-[var(--bl-due)]">{customer ? t('billCounter.onKhata', { amount: formatRupees(left) }) : t('billCounter.needCustomer')}</p>
+                  : cashGiven > 0 && left < 0 ? <p className="text-lg font-bold text-[var(--bl-accent)]">{t('billCounter.change', { amount: formatRupees(-left) })}</p> : null}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2 lg:flex">
+              {!paying && <button onClick={openPay} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.pay')} <span className="text-xs opacity-70">F10</span></button>}
+              <button onClick={() => void save(true)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl px-3 text-base font-bold ${solid} ${paying ? 'col-span-2 lg:col-span-2' : ''} disabled:opacity-40`}>{t('billCounter.savePrint')} <span className="text-xs opacity-70">F12</span></button>
+              <button onClick={() => void park()} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.park')} <span className="text-xs opacity-70">F3</span></button>
+              <button onClick={() => void save(false)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
+            </div>
+            {lastSaved && <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* fine */ } navigate(`/print/bill/${lastSaved}`) }} className="mt-3 text-sm text-[var(--bl-accent)] underline">{t('billCounter.printLast')}</button>}
+          </div>
+          </div>
       </header>
-
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-      <section className="flex min-w-0 flex-1 flex-col gap-3">
         <div className={`${card} flex flex-wrap items-center gap-3 px-4 py-3`}>
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bl-card2)] text-sm font-bold text-[var(--bl-accent)]">{customer ? customer.name.slice(0, 2).toUpperCase() : '—'}</div>
           <div className="min-w-0 flex-1">
@@ -455,37 +495,38 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
 
         <div className={`${card} p-3`}>
           {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
-            <table className="w-full text-sm">
-              <thead><tr className={`text-left text-xs uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
+            <table className="w-full text-base">
+              <thead><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
               <tbody>
                 {tab.cart.map((l, i) => {
                   const p = l.productId ? productById.get(l.productId) : undefined
+                  const notes = l.productId && ((p?.schedule || medical) || isOwner)
                   return (
-                  <tr key={i} className="border-t border-[var(--bl-line)]">
+                  <Fragment key={i}>
+                  <tr className="border-t border-[var(--bl-line)]">
                     <td className={`py-2 tabular-nums ${muted}`}>{String(i + 1).padStart(2, '0')}</td>
-                    <td className="py-2"><span className="font-semibold">{l.name}</span>
-                      <span className={`block text-xs ${muted}`}>{[t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}</span>
+                    <td className="py-2.5"><span className="text-lg font-semibold">{l.name}</span>
+                      <span className={`block text-sm ${muted}`}>{[t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}</span>
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
                         {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}
-                      {(p?.schedule || medical) && l.productId && <NearExpiryNote shopId={shopId} productId={l.productId} batchId={l.batchId ?? null} />}
-                      {isOwner && l.productId && <LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + (p?.gstRate ?? 0) / 100))} />}</td>
+</td>
                     {/* Only medicines go out by batch (oldest expiry first); a grocery item has no batch to show. */}
-                    <td className="relative hidden py-2 text-xs lg:table-cell">
+                    <td className="relative hidden py-2 text-sm lg:table-cell">
                       {!(p?.schedule || medical) ? <span className={muted}>—</span> : (
                         <button onClick={() => setBatchFor(batchFor === i ? null : i)} aria-expanded={batchFor === i} className={`rounded-lg px-1.5 py-1 text-left hover:bg-[var(--bl-card2)] ${l.batchId ? 'font-semibold' : muted}`}>
                           {l.batchLabel ?? t('billLook.batchAuto')}
                         </button>
                       )}
                       {batchFor === i && (
-                        <div role="listbox" aria-label={t('billLook.batch')} className={`${card} absolute left-0 top-full z-20 w-64 p-1 shadow-lg`}>
-                          <button role="option" aria-selected={!l.batchId} onClick={() => { setLine(i, { batchId: null, batchLabel: null }); setBatchFor(null) }} className="block w-full rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)]">{t('billLook.batchAuto')}</button>
+                        <div role="listbox" aria-label={t('billLook.batch')} className={`${card} absolute left-0 top-full z-20 w-72 p-1 text-sm shadow-lg`}>
+                          <button role="option" aria-selected={!l.batchId} onClick={() => { setLine(i, { batchId: null, batchLabel: null }); setBatchFor(null) }} className={`block w-full rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] ${batchPick === 0 ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>{t('billLook.batchAuto')}</button>
                           {batches.isLoading && <p className={`px-2 py-2 ${muted}`}>…</p>}
                           {batches.data?.length === 0 && <p className={`px-2 py-2 ${muted}`}>{t('billLook.noBatches')}</p>}
                           {batches.data?.map((b) => (
                             <button key={b.id} role="option" aria-selected={l.batchId === b.id} disabled={b.expired}
                               onClick={() => { setLine(i, { batchId: b.id, batchLabel: batchLabel(b) }); setBatchFor(null) }}
-                              className="grid w-full grid-cols-[1fr_auto] gap-x-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] disabled:opacity-40">
+                              className={`grid w-full grid-cols-[1fr_auto] gap-x-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] disabled:opacity-40 ${!b.expired && batchPick > 0 && batches.data?.filter((x) => !x.expired)[batchPick - 1]?.id === b.id ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>
                               <b>{batchLabel(b)}</b><span className="tabular-nums">{formatRupees(b.mrp)}</span>
                               <span className={b.expired || b.daysLeft < NEAR_EXPIRY_DAYS ? 'text-[var(--bl-due)]' : muted}>{b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
                               <span className={`tabular-nums ${muted}`}>{t('billCounter.stock', { n: formatStripQty(b.quantity, productById.get(batchProduct ?? '')?.unitsPerPack) })}</span>
@@ -502,9 +543,17 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
                     <td className={`py-2 text-right tabular-nums ${muted}`}>{p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
-                    <td className="py-1.5 text-right font-bold tabular-nums">{formatRupees(round2(l.quantity * billPrice(l)))}</td>
+                    <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(round2(l.quantity * billPrice(l)))}</td>
                     <td className="py-1.5 text-right"><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)]">✕</button></td>
                   </tr>
+                  {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
+                  {notes && l.productId && (
+                    <tr><td /><td colSpan={8} className="pb-2 empty:hidden">
+                      {(p?.schedule || medical) && <NearExpiryNote shopId={shopId} productId={l.productId} batchId={l.batchId ?? null} />}
+                      {isOwner && <LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + (p?.gstRate ?? 0) / 100))} />}
+                    </td></tr>
+                  )}
+                  </Fragment>
                   )
                 })}
                 <tr className="border-t border-[var(--bl-line)]"><td colSpan={9} className="pt-1">
@@ -520,19 +569,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
         <p className={`hidden text-xs lg:block ${muted}`}>{t('billCounter.keysLine')}</p>
       </section>
 
-      <aside className="flex w-full flex-col gap-3 lg:sticky lg:top-20 lg:w-[360px] 2xl:w-[400px]">
-        <div className="rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-total-bg)] p-5 text-[var(--bl-total-ink)]">
-          <p className="text-xs uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
-          <p className="mt-1 text-4xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
-          <p className="mt-2 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
-          {/* Offers the bill took by itself (buy-get, combos, slabs, bill offers), and what the customer saved in all. */}
-          {billed.applied.length > 0 && (
-            <ul className="mt-3 space-y-1 border-t border-white/15 pt-2 text-sm">
-              {billed.applied.map((a) => <li key={a.offerId} className="flex justify-between gap-2"><span>🏷 {a.offerName}</span><span className="tabular-nums">−{formatRupees(a.saved)}</span></li>)}
-            </ul>
-          )}
-          {saved > 0 && <p className="mt-2 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
-        </div>
+      <aside className="flex w-full flex-col gap-3">
+        {/* Rx details and parked bills side by side; the total and its buttons sit in the header, always in view. */}
+        <div className="grid gap-3 lg:grid-cols-2 empty:hidden">
         {schedules.length > 0 && (
           <div className={`${card} space-y-2 p-4`}>
             <p className="text-sm font-semibold text-due">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
@@ -544,26 +583,6 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
               className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}
           </div>
         )}
-        <div className={`${card} p-4`}>
-          {paying && (
-            <div className="mb-3 flex flex-col gap-2">
-              {PAY_MODES.map((m) => (
-                <label key={m} className="flex items-center gap-2"><span className="w-14 text-sm font-semibold">{t(m)}</span>
-                  <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className={cell} /></label>
-              ))}
-              {left > 0 ? <p className="text-sm font-bold text-[var(--bl-due)]">{customer ? t('billCounter.onKhata', { amount: formatRupees(left) }) : t('billCounter.needCustomer')}</p>
-                : cashGiven > 0 && left < 0 ? <p className="text-lg font-bold text-[var(--bl-accent)]">{t('billCounter.change', { amount: formatRupees(-left) })}</p> : null}
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            {!paying && <button onClick={openPay} disabled={!tab.cart.length} className={`h-12 rounded-xl ${ghost} disabled:opacity-40`}>{t('billCounter.pay')} <span className="text-xs opacity-70">F10</span></button>}
-            <button onClick={() => void save(true)} disabled={!tab.cart.length || busy} className={`h-12 rounded-xl ${solid} ${paying ? 'col-span-2 h-14 text-base' : ''} disabled:opacity-40`}>{t('billCounter.savePrint')} <span className="text-xs opacity-70">F12</span></button>
-            <button onClick={() => void park()} disabled={!tab.cart.length} className={`h-11 rounded-xl ${ghost} disabled:opacity-40`}>{t('billCounter.park')} <span className="text-xs opacity-70">F3</span></button>
-            <button onClick={() => void save(false)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
-          </div>
-          {lastSaved && <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* fine */ } navigate(`/print/bill/${lastSaved}`) }} className="mt-3 text-sm text-[var(--bl-accent)] underline">{t('billCounter.printLast')}</button>}
-        </div>
         {held.length > 0 && (
           <div className={`${card} p-4`}>
             <p className="mb-2 text-sm font-bold">{t('billCounter.parkedBills', { count: held.length })}</p>
@@ -576,6 +595,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
               className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}
           </div>
         )}
+        </div>
       </aside>
       </div>
     </div>
@@ -596,7 +616,7 @@ function NearExpiryNote({ shopId, productId, batchId }: { shopId: string; produc
   if (!b || b.expired || b.daysLeft >= NEAR_EXPIRY_DAYS) return null
   const fresher = list?.some((x) => x.id !== b.id && !x.expired && x.quantity > 0 && x.daysLeft >= NEAR_EXPIRY_DAYS)
   return (
-    <span role="alert" className="mt-0.5 block rounded-lg bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">
+    <span role="alert" className="mt-0.5 inline-block rounded-lg bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">
       ⚠ {t('nearExpiry.line', { batch: batchLabel(b), days: b.daysLeft })}{fresher ? ` · ${t('nearExpiry.fresher')}` : ''}
     </span>
   )
@@ -626,17 +646,17 @@ function LastBought({ shopId, productId, saleBeforeGst }: { shopId: string; prod
   return (
     <span className="mt-0.5 block text-xs text-[var(--bl-muted)]">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-left underline decoration-dotted underline-offset-2">
-        {t('lastBought.line', { supplier: last.supplier, bill: last.billNo ?? '—', date: day(last.date), cost: formatRupees(last.costEach) })}
+        {t('lastBought.line', { supplier: last.supplier, bill: last.billNo ?? '', date: day(last.date), cost: formatRupees(last.costEach) }).replace(' ·  · ', ' · ')}
       </button>
       {margin !== null && <b className={margin < 10 ? 'text-[var(--bl-due)]' : 'text-[var(--bl-accent)]'}> · {t('lastBought.margin', { percent: margin })}</b>}
       {open && (
-        <table aria-label={t('lastBought.history')} className="mt-1 w-full max-w-xl text-xs tabular-nums">
+        <table aria-label={t('lastBought.history')} className="mt-1 w-full max-w-2xl rounded-lg bg-[var(--bl-card2)] text-xs tabular-nums [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1">
           <thead><tr className="text-left"><th className="pr-2 font-normal">{t('lastBought.supplier')}</th><th className="pr-2 font-normal">{t('lastBought.bill')}</th><th className="pr-2 font-normal">{t('lastBought.date')}</th>
             <th className="pr-2 text-right font-normal">{t('lastBought.qty')}</th><th className="pr-2 text-right font-normal">{t('lastBought.rate')}</th><th className="pr-2 text-right font-normal">MRP</th><th className="text-right font-normal">{t('lastBought.costEach')}</th></tr></thead>
           <tbody>
             {list.map((x, i) => (
               <tr key={i} className={x.costEach === cheapest && list.length > 1 ? 'font-semibold text-[var(--bl-accent)]' : ''}>
-                <td className="pr-2">{x.supplier}</td><td className="pr-2">{x.billNo ?? '—'}{x.batchNo ? ` · ${x.batchNo}` : ''}</td><td className="pr-2">{day(x.date)}</td>
+                <td className="whitespace-nowrap pr-2">{x.supplier}</td><td className="pr-2">{x.billNo ?? '—'}{x.batchNo ? ` · ${x.batchNo}` : ''}</td><td className="pr-2">{day(x.date)}</td>
                 <td className="pr-2 text-right">{x.quantity}{x.free ? `+${x.free}` : ''}</td>
                 <td className="pr-2 text-right">{formatRupees(x.rate)}{x.discountPercent ? ` −${x.discountPercent}%` : ''}</td>
                 <td className="pr-2 text-right">{x.mrp != null ? formatRupees(x.mrp) : '—'}</td><td className="text-right">{formatRupees(x.costEach)}</td>

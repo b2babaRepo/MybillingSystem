@@ -41,7 +41,7 @@ export function SupportAccessCard({ shopId }: { shopId: string }) {
   }
 
   return (
-    <section className="mt-3 flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
+    <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
       <h2 className="font-bold">🤝 {t('supportAccess.title')}</h2>
       <p className="text-sm text-muted">{t('supportAccess.hint')}</p>
       {asked && !until && (
