@@ -247,6 +247,7 @@ const guMoreB = {
   returnAll: { pick: 'આ ડિસ્ટ્રીબ્યુટરના બધા {{count}} એક્સપાયર અને જલ્દી એક્સપાયર થતા બેચ પસંદ કરો ({{value}})', none: 'આ ડિસ્ટ્રીબ્યુટરનું કંઈ 4 મહિનામાં એક્સપાયર થતું નથી.', send: 'આ ડિસ્ટ્રીબ્યુટરને પાછા મોકલો' },
   purchaseGst: { inclusive: 'આ બિલના રેટમાં GST સામેલ છે (GST કાઢી નાખો)', noHsn: 'આનો HSN કોડ નથી: {{items}}. આઇટમ પર ઉમેરો જેથી GST રિટર્ન પૂરું રહે.' },
   purchaseEdit: { button: 'આ બિલ સુધારો', confirm: 'આનાથી બિલ રદ થશે અને તેની લાઇન ફોર્મમાં પાછી આવશે. સુધારીને ફરી સેવ કરો. આગળ વધીએ?', loaded: 'જૂનું બિલ રદ થયું. નીચે લાઇન સુધારો અને બિલ ફરી સેવ કરો.' },
+  godownBatch: { label: 'બેચ', choose: 'મોકલવાનો બેચ પસંદ કરો', option: '{{batch}} · એક્સપાયરી {{month}} · અહીં {{qty}}' },
   pharmaItem: { salt: 'સોલ્ટ અને સ્ટ્રેન્થ', maker: 'કંપની', rack: 'રેક', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: GST ઉમેરતાં ભાવ MRP {{mrp}} થી ઉપર છે. રેટ ઓછો કરો.', igst: 'IGST · {{state}}', local: 'લોકલ GST', supplyTo: 'માલ કયા રાજ્યમાં જશે', auto: 'આપમેળે', collected: '{{state}} · અહીંથી લઈ ગયા', rateGst: 'રેટ + GST', gstAdded: 'GST ઉપરથી ઉમેર્યો', rack: 'રેક {{rack}}', noBatches: 'સ્ટોકમાં કોઈ બેચ નથી', expired: 'એક્સપાયર', daysLeft: '{{n}} દિવસ બાકી', batch: 'બેચ', batchAuto: 'આપમેળે · પહેલા જૂની એક્સપાયરી', gst: 'GST', nextItem: 'આગળની વસ્તુ ટાઇપ કે સ્કેન કરો', label: 'સ્ક્રીનનો દેખાવ', midnight: 'મિડનાઇટ', daylight: 'ડેલાઇટ', total: 'કુલ ચૂકવવાનું', walkInShort: 'રોકડ ગ્રાહક' },
   paper: { label: 'કાગળ', a4: 'આખું પાનું (A4)', a5: 'અડધું પાનું (A5)', r80: 'રસીદ 80 mm', r58: 'રસીદ 58 mm' },

@@ -21,8 +21,9 @@ interface StaffRow { userId: string; name: string; isActive: boolean }
 /** Counted today on this phone's calendar. */
 const today = (iso: string | null) => !!iso && new Date(iso).toDateString() === new Date().toDateString()
 interface PlaceStock { productId: string; name: string; category: string; unit: string; total: number; shelf: number; godowns: Record<string, number> }
-interface Transfer { id: string; number: number; from: string; to: string; occurredAt: string; note: string | null; cancelled: boolean; by: string | null; lines: { productId: string; name: string; quantity: number; bags: number | null }[] }
-interface Row { text: string; productId: string; qty: string }
+interface Transfer { id: string; number: number; from: string; to: string; occurredAt: string; note: string | null; cancelled: boolean; by: string | null; lines: { productId: string; name: string; quantity: number; bags: number | null; batchNo?: string | null }[] }
+interface Row { text: string; productId: string; qty: string; batchId?: string }
+interface BatchPlace { batchId: string; batchNo: string; expiry: string; total: number; shelf: number; godowns: Record<string, number> }
 
 const input = control
 const SHOP = ''
@@ -72,7 +73,7 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
 
   const addGodown = () => run(async () => { await api('/v1/godowns', 'POST', { id: crypto.randomUUID(), name: name.trim(), technicianUserId: carrier || null }); setName(''); setCarrier('') })
   const move = () => run(async () => {
-    await api('/v1/godowns/transfers', 'POST', { id: crypto.randomUUID(), fromGodownId: from || null, toGodownId: to || null, note: note.trim() || null, lines: valid.map((r) => ({ productId: r.productId, quantity: Number(r.qty) })) })
+    await api('/v1/godowns/transfers', 'POST', { id: crypto.randomUUID(), fromGodownId: from || null, toGodownId: to || null, note: note.trim() || null, lines: valid.map((r) => ({ productId: r.productId, quantity: Number(r.qty), batchId: r.batchId || null })) })
     setRows(null)
     setNote('')
   })
@@ -148,8 +149,9 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
               <div key={i} className="grid grid-cols-[1fr_5rem] gap-2">
                 <ItemPicker products={products.filter((p) => !p.isService)} text={r.text} placeholder={t('supplier2.itemSearch')}
                   onText={(text) => set({ text, productId: products.find((p) => p.name.toLowerCase() === text.trim().toLowerCase())?.id ?? '' })}
-                  onPick={(p) => set({ text: p.name, productId: p.id })} />
+                  onPick={(p) => set({ text: p.name, productId: p.id, batchId: '' })} />
                 <input aria-label={t('suppliers.qty')} placeholder={t('suppliers.qty')} value={r.qty} onChange={(e) => set({ qty: e.target.value })} inputMode="decimal" className={input} />
+                {r.productId && <BatchPick shopId={shopId} productId={r.productId} from={from} value={r.batchId ?? ''} onChange={(batchId) => set({ batchId })} />}
                 {there !== null && <p className={`col-span-2 text-xs ${Number(r.qty) > there ? 'font-semibold text-due' : 'text-muted'}`}>{t('godown.there', { qty: there, place: place(from) })}</p>}
               </div>
             )
@@ -188,7 +190,7 @@ export function GodownsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
                 <span>#{m.number} · {m.from === 'Shop' ? t('godown.shop') : m.from} → {m.to === 'Shop' ? t('godown.shop') : m.to}</span>
                 <span className="text-xs text-muted">{new Date(m.occurredAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })}{m.by ? ` · ${m.by}` : ''}</span>
               </p>
-              <p className="text-xs">{m.lines.map((l) => `${l.name} × ${l.quantity}`).join(', ')}{m.note ? ` · ${m.note}` : ''}</p>
+              <p className="text-xs">{m.lines.map((l) => `${l.name}${l.batchNo ? ` (${l.batchNo})` : ''} × ${l.quantity}`).join(', ')}{m.note ? ` · ${m.note}` : ''}</p>
               {isOwner && !m.cancelled && (
                 <button onClick={() => void run(() => api(`/v1/godowns/transfers/${m.id}/cancel`, 'POST', {}))} className={`min-h-9 self-start text-xs ${btn.dangerOutline}`}>{t('godown.undo')}</button>
               )}
@@ -260,5 +262,23 @@ function BagCount({ shopId, godown, stock, isOwner, onDone, onClose }: { shopId:
         </details>
       )}
     </section>
+  )
+}
+
+/** For a medicine kept by batch: which batch moves, with how many of it are where the goods leave from. Nothing for other items. */
+function BatchPick({ shopId, productId, from, value, onChange }: { shopId: string; productId: string; from: string; value: string; onChange: (batchId: string) => void }) {
+  const { t } = useTranslation()
+  const batches = useQuery({ queryKey: [shopId, 'godowns', 'batches', productId], queryFn: () => api<BatchPlace[]>(`/v1/godowns/batches?productId=${productId}`) }).data ?? []
+  if (batches.length === 0) return null
+  const here = (b: BatchPlace) => (from ? b.godowns[from] ?? 0 : b.shelf)
+  return (
+    <select aria-label={t('godownBatch.label')} value={value} onChange={(e) => onChange(e.target.value)} className="col-span-2 h-11 rounded-xl border border-line bg-white px-2 text-sm">
+      <option value="">{t('godownBatch.choose')}</option>
+      {batches.map((b) => (
+        <option key={b.batchId} value={b.batchId} disabled={here(b) <= 0}>
+          {t('godownBatch.option', { batch: b.batchNo, month: new Date(`${b.expiry}T00:00`).toLocaleDateString(shownLocale(), { month: 'short', year: 'numeric' }), qty: here(b) })}
+        </option>
+      ))}
+    </select>
   )
 }

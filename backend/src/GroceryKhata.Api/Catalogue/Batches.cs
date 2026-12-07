@@ -209,6 +209,9 @@ public static class Batches
             return null;
         }
 
+        // Units sent to a godown are in the back room: the counter sells the shelf's batches first, the godown's last.
+        var inGodowns = (await Godowns.HeldByBatchAsync(db, ids, ct)).GroupBy(h => h.Key.Batch).ToDictionary(g => g.Key, g => g.Sum(h => h.Value));
+        decimal OnShelf(ProductBatch b) => b.Quantity - Math.Max(0, inGodowns.GetValueOrDefault(b.Id));
         foreach (var line in lines.Where(l => l.ProductId is { } id && batches.Any(b => b.ProductId == id)))
         {
             var left = line.Quantity;
@@ -216,7 +219,7 @@ public static class Batches
             // The batch the counter picked goes first (the pack in hand), then the one expiring first.
             var picked = chosen?.GetValueOrDefault(line.LineNo);
             foreach (var batch in batches.Where(b => b.ProductId == line.ProductId && b.Expiry >= today && b.Quantity > 0)
-                         .OrderBy(b => b.Id == picked ? 0 : 1).ThenBy(b => b.Expiry).ThenBy(b => b.ReceivedAt))
+                         .OrderBy(b => b.Id == picked ? 0 : 1).ThenBy(b => OnShelf(b) > 0 ? 0 : 1).ThenBy(b => b.Expiry).ThenBy(b => b.ReceivedAt))
             {
                 var take = Math.Min(left, batch.Quantity);
                 batch.Quantity -= take;
