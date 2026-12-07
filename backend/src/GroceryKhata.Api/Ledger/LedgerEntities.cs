@@ -328,6 +328,9 @@ public sealed class BillLine : Entity, ITenantOwned
 
     public decimal Quantity { get; set; }
 
+    /// <summary>Units given free under a scheme (10 + 1): they leave stock but add nothing to the amount or GST.</summary>
+    public decimal FreeQuantity { get; set; }
+
     public Unit Unit { get; set; }
 
     public decimal UnitPrice { get; set; }

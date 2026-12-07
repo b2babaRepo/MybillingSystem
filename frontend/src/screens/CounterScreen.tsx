@@ -520,7 +520,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           </div>
           {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
             <table className="w-full text-base">
-              <thead><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
+              <thead><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-16 pb-2 text-right">{t('freeQty.label')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
               <tbody>
                 {tab.cart.map((l, i) => {
                   const p = l.productId ? productById.get(l.productId) : undefined
@@ -562,6 +562,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       )}
                     </td>
                     <td className="py-1.5"><input aria-label={t('print.qty')} inputMode="decimal" placeholder={p?.unitsPerPack ? '2+4' : undefined} {...draftProps(`${i}:q`, l.quantity, (n) => setQty(i, n), p?.unitsPerPack ? (raw) => parseStripQty(raw, p.unitsPerPack) : undefined)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
+                    {/* Free under a scheme (10 + 1): leaves stock, adds nothing to the amount. Catalogue items only. */}
+                    <td className="py-1.5"><input aria-label={`${t('freeQty.label')}: ${l.name}`} inputMode="decimal" disabled={!l.productId} {...draftProps(`${i}:f`, l.freeQuantity ?? 0, (n) => { if (n >= 0) setLine(i, { freeQuantity: n > 0 ? n : null }) })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
                     {/* A rate typed by hand is the counter's own: the line leaves its offer. */}
                     <td className="py-1.5"><input aria-label={t('print.rate')} inputMode="decimal" {...draftProps(`${i}:r`, l.unitPrice, (n) => setLine(i, { unitPrice: n, offerId: null, offerName: null }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
                     {/* Disc %: off the regular price; typing one sets the rate, and the line leaves its offer. */}
@@ -574,7 +576,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                   </tr>
                   {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
                   {notes && l.productId && (
-                    <tr><td /><td colSpan={8} className="pb-2 empty:hidden">
+                    <tr><td /><td colSpan={9} className="pb-2 empty:hidden">
                       {(p?.schedule || medical) && <NearExpiryNote shopId={shopId} productId={l.productId} batchId={l.batchId ?? null} />}
                       {isOwner && <LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + (p?.gstRate ?? 0) / 100))} />}
                     </td></tr>
@@ -582,7 +584,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                   </Fragment>
                   )
                 })}
-                <tr className="border-t border-[var(--bl-line)]"><td colSpan={9} className="pt-1">
+                <tr className="border-t border-[var(--bl-line)]"><td colSpan={10} className="pt-1">
                   <input ref={rowBox} value={inRow ? text : ''} onChange={(e) => { setText(e.target.value); setPick(0) }} onFocus={() => setInRow(true)} onKeyDown={boxKeys}
                     aria-label={t('billLook.nextItem')} placeholder={`+ ${t('billLook.nextItem')}`}
                     className="h-10 w-full rounded-lg bg-transparent px-1 text-sm outline-none placeholder:text-[var(--bl-muted)] focus:bg-[var(--bl-card2)]" />

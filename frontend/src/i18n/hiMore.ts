@@ -638,6 +638,7 @@ export const hiMore: TextsMore = {
   belowCost: { tag: 'लागत {{cost}} से कम', confirm: 'लागत से कम पर बिक्री: {{names}}। फिर भी बिल सेव करें?' },
   billReturn: { title: 'बिल के साथ वापसी', hint: 'ग्राहक के पास बिल है? यहाँ खोजें: माल बिल की दर और GST पर क्रेडिट नोट से वापस होगा।', find: 'बिल नं., ग्राहक का नाम या फ़ोन', none: 'पिछले 6 महीनों में कोई बिल नहीं मिला।' },
   rateLevel: { b: 'रेट B (बैच)', c: 'रेट C (बैच)', shown: 'A {{a}} · B {{b}} · C {{c}}' },
+  freeQty: { label: 'मुफ़्त', shown: '+ {{n}} मुफ़्त' },
   pharmaItem: { salt: 'साल्ट और ताकत', maker: 'कंपनी', rack: 'रैक', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: GST जोड़ने पर दाम MRP {{mrp}} से ऊपर है। रेट कम करें।', igst: 'IGST · {{state}}', local: 'लोकल GST', supplyTo: 'माल किस राज्य जाएगा', auto: 'अपने आप', collected: '{{state}} · यहीं से ले गए', rateGst: 'रेट + GST', gstAdded: 'GST ऊपर से जुड़ा', rack: 'रैक {{rack}}', noBatches: 'स्टॉक में कोई बैच नहीं', expired: 'एक्सपायर', daysLeft: '{{n}} दिन बाकी', batch: 'बैच', batchAuto: 'अपने आप · पहले पुरानी एक्सपायरी', gst: 'GST', nextItem: 'अगला सामान टाइप या स्कैन करें', label: 'स्क्रीन का रूप', midnight: 'मिडनाइट', daylight: 'डेलाइट', total: 'कुल देय', walkInShort: 'नकद ग्राहक' },
   paper: { label: 'काग़ज़', a4: 'पूरा पेज (A4)', a5: 'आधा पेज (A5)', r80: 'रसीद 80 mm', r58: 'रसीद 58 mm' },

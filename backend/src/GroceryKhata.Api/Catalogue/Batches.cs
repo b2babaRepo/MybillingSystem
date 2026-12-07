@@ -224,7 +224,7 @@ public static class Batches
         decimal OnShelf(ProductBatch b) => b.Quantity - Math.Max(0, inGodowns.GetValueOrDefault(b.Id));
         foreach (var line in lines.Where(l => l.ProductId is { } id && batches.Any(b => b.ProductId == id)))
         {
-            var left = line.Quantity;
+            var left = line.Quantity + line.FreeQuantity;
             var taken = new List<(ProductBatch Batch, decimal Quantity)>();
             // The batch the counter picked goes first (the pack in hand), then the one expiring first.
             var picked = chosen?.GetValueOrDefault(line.LineNo);
@@ -256,6 +256,7 @@ public static class Batches
             }
 
             line.Batch = Label(taken.Select(t => (t.Batch.BatchNo, t.Batch.Expiry)));
+            // Free units' cost is spread over the paid ones, so the margin shows what the scheme really cost.
             if (taken.All(t => t.Batch.CostPrice is not null))
             {
                 line.UnitCost = decimal.Round(taken.Sum(t => t.Quantity * t.Batch.CostPrice!.Value) / line.Quantity, 2, MidpointRounding.AwayFromZero);

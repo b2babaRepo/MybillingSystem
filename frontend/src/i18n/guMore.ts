@@ -260,6 +260,7 @@ const guMoreB = {
   belowCost: { tag: 'કિંમત {{cost}} થી ઓછું', confirm: 'કિંમતથી ઓછામાં વેચાણ: {{names}}. છતાં બિલ સેવ કરવું?' },
   billReturn: { title: 'બિલ સાથે વળતર', hint: 'ગ્રાહક પાસે બિલ છે? અહીં શોધો: માલ બિલના દર અને GST પર ક્રેડિટ નોટથી પાછો આવશે.', find: 'બિલ નં., ગ્રાહકનું નામ અથવા ફોન', none: 'છેલ્લા 6 મહિનામાં કોઈ બિલ મળ્યું નથી.' },
   rateLevel: { b: 'રેટ B (બેચ)', c: 'રેટ C (બેચ)', shown: 'A {{a}} · B {{b}} · C {{c}}' },
+  freeQty: { label: 'મફત', shown: '+ {{n}} મફત' },
   pharmaItem: { salt: 'સોલ્ટ અને સ્ટ્રેન્થ', maker: 'કંપની', rack: 'રેક', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: GST ઉમેરતાં ભાવ MRP {{mrp}} થી ઉપર છે. રેટ ઓછો કરો.', igst: 'IGST · {{state}}', local: 'લોકલ GST', supplyTo: 'માલ કયા રાજ્યમાં જશે', auto: 'આપમેળે', collected: '{{state}} · અહીંથી લઈ ગયા', rateGst: 'રેટ + GST', gstAdded: 'GST ઉપરથી ઉમેર્યો', rack: 'રેક {{rack}}', noBatches: 'સ્ટોકમાં કોઈ બેચ નથી', expired: 'એક્સપાયર', daysLeft: '{{n}} દિવસ બાકી', batch: 'બેચ', batchAuto: 'આપમેળે · પહેલા જૂની એક્સપાયરી', gst: 'GST', nextItem: 'આગળની વસ્તુ ટાઇપ કે સ્કેન કરો', label: 'સ્ક્રીનનો દેખાવ', midnight: 'મિડનાઇટ', daylight: 'ડેલાઇટ', total: 'કુલ ચૂકવવાનું', walkInShort: 'રોકડ ગ્રાહક' },
   paper: { label: 'કાગળ', a4: 'આખું પાનું (A4)', a5: 'અડધું પાનું (A5)', r80: 'રસીદ 80 mm', r58: 'રસીદ 58 mm' },

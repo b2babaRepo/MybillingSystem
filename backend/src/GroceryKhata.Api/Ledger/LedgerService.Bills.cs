@@ -123,6 +123,10 @@ public sealed partial class LedgerService
                     {
                         errors[field] = ["Quantity must be above 0, with at most three decimals."];
                     }
+                    else if (line.FreeQuantity != 0 && (!Money.IsValidQuantity(line.FreeQuantity) || product is null))
+                    {
+                        errors[field] = [$"{name}: free quantity must be above 0, with at most three decimals, on a catalogue item."];
+                    }
                     else if (line.UnitPrice < 0 || line.UnitPrice > Money.MaxAmount || decimal.Round(line.UnitPrice, 2) != line.UnitPrice)
                     {
                         errors[field] = ["Enter a valid price."];
@@ -157,6 +161,7 @@ public sealed partial class LedgerService
                             ProductId = line.ProductId,
                             Name = name,
                             Quantity = line.Quantity,
+                            FreeQuantity = line.FreeQuantity,
                             Unit = line.Unit ?? product?.Unit ?? Catalogue.Unit.Piece,
                             UnitPrice = line.UnitPrice,
                             // Sold below the item's regular price: keep that price, so every discount is on record.
@@ -165,7 +170,7 @@ public sealed partial class LedgerService
                             OfferId = offer?.Id,
                             OfferName = offer?.Name,
                             SalespersonId = line.SalespersonId is { } seller && sellers.Contains(seller) ? seller : userId,
-                            UnitCost = product?.CostPrice,
+                            UnitCost = product?.CostPrice is { } cost && line.FreeQuantity > 0 ? decimal.Round(cost * (line.Quantity + line.FreeQuantity) / line.Quantity, 2) : product?.CostPrice,
                             Bags = line.Bags is > 0 and <= 100_000 && product?.BagSize != null ? line.Bags : null,
                             Amount = Money.LineAmount(line.Quantity, line.UnitPrice),
                             // Clothes: 5% or 18% by the piece price (GarmentGst); a bill re-made from a snapshot keeps its rates.
@@ -415,7 +420,7 @@ public sealed partial class LedgerService
                     .Where(p => lineProductIds.Contains(p.Id) && p.IsService).Select(p => p.Id).ToListAsync(cancellationToken);
                 var sold = lines.Where(l => l.ProductId is not null && !stockAlreadyOut && !services.Contains(l.ProductId.Value))
                     .GroupBy(l => l.ProductId!.Value)
-                    .Select(g => (ProductId: g.Key, Quantity: g.Sum(l => l.Quantity), Bags: g.Sum(l => l.Bags ?? 0)))
+                    .Select(g => (ProductId: g.Key, Quantity: g.Sum(l => l.Quantity + l.FreeQuantity), Bags: g.Sum(l => l.Bags ?? 0)))
                     .ToList();
                 // Items kept in bags: what is on hand now (before this sale) and the sealed bags counted, so a loose sale
                 // bigger than the loose stock opens a bag, as the shopkeeper does at the counter.
@@ -544,7 +549,7 @@ public sealed partial class LedgerService
                 await transaction.CommitAsync(cancellationToken);
                 return LedgerResult<BillDto>.Created(new BillDto(
                     bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
-                    lines.Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags)).ToList(),
+                    lines.Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity)).ToList(),
                     balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, BuyerGstin: bill.BuyerGstin, BillOfSupply: bill.BillOfSupply,
                     Prescription: prescription is null ? null : new PrescriptionRequest(prescription.DoctorName, prescription.DoctorAddress, prescription.DoctorRegNo, prescription.PatientName, prescription.PatientAddress, prescription.PrescribedOn),
                     ExchangeCredit: bill.ExchangeCredit, ExchangeNoteNo: exchange?.NoteNo, PlaceOfSupply: bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter,
@@ -717,7 +722,7 @@ public sealed partial class LedgerService
         return new BillDto(
             bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
             bill.Lines.OrderBy(l => l.LineNo)
-                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags)).ToList(),
+                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity)).ToList(),
             balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, bill.CancelledAt, bill.CancelReason, bill.BuyerGstin, bill.BillOfSupply,
             await db.BillPrescriptions.AsNoTracking().Where(r => r.BillId == id)
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),

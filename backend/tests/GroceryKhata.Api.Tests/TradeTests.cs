@@ -431,6 +431,33 @@ public sealed class TradeTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_free_strip_leaves_the_batch_but_adds_nothing_to_the_bill_or_gst()
+    {
+        var shop = await SignUpAsync("medical");
+        var med = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Paracip 500", unit = "piece", sellingPrice = 38m, gstRate = 12m, hsnCode = "3004" })).EnsureSuccessStatusCode();
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "UP Pharma" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new
+        {
+            id = Guid.CreateVersion7(), supplierId = supplier, billNo = "TP-201", paidAmount = 0m, paymentMode = "cash",
+            lines = new object[] { new { productId = med, quantity = 20m, unitCost = 22m, batchNo = "FR01", expiryMonth = DateTime.Today.AddYears(2).ToString("yyyy-MM"), mrp = 45m, gstRate = 12m } },
+        })).EnsureSuccessStatusCode();
+
+        // 10 + 1 free: the bill is 10 x 38, the batch gives 11, and the cost per paid strip carries the free one.
+        var bill = await (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = med, quantity = 10m, unitPrice = 38m, freeQuantity = 1m } }, paidAmount = 380m, paymentMode = "cash" })).ReadAsync<BillDto>();
+        Assert.Equal(380m, bill.Total);
+        var line = Assert.Single(bill.Lines);
+        Assert.Equal((10m, 1m), (line.Quantity, line.FreeQuantity));
+        Assert.Equal(380m, line.Amount);
+        Assert.Equal(9m, Assert.Single(await shop.GetJsonAsync<List<GroceryKhata.Api.Catalogue.BatchDto>>($"/api/v1/products/{med}/batches")).Quantity);
+        Assert.Equal(9m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{med}")).Stock);
+
+        // A typed (loose) item can't carry free units.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Loose", quantity = 1m, unitPrice = 10m, freeQuantity = 1m } }, paidAmount = 10m, paymentMode = "cash" })).StatusCode);
+    }
+
+    [Fact]
     public async Task An_estimate_goes_out_on_challans_in_parts_and_never_more_than_was_quoted()
     {
         var shop = await SignUpAsync("hardware");

@@ -279,6 +279,8 @@ export interface BillLineView {
   printName?: string | null
   /** Whole bags sold on this line. */
   bags?: number | null
+  /** Units given free under a scheme. */
+  freeQuantity?: number | null
 }
 
 export type DrugSchedule = 'g' | 'h' | 'h1' | 'x'

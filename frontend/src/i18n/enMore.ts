@@ -636,6 +636,7 @@ export const enMore = {
   belowCost: { tag: 'Below cost {{cost}}', confirm: 'Selling below cost: {{names}}. Save the bill anyway?' },
   billReturn: { title: 'Return against a bill', hint: 'Customer has the bill? Find it here: goods come back at the bill’s own rate and GST, as a credit note.', find: 'Bill no., customer name or phone', none: 'No bill found in the last 6 months.' },
   rateLevel: { b: 'Rate B (batch)', c: 'Rate C (batch)', shown: 'A {{a}} · B {{b}} · C {{c}}' },
+  freeQty: { label: 'Free', shown: '+ {{n}} free' },
   pharmaItem: { salt: 'Salt and strength', maker: 'Company', rack: 'Rack', ptr: 'PTR (₹)' },
   billLook: { aboveMrp: '{{name}}: with GST added the price is above its MRP {{mrp}}. Lower the rate.', igst: 'IGST · {{state}}', local: 'Local GST', supplyTo: 'Goods go to (state)', auto: 'Auto', collected: '{{state}} · collected here', rateGst: 'Rate + GST', gstAdded: 'GST added on top', rack: 'Rack {{rack}}', noBatches: 'No batches in stock', expired: 'Expired', daysLeft: '{{n}} days left', batch: 'Batch', batchAuto: 'Auto · oldest expiry first', gst: 'GST', nextItem: 'Type or scan next item', label: 'Screen look', midnight: 'Midnight', daylight: 'Daylight', total: 'Total payable', walkInShort: 'Walk-in customer' },
   paper: { label: 'Paper', a4: 'Full page (A4)', a5: 'Half page (A5)', r80: 'Receipt 80 mm', r58: 'Receipt 58 mm' },

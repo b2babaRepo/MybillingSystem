@@ -210,6 +210,8 @@ export interface CartLine {
   offerName?: string | null
   /** Sold as whole sealed bags (quantity is their weight). */
   bags?: number | null
+  /** Units given free under a scheme (10 + 1): out of stock, not in the amount. */
+  freeQuantity?: number | null
   /** Medicines: the batch picked at the counter (taken first); none: the batch expiring first. */
   batchId?: string | null
   /** The batch's label for the screen ("B12 · 03/27"); not sent. */
