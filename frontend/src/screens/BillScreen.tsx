@@ -1,5 +1,6 @@
 import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
+import { QtyMatrix, pickedFrom } from '../components/QtyMatrix'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -162,6 +163,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }
   // The style whose sizes/colours are being picked (a tile for a style opens this instead of adding straight away).
   const [stylePick, setStylePick] = useState<string | null>(null)
+  const [styleQty, setStyleQty] = useState<Record<string, string>>({})
   // An exchange's credit is that customer's, so the new bill starts on their name.
   const [customerId, setCustomerId] = useState(() => currentExchange()?.customerId ?? '')
   // Held bills: park this customer's bill, serve the next one, pick it up again, on this till or any other.
@@ -946,6 +948,22 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               )
             })}
           </div>
+          {/* Marg's size-colour grid: many sizes and colours at once, one line each. */}
+          {(() => {
+            const items = products.filter((p) => p.styleName?.trim() === stylePick)
+            const picked = pickedFrom(items, styleQty)
+            const pieces = picked.reduce((n, x) => n + x.quantity, 0)
+            return items.length > 1 && (
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="mb-2 text-sm font-semibold text-muted">{t('saleGrid.title')}</p>
+                <QtyMatrix items={items} qty={styleQty} setQty={setStyleQty} />
+                <Button className="mt-3 w-full" disabled={pieces <= 0} onClick={() => {
+                  for (const x of picked) add({ productId: x.product.id, name: x.product.name, quantity: x.quantity, unit: x.product.unit, unitPrice: x.product.sellingPrice }, true)
+                  setStyleQty({}); setStylePick(null)
+                }}>{t('saleGrid.add', { count: pieces })}</Button>
+              </div>
+            )
+          })()}
         </Sheet>
       )}
 

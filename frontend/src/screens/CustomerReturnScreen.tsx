@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ItemGrid } from '../components/ItemGrid'
 import { ReturnAgainstBill } from '../components/ReturnAgainstBill'
-import { Button } from '../components/ui'
+import { Button, Sheet } from '../components/ui'
+import { QtyMatrix, pickedFrom } from '../components/QtyMatrix'
 import { blankLine, lineQty, type GridLine } from '../lib/gridLine'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
@@ -37,6 +38,10 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   const [mode, setMode] = useState<'cash' | 'upi' | 'card' | 'bank'>('cash')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  // Clothes: a whole style back at once, size by size (Marg's size-colour grid).
+  const styles = [...new Set(products.map((p) => p.styleName?.trim()).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b))
+  const [style, setStyle] = useState<string | null>(null)
+  const [styleQty, setStyleQty] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const offShelf = reason === 'expired' || reason === 'damaged'
   const byId = new Map(products.map((p) => [p.id, p]))
@@ -63,6 +68,26 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
         <h2 className="text-lg font-bold">{t('custReturn.title')}</h2>
         <p className="text-xs text-muted">{t('custReturn.hint')}</p>
         <ItemGrid shopId={shopId} products={products} lines={lines} onChange={setLines} totals={{ interState: false }} batchMode="free" rateLabel={t('custReturn.rate')} startRate={(p) => p.sellingPrice} />
+        {styles.length > 0 && (
+          <select aria-label={t('saleGrid.returnStyle')} value="" onChange={(e) => { if (e.target.value) { setStyleQty({}); setStyle(e.target.value) } }} className={`${cell} sm:w-72`}>
+            <option value="">▦ {t('saleGrid.returnStyle')}</option>{styles.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        )}
+        {style && (() => {
+          const items = products.filter((p) => p.styleName?.trim() === style)
+          const picked = pickedFrom(items, styleQty)
+          const pieces = picked.reduce((n, x) => n + x.quantity, 0)
+          return (
+            <Sheet title={style} onClose={() => setStyle(null)}>
+              <QtyMatrix items={items} qty={styleQty} setQty={setStyleQty} />
+              <Button className="mt-3 w-full" disabled={pieces <= 0} onClick={() => {
+                const added = picked.map((x) => ({ ...blankLine(), productId: x.product.id, quantity: String(x.quantity), rate: String(x.product.sellingPrice) }))
+                setLines([...lines.filter((l) => l.productId), ...added, blankLine()])
+                setStyle(null)
+              }}>{t('saleGrid.addReturn', { count: pieces })}</Button>
+            </Sheet>
+          )
+        })()}
         <div className="grid gap-2 sm:grid-cols-3">
           <select aria-label={t('returnReason.pick')} value={reason} onChange={(e) => setReason(e.target.value as ReturnReasonKind)} className={cell}>
             <option value="">{t('returnReason.pick')}</option>{RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}

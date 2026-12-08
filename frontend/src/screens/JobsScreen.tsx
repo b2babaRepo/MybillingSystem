@@ -94,7 +94,10 @@ function NewJob({ shopId, serial = '', onDone }: { shopId: string; serial?: stri
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { customers } = useCustomers(shopId)
-  const service = servesUnits(shopTypes(useShopSettings(shopId).data))
+  const kinds = shopTypes(useShopSettings(shopId).data)
+  const service = servesUnits(kinds)
+  // A clothes shop's jobs are alterations and stitching (Marg has none): the work, the customer, the tailor, the date.
+  const tailoring = kinds.includes('clothes') && !service && !kinds.includes('woodwork')
   const [d, setD] = useState({ title: '', customerId: '', price: '', cost: '', dueOn: '', quote: false, serialNo: serial, complaint: '' })
   // The unit's next free service, found from its serial; ticked, the job is that free service (no labour charged).
   const [free, setFree] = useState<{ no: number; use: boolean } | null>(null)
@@ -162,7 +165,7 @@ function NewJob({ shopId, serial = '', onDone }: { shopId: string; serial?: stri
 
   return (
     <div className="flex flex-col gap-2 rounded-card bg-white p-3">
-      <Field label={t('jobs.name')} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} placeholder={t(service ? 'jobs.serviceTitleHint' : 'jobs.titleHint')} />
+      <Field label={t('jobs.name')} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} placeholder={t(service ? 'jobs.serviceTitleHint' : tailoring ? 'alter.titleHint' : 'jobs.titleHint')} />
       {service && (
         <div className="flex flex-col gap-2 rounded-xl bg-brand-soft p-2">
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={t('jobs.notePlaceholder')} aria-label={t('jobs.note')} className="rounded-xl border border-line p-2 text-sm" />
