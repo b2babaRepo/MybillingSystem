@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
-import { useSyncedParty } from '../lib/billParty'
+import { backDate, backDatedAt, useBillParty, useSyncedParty } from '../lib/billParty'
 import { savedLook } from '../lib/billLook'
 import { useTranslation } from 'react-i18next'
 import { ask, confirmAsk } from '../lib/ask'
@@ -209,6 +209,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   }
 
   useSyncedParty('customerId', tab.customerId, setCustomer)
+  // The header's bill date: the owner's bills go dated back to it; a helper's are always dated now.
+  const party = useBillParty()
+  const dated = isOwner ? backDate(party) : null
 
   function enter() {
     if (mode === 'customer') {
@@ -335,6 +338,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       // The state goes only when it isn't plain: one chosen here, or an unregistered buyer's own state.
       const placeOfSupply = tab.pos ?? (!gstinState && buyer?.state && buyer.state !== shopState ? buyer.state : null)
       const result = await saveBill(shopId, gstUp(billed.lines), customer && { id: customer.id, name: customer.name }, paid2, main, {
+        ...(dated ? { occurredAt: backDatedAt(dated) } : {}),
         payments, creditReason, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
         prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       })

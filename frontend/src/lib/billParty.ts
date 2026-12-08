@@ -1,7 +1,10 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 
-/** The party chosen in the bill header: a customer for the sale tabs, a supplier for the buying tabs. Kept for this browser tab. */
-export interface BillParty { customerId: string; supplierId: string }
+/**
+ * The party chosen in the bill header: a customer for the sale tabs, a supplier for the buying tabs. Kept for this browser tab.
+ * billDate: the sale counter's bill date when the owner dates bills back (yyyy-mm-dd); empty for today.
+ */
+export interface BillParty { customerId: string; supplierId: string; billDate: string }
 
 const KEY = 'gk-bill-party'
 const EVENT = 'gk-bill-party'
@@ -9,7 +12,7 @@ let cache: BillParty | null = null
 
 function read(): BillParty {
   if (cache) return cache
-  try { cache = { customerId: '', supplierId: '', ...JSON.parse(sessionStorage.getItem(KEY) ?? '{}') } } catch { cache = { customerId: '', supplierId: '' } }
+  try { cache = { customerId: '', supplierId: '', billDate: '', ...JSON.parse(sessionStorage.getItem(KEY) ?? '{}') } } catch { cache = { customerId: '', supplierId: '', billDate: '' } }
   return cache!
 }
 
@@ -22,6 +25,21 @@ export function setBillParty(patch: Partial<BillParty>) {
 }
 
 const subscribe = (f: () => void) => { window.addEventListener(EVENT, f); return () => window.removeEventListener(EVENT, f) }
+
+/** Today in India, as yyyy-mm-dd. */
+export const todayIso = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
+
+/** The first day the owner may date a sale back to: the 1st of this month (an older bill would change a filed GST return). */
+export const firstBackDate = () => `${todayIso().slice(0, 8)}01`
+
+/** The counter's bill date when it is dated back (and still allowed); null for today. */
+export function backDate(party: BillParty): string | null {
+  const d = party.billDate
+  return d && d < todayIso() && d >= firstBackDate() ? d : null
+}
+
+/** A back-dated bill's time: that day, at this moment's time of day in India. */
+export const backDatedAt = (day: string) => new Date(`${day}T${new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 19)}+05:30`).toISOString()
 
 export function useBillParty(): BillParty {
   return useSyncExternalStore(subscribe, read)

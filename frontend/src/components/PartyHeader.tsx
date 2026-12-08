@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
-import { setBillParty, useBillParty } from '../lib/billParty'
+import { backDate, backDatedAt, firstBackDate, setBillParty, todayIso, useBillParty } from '../lib/billParty'
 import { useCustomers } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { useShopSettings } from '../lib/reports'
@@ -14,7 +14,7 @@ interface Pick { id: string; name: string; sub: string }
 const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
 
 /** The party box under the bill tabs: one customer for sale and sale return, one supplier for purchase and purchase return. */
-export function PartyHeader({ shopId, path }: { shopId: string; path: string }) {
+export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string; path: string; isOwner?: boolean }) {
   const { t, i18n } = useTranslation()
   const buying = path === '/suppliers' || path === '/medical/returns'
   const party = useBillParty()
@@ -35,6 +35,16 @@ export function PartyHeader({ shopId, path }: { shopId: string; path: string }) 
     queryFn: () => api<{ supplierId: string | null; batches: { inHand: number }[] }[]>('/v1/batches/expiring-by-supplier?days=120'),
     enabled: path === '/medical/returns' && !!id,
   }).data?.find((g) => g.supplierId === id)?.batches.filter((b) => b.inHand > 0).length ?? 0
+
+  // The sale counter's bill number and date, before the first item (Marg's sale header). The number is the next one
+  // free, so it is marked "next": another counter saving first takes it.
+  const counter = path === '/counter'
+  const dated = backDate(party)
+  const nextNo = useQuery({
+    queryKey: [shopId, 'bills', 'next-number', dated],
+    queryFn: () => api<{ billNo: string }>(`/v1/bills/next-number${dated ? `?at=${encodeURIComponent(backDatedAt(dated))}` : ''}`),
+    enabled: counter, refetchInterval: 10_000,
+  }).data?.billNo
 
   const [text, setText] = useState<string | null>(null)
   const name = customer?.name ?? supplier?.name ?? ''
@@ -59,6 +69,20 @@ export function PartyHeader({ shopId, path }: { shopId: string; path: string }) 
 
   return (
     <section aria-label={t('partyHead.title')} className="mx-4 mt-2 rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200 print:hidden">
+      {counter && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-100 pb-2 text-sm">
+          <p><span className="text-xs text-gray-500">{t('partyHead.billNo')} </span><b className="tabular-nums">{nextNo ?? '…'}</b> <span className="text-xs text-gray-400">({t('partyHead.next')})</span></p>
+          <label className="flex items-center gap-2">
+            <span className="text-xs text-gray-500">{t('partyHead.date')}</span>
+            {/* Only the owner dates a bill back, and only within this month; a helper's bills are dated now. */}
+            {isOwner
+              ? <input type="date" value={dated ?? todayIso()} min={firstBackDate()} max={todayIso()} onChange={(e) => setBillParty({ billDate: e.target.value === todayIso() ? '' : e.target.value })}
+                  className={`rounded-lg border px-2 py-1 text-sm ${dated ? 'border-amber-400 bg-amber-50' : 'border-gray-300'}`} />
+              : <span>{new Date().toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
+          </label>
+          {dated && <span role="status" className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">{t('partyHead.backDated')}</span>}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-[2fr_1.3fr_1fr]">
         <div className="relative">
           <label htmlFor="bill-party" className="text-xs text-gray-500">{buying ? t('partyHead.supplier') : t('partyHead.customer')}</label>
