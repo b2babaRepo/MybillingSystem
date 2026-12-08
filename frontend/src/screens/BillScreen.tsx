@@ -1,5 +1,6 @@
 import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
+import { useCustomerRates } from '../lib/customerRates'
 import { QtyMatrix, pickedFrom } from '../components/QtyMatrix'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
@@ -262,6 +263,9 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const shopSettings = settings
   const billCustomer = customers.find((c) => c.id === customerId)
   const customerOff = groupOff(billCustomer?.priceGroup, shopSettings, billCustomer?.discountPercent)
+  // The party's own item rates (owner-set): an item at its list price goes in at this customer's rate.
+  const partyRates = useCustomerRates(shopId, customerId || null)
+  const partyRateOf = (productId?: string | null) => partyRates.find((r) => r.productId === productId)?.rate
   const shopType = settings?.type ?? 'kirana'
   // The shop's own extra bill fields and what was typed in them for this bill.
   const billFieldLabels = settings?.billFields ?? []
@@ -528,6 +532,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     const item = line.productId ? products.find((p) => p.id === line.productId) : undefined
     const offer = item && line.unitPrice === item.sellingPrice ? bestOffer(offers, item) : null
     if (offer && item) line = { ...line, unitPrice: offerPrice(offer, item.sellingPrice), offerId: offer.id, offerName: offer.name }
+    // The party's own rate for this item comes first: it is what was agreed with them.
+    else if (item && line.unitPrice === item.sellingPrice && partyRateOf(item.id) != null) line = { ...line, unitPrice: partyRateOf(item.id)! }
     // A contractor or dealer pays their group's price, unless an offer is lower.
     else if (item && line.unitPrice === item.sellingPrice && customerOff > 0) line = { ...line, unitPrice: groupPrice(item.sellingPrice, customerOff) }
     if (separate) {

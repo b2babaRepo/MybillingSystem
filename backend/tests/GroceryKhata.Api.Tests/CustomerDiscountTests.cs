@@ -72,6 +72,32 @@ public sealed class CustomerDiscountTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/customers/{a}/route", new { route = new string('x', 41) }, ApiFactory.Json)).StatusCode);
     }
 
+    [Fact]
+    public async Task A_party_s_own_item_rate_is_listed_and_a_helper_may_bill_at_it()
+    {
+        var shop = await SignUpAsync("clothes");
+        var settings = await shop.GetJsonAsync<GroceryKhata.Api.Shops.ShopSettingsDto>("/api/v1/shop");
+        (await shop.PutAsJsonAsync("/api/v1/shop", settings with { StaffMaxDiscountPercent = 2m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        var jeans = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = jeans, name = "Denim jeans 32", unit = "piece", sellingPrice = 1200m, mrp = 1500m, openingStock = 20m })).EnsureSuccessStatusCode();
+        var party = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/customers", new { id = party, name = "Sharma Boutique" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/rates", new { productId = jeans, rate = 1600m }, ApiFactory.Json)).StatusCode);
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/rates", new { productId = jeans, rate = 950m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        var helper = await HelperOfAsync(shop);
+        Assert.Equal((950m, 1200m), (await helper.GetJsonAsync<List<CustomerItemRateDto>>($"/api/v1/customers/{party}/rates")).Single() is var r ? (r.Rate, r.ListPrice!.Value) : default);
+        Assert.Equal(HttpStatusCode.Forbidden, (await helper.PutAsJsonAsync($"/api/v1/customers/{party}/rates", new { productId = jeans, rate = 900m }, ApiFactory.Json)).StatusCode);
+
+        object Bill(Guid? who, decimal price) => new { id = Guid.CreateVersion7(), customerId = who, lines = new[] { new { productId = jeans, quantity = 1m, unitPrice = price } }, paidAmount = price };
+        (await helper.PostJsonAsync("/api/v1/bills", Bill(party, 950m))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", Bill(party, 940m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", Bill(null, 950m))).StatusCode);
+
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/rates", new { productId = jeans, rate = 0m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        Assert.Empty(await shop.GetJsonAsync<List<CustomerItemRateDto>>($"/api/v1/customers/{party}/rates"));
+    }
+
     private async Task<HttpClient> SignUpAsync(string type)
     {
         var client = api.CreateClient();

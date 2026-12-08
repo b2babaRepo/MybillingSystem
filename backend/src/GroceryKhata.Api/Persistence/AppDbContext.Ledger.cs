@@ -501,6 +501,14 @@ public sealed partial class AppDbContext
             b.HasTenantForeignKey<Ledger.BalanceConfirmation, Customer>(nameof(Ledger.BalanceConfirmation.CustomerId));
         });
 
+        modelBuilder.Entity<Ledger.CustomerItemRate>(b =>
+        {
+            b.ToTable("customer_item_rates");
+            b.HasTenantKey();
+            b.HasIndex(r => new { r.ShopId, r.CustomerId, r.ProductId }).IsUnique();
+            b.HasTenantForeignKey<Ledger.CustomerItemRate, Customer>(nameof(Ledger.CustomerItemRate.CustomerId));
+        });
+
         modelBuilder.Entity<Ledger.CustomerConsent>(b =>
         {
             b.ToTable("customer_consents");

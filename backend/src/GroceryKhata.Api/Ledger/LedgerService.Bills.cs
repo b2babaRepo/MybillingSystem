@@ -35,6 +35,10 @@ public sealed partial class LedgerService
                              // The customer's own percent wins over their group's.
                              select c.DiscountPercent ?? (c.PriceGroup == "contractor" ? sh.ContractorDiscountPercent : c.PriceGroup == "dealer" ? sh.DealerDiscountPercent : 0m)).FirstOrDefaultAsync(cancellationToken)
                     : 0m;
+                // The party's own item rates (set by the owner): a helper may bill at them.
+                var partyRates = request.CustomerId is { } rateCustomer
+                    ? await db.CustomerItemRates.AsNoTracking().Where(r => r.CustomerId == rateCustomer).ToDictionaryAsync(r => r.ProductId, r => r.Rate, cancellationToken)
+                    : [];
                 // A customer on rate B or C may be billed at that rate of the batch the line goes out from, by a helper too.
                 var rateLevel = request.CustomerId is { } levelCustomer
                     ? await db.Customers.AsNoTracking().Where(c => c.Id == levelCustomer).Select(c => c.PriceGroup).FirstOrDefaultAsync(cancellationToken)
@@ -149,6 +153,7 @@ public sealed partial class LedgerService
                         // Whole bags at the owner's bag price (per unit, to the paisa).
                         && !(line.Bags is > 0 && product is { BagPrice: { } bagPrice, BagSize: { } perBag } && perBag > 0 && line.UnitPrice >= decimal.Round(bagPrice / perBag, 2) - 0.01m)
                         && !(groupOff > 0 && product is { SellingPrice: > 0 } listed && line.UnitPrice >= decimal.Round(listed.SellingPrice * (1 - (groupOff / 100)), 2))
+                        && !(product is not null && partyRates.TryGetValue(product.Id, out var partyRate) && line.UnitPrice >= partyRate)
                         && !(line.BatchId is { } lineBatch && levelRates.GetValueOrDefault(lineBatch) is { } levelRate && line.UnitPrice >= levelRate)
                         && DiscountProblem(name, product, line.UnitPrice, staffMaxDiscount) is { } tooLow)
                     {

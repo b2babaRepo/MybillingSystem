@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BillDispatch } from '../components/BillDispatch'
+import { CustomerRates } from '../components/CustomerRates'
 import { api } from '../lib/api'
 import { uuidv7 } from '../lib/ids'
 import { formatDateTime, formatRupees } from '../lib/format'
@@ -163,6 +164,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
       {/* Marg's party discount: this customer's own percent off the list on every bill, above their group's. */}
       <CustomerDiscount customerId={customer.id} percent={customer.discountPercent ?? null} busy={busy} run={run} onSaved={(text) => setMessage(shownDone(text))} />
       <CustomerRoute customerId={customer.id} route={customer.route ?? null} busy={busy} run={run} onSaved={(text) => setMessage(shownDone(text))} />
+      <CustomerRates shopId={shopId} customerId={customer.id} isOwner={isOwner} />
 
       {/* Bill details: what prints on this customer's GST bills */}
       <div className="flex flex-col">

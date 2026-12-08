@@ -104,6 +104,26 @@ public sealed record PriceGroupRequest(string? PriceGroup);
 
 public sealed record CustomerDiscountRequest(decimal? DiscountPercent);
 
+/// <summary>
+/// A party's own rate for one item (Marg's party-wise rate): the bill offers it for this customer, and a helper may
+/// bill at it. One per customer and item.
+/// </summary>
+public sealed class CustomerItemRate : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid CustomerId { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public decimal Rate { get; set; }
+}
+
+/// <summary><see cref="Rate"/> null or 0 removes the item's rate for this customer.</summary>
+public sealed record CustomerItemRateRequest(Guid ProductId, decimal? Rate);
+
+public sealed record CustomerItemRateDto(Guid ProductId, string Name, decimal Rate, decimal? ListPrice);
+
 public sealed record CustomerRouteRequest(string? Route);
 
 /// <summary>What a bill needs to know about its customer: where the tax goes, and whether the bill has an address.</summary>
@@ -150,6 +170,9 @@ public static class TradeEndpoints
         shop.MapPut("/customers/{id:guid}/price-group", SetPriceGroupAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/discount", SetCustomerDiscountAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/route", SetCustomerRouteAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        // Anyone billing needs to see the party's rates; only the owner sets them.
+        shop.MapGet("/customers/{id:guid}/rates", CustomerRatesAsync);
+        shop.MapPut("/customers/{id:guid}/rates", SetCustomerRateAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapGet("/painters", (AppDbContext db, CancellationToken ct) =>
             db.Painters.AsNoTracking().OrderBy(p => p.Name).Select(p => new PainterDto(p.Id, p.Name, p.Phone, p.CommissionPercent)).ToListAsync(ct));
         shop.MapPost("/painters", AddPainterAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Trade);
@@ -508,6 +531,53 @@ public static class TradeEndpoints
         customer.DiscountPercent = percent;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(new CustomerDiscountRequest(percent));
+    }
+
+    public static async Task<IReadOnlyList<CustomerItemRateDto>> CustomerRatesAsync(Guid id, AppDbContext db, CancellationToken ct) =>
+        await (from r in db.CustomerItemRates.AsNoTracking()
+               where r.CustomerId == id
+               join p in db.Products.AsNoTracking() on r.ProductId equals p.Id
+               orderby p.Name
+               select new CustomerItemRateDto(r.ProductId, p.Name, r.Rate, p.SellingPrice)).ToListAsync(ct);
+
+    public static async Task<IResult> SetCustomerRateAsync(Guid id, CustomerItemRateRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var product = await db.Products.AsNoTracking().Where(p => p.Id == request.ProductId).Select(p => new { p.Mrp }).SingleOrDefaultAsync(ct);
+        if (product is null || !await db.Customers.AnyAsync(c => c.Id == id, ct))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var rate = request.Rate is null or 0 ? (decimal?)null : request.Rate;
+        if (rate is < 0 or > Money.MaxAmount || (rate is { } r && decimal.Round(r, 2) != r))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Rate"] = ["Give a rate in rupees, with at most two decimals."] });
+        }
+
+        if (rate > product.Mrp && product.Mrp > 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Rate"] = [$"The MRP is ₹{product.Mrp:0.##}: the rate can't be above it."] });
+        }
+
+        var row = await db.CustomerItemRates.SingleOrDefaultAsync(x => x.CustomerId == id && x.ProductId == request.ProductId, ct);
+        if (rate is null)
+        {
+            if (row is not null)
+            {
+                db.CustomerItemRates.Remove(row);
+            }
+        }
+        else if (row is null)
+        {
+            db.CustomerItemRates.Add(new CustomerItemRate { CustomerId = id, ProductId = request.ProductId, Rate = rate.Value });
+        }
+        else
+        {
+            row.Rate = rate.Value;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerItemRateRequest(request.ProductId, rate));
     }
 
     /// <summary>The customer's route or beat; empty clears it.</summary>
