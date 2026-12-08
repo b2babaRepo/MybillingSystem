@@ -222,10 +222,13 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// <summary>
 /// <see cref="UnitCost"/>: the rate (PTR) per unit. Medicines also send the batch, expiry month ("2027-05") and MRP;
 /// <see cref="FreeQuantity"/> and <see cref="DiscountPercent"/> are the distributor's scheme and trade discount.
+/// <see cref="PassOnBuy"/> + <see cref="PassOnGet"/>: the supplier's free scheme ("10+1") passed on to customers as a
+/// buy-get sale offer on the item (Marg's "+" on the scheme review), for 30 days from the bill.
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null, string? Barcode = null)
+    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null, string? Barcode = null,
+    int? PassOnBuy = null, int? PassOnGet = null)
 {
     /// <summary>Both trade discounts as one: 10% then 5% is 14.5% off, not 15%.</summary>
     public decimal TotalDiscount => Discount2Percent <= 0 ? DiscountPercent : decimal.Round(100 - ((100 - DiscountPercent) * (100 - Discount2Percent) / 100), 2);
@@ -854,7 +857,8 @@ public static class SupplierEndpoints
         if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchNo?.Trim().ToUpperInvariant())).Distinct().Count() != lines.Count
             || lines.Any(l => !products.ContainsKey(l.ProductId) || !Money.IsValidQuantity(l.Quantity) || l.UnitCost < 0 || l.UnitCost > Money.MaxAmount || decimal.Round(l.UnitCost, 2) != l.UnitCost
                 || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.RateB is < 0 or > Money.MaxAmount || l.RateC is < 0 or > Money.MaxAmount
-                || (l.Mrp is { } lineMrp && (l.RateB > lineMrp || l.RateC > lineMrp)) || l.GstRate is < 0 or > 40)
+                || (l.Mrp is { } lineMrp && (l.RateB > lineMrp || l.RateC > lineMrp)) || l.GstRate is < 0 or > 40
+                || (l.PassOnBuy, l.PassOnGet) is not ((null, null) or ( >= 1 and <= 100, >= 1 and <= 100)))
             || Math.Abs(request.Extra) > Money.MaxAmount || decimal.Round(request.Extra, 2) != request.Extra
             || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || (request.Consignment && request.PaidAmount > 0) || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
         {
@@ -1137,6 +1141,7 @@ public static class SupplierEndpoints
 
         await Bardana.CameWithGoodsAsync(db, request.Id, request.SupplierId,
             db.StockMovements.Local.Where(m => m.RefId == request.Id && m.Kind == StockMovementKind.Purchase).Sum(m => m.Bags ?? 0), userId, now, ct);
+        await PassOnSchemesAsync(db, lines, products, today, userId, ct);
         await db.SaveChangesAsync(ct);
         var ids = added.Keys.Order().ToArray();
         var quantities = ids.Select(i => added[i]).ToArray();
@@ -1182,6 +1187,38 @@ public static class SupplierEndpoints
     /// Takes back a bill entered by mistake: its stock goes out again and the amount owed comes off. Money already paid
     /// stays paid (the supplier owes it back, shown as a credit). Item costs keep their average. Safe to repeat.
     /// </summary>
+    /// <summary>
+    /// The supplier's free scheme passed on to customers: a buy-get offer on the item from the bill's day for 30 days,
+    /// unless the same offer is already running. The owner stops or changes it on the offers screen.
+    /// </summary>
+    private static async Task PassOnSchemesAsync(AppDbContext db, IReadOnlyList<PurchaseLineRequest> lines, Dictionary<Guid, Product> products, DateOnly today, Guid userId, CancellationToken ct)
+    {
+        var passed = lines.Where(l => l.PassOnBuy is not null && l.PassOnGet is not null).DistinctBy(l => l.ProductId).ToList();
+        if (passed.Count == 0)
+        {
+            return;
+        }
+
+        var starts = new DateTimeOffset(today.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime();
+        var running = await db.SaleOffers.AsNoTracking()
+            .Where(o => o.Kind == SaleOfferKind.BuyGet && o.StoppedAt == null && o.EndsAt > starts)
+            .Select(o => new { o.ProductIds, o.BuyQty, o.GetQty }).ToListAsync(ct);
+        foreach (var line in passed)
+        {
+            if (running.Any(o => o.ProductIds.Contains(line.ProductId) && o.BuyQty == line.PassOnBuy && o.GetQty == line.PassOnGet))
+            {
+                continue;
+            }
+
+            var name = $"{products[line.ProductId].Name} {line.PassOnBuy}+{line.PassOnGet}";
+            db.SaleOffers.Add(new SaleOffer
+            {
+                Id = Guid.CreateVersion7(), Name = name.Length <= 60 ? name : name[..60], Kind = SaleOfferKind.BuyGet, Scope = SaleOfferScope.Items, ProductIds = [line.ProductId],
+                BuyQty = line.PassOnBuy, GetQty = line.PassOnGet, StartsAt = starts, EndsAt = starts.AddDays(30), CreatedByUserId = userId,
+            });
+        }
+    }
+
     private static async Task<IResult> CancelPurchaseAsync(Guid id, ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
         var purchase = await db.Purchases.AsNoTracking().Include(p => p.Lines).SingleOrDefaultAsync(p => p.Id == id, ct);

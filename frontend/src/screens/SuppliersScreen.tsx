@@ -43,7 +43,7 @@ interface Entry { id: string; amount: number; purchaseId: string | null; note: s
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; barcode?: string; gst: string; read?: string; problems?: string[]
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; barcode?: string; passOn?: boolean; gst: string; read?: string; problems?: string[]
   /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
   serials?: string }
 
@@ -440,6 +440,12 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     await writeBill()
   }
   /** A row's serial numbers: one per line, or separated by commas or spaces (a scanner ends each with Enter). */
+  /** The row's scheme as "buy X get Y" (10+1), when it is one an offer can carry. */
+  const schemeOf = (r: Row) => {
+    const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? '')
+    const [buy, get] = m ? [Number(m[1]), Number(m[2])] : [0, 0]
+    return buy >= 1 && buy <= 100 && get >= 1 && get <= 100 ? { buy, get } : null
+  }
   const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
   const writeBill = () => run(async () => {
     const saved = await send('/v1/suppliers/purchases', {
@@ -450,6 +456,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : Number(r.mrp) > 0 ? { mrp: Number(r.mrp) } : {}),
         ...(r.barcode?.trim() ? { barcode: r.barcode.trim() } : {}),
+        ...(r.passOn && schemeOf(r) ? { passOnBuy: schemeOf(r)!.buy, passOnGet: schemeOf(r)!.get } : {}),
         ...(serialList(r).length > 0 ? { serials: serialList(r) } : {}),
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
@@ -849,6 +856,13 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           {/* A scheme like "10+1": one free for every ten bought, worked into the free units. */}
           <input aria-label={t('pharmaBuy.scheme')} placeholder={t('pharmaBuy.scheme')} value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)}
             onBlur={() => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }} className={input} />
+          {/* Marg's "+" on the scheme review: the supplier's free goods passed on to customers as a buy-get offer. */}
+          {schemeOf(r) && (
+            <label className="col-span-2 flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={!!r.passOn} onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, passOn: e.target.checked } : x)))} className="h-5 w-5" />
+              {t('schemePass.label', { buy: schemeOf(r)!.buy, get: schemeOf(r)!.get })}
+            </label>
+          )}
           <input aria-label={t('returns.discount')} placeholder={t('returns.discount')} value={r.discount} onChange={(e) => set(i, 'discount', e.target.value)} inputMode="decimal" className={input} />
           <input aria-label={t('pharmaBuy.disc2')} placeholder={t('pharmaBuy.disc2')} value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={input} />
           <select aria-label={t('pmonth.purchaseGst')} value={r.gst} onChange={(e) => set(i, 'gst', e.target.value)} className={input}>

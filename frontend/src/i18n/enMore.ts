@@ -616,6 +616,7 @@ export const enMore = {
   gstr1: { download: 'GSTR-1 JSON (for the GST portal)' },
   batchReport: { title: 'Batch-wise stock and sales', hint: 'Each batch: what came in, what sold this month, what is left and its worth at cost, and the supplier.', received: 'Received', sold: 'Sold (month)', inHand: 'In hand', supplier: 'Supplier', bySupplier: 'Near expiry by supplier', bySupplierHint: 'Stock expired or expiring within 90 days, grouped by the supplier it came from: what to send back to whom.', noSupplier: 'No supplier (opening or received)' },
   ndps: { title: 'NDPS register', hint: 'One page for each narcotic or psychotropic medicine: every purchase and sale with the running balance. Keep it for the drugs inspector.', none: 'No item is marked NDPS yet. Tick "Narcotic / psychotropic (NDPS)" on the item.', tick: 'Narcotic / psychotropic (NDPS) — keep on the NDPS register' },
+  schemePass: { label: 'Pass on to customers: buy {{buy}} get {{get}} free, as a sale offer for 30 days' },
   itemLimits: { maxOff: 'Most off for helpers (%)', minMargin: 'Least margin (%)', shopLimit: 'Shop limit', none: 'None' },
   maxStock: { label: 'Max stock (optional)', hint: 'Reorder fills up to this' },
   reorderDays: { factor: 'Sales ×', company: 'Company', allCompanies: 'All companies', label: 'Order for', days: '{{count}} days of sales', maxNote: 'Items with a max stock fill up to it.' },

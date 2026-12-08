@@ -64,7 +64,7 @@ The rest of the Marg findings below are from the full walk-through on 6 December
 
 **Still missing, in build order:**
 
-- **Wave 1:** supplier scheme → counter offer. Margin strip, printed-total check and barcode capture are built (8 December 2026).
+- **Wave 1:** built (8 December 2026): margin strip, printed-total check, barcode capture, and the supplier scheme passed on as a counter offer. See "Wave 1 as built" below.
 - **Wave 2:** built (8 December 2026). See "Wave 2 as built" below.
 - **Wave 3:** built (8 December 2026). See "Wave 3 as built" below.
 - **Wave 4:** built (8 December 2026). See "Wave 4 as built" below. Reorder rounding to case size was already in.
@@ -207,6 +207,16 @@ It also gets a "Today's profit" card that drills down bill by bill.
 - Allocate oldest lot first.
 - Print the lot's MRP.
 - Add a migration flag on `Product` so only items that ever had two MRPs use it.
+
+*Wave 1 as built (8 December 2026).*
+
+- **Supplier scheme → counter offer** (Marg's "+" on the scheme review).
+  - A supplier bill row with a scheme like "10+1" shows a tick: "Pass on to customers: buy 10 get 1 free, as a sale offer for 30 days".
+  - Ticked, the bill's save also makes a buy-get offer on the item, named like "Lux Soap 10+1", from the bill's day for 30 days. The owner stops or changes it on Sale offers.
+  - It is made on the server with the bill, so a bill queued while offline still brings its offer.
+  - A second carton on the same scheme doesn't make a second offer while the first is running.
+  - A late fix to wave 4: an item scanned at the counter that is also the bill offer's free item becomes the free piece, so the customer isn't charged for it and handed another.
+- **Tests:** a `GroceryPurchaseTests` case on the server and `promoteCart` cases in the app.
 
 *Wave 2 as built (8 December 2026).* No migration was needed.
 

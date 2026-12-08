@@ -92,4 +92,33 @@ public sealed class GroceryPurchaseTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, await BuyAsync("8904043901016")); // check digit off by one
         Assert.Equal(0m, (await shop.GetJsonAsync<JsonElement>($"/api/v1/products/{sugar}")).GetProperty("stock").GetDecimal()); // nothing went in
     }
+    [Fact]
+    public async Task A_suppliers_free_scheme_ticked_on_the_row_becomes_a_buy_get_offer_once()
+    {
+        var (shop, _) = await api.SignUpAsync("Scheme Pass On Store");
+        var soap = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = soap, name = "Lux Soap", unit = "piece", sellingPrice = 40m })).EnsureSuccessStatusCode();
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "HUL Distributor" })).EnsureSuccessStatusCode();
+        async Task<HttpStatusCode> BuyAsync(int? buy, int? get) => (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new { id = Guid.CreateVersion7(), supplierId = supplier, paidAmount = 0m,
+            lines = new[] { new { productId = soap, quantity = 30m, unitCost = 32m, freeQuantity = 3m, passOnBuy = buy, passOnGet = get } } })).StatusCode;
+
+        // 10+1 from the distributor, passed on: customers buy 10, get 1 free, from today for 30 days.
+        Assert.Equal(HttpStatusCode.OK, await BuyAsync(10, 1));
+        var offers = (await shop.GetJsonAsync<JsonElement>("/api/v1/offers")).EnumerateArray().ToList();
+        var offer = Assert.Single(offers);
+        Assert.Equal("Lux Soap 10+1", offer.GetProperty("name").GetString());
+        Assert.Equal(10, offer.GetProperty("buyQty").GetInt32());
+        Assert.Equal(1, offer.GetProperty("getQty").GetInt32());
+        Assert.Equal(soap, Assert.Single(offer.GetProperty("productIds").EnumerateArray()).GetGuid());
+
+        // The next carton on the same scheme doesn't make a second offer; a row not ticked makes none.
+        Assert.Equal(HttpStatusCode.OK, await BuyAsync(10, 1));
+        Assert.Equal(HttpStatusCode.OK, await BuyAsync(null, null));
+        Assert.Single((await shop.GetJsonAsync<JsonElement>("/api/v1/offers")).EnumerateArray());
+
+        // Half a scheme, or a silly one, is refused.
+        Assert.Equal(HttpStatusCode.BadRequest, await BuyAsync(10, null));
+        Assert.Equal(HttpStatusCode.BadRequest, await BuyAsync(0, 1));
+    }
 }
