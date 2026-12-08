@@ -17,7 +17,10 @@ public sealed class BrandScheme : Entity, ITenantOwned
 
     public required string Name { get; set; }
 
-    /// <summary>The brand as it appears in item names ("Asian Paints", "Polycab"): purchases of those items count.</summary>
+    /// <summary>
+    /// The brand ("Asian Paints", "Polycab"): purchases of items whose brand / company has it count, and of items with no
+    /// brand set whose name has it.
+    /// </summary>
     public required string Brand { get; set; }
 
     public DateOnly From { get; set; }
@@ -83,7 +86,7 @@ public static class BrandSchemes
         var bought = await (from l in db.PurchaseLines.AsNoTracking()
                             join pu in db.Purchases.AsNoTracking() on l.PurchaseId equals pu.Id
                             join p in db.Products.AsNoTracking() on l.ProductId equals p.Id
-                            where pu.CancelledAt == null && pu.OccurredAt >= start && pu.OccurredAt < end && p.Name.ToLower().Contains(brand)
+                            where pu.CancelledAt == null && pu.OccurredAt >= start && pu.OccurredAt < end && (p.Manufacturer != null ? p.Manufacturer.ToLower().Contains(brand) : p.Name.ToLower().Contains(brand))
                             select new { l.Taxable, l.Quantity, l.FreeQuantity }).ToListAsync(ct);
         var value = bought.Sum(b => b.Taxable);
         var quantity = bought.Sum(b => b.Quantity + b.FreeQuantity);

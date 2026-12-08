@@ -44,6 +44,7 @@ public sealed partial class AppDbContext
             b.Property(p => p.Name).HasMaxLength(120);
             b.Property(p => p.Phone).HasMaxLength(16);
             b.Property(p => p.CommissionPercent).HasPrecision(5, 2);
+            b.Property(p => p.Kind).HasMaxLength(20).HasDefaultValue("painter");
         });
 
         modelBuilder.Entity<PainterPayout>(b =>
@@ -53,6 +54,7 @@ public sealed partial class AppDbContext
             b.Property(p => p.Amount).HasPrecision(14, 2);
             b.Property(p => p.Mode).HasConversion<string>().HasMaxLength(10);
             b.Property(p => p.Note).HasMaxLength(120);
+            b.Property(p => p.TokenBrand).HasMaxLength(60);
             b.HasIndex(p => new { p.ShopId, p.PainterId });
         });
 
@@ -507,6 +509,25 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.HasIndex(r => new { r.ShopId, r.CustomerId, r.ProductId }).IsUnique();
             b.HasTenantForeignKey<Ledger.CustomerItemRate, Customer>(nameof(Ledger.CustomerItemRate.CustomerId));
+        });
+
+        modelBuilder.Entity<Ledger.TintRecipeLine>(b =>
+        {
+            b.ToTable("tint_recipe_lines");
+            b.HasTenantKey();
+            b.Property(r => r.Shade).HasMaxLength(20);
+            b.Property(r => r.PerLitre).HasPrecision(10, 3);
+            b.HasIndex(r => new { r.ShopId, r.Shade, r.ColourantId }).IsUnique();
+        });
+
+        modelBuilder.Entity<Ledger.CustomerBrandDiscount>(b =>
+        {
+            b.ToTable("customer_brand_discounts");
+            b.HasTenantKey();
+            b.Property(d => d.Brand).HasMaxLength(60);
+            b.Property(d => d.Percent).HasPrecision(5, 2);
+            b.HasIndex(d => new { d.ShopId, d.CustomerId });
+            b.HasTenantForeignKey<Ledger.CustomerBrandDiscount, Customer>(nameof(Ledger.CustomerBrandDiscount.CustomerId));
         });
 
         modelBuilder.Entity<Ledger.CustomerConsent>(b =>

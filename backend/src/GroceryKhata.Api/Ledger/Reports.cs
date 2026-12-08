@@ -58,7 +58,9 @@ public sealed record DueDto(
     DateOnly? DueOn = null,
     // Harvest-time credit: the earliest due date agreed on an unpaid bill, and whether all unpaid bills are still not due.
     DateOnly? BillDueOn = null,
-    bool NotDueYet = false);
+    bool NotDueYet = false,
+    // The customer's route / area, for collecting round by round (ageing by route).
+    string? Route = null);
 
 public sealed record DuesReport(decimal Total, decimal Days0To7, decimal Days8To30, decimal Over30, IReadOnlyList<DueDto> Customers,
     decimal Days31To60 = 0, decimal Days61To90 = 0, decimal Over90 = 0, decimal Overdue = 0);
@@ -73,6 +75,12 @@ public sealed record ItemMargin(Guid? ProductId, string Name, decimal Quantity, 
 /// <summary>One person's month: lines and bills they sold, the sales (with GST, as billed), and their commission on it.</summary>
 /// <summary>One route's month: its customers, bills and sales to them, and what they owe today.</summary>
 public sealed record RouteSales(string? Route, int Customers, int Bills, decimal Sales, decimal Dues);
+
+/// <summary>
+/// One brand (or company) in a month: its items, what sold (amount with GST and units), the stock on hand at cost,
+/// and its items with stock that sold nothing in the last 90 days (dead stock). <see cref="Brand"/> null: items with no brand.
+/// </summary>
+public sealed record BrandSales(string? Brand, int Items, decimal Sales, decimal UnitsSold, decimal StockValue, int DeadItems, decimal DeadValue);
 
 public sealed record StaffSales(Guid UserId, string Name, int Bills, int Lines, decimal Sales, decimal? CommissionPercent, decimal Commission);
 
@@ -232,6 +240,7 @@ public static class ReportEndpoints
         group.MapGet("/reports/year", YearAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/year.csv", YearCsvAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/month.csv", MonthCsvAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
+        group.MapGet("/reports/brands", BrandSalesAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/routes", RouteSalesAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/staff", StaffSalesAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/discounts", DiscountsAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
@@ -288,7 +297,7 @@ public static class ReportEndpoints
                 unpaid.Where(e => Age(e) is > 30 and <= 60).Sum(e => e.Amount),
                 unpaid.Where(e => Age(e) is > 60 and <= 90).Sum(e => e.Amount),
                 unpaid.Where(e => Age(e) > 90).Sum(e => e.Amount),
-                c.CreditDays, overdue, dueOn, billDueOn, notDueYet);
+                c.CreditDays, overdue, dueOn, billDueOn, notDueYet, c.Route);
         })
         // Overdue first (past what was agreed), then the oldest money; credit not due yet last.
         .OrderBy(d => d.NotDueYet).ThenByDescending(d => d.Overdue).ThenByDescending(d => d.Over90).ThenByDescending(d => d.Over30).ThenByDescending(d => d.Days8To30).ThenByDescending(d => d.Balance)
@@ -453,6 +462,38 @@ public static class ReportEndpoints
             .Select(g => new RouteSales(g.Key, g.Count(), g.Sum(c => sold.GetValueOrDefault(c.Id).Bills), g.Sum(c => sold.GetValueOrDefault(c.Id).Sales), g.Sum(c => Math.Max(c.Balance, 0))))
             .Where(r => r.Route is not null || r.Bills > 0 || r.Dues > 0)
             .OrderBy(r => r.Route is null).ThenByDescending(r => r.Sales).ToList();
+        return TypedResults.Ok(rows);
+    }
+
+    private static async Task<IResult> BrandSalesAsync(string? month, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (ParseOrThisMonth(month, clock) is not { } period)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["month"] = ["Use a month like 2026-10."] });
+        }
+
+        var (start, end) = IndiaTime.Month(period.Year, period.Month);
+        var items = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService)
+            .Select(p => new { p.Id, p.Manufacturer, p.Stock, Cost = p.CostPrice ?? 0 }).ToListAsync(ct);
+        var sold = (await (from l in db.BillLines.AsNoTracking()
+                           join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
+                           where l.ProductId != null && b.OccurredAt >= start && b.OccurredAt < end && b.CancelledAt == null
+                           select new { ProductId = l.ProductId!.Value, l.Amount, l.Quantity }).ToListAsync(ct))
+            .GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => (Amount: g.Sum(l => l.Amount), Units: g.Sum(l => l.Quantity)));
+        // Dead: in stock, and no sale in the last 90 days.
+        var since = clock.GetUtcNow().AddDays(-90);
+        var movedLately = (await db.StockMovements.AsNoTracking().Where(m => m.Kind == StockMovementKind.Sale && m.OccurredAt >= since)
+            .Select(m => m.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+        var rows = items.GroupBy(i => i.Manufacturer?.Trim() is { Length: > 0 } b ? b : null, StringComparer.OrdinalIgnoreCase)
+            .Select(g =>
+            {
+                var dead = g.Where(i => i.Stock > 0 && !movedLately.Contains(i.Id)).ToList();
+                // The spelling most of its items use (a capital wins a tie), not whichever came first.
+                var name = g.Key is null ? null : g.GroupBy(i => i.Manufacturer!.Trim()).OrderByDescending(x => x.Count()).ThenBy(x => x.Key, StringComparer.Ordinal).First().Key;
+                return new BrandSales(name, g.Count(), g.Sum(i => sold.GetValueOrDefault(i.Id).Amount), g.Sum(i => sold.GetValueOrDefault(i.Id).Units),
+                    decimal.Round(g.Sum(i => Math.Max(i.Stock, 0) * i.Cost), 2), dead.Count, decimal.Round(dead.Sum(i => i.Stock * i.Cost), 2));
+            })
+            .OrderBy(r => r.Brand is null).ThenByDescending(r => r.Sales).ThenBy(r => r.Brand).ToList();
         return TypedResults.Ok(rows);
     }
 

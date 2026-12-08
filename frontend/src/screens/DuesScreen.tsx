@@ -43,12 +43,20 @@ export function DuesScreen({ shopId, shopName }: { shopId: string; shopName: str
   const settings = useShopSettings(shopId)
   const [bucket, setBucket] = useState<Bucket>('all')
   const [script, setScript] = useState<Due | null>(null)
+  const [route, setRoute] = useState<string | null>(null)
 
   if (dues.isError) return <p className="p-4 text-due">{dues.error.message}</p>
   const data = dues.data
   if (!data) return <p className="p-4 text-muted">…</p>
 
-  const shown = data.customers.filter((d) =>
+  // Dues by route / area, for the collection round: who to visit on which road, and how old their money is.
+  const routes = [...data.customers.reduce((m, d) => {
+    const key = d.route?.trim() || ''
+    const r = m.get(key.toLowerCase()) ?? { name: key, count: 0, total: 0, over30: 0, over90: 0 }
+    r.count++; r.total += d.balance; r.over30 += d.over30; r.over90 += d.over90 ?? 0
+    return m.set(key.toLowerCase(), r)
+  }, new Map<string, { name: string; count: number; total: number; over30: number; over90: number }>()).entries()].sort((a, b) => b[1].total - a[1].total)
+  const shown = data.customers.filter((d) => route === null || (d.route?.trim().toLowerCase() ?? '') === route).filter((d) =>
     bucket === 'all' || (bucket === 'd0' && d.days0To7 > 0) || (bucket === 'd8' && d.days8To30 > 0) || (bucket === 'd30' && d.over30 > 0)
     || (bucket === 'd60' && (d.days31To60 ?? 0) > 0) || (bucket === 'd90' && (d.days61To90 ?? 0) > 0) || (bucket === 'd90p' && (d.over90 ?? 0) > 0)
     || (bucket === 'overdue' && (d.overdue ?? 0) > 0))
@@ -107,6 +115,22 @@ export function DuesScreen({ shopId, shopName }: { shopId: string; shopName: str
         </button>
       )}
 
+      {routes.some(([key]) => key !== '') && (
+        <section className="flex flex-col gap-2 rounded-card bg-white p-3" aria-label={t('dues.byRoute')}>
+          <span className="text-sm font-semibold text-muted">{t('dues.byRoute')}</span>
+          <div className="flex flex-wrap gap-2">
+            {routes.map(([key, r]) => (
+              <button key={key} onClick={() => setRoute(route === key ? null : key)} aria-pressed={route === key}
+                className={`min-h-11 rounded-xl border border-line px-3 py-1.5 text-left ${route === key ? 'ring-2 ring-ink' : ''}`}>
+                <span className="block text-xs font-semibold">{r.name || t('dues.noRoute')} · {t('dues.routeCustomers', { count: r.count })}</span>
+                <span className="font-bold text-due">{formatRupees(r.total)}</span>
+                {r.over30 > 0 && <span className="ml-2 text-xs font-semibold text-red-800">{t('dues.bucket30')}: {formatRupees(r.over30)}</span>}
+                {r.over90 > 0 && <span className="ml-2 text-xs font-semibold text-red-800">{t('dues.bucket90p')}: {formatRupees(r.over90)}</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {data.customers.length === 0 && <p className="py-8 text-center text-muted">{t('dues.empty')}</p>}
       {shown.length > 0 && (
         <DataTable

@@ -1,4 +1,5 @@
 import { PhotoGallery } from '../components/PhotoGallery'
+import { hsnRateMismatch } from '../lib/hsnRates'
 import { itemName } from '../lib/itemName'
 import { coverText } from '../lib/cover'
 import { ItemSuppliersCard } from '../components/SupplierPanels'
@@ -12,6 +13,7 @@ import { Button, Drawer, Field, Select } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api, request, withChangeReason } from '../lib/api'
 import { addProduct, addStockMovement, useProducts } from '../lib/data'
+import { brandsOf } from '../lib/brands'
 import { ask, tell } from '../lib/ask'
 import { notify, shownError, shownDone } from '../lib/notify'
 import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
@@ -334,7 +336,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     description: form.description.trim(),
     priceOnRequest: form.priceOnRequest,
     ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
-      salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0, narcotic: form.narcotic } : {}),
+      salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0, narcotic: form.narcotic } : { manufacturer: form.maker.trim() }),
     ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0, freeServices: form.serials ? Number(form.freeServices) || 0 : 0, freeServiceEveryDays: Number(form.freeEvery) || null } : {}),
     isActive,
   })
@@ -419,6 +421,13 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       </div>
       {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} />}
       <CategoryInput shopId={shopId} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
+      {/* Brand or company (Supreme, Asian Paints, Polycab): brand reports, repricing and schemes group items by it. Medicines keep it as the maker, below. */}
+      {!medical && (
+        <>
+          <Field label={t('brand.label')} value={form.maker} onChange={set('maker')} list="item-brands" placeholder={t('brand.placeholder')} />
+          <datalist id="item-brands">{brandsOf(allProducts).map((b) => <option key={b} value={b} />)}</datalist>
+        </>
+      )}
       {!product.isService && (
         <label className="block">
           <span className="mb-1 block text-sm font-semibold text-muted">🛍️ {t('bag.sizeLabel')}</span>
@@ -502,6 +511,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         </label>
         <Field label={t('stock.hsn')} value={form.hsn} onChange={set('hsn')} inputMode="numeric" maxLength={8} />
       </div>
+      {hsnRateMismatch(form.hsn, form.gst === '' ? null : Number(form.gst)) != null && (
+        <p role="alert" className="text-sm text-amber-700">{t('stock.hsnRateMismatch', { rate: hsnRateMismatch(form.hsn, Number(form.gst)) })}</p>
+      )}
       <Button onClick={save} disabled={!form.name.trim() || product.pending}>{t('stock.saveDetails')}</Button>
       {message && <p className="text-sm text-muted">{message}</p>}
       <button type="button" onClick={() => void remove()} disabled={product.pending} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('stock.remove')}</button>
@@ -743,3 +755,4 @@ function BagCard({ shopId, product }: { shopId: string; product: Product }) {
     </section>
   )
 }
+

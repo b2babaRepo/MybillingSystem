@@ -39,6 +39,11 @@ public sealed partial class LedgerService
                 var partyRates = request.CustomerId is { } rateCustomer
                     ? await db.CustomerItemRates.AsNoTracking().Where(r => r.CustomerId == rateCustomer).ToDictionaryAsync(r => r.ProductId, r => r.Rate, cancellationToken)
                     : [];
+                // The party's discount on a brand (owner-set) takes the place of their general one for that brand's items.
+                var brandOffs = request.CustomerId is { } brandCustomer
+                    ? (await db.CustomerBrandDiscounts.AsNoTracking().Where(d => d.CustomerId == brandCustomer).Select(d => new { d.Brand, d.Percent }).ToListAsync(cancellationToken))
+                        .GroupBy(d => d.Brand.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First().Percent)
+                    : [];
                 // A customer on rate B or C may be billed at that rate of the batch the line goes out from, by a helper too.
                 var rateLevel = request.CustomerId is { } levelCustomer
                     ? await db.Customers.AsNoTracking().Where(c => c.Id == levelCustomer).Select(c => c.PriceGroup).FirstOrDefaultAsync(cancellationToken)
@@ -153,6 +158,8 @@ public sealed partial class LedgerService
                         // Whole bags at the owner's bag price (per unit, to the paisa).
                         && !(line.Bags is > 0 && product is { BagPrice: { } bagPrice, BagSize: { } perBag } && perBag > 0 && line.UnitPrice >= decimal.Round(bagPrice / perBag, 2) - 0.01m)
                         && !(groupOff > 0 && product is { SellingPrice: > 0 } listed && line.UnitPrice >= decimal.Round(listed.SellingPrice * (1 - (groupOff / 100)), 2))
+                        && !(product is { SellingPrice: > 0, Manufacturer: { } make } && brandOffs.TryGetValue(make.Trim().ToLowerInvariant(), out var brandOff)
+                            && line.UnitPrice >= decimal.Round(product.SellingPrice * (1 - (brandOff / 100)), 2))
                         && !(product is not null && partyRates.TryGetValue(product.Id, out var partyRate) && line.UnitPrice >= partyRate)
                         && !(line.BatchId is { } lineBatch && levelRates.GetValueOrDefault(lineBatch) is { } levelRate && line.UnitPrice >= levelRate)
                         && DiscountProblem(name, product, line.UnitPrice, staffMaxDiscount) is { } tooLow)
@@ -428,6 +435,26 @@ public sealed partial class LedgerService
                     .GroupBy(l => l.ProductId!.Value)
                     .Select(g => (ProductId: g.Key, Quantity: g.Sum(l => l.Quantity + l.FreeQuantity), Bags: g.Sum(l => l.Bags ?? 0)))
                     .ToList();
+                // Tinted tins: the shade's recipe takes its colourants off stock too, as sale movements on this bill, so
+                // cancelling the bill puts them back with the base.
+                if (!stockAlreadyOut)
+                {
+                    var colourant = await TintRecipes.UsedAsync(db, lines.Where(l => l.ProductId is not null && !services.Contains(l.ProductId.Value))
+                        .Select(l => (l.ProductId!.Value, l.Name, l.Quantity)), products, cancellationToken);
+                    foreach (var (colourantId, used) in colourant)
+                    {
+                        var at = sold.FindIndex(s => s.ProductId == colourantId);
+                        if (at >= 0)
+                        {
+                            sold[at] = sold[at] with { Quantity = sold[at].Quantity + used };
+                        }
+                        else
+                        {
+                            sold.Add((colourantId, used, 0m));
+                        }
+                    }
+                }
+
                 // Items kept in bags: what is on hand now (before this sale) and the sealed bags counted, so a loose sale
                 // bigger than the loose stock opens a bag, as the shopkeeper does at the counter.
                 var baggedIds = sold.Select(s => s.ProductId).ToList();

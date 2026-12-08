@@ -53,6 +53,9 @@ public sealed class Painter : Entity, ITenantOwned
     public string? Phone { get; set; }
 
     public decimal CommissionPercent { get; set; }
+
+    /// <summary>What kind of influencer: one of <see cref="TradeEndpoints.InfluencerKinds"/> (painter, plumber, electrician, mason, carpenter).</summary>
+    public string Kind { get; set; } = "painter";
 }
 
 /// <summary>Commission handed to a painter (or electrician, carpenter): what was earned less these is still owed.</summary>
@@ -64,6 +67,12 @@ public sealed class PainterPayout : Entity, ITenantOwned
 
     public decimal Amount { get; set; }
 
+    /// <summary>Set for company tokens cashed at the counter (Asian Paints, Ashirvad…): the company pays it back, so it
+    /// is not commission and doesn't lower what the shop owes the influencer.</summary>
+    public string? TokenBrand { get; set; }
+
+    public int? TokenCount { get; set; }
+
     public DateOnly PaidOn { get; set; }
 
     public PaymentMode Mode { get; set; }
@@ -73,9 +82,15 @@ public sealed class PainterPayout : Entity, ITenantOwned
     public Guid CreatedByUserId { get; set; }
 }
 
-public sealed record PainterPayoutRequest(Guid Id, decimal Amount, PaymentMode? Mode, string? Note);
+public sealed record PainterPayoutRequest(Guid Id, decimal Amount, PaymentMode? Mode, string? Note, string? TokenBrand = null, int? TokenCount = null);
 
-public sealed record PainterPayoutDto(Guid Id, decimal Amount, DateOnly PaidOn, PaymentMode Mode, string? Note);
+public sealed record PainterPayoutDto(Guid Id, decimal Amount, DateOnly PaidOn, PaymentMode Mode, string? Note, string? TokenBrand = null, int? TokenCount = null)
+{
+    public static PainterPayoutDto From(PainterPayout x) => new(x.Id, x.Amount, x.PaidOn, x.Mode, x.Note, x.TokenBrand, x.TokenCount);
+}
+
+/// <summary>Company tokens cashed for influencers in a month, by brand: what to claim back from each company.</summary>
+public sealed record TokenClaimRow(string Brand, int Tokens, decimal Amount, int Payouts);
 
 /// <summary>A tinted tin a customer bought before: the base tin, the shade code and the rate, for "repeat last shade".</summary>
 public sealed record ShadeHistoryDto(Guid ProductId, string Name, string Shade, decimal UnitPrice, decimal Quantity, DateTimeOffset BoughtAt);
@@ -124,6 +139,25 @@ public sealed record CustomerItemRateRequest(Guid ProductId, decimal? Rate);
 
 public sealed record CustomerItemRateDto(Guid ProductId, string Name, decimal Rate, decimal? ListPrice);
 
+/// <summary>
+/// A party's discount on one brand (Marg's company-wise party discount: 12% off Supreme for this contractor). On the
+/// bill it takes the place of their general discount for that brand's items, and a helper may bill at it.
+/// </summary>
+public sealed class CustomerBrandDiscount : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid CustomerId { get; set; }
+
+    /// <summary>As typed; matched to the item's brand (<see cref="Catalogue.Product.Manufacturer"/>) ignoring case.</summary>
+    public required string Brand { get; set; }
+
+    public decimal Percent { get; set; }
+}
+
+/// <summary><see cref="Percent"/> null or 0 removes the brand's discount for this customer.</summary>
+public sealed record CustomerBrandDiscountDto(string Brand, decimal? Percent);
+
 public sealed record CustomerRouteRequest(string? Route);
 
 /// <summary>What a bill needs to know about its customer: where the tax goes, and whether the bill has an address.</summary>
@@ -132,13 +166,13 @@ public sealed record CustomerBillDetails(string? Gstin, string? Address, string?
 /// <summary>What a contractor's khata adds up to at one site.</summary>
 public sealed record SiteTotal(string Site, int Bills, decimal Billed, int OpenChallans);
 
-public sealed record PainterRequest(Guid Id, string? Name, string? Phone, decimal CommissionPercent);
+public sealed record PainterRequest(Guid Id, string? Name, string? Phone, decimal CommissionPercent, string? Kind = null);
 
-public sealed record PainterDto(Guid Id, string Name, string? Phone, decimal CommissionPercent);
+public sealed record PainterDto(Guid Id, string Name, string? Phone, decimal CommissionPercent, string Kind = "painter");
 
 /// <summary>One painter's month: bills tagged to them, the paint sold on them, and the commission due.</summary>
 public sealed record PainterCommission(Guid PainterId, string Name, string? Phone, decimal CommissionPercent, int Bills, decimal Sales, decimal Commission,
-    decimal EarnedAllTime = 0, decimal PaidAllTime = 0, decimal Due = 0, IReadOnlyList<PainterPayoutDto>? Payouts = null);
+    decimal EarnedAllTime = 0, decimal PaidAllTime = 0, decimal Due = 0, IReadOnlyList<PainterPayoutDto>? Payouts = null, string Kind = "painter", decimal TokensPaidAllTime = 0);
 
 /// <summary>
 /// The extra features other trades need: delivery challans, site-wise totals and credit limits for contractors
@@ -173,10 +207,13 @@ public static class TradeEndpoints
         // Anyone billing needs to see the party's rates; only the owner sets them.
         shop.MapGet("/customers/{id:guid}/rates", CustomerRatesAsync);
         shop.MapPut("/customers/{id:guid}/rates", SetCustomerRateAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapGet("/customers/{id:guid}/brand-discounts", BrandDiscountsAsync);
+        shop.MapPut("/customers/{id:guid}/brand-discounts", SetBrandDiscountAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapGet("/painters", (AppDbContext db, CancellationToken ct) =>
-            db.Painters.AsNoTracking().OrderBy(p => p.Name).Select(p => new PainterDto(p.Id, p.Name, p.Phone, p.CommissionPercent)).ToListAsync(ct));
+            db.Painters.AsNoTracking().OrderBy(p => p.Name).Select(p => new PainterDto(p.Id, p.Name, p.Phone, p.CommissionPercent, p.Kind)).ToListAsync(ct));
         shop.MapPost("/painters", AddPainterAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Trade);
         shop.MapGet("/painters/commission", CommissionAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapGet("/painters/tokens", TokensAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPost("/painters/{id:guid}/payouts", PayPainterAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Trade);
         shop.MapGet("/customers/{id:guid}/shades", ShadesAsync);
         return app;
@@ -580,6 +617,46 @@ public static class TradeEndpoints
         return TypedResults.Ok(new CustomerItemRateRequest(request.ProductId, rate));
     }
 
+    public static async Task<IReadOnlyList<CustomerBrandDiscountDto>> BrandDiscountsAsync(Guid id, AppDbContext db, CancellationToken ct) =>
+        await db.CustomerBrandDiscounts.AsNoTracking().Where(d => d.CustomerId == id).OrderBy(d => d.Brand)
+            .Select(d => new CustomerBrandDiscountDto(d.Brand, d.Percent)).ToListAsync(ct);
+
+    public static async Task<IResult> SetBrandDiscountAsync(Guid id, CustomerBrandDiscountDto request, AppDbContext db, CancellationToken ct)
+    {
+        if (!await db.Customers.AnyAsync(c => c.Id == id, ct))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var brand = string.Join(' ', (request.Brand ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        var percent = request.Percent is null or 0 ? (decimal?)null : request.Percent;
+        if (brand.Length is < 1 or > 60 || percent is < 0 or > 90 || (percent is { } p && decimal.Round(p, 2) != p))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Percent"] = ["Give the brand and a discount from 0 to 90%."] });
+        }
+
+        var key = brand.ToLower();
+        var row = await db.CustomerBrandDiscounts.SingleOrDefaultAsync(x => x.CustomerId == id && x.Brand.ToLower() == key, ct);
+        if (percent is null)
+        {
+            if (row is not null)
+            {
+                db.CustomerBrandDiscounts.Remove(row);
+            }
+        }
+        else if (row is null)
+        {
+            db.CustomerBrandDiscounts.Add(new CustomerBrandDiscount { CustomerId = id, Brand = brand, Percent = percent.Value });
+        }
+        else
+        {
+            (row.Brand, row.Percent) = (brand, percent.Value);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerBrandDiscountDto(brand, percent));
+    }
+
     /// <summary>The customer's route or beat; empty clears it.</summary>
     public static async Task<IResult> SetCustomerRouteAsync(Guid id, CustomerRouteRequest request, AppDbContext db, CancellationToken ct)
     {
@@ -643,20 +720,26 @@ public static class TradeEndpoints
     {
         var name = request.Name?.Trim();
         var phone = PhoneNumber.Normalize(request.Phone);
+        var kind = string.IsNullOrWhiteSpace(request.Kind) ? "painter" : request.Kind.Trim().ToLowerInvariant();
         if (name is not { Length: >= 2 and <= 120 } || request.CommissionPercent is < 0 or > 50 || (!string.IsNullOrWhiteSpace(request.Phone) && phone is null))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Name"] = ["Enter the painter's name, a valid phone (or none) and a commission from 0 to 50%."] });
         }
 
-        if (await db.Painters.AsNoTracking().SingleOrDefaultAsync(p => p.Id == request.Id, ct) is { } existing)
+        if (!InfluencerKinds.Contains(kind))
         {
-            return TypedResults.Ok(new PainterDto(existing.Id, existing.Name, existing.Phone, existing.CommissionPercent));
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Kind"] = [$"Kind is one of: {string.Join(", ", InfluencerKinds)}."] });
         }
 
-        var painter = new Painter { Id = request.Id, Name = name, Phone = phone, CommissionPercent = request.CommissionPercent };
+        if (await db.Painters.AsNoTracking().SingleOrDefaultAsync(p => p.Id == request.Id, ct) is { } existing)
+        {
+            return TypedResults.Ok(new PainterDto(existing.Id, existing.Name, existing.Phone, existing.CommissionPercent, existing.Kind));
+        }
+
+        var painter = new Painter { Id = request.Id, Name = name, Phone = phone, CommissionPercent = request.CommissionPercent, Kind = kind };
         db.Painters.Add(painter);
         await db.SaveChangesAsync(ct);
-        return TypedResults.Created($"/api/v1/painters/{painter.Id}", new PainterDto(painter.Id, painter.Name, painter.Phone, painter.CommissionPercent));
+        return TypedResults.Created($"/api/v1/painters/{painter.Id}", new PainterDto(painter.Id, painter.Name, painter.Phone, painter.CommissionPercent, painter.Kind));
     }
 
     /// <summary>Each painter's month: the bills tagged to them and the commission on their total.</summary>
@@ -679,10 +762,27 @@ public static class TradeEndpoints
             var total = s?.Sales ?? 0;
             var earned = decimal.Round(allSales.Where(x => x.PainterId == p.Id).Sum(x => x.Sales) * p.CommissionPercent / 100, 2);
             var mine = payouts.Where(x => x.PainterId == p.Id).ToList();
-            var paid = mine.Sum(x => x.Amount);
+            var paid = mine.Where(x => x.TokenBrand == null).Sum(x => x.Amount);
             return new PainterCommission(p.Id, p.Name, p.Phone, p.CommissionPercent, s?.Bills ?? 0, total, decimal.Round(total * p.CommissionPercent / 100, 2),
-                earned, paid, earned - paid, mine.Take(5).Select(x => new PainterPayoutDto(x.Id, x.Amount, x.PaidOn, x.Mode, x.Note)).ToList());
+                earned, paid, earned - paid, mine.Take(5).Select(PainterPayoutDto.From).ToList(), p.Kind, mine.Where(x => x.TokenBrand != null).Sum(x => x.Amount));
         }).ToList());
+    }
+
+    /// <summary>Kinds of influencer a shop tags on bills: who brought the customer.</summary>
+    public static readonly string[] InfluencerKinds = ["painter", "plumber", "electrician", "mason", "carpenter"];
+
+    /// <summary>The month's company tokens cashed at the counter, by brand (spelling as most often typed): the claim to send each company.</summary>
+    private static async Task<IReadOnlyList<TokenClaimRow>> TokensAsync(string? month, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var today = IndiaTime.Today(clock);
+        var (year, m) = IndiaTime.ParseMonth(month) ?? (today.Year, today.Month);
+        var from = new DateOnly(year, m, 1);
+        var rows = await db.PainterPayouts.AsNoTracking().Where(x => x.TokenBrand != null && x.PaidOn >= from && x.PaidOn < from.AddMonths(1))
+            .Select(x => new { x.TokenBrand, x.TokenCount, x.Amount }).ToListAsync(ct);
+        return rows.GroupBy(x => x.TokenBrand!.ToLowerInvariant())
+            .Select(g => new TokenClaimRow(g.GroupBy(x => x.TokenBrand!).OrderByDescending(n => n.Count()).ThenBy(n => n.Key, StringComparer.Ordinal).First().Key,
+                g.Sum(x => x.TokenCount ?? 0), g.Sum(x => x.Amount), g.Count()))
+            .OrderByDescending(r => r.Amount).ToList();
     }
 
     /// <summary>Record commission handed over. More than is still owed is refused, so the books never show a painter in credit.</summary>
@@ -690,7 +790,7 @@ public static class TradeEndpoints
     {
         if (await db.PainterPayouts.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.Id, ct) is { } again)
         {
-            return TypedResults.Ok(new PainterPayoutDto(again.Id, again.Amount, again.PaidOn, again.Mode, again.Note));
+            return TypedResults.Ok(PainterPayoutDto.From(again));
         }
 
         if (await db.Painters.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, ct) is not { } painter)
@@ -699,10 +799,19 @@ public static class TradeEndpoints
         }
 
         var sales = await db.Bills.AsNoTracking().Where(b => b.PainterId == id && b.CancelledAt == null).SumAsync(b => (decimal?)b.Total, ct) ?? 0;
-        var paid = await db.PainterPayouts.AsNoTracking().Where(x => x.PainterId == id).SumAsync(x => (decimal?)x.Amount, ct) ?? 0;
+        var paid = await db.PainterPayouts.AsNoTracking().Where(x => x.PainterId == id && x.TokenBrand == null).SumAsync(x => (decimal?)x.Amount, ct) ?? 0;
         var due = decimal.Round(sales * painter.CommissionPercent / 100, 2) - paid;
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
-        if (request.Amount <= 0 || request.Amount > due || note?.Length > 120)
+        var brand = string.IsNullOrWhiteSpace(request.TokenBrand) ? null : string.Join(' ', request.TokenBrand.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (brand is not null)
+        {
+            // Tokens: the company pays them back, so they don't come out of commission owed; only a sane amount and count.
+            if (brand.Length > 60 || request.Amount is <= 0 or > 100000 || request.TokenCount is < 1 or > 100000 || note?.Length > 120)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["TokenBrand"] = ["Enter the company (up to 60 letters), the token cash paid and how many tokens."] });
+            }
+        }
+        else if (request.Amount <= 0 || request.Amount > due || note?.Length > 120)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Amount"] = [$"Enter an amount up to the ₹{due:0.##} still owed."] });
         }
@@ -711,6 +820,7 @@ public static class TradeEndpoints
         {
             Id = request.Id, PainterId = id, Amount = request.Amount, PaidOn = IndiaTime.Today(clock),
             Mode = request.Mode ?? PaymentMode.Cash, Note = note, CreatedByUserId = user.UserId()!.Value,
+            TokenBrand = brand, TokenCount = brand is null ? null : request.TokenCount,
         };
         db.PainterPayouts.Add(payout);
         // The money leaves the drawer (or the UPI account) like any kharcha, so the day's cash count and the month's
@@ -718,10 +828,12 @@ public static class TradeEndpoints
         db.Expenses.Add(new Expense
         {
             Id = payout.Id, OccurredAt = clock.GetUtcNow(), Amount = payout.Amount, Category = ExpenseCategory.Other,
-            Note = $"Commission: {painter.Name}"[..Math.Min(120, $"Commission: {painter.Name}".Length)], Mode = payout.Mode, CreatedByUserId = payout.CreatedByUserId,
+            Note = Cut(brand is null ? $"Commission: {painter.Name}" : $"Tokens ({brand}): {painter.Name}"), Mode = payout.Mode, CreatedByUserId = payout.CreatedByUserId,
         });
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new PainterPayoutDto(payout.Id, payout.Amount, payout.PaidOn, payout.Mode, payout.Note));
+        return TypedResults.Ok(PainterPayoutDto.From(payout));
+
+        static string Cut(string s) => s[..Math.Min(120, s.Length)];
     }
 
     /// <summary>A customer's tinted tins, newest first, one per base and shade: the lines named "base · shade CODE".</summary>

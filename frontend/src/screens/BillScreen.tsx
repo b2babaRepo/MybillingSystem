@@ -1,6 +1,6 @@
 import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
-import { useCustomerRates } from '../lib/customerRates'
+import { brandOffFor, useBrandDiscounts, useCustomerRates } from '../lib/customerRates'
 import { QtyMatrix, pickedFrom } from '../components/QtyMatrix'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
@@ -266,6 +266,9 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // The party's own item rates (owner-set): an item at its list price goes in at this customer's rate.
   const partyRates = useCustomerRates(shopId, customerId || null)
   const partyRateOf = (productId?: string | null) => partyRates.find((r) => r.productId === productId)?.rate
+  const brandDiscounts = useBrandDiscounts(shopId, customerId || null)
+  // The party's discount on this item's brand, else their general one.
+  const offFor = (item: { manufacturer?: string | null }) => brandOffFor(brandDiscounts, item.manufacturer) ?? customerOff
   const shopType = settings?.type ?? 'kirana'
   // The shop's own extra bill fields and what was typed in them for this bill.
   const billFieldLabels = settings?.billFields ?? []
@@ -383,7 +386,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // Discounts: a line sold below its item's regular price. Helpers have a limit the owner sets (the server checks it too).
   const staffLimit = useShopSettings(shopId).data?.staffMaxDiscountPercent ?? 10
   // The item's price for the line's quantity: at its wholesale quantity, the wholesale price is the regular one, not a discount.
-  const regularOf = (l: CartLine) => { const p = products.find((x) => x.id === l.productId); return p ? Math.min(priceFor(p, l.quantity), groupPrice(p.sellingPrice, customerOff)) : 0 }
+  const regularOf = (l: CartLine) => { const p = products.find((x) => x.id === l.productId); return p ? Math.min(priceFor(p, l.quantity), groupPrice(p.sellingPrice, offFor(p))) : 0 }
   const offOf = (l: CartLine) => { const r = regularOf(l); return r > 0 && l.unitPrice > 0 && l.unitPrice < r ? { amount: round2((r - l.unitPrice) * l.quantity), percent: Math.round(((r - l.unitPrice) / r) * 1000) / 10 } : null }
   const discountTotal = round2(cart.reduce((sum, l) => sum + (offOf(l)?.amount ?? 0), 0))
   // The owner's planned offers. A line under one is the owner's price, so the helper's limit doesn't apply to it.
@@ -535,7 +538,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     // The party's own rate for this item comes first: it is what was agreed with them.
     else if (item && line.unitPrice === item.sellingPrice && partyRateOf(item.id) != null) line = { ...line, unitPrice: partyRateOf(item.id)! }
     // A contractor or dealer pays their group's price, unless an offer is lower.
-    else if (item && line.unitPrice === item.sellingPrice && customerOff > 0) line = { ...line, unitPrice: groupPrice(item.sellingPrice, customerOff) }
+    else if (item && line.unitPrice === item.sellingPrice && offFor(item) > 0) line = { ...line, unitPrice: groupPrice(item.sellingPrice, offFor(item)) }
     if (separate) {
       setCart((current) => [...current, { ...line, unitPrice: fitPrice(item, line.quantity, line.unitPrice) }])
       if (keyboardDesk) setTimeout(() => searchRef.current?.focus(), 0)

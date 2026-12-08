@@ -254,7 +254,7 @@ export const gu: Texts = {
   cust: { tab: { home: 'હોમ', search: 'શોધો', orders: 'ઓર્ડર', cart: 'કાર્ટ', account: 'ખાતું' }, myShops: 'મારી દુકાનો', seeAll: 'બધું જુઓ', addShop: 'દુકાન ઉમેરો' },
   a11y: { less: 'ઓછું', more: 'વધારે', back: 'પાછા', close: 'બંધ કરો', menu: 'મેનુ', quantity: 'જથ્થો' },
   storeWho: { customer: '{{name}} તરીકે સાઇન ઇન · ગ્રાહક', yourShop: 'તમારી દુકાન, ગ્રાહકોને દેખાય તેમ', openShop: 'મારી દુકાન ખોલો' },
-  dues: {
+  dues: { byRoute: 'રૂટ / વિસ્તાર મુજબ', noRoute: 'રૂટ વગર', routeCustomers: '{{count}} ગ્રાહક', 
     link: 'બાકી ઉઘરાવો',
   },
   suppliers: { title: 'સપ્લાયર', },

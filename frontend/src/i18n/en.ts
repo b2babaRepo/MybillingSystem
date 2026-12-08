@@ -252,7 +252,7 @@ export const en = {
   cust: { tab: { home: 'Home', search: 'Search', orders: 'Orders', cart: 'Cart', account: 'Account' }, myShops: 'My shops', seeAll: 'See all', addShop: 'Add a shop' },
   a11y: { less: 'Less', more: 'More', back: 'Back', close: 'Close', menu: 'Menu', quantity: 'Quantity' },
   storeWho: { customer: 'Signed in as {{name}} · customer', yourShop: 'Your shop, as customers see it', openShop: 'Open my shop' },
-  dues: {
+  dues: { byRoute: 'By route / area', noRoute: 'No route', routeCustomers: '{{count}} customers', 
     link: 'Collect dues',
   },
   suppliers: { title: 'Suppliers', },

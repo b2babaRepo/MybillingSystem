@@ -472,6 +472,12 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
             return LedgerResult<KhataEntryResponse>.Conflicted("This cheque payment was removed from the khata.");
         }
 
+        // A post-dated cheque can't clear before its date: the bank won't pay it yet.
+        if (cleared && entry.ChequeDate > IndiaTime.Today(clock))
+        {
+            return LedgerResult<KhataEntryResponse>.Conflicted($"This cheque is dated {entry.ChequeDate:dd MMM yyyy}. It can be marked cleared from that day.");
+        }
+
         var now = clock.GetUtcNow();
         entry.ChequeStatus = cleared ? ChequeStatus.Cleared : ChequeStatus.Bounced;
         entry.ChequeSettledAt = now;

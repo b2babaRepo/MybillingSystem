@@ -3,6 +3,7 @@ import { api } from './api'
 import type { Unit } from './types'
 
 export interface Due {
+  route?: string | null
   customerId: string
   name: string
   phone: string | null

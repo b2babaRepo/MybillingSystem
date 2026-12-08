@@ -44,6 +44,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Ledger.CustomerConsent> CustomerConsents => Set<Ledger.CustomerConsent>();
 
     public DbSet<Ledger.CustomerItemRate> CustomerItemRates => Set<Ledger.CustomerItemRate>();
+    public DbSet<Ledger.CustomerBrandDiscount> CustomerBrandDiscounts => Set<Ledger.CustomerBrandDiscount>();
+    public DbSet<Ledger.TintRecipeLine> TintRecipeLines => Set<Ledger.TintRecipeLine>();
 
     public DbSet<Ledger.ReminderLog> ReminderLogs => Set<Ledger.ReminderLog>();
 

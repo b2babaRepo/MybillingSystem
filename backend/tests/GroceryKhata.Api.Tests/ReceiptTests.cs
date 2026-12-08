@@ -183,6 +183,8 @@ public sealed class ReceiptTests(ApiFactory api)
         var claim = (await shop.GetJsonAsync<List<ReceiptDto>>("/api/v1/receipts")).Single();
         Assert.Equal((ReceiptSource.Claim, customer, "claim"), (claim.Source, claim.Suggestion!.CustomerId, claim.Suggestion.Why));
         Assert.True((await shop.GetJsonAsync<DuesReport>("/api/v1/reports/dues")).Customers.Single().MoneyWaiting);
+        (await shop.PutJsonAsync($"/api/v1/customers/{customer}/route", new { route = "Station  Road" })).EnsureSuccessStatusCode();
+        Assert.Equal("Station Road", (await shop.GetJsonAsync<DuesReport>("/api/v1/reports/dues")).Customers.Single().Route);
 
         // The bank's row proves the claim: one receipt, not two, so it can't be matched twice.
         var result = await (await shop.PostJsonAsync("/api/v1/receipts/import", new

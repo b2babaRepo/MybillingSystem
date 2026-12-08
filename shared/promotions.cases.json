@@ -802,5 +802,194 @@
    "billOff": null,
    "saved": 0
   }
+ },
+ {
+  "name": "two slabs: 20 pipes get the 10+ rate (5% off)",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "pipe"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "slab10",
+    "name": "slab10",
+    "kind": "slab",
+    "value": 5,
+    "minQty": 10
+   },
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "pipe"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "slab50",
+    "name": "slab50",
+    "kind": "slab",
+    "value": 8,
+    "minQty": 50
+   }
+  ],
+  "lines": [
+   {
+    "productId": "pipe",
+    "category": null,
+    "regular": 100,
+    "quantity": 20
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 20,
+      "unitPrice": 95,
+      "offerId": "slab10"
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 100
+  }
+ },
+ {
+  "name": "two slabs: 60 pipes get the 50+ rate (8% off), not both",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "pipe"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "slab10",
+    "name": "slab10",
+    "kind": "slab",
+    "value": 5,
+    "minQty": 10
+   },
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "pipe"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "slab50",
+    "name": "slab50",
+    "kind": "slab",
+    "value": 8,
+    "minQty": 50
+   }
+  ],
+  "lines": [
+   {
+    "productId": "pipe",
+    "category": null,
+    "regular": 100,
+    "quantity": 60
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 60,
+      "unitPrice": 92,
+      "offerId": "slab50"
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 480
+  }
+ },
+ {
+  "name": "two slabs: 5 pipes are below both, regular price",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "pipe"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "slab10",
+    "name": "slab10",
+    "kind": "slab",
+    "value": 5,
+    "minQty": 10
+   },
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "pipe"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "slab50",
+    "name": "slab50",
+    "kind": "slab",
+    "value": 8,
+    "minQty": 50
+   }
+  ],
+  "lines": [
+   {
+    "productId": "pipe",
+    "category": null,
+    "regular": 100,
+    "quantity": 5
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 5,
+      "unitPrice": 100,
+      "offerId": null
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 0
+  }
  }
 ]

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
+import { brandsOf } from '../lib/brands'
 import { formatRupees } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
@@ -25,8 +26,12 @@ export function RatesScreen({ shopId }: { shopId: string }) {
   const groups = [...new Set(products.map((p) => p.category ?? ''))].sort()
   const [word, setWord] = useState('')
   const [group, setGroup] = useState('')
+  // A whole brand at once (Supreme up 4%): the brand / company on each item.
+  const [brand, setBrand] = useState('')
+  const brands = brandsOf(products)
   const [percent, setPercent] = useState('')
   const matching = products.filter((p) => p.sellingPrice > 0 && (!group || (p.category ?? '') === group)
+    && (!brand || (p.manufacturer ?? '').trim().toLowerCase() === brand.toLowerCase())
     && (!word.trim() || p.name.toLowerCase().includes(word.trim().toLowerCase())))
 
   const [unmatched, setUnmatched] = useState<string[]>([])
@@ -117,6 +122,12 @@ export function RatesScreen({ shopId }: { shopId: string }) {
               <option value="">{t('hwp1.rates.percentAll')}</option>
               {groups.filter(Boolean).map((g) => <option key={g} value={g}>{g}</option>)}
             </select>
+            {brands.length > 0 && (
+              <select value={brand} onChange={(e) => setBrand(e.target.value)} aria-label={t('brand.label')} className="h-12 rounded-xl border border-line bg-white px-3">
+                <option value="">{t('brand.all')}</option>
+                {brands.map((b) => <option key={b} value={b}>{b}</option>)}
+              </select>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <input value={percent} onChange={(e) => setPercent(e.target.value.replace(/[^\d.-]/g, ''))} inputMode="decimal" placeholder="+5 / -3" aria-label={t('hwp1.rates.percentBy')}
