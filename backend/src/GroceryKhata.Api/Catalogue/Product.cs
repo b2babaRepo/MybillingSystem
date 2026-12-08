@@ -109,7 +109,10 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>Medicines: the salt and strength ("Paracetamol 500 mg"), so the counter can offer a substitute with the same salt.</summary>
     public string? Salt { get; set; }
 
-    /// <summary>Medicines: the company that makes it (Cipla, Sun Pharma).</summary>
+    /// <summary>
+    /// The brand or company: the maker of a medicine (Cipla), or a hardware, paint or electrical brand (Asian Paints,
+    /// Supreme, Polycab). Brand reports, brand repricing and brand schemes group items by it.
+    /// </summary>
     public string? Manufacturer { get; set; }
 
     /// <summary>Where it sits in the shop (rack A3), shown at the counter so a helper finds it fast.</summary>

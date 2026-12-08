@@ -8,6 +8,7 @@ import { formatRupees } from '../lib/format'
 import { navigate } from '../router'
 
 interface RouteSales { route: string | null; customers: number; bills: number; sales: number; dues: number }
+interface BrandSales { brand: string | null; items: number; sales: number; unitsSold: number; stockValue: number; deadItems: number; deadValue: number }
 interface StaffSales { userId: string; name: string; bills: number; lines: number; sales: number; commissionPercent: number | null; commission: number }
 
 function thisMonth() {
@@ -27,6 +28,7 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
   const rows = useQuery({ queryKey: [shopId, 'staff-sales', month], queryFn: () => api<StaffSales[]>(`/v1/reports/staff?month=${month}`) }).data
   const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(localeOf(i18n.language), { month: 'long', year: 'numeric', timeZone: 'UTC' })
   const totalCommission = (rows ?? []).reduce((n, r) => n + r.commission, 0)
+  const brands = useQuery({ queryKey: [shopId, 'brand-sales', month], queryFn: () => api<BrandSales[]>(`/v1/reports/brands?month=${month}`) }).data
   const routes = useQuery({ queryKey: [shopId, 'route-sales', month], queryFn: () => api<RouteSales[]>(`/v1/reports/routes?month=${month}`) }).data
   return (
     <div className="flex flex-col gap-3 p-4 pb-24">
@@ -88,6 +90,34 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
               <span className="flex shrink-0 flex-col items-end">
                 <span className="font-extrabold">{formatRupees(r.sales)}</span>
                 <span className="text-[13px] font-semibold text-due">{t('route.owe', { amount: formatRupees(r.dues) })}</span>
+              </span>
+            </div>
+          )}
+        />
+      )}
+      {/* Brand-wise: what each brand sold this month, its stock at cost, and its dead stock (in stock, no sale in 90 days). Shown once any item has a brand. */}
+      {brands?.some((b) => b.brand) && (
+        <DataTable
+          label={t('brand.title')}
+          rows={brands}
+          rowKey={(b) => b.brand ?? '—'}
+          columns={[
+            { key: 'brand', header: t('brand.label'), render: (b) => <span className="font-bold">{b.brand ?? t('brand.none')}</span>, sortValue: (b) => b.brand ?? '' },
+            { key: 'items', header: t('brand.items'), align: 'right', render: (b) => b.items, sortValue: (b) => b.items },
+            { key: 'sales', header: t('sales.colSales'), align: 'right', render: (b) => <span className="font-extrabold">{formatRupees(b.sales)}</span>, sortValue: (b) => b.sales },
+            { key: 'stock', header: t('brand.stock'), align: 'right', render: (b) => formatRupees(b.stockValue), sortValue: (b) => b.stockValue },
+            { key: 'dead', header: t('brand.dead'), align: 'right', render: (b) => b.deadItems > 0 ? <span className="font-semibold text-due">{t('brand.deadLine', { count: b.deadItems, amount: formatRupees(b.deadValue) })}</span> : '—', sortValue: (b) => b.deadValue },
+          ]}
+          footer={[t('sales.colTotal'), brands.reduce((n, b) => n + b.items, 0), formatRupees(brands.reduce((n, b) => n + b.sales, 0)), formatRupees(brands.reduce((n, b) => n + b.stockValue, 0)), formatRupees(brands.reduce((n, b) => n + b.deadValue, 0))]}
+          renderCard={(b) => (
+            <div className="flex items-center gap-3 border-b border-[#edf2f1] bg-white px-3 py-3 first:rounded-t-[18px] last:rounded-b-[18px] last:border-0">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-bold">{b.brand ?? t('brand.none')}</span>
+                <span className="text-[13px] text-muted">{t('brand.line', { items: b.items, stock: formatRupees(b.stockValue) })}</span>
+              </span>
+              <span className="flex shrink-0 flex-col items-end">
+                <span className="font-extrabold">{formatRupees(b.sales)}</span>
+                {b.deadItems > 0 && <span className="text-[13px] font-semibold text-due">{t('brand.deadLine', { count: b.deadItems, amount: formatRupees(b.deadValue) })}</span>}
               </span>
             </div>
           )}
