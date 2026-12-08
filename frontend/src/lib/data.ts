@@ -1,3 +1,4 @@
+import { lineAmount } from './stripQty'
 import { phoneOk } from './phone'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { currentShift } from './shift'
@@ -209,6 +210,12 @@ export interface CartLine {
   offerName?: string | null
   /** Sold as whole sealed bags (quantity is their weight). */
   bags?: number | null
+  /** Units given free under a scheme (10 + 1): out of stock, not in the amount. */
+  freeQuantity?: number | null
+  /** Medicines: the batch picked at the counter (taken first); none: the batch expiring first. */
+  batchId?: string | null
+  /** The batch's label for the screen ("B12 · 03/27"); not sent. */
+  batchLabel?: string | null
 }
 
 export async function saveBill(
@@ -218,17 +225,17 @@ export async function saveBill(
   paidAmount: number,
   paymentMode: PaymentMode,
   /** Other trades: the site, the vehicle, the painter. */
-  extras: { withoutGst?: boolean; payments?: { mode: PaymentMode; amount: number; reference?: string | null }[]; site?: string | null; vehicleNumber?: string | null; painterId?: string | null; prescription?: { doctorName: string; doctorAddress: string | null; doctorRegNo: string | null; patientName: string; patientAddress: string | null } | null; serials?: { productId: string; serialNo: string }[]; exchangeNoteId?: string | null; exchangeCredit?: number; placeOfSupply?: string | null; entrySeconds?: number | null; godownId?: string | null; fields?: { label: string; value: string }[]; dueOn?: string | null; billOfferId?: string | null; loyaltyPoints?: number | null; loyaltyCode?: string | null; supervisorPin?: string | null; discountReason?: string | null } = {},
+  extras: { withoutGst?: boolean; payments?: { mode: PaymentMode; amount: number; reference?: string | null }[]; site?: string | null; vehicleNumber?: string | null; painterId?: string | null; prescription?: { doctorName: string; doctorAddress: string | null; doctorRegNo: string | null; patientName: string; patientAddress: string | null; prescribedOn?: string | null } | null; serials?: { productId: string; serialNo: string }[]; exchangeNoteId?: string | null; exchangeCredit?: number; placeOfSupply?: string | null; taxExclusive?: boolean; entrySeconds?: number | null; godownId?: string | null; fields?: { label: string; value: string }[]; dueOn?: string | null; billOfferId?: string | null; loyaltyPoints?: number | null; loyaltyCode?: string | null; supervisorPin?: string | null; discountReason?: string | null } = {},
 ) {
   const id = uuidv7()
-  const total = round2(lines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
+  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0))
   await enqueue({
     id,
     shopId,
     kind: 'bill',
     // extras.withoutGst rides along in the body: a bill the shop chose to make without GST.
     path: '/v1/bills',
-    body: { id, customerId: customer?.id ?? null, lines, paidAmount, paymentMode, occurredAt: new Date().toISOString(), counter: counterName() || null, terminalId: thisTill(shopId)?.id ?? null, shiftId: currentShift(shopId)?.id ?? null, ...extras, exchangeCredit: undefined, supervisorPin: undefined },
+    body: { id, customerId: customer?.id ?? null, lines: lines.map(({ batchLabel: _label, ...l }) => l), paidAmount, paymentMode, occurredAt: new Date().toISOString(), counter: counterName() || null, terminalId: thisTill(shopId)?.id ?? null, shiftId: currentShift(shopId)?.id ?? null, ...extras, exchangeCredit: undefined, supervisorPin: undefined },
     supervisorPin: extras.supervisorPin || undefined,
     customerId: customer?.id,
     delta: customer ? round2(total - paidAmount - Math.min(extras.exchangeCredit ?? 0, total)) : undefined,

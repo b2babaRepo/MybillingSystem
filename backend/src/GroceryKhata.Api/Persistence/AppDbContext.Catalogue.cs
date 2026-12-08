@@ -74,6 +74,11 @@ public sealed partial class AppDbContext
             b.Property(p => p.PackSize).HasPrecision(12, 3);
             b.Property(p => p.GstRate).HasPrecision(5, 2);
             b.Property(p => p.HsnCode).HasMaxLength(8);
+            b.Property(p => p.Salt).HasMaxLength(120);
+            b.Property(p => p.Manufacturer).HasMaxLength(80);
+            b.Property(p => p.Rack).HasMaxLength(20);
+            b.Property(p => p.Ptr).HasPrecision(12, 2);
+            b.Property(p => p.MaxStock).HasPrecision(12, 3);
             b.Property(p => p.Description).HasMaxLength(1000);
             b.Property(p => p.Category).HasMaxLength(60);
             b.Property(p => p.IsActive).HasDefaultValue(true);

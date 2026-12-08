@@ -7,6 +7,7 @@ import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
 import { navigate } from '../router'
 
+interface RouteSales { route: string | null; customers: number; bills: number; sales: number; dues: number }
 interface StaffSales { userId: string; name: string; bills: number; lines: number; sales: number; commissionPercent: number | null; commission: number }
 
 function thisMonth() {
@@ -26,6 +27,7 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
   const rows = useQuery({ queryKey: [shopId, 'staff-sales', month], queryFn: () => api<StaffSales[]>(`/v1/reports/staff?month=${month}`) }).data
   const label = new Date(`${month}-01T00:00:00Z`).toLocaleDateString(localeOf(i18n.language), { month: 'long', year: 'numeric', timeZone: 'UTC' })
   const totalCommission = (rows ?? []).reduce((n, r) => n + r.commission, 0)
+  const routes = useQuery({ queryKey: [shopId, 'route-sales', month], queryFn: () => api<RouteSales[]>(`/v1/reports/routes?month=${month}`) }).data
   return (
     <div className="flex flex-col gap-3 p-4 pb-24">
       <div className="flex items-center justify-between rounded-card bg-white p-2 shadow-sm print:shadow-none">
@@ -63,6 +65,34 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
         />
       )}
       {totalCommission > 0 && <p className="text-right font-bold lg:hidden">{t('sales.total', { amount: formatRupees(totalCommission) })}</p>}
+      {/* Marg's area-wise report: sales this month and dues today, by the salesman's route. Shown once any customer has a route. */}
+      {routes?.some((r) => r.route) && (
+        <DataTable
+          label={t('route.title')}
+          rows={routes}
+          rowKey={(r) => r.route ?? '—'}
+          columns={[
+            { key: 'route', header: t('route.label'), render: (r) => <span className="font-bold">{r.route ?? t('route.none')}</span>, sortValue: (r) => r.route ?? '' },
+            { key: 'customers', header: t('route.customers'), align: 'right', render: (r) => r.customers, sortValue: (r) => r.customers },
+            { key: 'bills', header: t('sales.colBills'), align: 'right', render: (r) => r.bills, sortValue: (r) => r.bills },
+            { key: 'sales', header: t('sales.colSales'), align: 'right', render: (r) => <span className="font-extrabold">{formatRupees(r.sales)}</span>, sortValue: (r) => r.sales },
+            { key: 'dues', header: t('route.dues'), align: 'right', render: (r) => <span className="font-semibold text-due">{formatRupees(r.dues)}</span>, sortValue: (r) => r.dues },
+          ]}
+          footer={[t('sales.colTotal'), routes.reduce((n, r) => n + r.customers, 0), routes.reduce((n, r) => n + r.bills, 0), formatRupees(routes.reduce((n, r) => n + r.sales, 0)), formatRupees(routes.reduce((n, r) => n + r.dues, 0))]}
+          renderCard={(r) => (
+            <div className="flex items-center gap-3 border-b border-[#edf2f1] bg-white px-3 py-3 first:rounded-t-[18px] last:rounded-b-[18px] last:border-0">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-bold">{r.route ?? t('route.none')}</span>
+                <span className="text-[13px] text-muted">{t('route.line', { customers: r.customers, bills: r.bills })}</span>
+              </span>
+              <span className="flex shrink-0 flex-col items-end">
+                <span className="font-extrabold">{formatRupees(r.sales)}</span>
+                <span className="text-[13px] font-semibold text-due">{t('route.owe', { amount: formatRupees(r.dues) })}</span>
+              </span>
+            </div>
+          )}
+        />
+      )}
       <button onClick={() => navigate('/settings/staff')} className="min-h-11 self-start text-sm font-semibold text-brand underline">{t('sales.setRates')}</button>
     </div>
   )

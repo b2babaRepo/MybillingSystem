@@ -21,6 +21,7 @@ import type { Product, StockReason, Unit } from '../lib/types'
 import { UnitSelect } from './BillScreen'
 import { StockBadge } from './ItemsScreen'
 import { ItemCard } from '../components/ItemCard'
+import { SizeGrid } from '../components/SizeGrid'
 import { imageUrl, itemPhotos, allPhotos, extraPhotoUrl } from '../lib/images'
 
 /** Photos an item may have besides its main one (the server checks the same). */
@@ -242,6 +243,10 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     await queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
   }
 
+  const [grid, setGrid] = useState(false)
+  const { products: allProducts } = useProducts(shopId)
+  const siblings = product.styleName?.trim() ? allProducts.filter((p) => p.id !== product.id && p.styleName?.trim() === product.styleName?.trim()) : []
+
   async function addVariant() {
     const size = (await ask(t('styles.askSize')))?.trim()
     if (size === undefined || size === null) return
@@ -270,6 +275,12 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     hsn: product.hsnCode ?? '',
     schedule: product.schedule ?? '',
     perPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
+    salt: product.salt ?? '',
+    maker: product.manufacturer ?? '',
+    rack: product.rack ?? '',
+    ptr: product.ptr ? String(product.ptr) : '',
+    maxStock: product.maxStock ? String(product.maxStock) : '',
+    narcotic: !!product.narcotic,
     serials: !!product.tracksSerials,
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
     freeServices: product.freeServices ? String(product.freeServices) : '',
@@ -302,6 +313,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     costPrice: form.cost ? Number(form.cost) : null,
     category: form.category.trim() || null,
     reorderLevel: form.reorder ? Number(form.reorder) : null,
+    maxStock: Number(form.maxStock) || 0,
     gstRate: form.gst === '' ? null : Number(form.gst),
     hsnCode: form.hsn.trim() || null,
     replaceTax: true,
@@ -321,7 +333,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     wholesaleMinQty: Number(form.wholesale) ? Number(form.wholesaleMin) || null : null,
     description: form.description.trim(),
     priceOnRequest: form.priceOnRequest,
-    ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0 } : {}),
+    ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
+      salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0, narcotic: form.narcotic } : {}),
     ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0, freeServices: form.serials ? Number(form.freeServices) || 0 : 0, freeServiceEveryDays: Number(form.freeEvery) || null } : {}),
     isActive,
   })
@@ -391,12 +404,20 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={form.uncounted} onChange={(e) => setForm({ ...form, uncounted: e.target.checked })} className="h-5 w-5" />{t('stock.dontCount')}</label>
       )}
       {!product.isService && (
-        <button type="button" onClick={() => void addVariant()} className={`min-h-11 self-start px-3 rounded-xl ${btn.outline}`}>{t('styles.addVariant')}</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void addVariant()} className={`min-h-11 px-3 rounded-xl ${btn.outline}`}>{t('styles.addVariant')}</button>
+          <button type="button" onClick={() => setGrid(true)} className={`min-h-11 px-3 rounded-xl ${btn.outline}`}>{t('sizeGrid.open')}</button>
+        </div>
+      )}
+      {grid && (
+        <SizeGrid shopId={shopId} product={product} siblings={siblings} onClose={() => setGrid(false)}
+          onDone={(count) => { setGrid(false); if (!product.styleName?.trim()) setForm((f) => ({ ...f, styleName: product.name })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />
         <Field label={t('stock.reorderLevel')} value={form.reorder} onChange={set('reorder')} inputMode="decimal" />
       </div>
+      {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} />}
       <CategoryInput shopId={shopId} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
       {!product.isService && (
         <label className="block">
@@ -442,6 +463,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
           </select>
         </label>
       )}
+      {medical && !product.isService && (
+        <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.narcotic} onChange={(e) => setForm({ ...form, narcotic: e.target.checked })} className="h-5 w-5" />{t('ndps.tick')}</label>
+      )}
       {service && !product.isService && (
         <div className="grid grid-cols-2 items-end gap-2">
           <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.serials} onChange={(e) => setForm({ ...form, serials: e.target.checked })} className="h-5 w-5" />{t('serials.tracks')}</label>
@@ -458,6 +482,16 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       </label>
       <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.priceOnRequest} onChange={(e) => setForm({ ...form, priceOnRequest: e.target.checked })} className="h-5 w-5" />{t('productPage.priceOnRequest')}</label>
       {medical && !product.isService && <Field label={t('loose.perPack')} value={form.perPack} onChange={set('perPack')} inputMode="numeric" placeholder="10" />}
+      {medical && !product.isService && (
+        <>
+          <Field label={t('pharmaItem.salt')} value={form.salt} onChange={set('salt')} placeholder="Paracetamol 500 mg" />
+          <div className="grid grid-cols-3 gap-2">
+            <Field label={t('pharmaItem.maker')} value={form.maker} onChange={set('maker')} placeholder="Cipla" />
+            <Field label={t('pharmaItem.rack')} value={form.rack} onChange={set('rack')} placeholder="A3" />
+            <Field label={t('pharmaItem.ptr')} value={form.ptr} onChange={set('ptr')} inputMode="decimal" placeholder="₹" />
+          </div>
+        </>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-muted">{t('stock.gst')}</span>

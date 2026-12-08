@@ -43,6 +43,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Ledger.CustomerConsent> CustomerConsents => Set<Ledger.CustomerConsent>();
 
+    public DbSet<Ledger.CustomerItemRate> CustomerItemRates => Set<Ledger.CustomerItemRate>();
+
     public DbSet<Ledger.ReminderLog> ReminderLogs => Set<Ledger.ReminderLog>();
 
     public DbSet<Ledger.ReceiptAllocation> ReceiptAllocations => Set<Ledger.ReceiptAllocation>();
@@ -79,7 +81,13 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Supplier> Suppliers => Set<Supplier>();
 
+    public DbSet<SupplierItemName> SupplierItemNames => Set<SupplierItemName>();
+
     public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
+
+    public DbSet<SaleReturn> SaleReturns => Set<SaleReturn>();
+
+    public DbSet<SaleReturnLine> SaleReturnLines => Set<SaleReturnLine>();
 
     public DbSet<CreditNoteLine> CreditNoteLines => Set<CreditNoteLine>();
 

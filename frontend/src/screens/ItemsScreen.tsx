@@ -3,6 +3,7 @@ import { CategoryInput } from '../components/CategoryInput'
 import { orderedNames, useCategories } from '../lib/categories'
 import { useShopSettings } from '../lib/reports'
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
+import { QtyMatrix } from '../components/QtyMatrix'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { GST_RATES } from '../lib/gst'
 import { useTranslation } from 'react-i18next'
@@ -479,16 +480,7 @@ function ReceiveSizesSheet({ shopId, styleName, items, onClose }: { shopId: stri
   return (
     <Sheet title={t('styles.receiveTitle', { name: styleName })} onClose={onClose}>
       <p className="-mt-1 mb-3 text-sm text-muted">{t('styles.receiveHint')}</p>
-      <div className="grid grid-cols-3 gap-2">
-        {items.map((p) => (
-          <label key={p.id} className="flex flex-col gap-1 rounded-xl border border-line p-2">
-            <span className="text-center font-extrabold">{variantLabel(p) || p.name}</span>
-            <span className="text-center text-xs text-muted">{t('styles.left', { count: p.stock })}</span>
-            <input value={qty[p.id] ?? ''} onChange={(e) => setQty({ ...qty, [p.id]: e.target.value })} inputMode="numeric" placeholder="0"
-              aria-label={`${t('styles.receive')} ${variantLabel(p)}`} className="h-11 rounded-lg border border-line text-center text-lg" />
-          </label>
-        ))}
-      </div>
+      <QtyMatrix items={items} qty={qty} setQty={setQty} />
       <div className="mt-3 flex flex-wrap gap-3">
         <label className="block">
           <span className="mb-1 block text-sm font-semibold text-muted">{t('styles.priceAll')}</span>

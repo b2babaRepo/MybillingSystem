@@ -1,0 +1,66 @@
+<!doctype html>
+<html><head><title>Distributor Sales (stand-in)</title>
+<style>#busy{position:fixed;inset:0;background:#0003;display:none} ul{list-style:none;margin:0;padding:0;border:1px solid #ccc} li{padding:4px;cursor:pointer}</style></head>
+<body>
+<a id="logout" href="#">Logout</a>
+<div id="busy">Please wait…</div>
+<img src="https://tracker.example/pixel.png" alt="">
+<p>Sales Type <select id="salesType"><option></option><option>Fresh</option><option>Against Order Received</option><option>Against Unbilled Challans</option></select></p>
+<p>Party <input id="party" autocomplete="off"><ul id="partyList"></ul> Code <input id="partyCode" readonly></p>
+<p>Invoice No <input id="invoiceNo"> Date <input id="invoiceDate"> PO <input id="poNo"></p>
+<p>Dispatch <select id="dispatchMode"><option></option><option>Road</option><option>Courier</option><option>Air</option><option>Sea</option></select> Remarks <input id="remarks"></p>
+<button id="addLine" type="button">Items</button>
+<div id="itemForm" style="display:none">
+  Item <input id="item" autocomplete="off"><ul id="itemList"></ul>
+  UOM <select id="uom"><option></option><option>CASE</option><option>PCS</option></select>
+  Qty <input id="qty"> Rate <input id="rate">
+  Tax <select id="taxSet"><option></option><option>S &amp; C GST 18% HSN 34029051</option><option>IGST 18% HSN 34029051</option></select>
+  <button id="saveLine" type="button">Save item</button>
+</div>
+<table><tbody id="rows"></tbody></table>
+<p>Trn Total <span id="trnTotal">0.00</span></p>
+<button id="submit" type="button">Submit</button>
+<script>
+const parties = { 'SAGAR HOTELS': 'P-101', 'SAGAR HOTELS (SURAT)': 'P-102', 'CITY CARE': 'P-103' };
+const items = ['HHTLFA1', 'FLC5'];
+// A WebForms part-reload: the page goes grey for a moment, then carries on.
+function postback(then) { busy.style.display = 'block'; setTimeout(() => { busy.style.display = 'none'; then && then(); }, 250); }
+function lookup(input, list, names, picked) {
+  input.addEventListener('input', () => {
+    list.innerHTML = '';
+    const q = input.value.trim().toUpperCase();
+    if (q.length < 2) return;
+    setTimeout(() => names.filter(n => n.includes(q)).forEach(n => {
+      const li = document.createElement('li'); li.textContent = n;
+      li.onclick = () => { input.value = n; list.innerHTML = ''; picked(n); };
+      list.appendChild(li);
+    }), 150);
+  });
+}
+lookup(party, partyList, Object.keys(parties), n => postback(() => { partyCode.value = parties[n]; }));
+lookup(item, itemList, items, () => postback());
+salesType.onchange = () => postback();
+let total = 0;
+addLine.onclick = () => postback(() => { itemForm.style.display = 'block'; item.value = ''; qty.value = ''; rate.value = ''; uom.value = ''; taxSet.value = ''; });
+// Submit keeps the sale in the portal's records (in this browser), with the next Trn No.
+submit.onclick = () => {
+  window.submitted = true;
+  const saved = JSON.parse(localStorage.getItem('sales') || '[]');
+  saved.push({ inv: invoiceNo.value, date: invoiceDate.value, trn: 'SA' + (300 + saved.length) });
+  localStorage.setItem('sales', JSON.stringify(saved));
+  // The portal's postback after Submit: a new page saying it was saved, with its number.
+  setTimeout(() => { location.href = 'https://portal.test/form.html?saved=' + saved[saved.length - 1].trn; }, 300);
+};
+const savedTrn = new URLSearchParams(location.search).get('saved');
+if (savedTrn) document.body.insertAdjacentHTML('afterbegin', `<div id="saved">Record saved successfully. Trn No: ${savedTrn}</div>`);
+saveLine.onclick = () => remarks.value.includes('POPUP') ? alert('Session expired, please log in again') : postback(() => {
+  const amount = Number(qty.value) * Number(rate.value) * 1.18;
+  total += amount;
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${item.value}</td><td>${uom.value}</td><td>${qty.value}</td><td>${rate.value}</td><td>${amount.toFixed(2)}</td>`;
+  rows.appendChild(tr);
+  trnTotal.textContent = total.toFixed(2);
+  itemForm.style.display = 'none';
+});
+</script>
+</body></html>

@@ -32,8 +32,21 @@ public sealed partial class LedgerService
                     ? await (from c in db.Customers.AsNoTracking()
                              where c.Id == groupCustomer
                              from sh in db.Shops.AsNoTracking().Where(sh => sh.Id == tenant.ShopId)
-                             select c.PriceGroup == "contractor" ? sh.ContractorDiscountPercent : c.PriceGroup == "dealer" ? sh.DealerDiscountPercent : 0m).FirstOrDefaultAsync(cancellationToken)
+                             // The customer's own percent wins over their group's.
+                             select c.DiscountPercent ?? (c.PriceGroup == "contractor" ? sh.ContractorDiscountPercent : c.PriceGroup == "dealer" ? sh.DealerDiscountPercent : 0m)).FirstOrDefaultAsync(cancellationToken)
                     : 0m;
+                // The party's own item rates (set by the owner): a helper may bill at them.
+                var partyRates = request.CustomerId is { } rateCustomer
+                    ? await db.CustomerItemRates.AsNoTracking().Where(r => r.CustomerId == rateCustomer).ToDictionaryAsync(r => r.ProductId, r => r.Rate, cancellationToken)
+                    : [];
+                // A customer on rate B or C may be billed at that rate of the batch the line goes out from, by a helper too.
+                var rateLevel = request.CustomerId is { } levelCustomer
+                    ? await db.Customers.AsNoTracking().Where(c => c.Id == levelCustomer).Select(c => c.PriceGroup).FirstOrDefaultAsync(cancellationToken)
+                    : null;
+                var lineBatchIds = rateLevel is "rate_b" or "rate_c" ? request.Lines?.Where(l => l.BatchId is not null).Select(l => l.BatchId!.Value).Distinct().ToList() ?? [] : [];
+                var levelRates = lineBatchIds.Count == 0 ? new Dictionary<Guid, decimal?>()
+                    : await db.ProductBatches.AsNoTracking().Where(b => lineBatchIds.Contains(b.Id))
+                        .ToDictionaryAsync(b => b.Id, b => rateLevel == "rate_b" ? b.RateB : b.RateC, cancellationToken);
                 if (request.Lines is not { Count: > 0 and <= 200 })
                 {
                     errors[nameof(request.Lines)] = ["Add between 1 and 200 items."];
@@ -82,6 +95,16 @@ public sealed partial class LedgerService
                     till.LastBillAt = clock.GetUtcNow();
                 }
 
+                // Wholesale "rate + GST": turn each pre-GST rate into the GST-inclusive price the rest of the bill works with.
+                if (request.TaxExclusive && !request.WithoutGst)
+                {
+                    request = request with
+                    {
+                        Lines = request.Lines.Select(l => l.ProductId is { } pid && products.GetValueOrDefault(pid)?.GstRate is { } rate && rate > 0
+                            ? l with { UnitPrice = decimal.Round(l.UnitPrice * (1 + (rate / 100)), 2, MidpointRounding.AwayFromZero) } : l).ToList(),
+                    };
+                }
+
                 var lines = new List<BillLine>();
                 for (var i = 0; i < request.Lines.Count; i++)
                 {
@@ -105,6 +128,10 @@ public sealed partial class LedgerService
                     {
                         errors[field] = ["Quantity must be above 0, with at most three decimals."];
                     }
+                    else if (line.FreeQuantity != 0 && (!Money.IsValidQuantity(line.FreeQuantity) || product is null))
+                    {
+                        errors[field] = [$"{name}: free quantity must be above 0, with at most three decimals, on a catalogue item."];
+                    }
                     else if (line.UnitPrice < 0 || line.UnitPrice > Money.MaxAmount || decimal.Round(line.UnitPrice, 2) != line.UnitPrice)
                     {
                         errors[field] = ["Enter a valid price."];
@@ -126,6 +153,8 @@ public sealed partial class LedgerService
                         // Whole bags at the owner's bag price (per unit, to the paisa).
                         && !(line.Bags is > 0 && product is { BagPrice: { } bagPrice, BagSize: { } perBag } && perBag > 0 && line.UnitPrice >= decimal.Round(bagPrice / perBag, 2) - 0.01m)
                         && !(groupOff > 0 && product is { SellingPrice: > 0 } listed && line.UnitPrice >= decimal.Round(listed.SellingPrice * (1 - (groupOff / 100)), 2))
+                        && !(product is not null && partyRates.TryGetValue(product.Id, out var partyRate) && line.UnitPrice >= partyRate)
+                        && !(line.BatchId is { } lineBatch && levelRates.GetValueOrDefault(lineBatch) is { } levelRate && line.UnitPrice >= levelRate)
                         && DiscountProblem(name, product, line.UnitPrice, staffMaxDiscount) is { } tooLow)
                     {
                         errors[field] = [tooLow];
@@ -138,6 +167,7 @@ public sealed partial class LedgerService
                             ProductId = line.ProductId,
                             Name = name,
                             Quantity = line.Quantity,
+                            FreeQuantity = line.FreeQuantity,
                             Unit = line.Unit ?? product?.Unit ?? Catalogue.Unit.Piece,
                             UnitPrice = line.UnitPrice,
                             // Sold below the item's regular price: keep that price, so every discount is on record.
@@ -146,11 +176,11 @@ public sealed partial class LedgerService
                             OfferId = offer?.Id,
                             OfferName = offer?.Name,
                             SalespersonId = line.SalespersonId is { } seller && sellers.Contains(seller) ? seller : userId,
-                            UnitCost = product?.CostPrice,
+                            UnitCost = product?.CostPrice is { } cost && line.FreeQuantity > 0 ? decimal.Round(cost * (line.Quantity + line.FreeQuantity) / line.Quantity, 2) : product?.CostPrice,
                             Bags = line.Bags is > 0 and <= 100_000 && product?.BagSize != null ? line.Bags : null,
                             Amount = Money.LineAmount(line.Quantity, line.UnitPrice),
                             // Clothes: 5% or 18% by the piece price (GarmentGst); a bill re-made from a snapshot keeps its rates.
-                            GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice) : taxSnapshot[i].GstRate,
+                            GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice, line.Quantity, line.FreeQuantity) : taxSnapshot[i].GstRate,
                             HsnCode = taxSnapshot is null ? product?.HsnCode : taxSnapshot[i].HsnCode,
                         });
                     }
@@ -213,6 +243,11 @@ public sealed partial class LedgerService
                 if (rxError is not null)
                 {
                     errors[nameof(request.Prescription)] = [rxError];
+                }
+                else if (prescription is not null && await Prescriptions.AlreadyDispensedAsync(db, prescription,
+                    lines.Where(l => l.ProductId is not null && products[l.ProductId.Value].Schedule == DrugSchedule.X).Select(l => l.ProductId!.Value).Distinct().ToList(), cancellationToken) is { } repeat)
+                {
+                    errors[nameof(request.Prescription)] = [$"{repeat}: already dispensed on this prescription. A Schedule X prescription is filled only once."];
                 }
 
                 // Serialised units (a pump, an inverter) go out by serial number, one per unit, for the warranty.
@@ -391,7 +426,7 @@ public sealed partial class LedgerService
                     .Where(p => lineProductIds.Contains(p.Id) && p.IsService).Select(p => p.Id).ToListAsync(cancellationToken);
                 var sold = lines.Where(l => l.ProductId is not null && !stockAlreadyOut && !services.Contains(l.ProductId.Value))
                     .GroupBy(l => l.ProductId!.Value)
-                    .Select(g => (ProductId: g.Key, Quantity: g.Sum(l => l.Quantity), Bags: g.Sum(l => l.Bags ?? 0)))
+                    .Select(g => (ProductId: g.Key, Quantity: g.Sum(l => l.Quantity + l.FreeQuantity), Bags: g.Sum(l => l.Bags ?? 0)))
                     .ToList();
                 // Items kept in bags: what is on hand now (before this sale) and the sealed bags counted, so a loose sale
                 // bigger than the loose stock opens a bag, as the shopkeeper does at the counter.
@@ -481,7 +516,8 @@ public sealed partial class LedgerService
 
                 // Medicines kept by batch leave the batch that expires first; expired stock stops the bill.
                 if (await Catalogue.Batches.AllocateAsync(db, bill.Id, lines, sold.Select(x => x.ProductId).ToList(),
-                        DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime), cancellationToken) is { } shortage)
+                        DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime), cancellationToken,
+                        request.Lines.Select((l, i) => (No: i + 1, l.BatchId)).Where(x => x.BatchId is not null).ToDictionary(x => x.No, x => x.BatchId!.Value)) is { } shortage)
                 {
                     return LedgerResult<BillDto>.Invalid(nameof(request.Lines), shortage);
                 }
@@ -497,9 +533,13 @@ public sealed partial class LedgerService
                         ? await AdjustBalanceAsync(owingCustomerId, delta, cancellationToken)
                         : await BalanceAsync(owingCustomerId, cancellationToken);
                     // A helper can't take a customer past their credit limit; the owner sees the warning and decides.
-                    if (!isOwner && delta > 0 && await db.Customers.Where(c => c.Id == owingCustomerId).Select(c => c.CreditLimit).SingleAsync(cancellationToken) is { } limit && balance > limit)
+                    // "block" stops everyone, the owner too; "warn" stops no one (the counter says so).
+                    var rule = await db.Customers.Where(c => c.Id == owingCustomerId).Select(c => new { c.CreditLimit, c.CreditLimitMode }).SingleAsync(cancellationToken);
+                    if (delta > 0 && rule.CreditLimit is { } limit && balance > limit && (rule.CreditLimitMode == "block" || (rule.CreditLimitMode != "warn" && !isOwner)))
                     {
-                        return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), $"This bill takes the customer past their ₹{limit:0.##} credit limit. Take more payment now, or ask the owner.");
+                        return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), rule.CreditLimitMode == "block"
+                            ? $"This bill takes the customer past their ₹{limit:0.##} credit limit, which is set to stop every bill. Take more payment now."
+                            : $"This bill takes the customer past their ₹{limit:0.##} credit limit. Take more payment now, or ask the owner.");
                     }
                 }
 
@@ -515,7 +555,7 @@ public sealed partial class LedgerService
                 await transaction.CommitAsync(cancellationToken);
                 return LedgerResult<BillDto>.Created(new BillDto(
                     bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
-                    lines.Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags)).ToList(),
+                    lines.Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity)).ToList(),
                     balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, BuyerGstin: bill.BuyerGstin, BillOfSupply: bill.BillOfSupply,
                     Prescription: prescription is null ? null : new PrescriptionRequest(prescription.DoctorName, prescription.DoctorAddress, prescription.DoctorRegNo, prescription.PatientName, prescription.PatientAddress, prescription.PrescribedOn),
                     ExchangeCredit: bill.ExchangeCredit, ExchangeNoteNo: exchange?.NoteNo, PlaceOfSupply: bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter,
@@ -621,7 +661,7 @@ public sealed partial class LedgerService
         }
 
         var customer = bill.CustomerId is { } customerId
-            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup)).SingleAsync(cancellationToken)
+            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route)).SingleAsync(cancellationToken)
             : null;
         // What went on the khata is due the customer's credit days after the bill.
         // A date agreed on the bill (harvest-time credit) wins over credit days.
@@ -635,8 +675,12 @@ public sealed partial class LedgerService
         // How the shop prints: logo, signature, style and terms, on the shop's copy and the customer's link alike.
         var print = await Shops.PrintLooks.ForBillAsync(db, cancellationToken);
         var old = await db.JewelleryBills.AsNoTracking().Where(j => j.BillId == id && j.OldMetalValue > 0).Select(j => new { j.OldMetalValue, j.Mode }).SingleOrDefaultAsync(cancellationToken);
+        var pharmacy = await db.PharmacyProfiles.AsNoTracking().Select(p => new { p.LicenceForm20, p.LicenceForm21, p.PharmacistName, p.PharmacistRegNo }).SingleOrDefaultAsync(cancellationToken);
+        var licences = pharmacy is null ? null : string.Join(", ", new[] { pharmacy.LicenceForm20, pharmacy.LicenceForm21 }.Where(n => !string.IsNullOrWhiteSpace(n)));
+        var drugLicence = string.IsNullOrEmpty(licences) ? null
+            : $"DL No. {licences}" + (string.IsNullOrWhiteSpace(pharmacy!.PharmacistName) ? "" : $" · Pharmacist {pharmacy.PharmacistName}" + (string.IsNullOrWhiteSpace(pharmacy.PharmacistRegNo) ? "" : $" (Reg. {pharmacy.PharmacistRegNo})"));
         return new BillView(bill with { ShopAddress = shopAddress.Length > 0 ? shopAddress : null, BuyerAddress = buyerAddress, Print = print, DueOn = dueOn,
-            OldMetalValue = old?.OldMetalValue ?? 0, OldMetalMode = old?.Mode }, customer);
+            OldMetalValue = old?.OldMetalValue ?? 0, OldMetalMode = old?.Mode, DrugLicence = drugLicence }, customer);
     }
 
     /// <summary>
@@ -648,10 +692,11 @@ public sealed partial class LedgerService
     {
         bill.BillOfSupply = composition;
         bill.BuyerGstin = buyerGstin;
-        // Place of supply: a registered buyer's own state; else the state the goods were delivered to; else the shop's.
+        // Place of supply (IGST Act s.10): where the goods' movement ends, so the state the counter says they go to comes
+        // first (the shop's own state for a buyer collecting at the counter); else a registered buyer's own state; else the shop's.
         var shopState = bill.Gstin is { Length: 15 } ? bill.Gstin[..2] : null;
-        bill.PlaceOfSupply = buyerGstin is { Length: 15 } && GstExport.States.ContainsKey(buyerGstin[..2]) ? buyerGstin[..2]
-            : deliveredTo is not null && GstExport.States.ContainsKey(deliveredTo) ? deliveredTo : shopState;
+        bill.PlaceOfSupply = deliveredTo is not null && GstExport.States.ContainsKey(deliveredTo) ? deliveredTo
+            : buyerGstin is { Length: 15 } && GstExport.States.ContainsKey(buyerGstin[..2]) ? buyerGstin[..2] : shopState;
         if (composition)
         {
             return;
@@ -683,7 +728,7 @@ public sealed partial class LedgerService
         return new BillDto(
             bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
             bill.Lines.OrderBy(l => l.LineNo)
-                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags)).ToList(),
+                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity)).ToList(),
             balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, bill.CancelledAt, bill.CancelReason, bill.BuyerGstin, bill.BillOfSupply,
             await db.BillPrescriptions.AsNoTracking().Where(r => r.BillId == id)
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),
@@ -807,6 +852,21 @@ public sealed partial class LedgerService
         var floor = priced.Parts.Sum(ps => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice))) - (priced.Bill?.Amount ?? 0) - pointsOff;
         var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));
         return asked >= floor - (0.01m * requested.Count);
+    }
+
+    /// <summary>
+    /// The number the next bill dated <paramref name="at"/> will most likely get, for the counter's header ("next: MB/2026-27/0043").
+    /// Only a look: nothing is taken, so a bill saved meanwhile at another counter can move it on by one.
+    /// </summary>
+    public async Task<string> PeekBillNoAsync(DateTimeOffset? at, CancellationToken cancellationToken)
+    {
+        var year = FinancialYear(OccurredAt(at));
+        var last = (await db.Database.SqlQuery<int>($"""
+            SELECT last_number AS "Value" FROM bill_counters
+            WHERE shop_id = NULLIF(current_setting('app.shop_id', true), '')::uuid AND financial_year = {year}
+            """).ToListAsync(cancellationToken)).SingleOrDefault();
+        var prefix = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.BillPrefix).SingleAsync(cancellationToken);
+        return Bill.No(prefix, year, last + 1);
     }
 
     private async Task<int> NextBillNumberAsync(string year, CancellationToken cancellationToken)

@@ -56,6 +56,8 @@ const ICONS: Record<string, string> = {
     '/balance-sheet': 'M12 3v18M5 7h14M5 7l-3 7h6zM19 7l-3 7h6zM8 21h8',
     '/discounts': 'M19 5L5 19M7 7h.01M17 17h.01',
     '/medical/stock': 'M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z',
+    '/medical/x': 'M5 4h14v16H5zM9 8l6 8M15 8l-6 8',
+    '/medical/ndps': 'M5 4h14v16H5zM9 9h6M9 13h6M12 16v2',
     '/medical/h1': 'M5 3h14v18H5zM9 3v18M12 8h4M12 12h4',
     '/medical/refills': 'M4 12a8 8 0 0114-5l2 2M20 4v5h-5M20 12a8 8 0 01-14 5l-2-2M4 20v-5h5',
     '/medical/returns': 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3',

@@ -34,9 +34,28 @@ export function GstExportScreen() {
   const now = new Date(nowMs)
   const [month, setMonth] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
   const [error, setError] = useState('')
-  const data = useQuery({ queryKey: ['gst', month], queryFn: () => api<GstMonth>(`/v1/gst/month?month=${month}`), retry: false }).data
+  const monthQuery = useQuery({ queryKey: ['gst', month], queryFn: () => api<GstMonth>(`/v1/gst/month?month=${month}`), retry: false })
+  const data = monthQuery.data
   // Return deadlines and tax to pay mean something only to a shop registered for GST.
   const registered = !!useQuery({ queryKey: ['gst-shop'], queryFn: () => api<{ gstin: string | null }>('/v1/shop'), staleTime: 300_000 }).data?.gstin
+
+  const [gstr1Notes, setGstr1Notes] = useState<string[]>([])
+
+  /** GSTR-1 as the JSON the GST portal's offline tool imports; what isn't in it (CDNR, missing HSN) is listed under the button. */
+  async function gstr1() {
+    setError(''); setGstr1Notes([])
+    try {
+      const result = await api<{ file: unknown; warnings: string[] }>(`/v1/gst/gstr1.json?month=${month}`)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(result.file, null, 2)], { type: 'application/json' }))
+      link.download = `gstr1-${month}.json`
+      link.click()
+      URL.revokeObjectURL(link.href)
+      setGstr1Notes(result.warnings)
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 402 ? t('gstExport.paid') : shownError(e))
+    }
+  }
 
   async function send() {
     setError('')
@@ -80,6 +99,7 @@ export function GstExportScreen() {
     <ReportShell page="gst" title={t('rv.gstTitle')} isOwner view={view} onView={setView} ticks={ticks}>
       <label className="flex flex-col gap-1"><span className="text-sm font-medium text-muted">{t('gstExport.month')}</span>
         <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-12 rounded-xl border border-line bg-white px-3 text-lg outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" /></label>
+      {monthQuery.isError && <p className="text-due">{monthQuery.error.message}</p>}
       {data && registered && !data.composition && view === 'chart' && (
         <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
           <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm print:shadow-none">
@@ -173,6 +193,8 @@ export function GstExportScreen() {
               <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void downloadCsv(`/v1/gst/sales-register.csv?month=${month}`, `sales-register-${month}.csv`)}>{t('gstExport.salesRegister')}</Button>
               <Button className="lg:self-end lg:px-10" disabled={data.bills + data.cancelled === 0} onClick={() => void send()}>{t('gstExport.send')}</Button>
               <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void downloadCsv(`/v1/suppliers/register?month=${month}`, `purchase-register-${month}.csv`)}>{t('supplier2.register')}</Button>
+              {registered && <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void gstr1()}>{t('gstr1.download')}</Button>}
+              {gstr1Notes.length > 0 && <ul className="list-disc pl-5 text-sm text-warn">{gstr1Notes.map((n) => <li key={n}>{n}</li>)}</ul>}
             </>
           : <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => navigate('/plan')}>{t('gstExport.upgrade')}</Button>}
         <p className="text-xs text-muted">{t('gstExport.hint')}</p>

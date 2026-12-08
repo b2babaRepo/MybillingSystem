@@ -60,6 +60,11 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
   const { t } = useTranslation()
   const { today } = useToday(shopId)
   const { products } = useProducts(shopId)
+  // Today's gross profit, for the owner only: sales before GST less what the goods cost.
+  const profit = useQuery({
+    queryKey: [shopId, 'profit-today'], queryFn: () => api<{ sales: number; cost: number; profit: number; marginPercent: number | null; linesWithoutCost: number }>('/v1/dashboard/profit-today'),
+    enabled: isOwner, retry: false, staleTime: 60_000,
+  }).data
   const masterUpdates = useQuery({ queryKey: [shopId, 'master-updates'], queryFn: () => api<{ changes: unknown[] }>('/v1/master-items/updates'), enabled: isOwner, retry: false, staleTime: 600_000 }).data
   const lowCount = products.filter((p) => p.isLow).length
   // Same key as the backup screen, so taking a backup there clears this at once.
@@ -84,6 +89,13 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
           <Split label={t('upi')} amount={today?.upi} className="bg-blue-50 text-blue-800" />
           <Split label={t('creditShort')} amount={today?.udhaar} className="bg-orange-50 text-orange-800" />
         </div>
+        {profit && profit.sales > 0 && (
+          <div className="flex items-baseline justify-between rounded-xl bg-emerald-50 px-3 py-2 text-emerald-900">
+            <span className="text-sm font-semibold">{t('profitToday.title')}</span>
+            <span className="text-lg font-bold">{formatRupees(profit.profit)}{profit.marginPercent != null && <span className="ml-1 text-xs font-medium">({profit.marginPercent}%)</span>}</span>
+          </div>
+        )}
+        {profit && profit.linesWithoutCost > 0 && <p className="text-xs text-muted">{t('profitToday.noCost', { count: profit.linesWithoutCost })}</p>}
       </section>
 
       <section className="mx-4 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -141,7 +153,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {types.includes('lodge') && <Tile to="/rooms" icon="M3 18V7M3 13h18v5M21 18v-5a3 3 0 00-3-3h-7v3" tone="bg-sky-50 text-sky-700">{t('rooms.link')}</Tile>}
         {types.includes('restaurant') && <Tile to="/tables" icon="M7 3v8M5 3v5a2 2 0 004 0V3M7 11v10M17 3c-2 2-2 6 0 8v10" tone="bg-warn-soft text-warn">{t('tables.link')}</Tile>}
         {types.includes('banquet') && <Tile to="/bookings" icon="M3 21l5-14 9 9zM14 4l1 2M19 5l-2 2M20 10l-2-1" tone="bg-pink-50 text-pink-700">{t('bookings.link')}</Tile>}
-        {(types.includes('woodwork') || servesUnits(types)) && <Tile to="/jobs" icon="M14 6a4 4 0 005 5l-8 8-3-3 8-8a4 4 0 01-2-2zM5 19l-2 2" tone="bg-slate-100 text-slate-700">{t('jobs.link')}</Tile>}
+        {(types.includes('woodwork') || servesUnits(types) || types.includes('clothes')) && <Tile to="/jobs" icon="M14 6a4 4 0 005 5l-8 8-3-3 8-8a4 4 0 01-2-2zM5 19l-2 2" tone="bg-slate-100 text-slate-700">{t(types.includes('clothes') && !types.includes('woodwork') && !servesUnits(types) ? 'alter.link' : 'jobs.link')}</Tile>}
         {servesUnits(types) && <Tile to="/leads" icon="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2M15 3h6v6M21 3l-6 6" tone="bg-teal-50 text-teal-700" sub={<LeadsDue shopId={shopId} />}>{t('leads.link')}</Tile>}
         {servesUnits(types) && <Tile to="/subsidies" icon="M12 3v18M5 8c0-2 3-3 7-3s7 1 7 3-3 3-7 3-7 1-7 3 3 3 7 3 7-1 7-3" tone="bg-lime-50 text-lime-700">{t('subsidy.link')}</Tile>}
         {isOwner && types.some((x) => COMMISSION_TYPES.includes(x)) && <Tile to="/painters" icon="M12 3a9 9 0 100 18c1 0 2-1 1-2-1-2 0-3 2-3h2a4 4 0 004-4 9 9 0 00-9-9zM7.5 11h.01M10 7h.01M15 7h.01" tone="bg-warn-soft text-warn">{t('painters.link')}</Tile>}

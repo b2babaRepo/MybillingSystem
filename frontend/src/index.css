@@ -283,3 +283,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 /* The shop's bill colour on the simple bill: its name and the total. */
 :is(.print-theme-classic, .print-theme-compact) .print-head h1 { color: var(--bill-accent, inherit); }
 .print-theme-classic .print-total { border-left: 4px solid var(--bill-accent, transparent); }
+
+/* Bill counter looks (design canvas "Futuristic sale bill"): the shopkeeper picks one on the counter screen.
+   A: Midnight command, dark with a teal accent. B: Daylight glass, light with an indigo accent. */
+.bill-look[data-look='midnight'] {
+  --bl-bg: #090d15; --bl-card: #0f1522; --bl-card2: #152238; --bl-line: #1f2a3d; --bl-ink: #e6edf7; --bl-muted: #8fa3bf;
+  --bl-accent: #3dd9c1; --bl-on-accent: #04221d; --bl-soft: #0e2a27; --bl-due: #ff8a8a; --bl-warn: #ffc46b; --bl-warn-bg: #2a1f0c;
+  --bl-total-bg: #0f1522; --bl-total-ink: #e6edf7; color-scheme: dark;
+}
+.bill-look[data-look='daylight'] {
+  --bl-bg: #eef1f6; --bl-card: #ffffff; --bl-card2: #f3f6ff; --bl-line: #dde3ec; --bl-ink: #141a26; --bl-muted: #4a5568;
+  --bl-accent: #3a4fe0; --bl-on-accent: #ffffff; --bl-soft: #f3f6ff; --bl-due: #9b2c2c; --bl-warn: #7a4a00; --bl-warn-bg: #fff1d6;
+  --bl-total-bg: #141a26; --bl-total-ink: #ffffff; color-scheme: light;
+}
+.bill-look { background: var(--bl-bg); color: var(--bl-ink); }
+.bill-look input { color: var(--bl-ink); }

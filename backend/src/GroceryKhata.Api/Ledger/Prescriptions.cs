@@ -53,10 +53,20 @@ public sealed record H1RegisterRow(
     DateTimeOffset SoldAt, string? BillNo, string PatientName, string? PatientAddress, string DoctorName, string? DoctorAddress, string? DoctorRegNo,
     string Medicine, decimal Quantity, string? Batch, bool Cancelled);
 
+/// <summary>One line on a Schedule X drug's page: stock in (from whom, under which licence) or out (to whom, on whose prescription), and what is left.</summary>
+public sealed record XRegisterRow(
+    DateTimeOffset At, string Kind, decimal In, decimal Out, decimal Balance, string? Ref, string? Supplier, string? SupplierLicence,
+    string? Doctor, string? DoctorAddress, string? DoctorRegNo, string? Patient, string? PatientAddress, DateOnly? PrescribedOn, string? Batch, string? Note);
+
+/// <summary>A Schedule X drug's own page in the register (Rule 65: a separate page for each drug).</summary>
+public sealed record XRegisterPage(Guid ProductId, string Medicine, decimal Stock, IReadOnlyList<XRegisterRow> Rows);
+
 public static class Prescriptions
 {
     public static IEndpointRouteBuilder MapPrescriptions(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/v1/pharmacy/ndps-register", (AppDbContext db, CancellationToken ct) => PagesAsync(db, narcotic: true, ct)).WithTags("Shops").RequireAuthorization(AppPolicies.ShopMember);
+        app.MapGet("/api/v1/pharmacy/x-register", (AppDbContext db, CancellationToken ct) => PagesAsync(db, narcotic: false, ct)).WithTags("Shops").RequireAuthorization(AppPolicies.ShopMember);
         app.MapGet("/api/v1/pharmacy/h1-register", RegisterAsync).WithTags("Shops").RequireAuthorization(AppPolicies.ShopMember);
         var photo = app.MapGroup("/api/v1/bills/{id:guid}/prescription-photo").WithTags("Shops").RequireAuthorization(AppPolicies.ShopMember);
         photo.MapPut("", PutPhotoAsync).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(700_000));
@@ -113,6 +123,23 @@ public static class Prescriptions
     /// Checks a bill's prescription: none needed without H, H1 or X medicines; otherwise the doctor's and patient's names
     /// (and for H1 and X, the doctor's address too). Returns the record to save, or an error.
     /// </summary>
+    /// <summary>
+    /// A Schedule X medicine already sold on this same prescription (doctor, patient and date) on a bill still standing:
+    /// the drug rules let a Schedule X prescription be dispensed only once. Returns the medicine's name, or null.
+    /// </summary>
+    public static async Task<string?> AlreadyDispensedAsync(AppDbContext db, BillPrescription rx, IReadOnlyCollection<Guid> scheduleX, CancellationToken ct)
+    {
+        if (scheduleX.Count == 0 || rx.PrescribedOn is null) return null;
+        var doctor = rx.DoctorName.ToUpper();
+        var patient = rx.PatientName.ToUpper();
+        return await (from old in db.BillPrescriptions.AsNoTracking()
+                      join b in db.Bills.AsNoTracking() on old.BillId equals b.Id
+                      join l in db.BillLines.AsNoTracking() on b.Id equals l.BillId
+                      where b.CancelledAt == null && old.PrescribedOn == rx.PrescribedOn && old.DoctorName.ToUpper() == doctor && old.PatientName.ToUpper() == patient
+                          && l.ProductId != null && scheduleX.Contains(l.ProductId.Value)
+                      select l.Name).FirstOrDefaultAsync(ct);
+    }
+
     public static (BillPrescription? Record, string? Error) Check(PrescriptionRequest? request, IEnumerable<(string Name, DrugSchedule? Schedule)> items, DateOnly today)
     {
         var scheduled = items.Where(i => i.Schedule is DrugSchedule.H or DrugSchedule.H1 or DrugSchedule.X).ToList();
@@ -133,6 +160,12 @@ public static class Prescriptions
         if (scheduled.Any(s => s.Schedule is DrugSchedule.H1 or DrugSchedule.X) && Clean(request!.DoctorAddress, 200) is null)
         {
             return (null, $"{names}: Schedule H1/X. Enter the doctor's address for the register.");
+        }
+
+        // A Schedule X prescription is dispensed once (Rule 65): its date tells one prescription from the next.
+        if (scheduled.Any(s => s.Schedule is DrugSchedule.X) && request!.PrescribedOn is null)
+        {
+            return (null, $"{names}: Schedule X. Enter the date on the prescription.");
         }
 
         if (request!.PrescribedOn > today)
@@ -165,5 +198,45 @@ public static class Prescriptions
                           select new { b.OccurredAt, b.Prefix, b.FinancialYear, b.Number, b.CancelledAt, rx, l.Name, l.Quantity, l.Batch }).Take(5000).ToListAsync(ct);
         return rows.Select(r => new H1RegisterRow(r.OccurredAt, r.Number > 0 ? Bill.No(r.Prefix, r.FinancialYear, r.Number) : null, r.rx.PatientName, r.rx.PatientAddress, r.rx.DoctorName,
             r.rx.DoctorAddress, r.rx.DoctorRegNo, r.Name, r.Quantity, r.Batch, r.CancelledAt != null)).ToList();
+    }
+
+    /// <summary>
+    /// The Schedule X register: a page per drug, every movement in date order with the running balance. Goods in show
+    /// the supplier and its drug licence; sales show the doctor, patient and prescription date.
+    /// </summary>
+    /// <remarks>The NDPS register (<paramref name="narcotic"/>) is kept the same way, for narcotic and psychotropic medicines.</remarks>
+    private static async Task<IReadOnlyList<XRegisterPage>> PagesAsync(AppDbContext db, bool narcotic, CancellationToken ct)
+    {
+        var drugs = await db.Products.AsNoTracking().Where(p => narcotic ? p.Narcotic : p.Schedule == DrugSchedule.X).OrderBy(p => p.Name).Select(p => new { p.Id, p.Name, p.Stock }).Take(200).ToListAsync(ct);
+        var ids = drugs.Select(d => d.Id).ToList();
+        var moves = await db.StockMovements.AsNoTracking().Where(m => ids.Contains(m.ProductId)).OrderBy(m => m.OccurredAt).ThenBy(m => m.Id).Take(20_000).ToListAsync(ct);
+        var purchaseIds = moves.Where(m => m.RefType == "purchase" && m.RefId != null).Select(m => m.RefId!.Value).Distinct().ToList();
+        var purchases = await (from pu in db.Purchases.AsNoTracking() join su in db.Suppliers.AsNoTracking() on pu.SupplierId equals su.Id
+                               where purchaseIds.Contains(pu.Id) select new { pu.Id, pu.BillNo, su.Name, su.DrugLicence }).ToDictionaryAsync(x => x.Id, ct);
+        var billIds = moves.Where(m => m.BillId != null).Select(m => m.BillId!.Value).Distinct().ToList();
+        var bills = await db.Bills.AsNoTracking().Where(b => billIds.Contains(b.Id)).Select(b => new { b.Id, b.Prefix, b.FinancialYear, b.Number }).ToDictionaryAsync(b => b.Id, ct);
+        var rxs = await db.BillPrescriptions.AsNoTracking().Where(r => billIds.Contains(r.BillId)).ToDictionaryAsync(r => r.BillId, ct);
+        var batches = moves.Where(m => m.BatchId != null).Select(m => m.BatchId!.Value).Distinct().ToList();
+        // A sale's batches come from what the bill took from each batch (first expiry first).
+        var sold = await (from bs in db.BatchSales.AsNoTracking() join pb in db.ProductBatches.AsNoTracking() on bs.BatchId equals pb.Id
+                          where billIds.Contains(bs.BillId) select new { bs.BillId, bs.ProductId, pb.BatchNo }).ToListAsync(ct);
+        var soldFrom = sold.GroupBy(x => (x.BillId, x.ProductId)).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.BatchNo).Distinct()));
+        var batchNos = await db.ProductBatches.AsNoTracking().Where(b => batches.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.BatchNo, ct);
+        return drugs.Select(d =>
+        {
+            var balance = 0m;
+            var rows = moves.Where(m => m.ProductId == d.Id).Select(m =>
+            {
+                balance += m.Quantity;
+                var pu = m.RefType == "purchase" && m.RefId is { } pid ? purchases.GetValueOrDefault(pid) : null;
+                var bill = m.BillId is { } bid ? bills.GetValueOrDefault(bid) : null;
+                var rx = m.BillId is { } rid ? rxs.GetValueOrDefault(rid) : null;
+                var reference = pu?.BillNo ?? (bill is { Number: > 0 } ? Bill.No(bill.Prefix, bill.FinancialYear, bill.Number) : null);
+                return new XRegisterRow(m.OccurredAt, m.Kind.ToString().ToLowerInvariant(), m.Quantity > 0 ? m.Quantity : 0, m.Quantity < 0 ? -m.Quantity : 0, balance, reference,
+                    pu?.Name, pu?.DrugLicence, rx?.DoctorName, rx?.DoctorAddress, rx?.DoctorRegNo, rx?.PatientName, rx?.PatientAddress, rx?.PrescribedOn,
+                    m.BatchId is { } bt ? batchNos.GetValueOrDefault(bt) : m.BillId is { } sb ? soldFrom.GetValueOrDefault((sb, m.ProductId)) : null, m.Note);
+            }).ToList();
+            return new XRegisterPage(d.Id, d.Name, d.Stock, rows);
+        }).ToList();
     }
 }

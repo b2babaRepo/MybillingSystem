@@ -8,7 +8,7 @@ public sealed record CustomerRequest(Guid Id, string? Name, string? Phone, bool 
 /// <summary>Puts a paid walk-in bill on a customer's khata after the fact; older than a week needs the owner and a reason.</summary>
 public sealed record AttachCustomerRequest(Guid CustomerId, string? Reason);
 
-public sealed record CustomerDto(Guid Id, string Name, string? Phone, decimal Balance, decimal? CreditLimit = null, bool NameLater = false, int? CreditDays = null, string? PriceGroup = null);
+public sealed record CustomerDto(Guid Id, string Name, string? Phone, decimal Balance, decimal? CreditLimit = null, bool NameLater = false, int? CreditDays = null, string? PriceGroup = null, string CreditLimitMode = "staff", decimal? DiscountPercent = null, string? Route = null);
 
 /// <summary>
 /// The fast path: "Ramesh, ₹340, udhaar" with no items. <see cref="Amount"/> is always positive;
@@ -39,7 +39,8 @@ public enum KhataEntryType
 public sealed record ReverseRequest(Guid Id, string? Note);
 
 /// <summary><see cref="OfferId"/>: the planned offer the counter applied to this line, if any.</summary>
-public sealed record BillLineRequest(Guid? ProductId, string? Name, decimal Quantity, Unit? Unit, decimal UnitPrice, Guid? SalespersonId = null, Guid? OfferId = null, decimal? Bags = null);
+/// <summary><see cref="BatchId"/>: the batch the counter picked (medicines); it is taken first, then the batch expiring first. None: expiring first only.</summary>
+public sealed record BillLineRequest(Guid? ProductId, string? Name, decimal Quantity, Unit? Unit, decimal UnitPrice, Guid? SalespersonId = null, Guid? OfferId = null, decimal? Bags = null, Guid? BatchId = null, decimal FreeQuantity = 0);
 
 public sealed record BillRequest(
     Guid Id,
@@ -56,6 +57,8 @@ public sealed record BillRequest(
     Guid? ExchangeNoteId = null,
     string? PlaceOfSupply = null,
     int? EntrySeconds = null,
+    // Wholesale "rate + GST": each line's price is before GST and the GST is added on top (retail prices include it).
+    bool TaxExclusive = false,
     // The shop chose a bill without GST (goods with no GST, or a sale the shop doesn't bill under its GSTIN): no tax
     // invoice, no GST worked out, and it stays out of the GST return.
     bool WithoutGst = false,
@@ -103,7 +106,7 @@ public sealed record LedgerEntryDto(
 public sealed record KhataEntryResponse(LedgerEntryDto Entry, decimal CustomerBalance);
 
 public sealed record BillLineDto(Guid? ProductId, string Name, decimal Quantity, Unit Unit, decimal UnitPrice, decimal Amount, decimal? GstRate = null, string? HsnCode = null,
-    decimal? TaxableValue = null, decimal? Cgst = null, decimal? Sgst = null, decimal? Igst = null, string? Batch = null, decimal? ListPrice = null, string? PrintName = null, decimal? Bags = null);
+    decimal? TaxableValue = null, decimal? Cgst = null, decimal? Sgst = null, decimal? Igst = null, string? Batch = null, decimal? ListPrice = null, string? PrintName = null, decimal? Bags = null, decimal FreeQuantity = 0);
 
 public sealed record BillDto(
     Guid Id,
@@ -140,7 +143,9 @@ public sealed record BillDto(
     string? DiscountReason = null,
     // Old gold/silver taken in on a jewellery bill: booked inside OldMetalMode's payment, shown on the bill as its own part.
     decimal OldMetalValue = 0,
-    PaymentMode? OldMetalMode = null);
+    PaymentMode? OldMetalMode = null,
+    // A medical shop's drug licence numbers and pharmacist, printed under the GSTIN (Drugs Rules: on every retail memo).
+    string? DrugLicence = null);
 
 public sealed record CancelBillRequest(string? Reason);
 

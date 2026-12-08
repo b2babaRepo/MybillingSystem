@@ -71,6 +71,9 @@ public sealed record TopItem(string Name, decimal Quantity, Catalogue.Unit Unit,
 public sealed record ItemMargin(Guid? ProductId, string Name, decimal Quantity, Catalogue.Unit Unit, decimal Sales, decimal? Cost, decimal? Profit, decimal? MarginPercent);
 
 /// <summary>One person's month: lines and bills they sold, the sales (with GST, as billed), and their commission on it.</summary>
+/// <summary>One route's month: its customers, bills and sales to them, and what they owe today.</summary>
+public sealed record RouteSales(string? Route, int Customers, int Bills, decimal Sales, decimal Dues);
+
 public sealed record StaffSales(Guid UserId, string Name, int Bills, int Lines, decimal Sales, decimal? CommissionPercent, decimal Commission);
 
 /// <summary>One line sold below its list price: who, when, which bill, by how much, and whether an offer did it.</summary>
@@ -229,6 +232,7 @@ public static class ReportEndpoints
         group.MapGet("/reports/year", YearAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/year.csv", YearCsvAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/month.csv", MonthCsvAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
+        group.MapGet("/reports/routes", RouteSalesAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/staff", StaffSalesAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/discounts", DiscountsAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
         group.MapGet("/reports/items", ItemMarginsAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Reports);
@@ -428,6 +432,30 @@ public static class ReportEndpoints
     /// Sales by salesperson for a month (cancelled bills left out): each line counts for whoever sold it, or for whoever
     /// made the bill when no one was named. Commission is their percent of those sales.
     /// </summary>
+    /// <summary>
+    /// Sales and dues by route (Marg's area-wise report): each customer's bills this month (cancelled left out) and what
+    /// they owe today, added up by their route. Customers with no route come last, as one row.
+    /// </summary>
+    private static async Task<IResult> RouteSalesAsync(string? month, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (ParseOrThisMonth(month, clock) is not { } period)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["month"] = ["Use a month like 2026-10."] });
+        }
+
+        var (start, end) = IndiaTime.Month(period.Year, period.Month);
+        var customers = await db.Customers.AsNoTracking().Select(c => new { c.Id, c.Route, c.Balance }).ToListAsync(ct);
+        var bills = await db.Bills.AsNoTracking()
+            .Where(b => b.CustomerId != null && b.OccurredAt >= start && b.OccurredAt < end && b.CancelledAt == null)
+            .Select(b => new { CustomerId = b.CustomerId!.Value, b.Total }).ToListAsync(ct);
+        var sold = bills.GroupBy(b => b.CustomerId).ToDictionary(g => g.Key, g => (Bills: g.Count(), Sales: g.Sum(b => b.Total)));
+        var rows = customers.GroupBy(c => c.Route?.Trim() is { Length: > 0 } r ? r : null, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new RouteSales(g.Key, g.Count(), g.Sum(c => sold.GetValueOrDefault(c.Id).Bills), g.Sum(c => sold.GetValueOrDefault(c.Id).Sales), g.Sum(c => Math.Max(c.Balance, 0))))
+            .Where(r => r.Route is not null || r.Bills > 0 || r.Dues > 0)
+            .OrderBy(r => r.Route is null).ThenByDescending(r => r.Sales).ToList();
+        return TypedResults.Ok(rows);
+    }
+
     private static async Task<IResult> StaffSalesAsync(string? month, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
         if (ParseOrThisMonth(month, clock) is not { } period)

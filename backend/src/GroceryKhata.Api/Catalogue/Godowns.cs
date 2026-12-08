@@ -93,6 +93,9 @@ public sealed class StockTransferLine : Entity, ITenantOwned
     public decimal Quantity { get; set; }
 
     public decimal? Bags { get; set; }
+
+    /// <summary>The batch moved, for an item kept by batch (medicines): so the shop knows which strips are in the back room.</summary>
+    public Guid? BatchId { get; set; }
 }
 
 public sealed record GodownRequest(Guid Id, string? Name, string? Address = null, bool IsActive = true, Guid? TechnicianUserId = null);
@@ -101,11 +104,14 @@ public sealed record GodownRequest(Guid Id, string? Name, string? Address = null
 public sealed record GodownDto(Guid Id, string Name, string? Address, bool IsActive, int Items, decimal Units, decimal Value,
     Guid? TechnicianUserId = null, string? TechnicianName = null, DateTimeOffset? LastCountedAt = null, int LastShortItems = 0);
 
-public sealed record TransferLineRequest(Guid ProductId, decimal Quantity, decimal? Bags = null);
+public sealed record TransferLineRequest(Guid ProductId, decimal Quantity, decimal? Bags = null, Guid? BatchId = null);
 
 public sealed record TransferRequest(Guid Id, Guid? FromGodownId, Guid? ToGodownId, IReadOnlyList<TransferLineRequest>? Lines, string? Note = null);
 
-public sealed record TransferLineDto(Guid ProductId, string Name, decimal Quantity, decimal? Bags);
+public sealed record TransferLineDto(Guid ProductId, string Name, decimal Quantity, decimal? Bags, string? BatchNo = null);
+
+/// <summary>One batch of an item and where its units are: the shop shelf and each godown.</summary>
+public sealed record BatchPlaceDto(Guid BatchId, string BatchNo, DateOnly Expiry, decimal Total, decimal Shelf, IReadOnlyDictionary<Guid, decimal> Godowns);
 
 public sealed record TransferDto(Guid Id, int Number, Guid? FromGodownId, string From, Guid? ToGodownId, string To, DateTimeOffset OccurredAt,
     string? Note, bool Cancelled, string? By, IReadOnlyList<TransferLineDto> Lines);
@@ -122,6 +128,7 @@ public static class Godowns
         group.MapPost("", SaveAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapGet("/stock", StockAsync);
         group.MapGet("/transfers", TransfersAsync);
+        group.MapGet("/batches", BatchPlacesAsync);
         group.MapPost("/transfers", TransferAsync);
         group.MapPost("/transfers/{id:guid}/cancel", CancelAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapGet("/{id:guid}/counts", CountsAsync);
@@ -151,6 +158,60 @@ public static class Godowns
         }
 
         return held;
+    }
+
+    /// <summary>
+    /// Each godown's holding of each batch. A move made without a batch (a bill sold from the godown) takes from that
+    /// godown's batches of the item, the one expiring first first, as the counter would.
+    /// </summary>
+    internal static async Task<Dictionary<(Guid Godown, Guid Batch), decimal>> HeldByBatchAsync(AppDbContext db, IReadOnlyCollection<Guid>? productIds, CancellationToken ct)
+    {
+        var query = from l in db.StockTransferLines.AsNoTracking()
+                    join t in db.StockTransfers.AsNoTracking() on l.TransferId equals t.Id
+                    where t.CancelledAt == null
+                    select new { t.FromGodownId, t.ToGodownId, l.ProductId, l.Quantity, l.BatchId, t.OccurredAt, t.Number };
+        if (productIds is not null) query = query.Where(r => productIds.Contains(r.ProductId));
+        var rows = await query.ToListAsync(ct);
+        var batched = rows.Where(r => r.BatchId != null).Select(r => r.ProductId).ToHashSet();
+        rows = rows.Where(r => batched.Contains(r.ProductId)).OrderBy(r => r.OccurredAt).ThenBy(r => r.Number).ToList();
+        var held = new Dictionary<(Guid, Guid), decimal>();
+        if (rows.Count == 0) return held;
+        var batchIds = rows.Where(r => r.BatchId != null).Select(r => r.BatchId!.Value).Distinct().ToList();
+        var expiry = await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => (b.ProductId, b.Expiry), ct);
+        foreach (var r in rows)
+        {
+            if (r.BatchId is { } batch)
+            {
+                if (r.ToGodownId is { } to) held[(to, batch)] = held.GetValueOrDefault((to, batch)) + r.Quantity;
+                if (r.FromGodownId is { } from) held[(from, batch)] = held.GetValueOrDefault((from, batch)) - r.Quantity;
+            }
+            else if (r.FromGodownId is { } from)
+            {
+                var left = r.Quantity;
+                foreach (var key in held.Keys.Where(k => k.Item1 == from && held[k] > 0 && expiry.TryGetValue(k.Item2, out var e) && e.ProductId == r.ProductId)
+                             .OrderBy(k => expiry[k.Item2].Expiry).ToList())
+                {
+                    var take = Math.Min(left, held[key]);
+                    held[key] -= take;
+                    left -= take;
+                    if (left == 0) break;
+                }
+            }
+        }
+
+        return held.Where(h => h.Value != 0).ToDictionary(h => h.Key, h => h.Value);
+    }
+
+    /// <summary>Where each batch of an item is (or of every batch-kept item in a godown), for the transfer screen.</summary>
+    private static async Task<IReadOnlyList<BatchPlaceDto>> BatchPlacesAsync(Guid productId, AppDbContext db, CancellationToken ct)
+    {
+        var batches = await db.ProductBatches.AsNoTracking().Where(b => b.ProductId == productId && b.Quantity > 0).OrderBy(b => b.Expiry).ToListAsync(ct);
+        var held = await HeldByBatchAsync(db, [productId], ct);
+        return batches.Select(b =>
+        {
+            var godowns = held.Where(h => h.Key.Batch == b.Id && h.Value > 0).ToDictionary(h => h.Key.Godown, h => h.Value);
+            return new BatchPlaceDto(b.Id, b.BatchNo, b.Expiry, b.Quantity, Math.Max(0, b.Quantity - godowns.Values.Sum()), godowns);
+        }).ToList();
     }
 
     private static async Task<IReadOnlyList<GodownDto>> ListAsync(AppDbContext db, CancellationToken ct)
@@ -242,12 +303,14 @@ public static class Godowns
         var names = await db.Godowns.AsNoTracking().ToDictionaryAsync(g => g.Id, g => g.Name, ct);
         var productIds = transfers.SelectMany(t => t.Lines).Select(l => l.ProductId).Distinct().ToList();
         var products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+        var batchIds = transfers.SelectMany(t => t.Lines).Where(l => l.BatchId != null).Select(l => l.BatchId!.Value).Distinct().ToList();
+        var batchNos = await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.BatchNo, ct);
         var userIds = transfers.Select(t => t.CreatedByUserId).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         string Place(Guid? id) => id is { } g ? names.GetValueOrDefault(g) ?? "" : "Shop";
         return transfers.Select(t => new TransferDto(t.Id, t.Number, t.FromGodownId, Place(t.FromGodownId), t.ToGodownId, Place(t.ToGodownId), t.OccurredAt, t.Note,
             t.CancelledAt != null, users.GetValueOrDefault(t.CreatedByUserId),
-            t.Lines.Select(l => new TransferLineDto(l.ProductId, products.GetValueOrDefault(l.ProductId) ?? "", l.Quantity, l.Bags)).ToList())).ToList();
+            t.Lines.Select(l => new TransferLineDto(l.ProductId, products.GetValueOrDefault(l.ProductId) ?? "", l.Quantity, l.Bags, l.BatchId is { } bid ? batchNos.GetValueOrDefault(bid) : null)).ToList())).ToList();
     }
 
     /// <summary>Where goods can be taken from: a godown's holding, or the shelf (all stock less what the godowns hold).</summary>
@@ -278,7 +341,7 @@ public static class Godowns
         }
 
         var lines = request.Lines ?? [];
-        if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => l.ProductId).Distinct().Count() != lines.Count
+        if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchId)).Distinct().Count() != lines.Count
             || lines.Any(l => !Money.IsValidQuantity(l.Quantity) || l.Bags is < 0))
         {
             return Invalid("Lines", "Choose the items, each once, with how many to move.");
@@ -295,10 +358,23 @@ public static class Godowns
             return Invalid("ToGodownId", "That godown wasn't found.");
         }
 
-        var ids = lines.Select(l => l.ProductId).ToList();
+        var ids = lines.Select(l => l.ProductId).Distinct().ToList();
         if (await db.Products.CountAsync(p => ids.Contains(p.Id) && !p.IsService, ct) != ids.Count)
         {
             return Invalid("Lines", "An item wasn't found.");
+        }
+
+        // An item kept by batch moves batch by batch: which strips went to the back room matters at expiry and at a check.
+        var batches = await db.ProductBatches.AsNoTracking().Where(b => ids.Contains(b.ProductId)).Select(b => new { b.Id, b.ProductId, b.BatchNo, b.Quantity }).ToListAsync(ct);
+        foreach (var line in lines)
+        {
+            var mine = batches.Where(b => b.ProductId == line.ProductId).ToList();
+            if (line.BatchId is { } bid && mine.All(b => b.Id != bid)) return Invalid("Lines", "That batch isn't one of this item's.");
+            if (line.BatchId is null && mine.Any(b => b.Quantity > 0))
+            {
+                var name = await db.Products.AsNoTracking().Where(p => p.Id == line.ProductId).Select(p => p.Name).SingleAsync(ct);
+                return Invalid("Lines", $"{name} is kept by batch: choose which batch to move.");
+            }
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -309,12 +385,23 @@ public static class Godowns
             return Invalid("Lines", problem);
         }
 
+        if (lines.Any(l => l.BatchId != null))
+        {
+            var byBatch = await HeldByBatchAsync(db, ids, ct);
+            foreach (var line in lines.Where(l => l.BatchId != null))
+            {
+                var batch = batches.Single(b => b.Id == line.BatchId);
+                var there = request.FromGodownId is { } g ? byBatch.GetValueOrDefault((g, batch.Id)) : batch.Quantity - byBatch.Where(h => h.Key.Batch == batch.Id).Sum(h => h.Value);
+                if (line.Quantity > there) return Invalid("Lines", $"Only {Math.Max(0, there):0.###} of batch {batch.BatchNo} is there to move.");
+            }
+        }
+
         var note = request.Note?.Trim();
         var transfer = new StockTransfer
         {
             Id = request.Id, Number = await db.NextNumberAsync<StockTransfer>(ct), FromGodownId = request.FromGodownId, ToGodownId = request.ToGodownId,
             Note = string.IsNullOrEmpty(note) ? null : note[..Math.Min(200, note.Length)], OccurredAt = clock.GetUtcNow(), CreatedByUserId = user.UserId()!.Value,
-            Lines = lines.Select(l => new StockTransferLine { ProductId = l.ProductId, Quantity = l.Quantity, Bags = l.Bags is > 0 ? l.Bags : null }).ToList(),
+            Lines = lines.Select(l => new StockTransferLine { ProductId = l.ProductId, Quantity = l.Quantity, Bags = l.Bags is > 0 ? l.Bags : null, BatchId = l.BatchId }).ToList(),
         };
         db.StockTransfers.Add(transfer);
         await db.SaveChangesAsync(ct);

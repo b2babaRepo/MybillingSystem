@@ -39,10 +39,17 @@ export interface Customer {
   balance: number
   /** The most they may owe: a bill that would cross it warns the shop. */
   creditLimit?: number | null
+  /** A bill past the limit: "staff" stops helpers, "block" stops everyone, "warn" only warns. */
+  creditLimitMode?: 'staff' | 'block' | 'warn'
   /** Days the customer has to pay what they take on credit. Null: no terms. */
   creditDays?: number | null
   /** Price group: a contractor or dealer pays the shop's percent off the list price; null is retail. */
-  priceGroup?: 'contractor' | 'dealer' | null
+  /** Contractor or dealer: a percent off the list. Rate B or C: the batch's own rate B or C (Marg). */
+  priceGroup?: 'contractor' | 'dealer' | 'rate_b' | 'rate_c' | null
+  /** This customer's own percent off the list on every bill, above their group's. */
+  discountPercent?: number | null
+  /** The route or beat the salesman covers. */
+  route?: string | null
   /** A placeholder khata ("Name later 3") for udhaar to someone not named yet. */
   nameLater?: boolean
 }
@@ -87,6 +94,15 @@ export interface Product {
   schedule?: DrugSchedule | null
   /** Medicines: tablets in a strip; a loose sale is that fraction of a strip. */
   unitsPerPack?: number | null
+  /** Medicines: salt and strength ("Paracetamol 500 mg"), maker, rack in the shop, and price to retailer. */
+  salt?: string | null
+  manufacturer?: string | null
+  rack?: string | null
+  ptr?: number | null
+  /** The most to keep: a reorder fills up to it. */
+  maxStock?: number | null
+  /** Narcotic or psychotropic (NDPS): kept on the NDPS register. */
+  narcotic?: boolean
   /** Sales & service: each unit has a serial number, picked on the bill. */
   tracksSerials?: boolean
   warrantyMonths?: number | null
@@ -267,6 +283,8 @@ export interface BillLineView {
   printName?: string | null
   /** Whole bags sold on this line. */
   bags?: number | null
+  /** Units given free under a scheme. */
+  freeQuantity?: number | null
 }
 
 export type DrugSchedule = 'g' | 'h' | 'h1' | 'x'
@@ -322,6 +340,8 @@ export interface BillView {
     /** Old gold/silver taken in on a jewellery bill, booked inside the oldMetalMode payment. */
     oldMetalValue?: number
     oldMetalMode?: PaymentMode | null
+    /** A medical shop's drug licence numbers and pharmacist, printed under the GSTIN. */
+    drugLicence?: string | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */

@@ -88,7 +88,7 @@ public sealed record ChallanDto(
 /// <summary>Make open challans into one invoice (the bill that goes on the khata).</summary>
 public sealed record InvoiceChallansRequest(Guid Id, IReadOnlyList<Guid>? ChallanIds, decimal PaidAmount, PaymentMode? PaymentMode);
 
-public sealed record CreditLimitRequest(decimal? CreditLimit);
+public sealed record CreditLimitRequest(decimal? CreditLimit, string? Mode = null);
 
 public sealed record CreditDaysRequest(int? CreditDays);
 
@@ -101,6 +101,30 @@ public sealed record CustomerDetailsRequest(string? Name, string? Phone);
 public sealed record CustomerStateRequest(string? State);
 
 public sealed record PriceGroupRequest(string? PriceGroup);
+
+public sealed record CustomerDiscountRequest(decimal? DiscountPercent);
+
+/// <summary>
+/// A party's own rate for one item (Marg's party-wise rate): the bill offers it for this customer, and a helper may
+/// bill at it. One per customer and item.
+/// </summary>
+public sealed class CustomerItemRate : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid CustomerId { get; set; }
+
+    public Guid ProductId { get; set; }
+
+    public decimal Rate { get; set; }
+}
+
+/// <summary><see cref="Rate"/> null or 0 removes the item's rate for this customer.</summary>
+public sealed record CustomerItemRateRequest(Guid ProductId, decimal? Rate);
+
+public sealed record CustomerItemRateDto(Guid ProductId, string Name, decimal Rate, decimal? ListPrice);
+
+public sealed record CustomerRouteRequest(string? Route);
 
 /// <summary>What a bill needs to know about its customer: where the tax goes, and whether the bill has an address.</summary>
 public sealed record CustomerBillDetails(string? Gstin, string? Address, string? State);
@@ -144,6 +168,11 @@ public static class TradeEndpoints
                 ? Results.Ok(details) : Results.NotFound());
         shop.MapPut("/customers/{id:guid}/state", SetStateAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/price-group", SetPriceGroupAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapPut("/customers/{id:guid}/discount", SetCustomerDiscountAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapPut("/customers/{id:guid}/route", SetCustomerRouteAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        // Anyone billing needs to see the party's rates; only the owner sets them.
+        shop.MapGet("/customers/{id:guid}/rates", CustomerRatesAsync);
+        shop.MapPut("/customers/{id:guid}/rates", SetCustomerRateAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapGet("/painters", (AppDbContext db, CancellationToken ct) =>
             db.Painters.AsNoTracking().OrderBy(p => p.Name).Select(p => new PainterDto(p.Id, p.Name, p.Phone, p.CommissionPercent)).ToListAsync(ct));
         shop.MapPost("/painters", AddPainterAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Trade);
@@ -364,9 +393,15 @@ public static class TradeEndpoints
             return TypedResults.NotFound();
         }
 
+        if (request.Mode is not (null or "staff" or "block" or "warn"))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Mode"] = ["Choose what a bill past the limit does: stop helpers, stop everyone, or only warn."] });
+        }
+
         customer.CreditLimit = request.CreditLimit is > 0 ? request.CreditLimit : null;
+        customer.CreditLimitMode = request.Mode ?? customer.CreditLimitMode;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Balance, customer.CreditLimit));
+        return TypedResults.Ok(new CustomerDto(customer.Id, customer.Name, customer.Phone, customer.Balance, customer.CreditLimit, CreditLimitMode: customer.CreditLimitMode));
     }
 
     /// <summary>How many days the customer has to pay (1 to 365); null or 0 clears it.</summary>
@@ -458,13 +493,13 @@ public static class TradeEndpoints
     }
 
     /// <summary>The state a customer lives in, by its GST code. Empty clears it.</summary>
-    /// <summary>Retail (empty), contractor or dealer: what the customer pays off the list price.</summary>
+    /// <summary>Retail (empty), contractor or dealer (a percent off the list price), or rate B or C (the batch's own rate, as in Marg).</summary>
     private static async Task<IResult> SetPriceGroupAsync(Guid id, PriceGroupRequest request, AppDbContext db, CancellationToken ct)
     {
         var group = string.IsNullOrWhiteSpace(request.PriceGroup) || request.PriceGroup == "retail" ? null : request.PriceGroup.Trim().ToLowerInvariant();
-        if (group is not (null or "contractor" or "dealer"))
+        if (group is not (null or "contractor" or "dealer" or "rate_b" or "rate_c"))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["PriceGroup"] = ["Choose retail, contractor or dealer."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["PriceGroup"] = ["Choose retail, contractor, dealer, rate B or rate C."] });
         }
 
         var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
@@ -476,6 +511,93 @@ public static class TradeEndpoints
         customer.PriceGroup = group;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(new PriceGroupRequest(group ?? "retail"));
+    }
+
+    /// <summary>The customer's own percent off list on every bill (0 or empty clears it, back to their group's).</summary>
+    public static async Task<IResult> SetCustomerDiscountAsync(Guid id, CustomerDiscountRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var percent = request.DiscountPercent is null or 0 ? (decimal?)null : request.DiscountPercent;
+        if (percent is < 0 or > 90 || (percent is { } p && decimal.Round(p, 2) != p))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["DiscountPercent"] = ["Discount must be between 0 and 90%, with at most two decimals."] });
+        }
+
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (customer is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        customer.DiscountPercent = percent;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerDiscountRequest(percent));
+    }
+
+    public static async Task<IReadOnlyList<CustomerItemRateDto>> CustomerRatesAsync(Guid id, AppDbContext db, CancellationToken ct) =>
+        await (from r in db.CustomerItemRates.AsNoTracking()
+               where r.CustomerId == id
+               join p in db.Products.AsNoTracking() on r.ProductId equals p.Id
+               orderby p.Name
+               select new CustomerItemRateDto(r.ProductId, p.Name, r.Rate, p.SellingPrice)).ToListAsync(ct);
+
+    public static async Task<IResult> SetCustomerRateAsync(Guid id, CustomerItemRateRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var product = await db.Products.AsNoTracking().Where(p => p.Id == request.ProductId).Select(p => new { p.Mrp }).SingleOrDefaultAsync(ct);
+        if (product is null || !await db.Customers.AnyAsync(c => c.Id == id, ct))
+        {
+            return TypedResults.NotFound();
+        }
+
+        var rate = request.Rate is null or 0 ? (decimal?)null : request.Rate;
+        if (rate is < 0 or > Money.MaxAmount || (rate is { } r && decimal.Round(r, 2) != r))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Rate"] = ["Give a rate in rupees, with at most two decimals."] });
+        }
+
+        if (rate > product.Mrp && product.Mrp > 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Rate"] = [$"The MRP is ₹{product.Mrp:0.##}: the rate can't be above it."] });
+        }
+
+        var row = await db.CustomerItemRates.SingleOrDefaultAsync(x => x.CustomerId == id && x.ProductId == request.ProductId, ct);
+        if (rate is null)
+        {
+            if (row is not null)
+            {
+                db.CustomerItemRates.Remove(row);
+            }
+        }
+        else if (row is null)
+        {
+            db.CustomerItemRates.Add(new CustomerItemRate { CustomerId = id, ProductId = request.ProductId, Rate = rate.Value });
+        }
+        else
+        {
+            row.Rate = rate.Value;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerItemRateRequest(request.ProductId, rate));
+    }
+
+    /// <summary>The customer's route or beat; empty clears it.</summary>
+    public static async Task<IResult> SetCustomerRouteAsync(Guid id, CustomerRouteRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var route = string.IsNullOrWhiteSpace(request.Route) ? null : string.Join(' ', request.Route.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (route?.Length > 40)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Route"] = ["Keep the route name to 40 letters."] });
+        }
+
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (customer is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        customer.Route = route;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerRouteRequest(route));
     }
 
     private static async Task<IResult> SetStateAsync(Guid id, CustomerStateRequest request, AppDbContext db, CancellationToken ct)

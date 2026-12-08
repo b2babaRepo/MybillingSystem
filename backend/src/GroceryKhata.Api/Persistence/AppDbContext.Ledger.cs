@@ -299,6 +299,38 @@ public sealed partial class AppDbContext
             b.HasIndex(n => new { n.ShopId, n.FinancialYear, n.Number }).IsUnique();
             b.HasIndex(n => new { n.ShopId, n.BillId });
             b.HasMany(n => n.Lines).WithOne().HasForeignKey(l => l.CreditNoteId).OnDelete(DeleteBehavior.Cascade);
+            b.Property(n => n.ReasonKind).HasConversion<string>().HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<SupplierItemName>(b =>
+        {
+            b.ToTable("supplier_item_names");
+            b.HasTenantKey();
+            b.Property(n => n.Name).HasMaxLength(120);
+            b.HasIndex(n => new { n.ShopId, n.SupplierId, n.Name }).IsUnique();
+        });
+
+        modelBuilder.Entity<SaleReturn>(b =>
+        {
+            b.ToTable("sale_returns");
+            b.HasTenantKey();
+            b.Ignore(r => r.NoteNo);
+            b.Property(r => r.FinancialYear).HasMaxLength(7);
+            b.Property(r => r.Note).HasMaxLength(200);
+            b.Property(r => r.Reason).HasConversion<string>().HasMaxLength(20);
+            b.Property(r => r.Total).HasPrecision(12, 2);
+            b.HasIndex(r => new { r.ShopId, r.FinancialYear, r.Number }).IsUnique();
+            b.HasMany(r => r.Lines).WithOne().HasForeignKey(l => l.SaleReturnId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SaleReturnLine>(b =>
+        {
+            b.ToTable("sale_return_lines");
+            b.HasTenantKey();
+            b.Property(l => l.Name).HasMaxLength(120);
+            b.Property(l => l.BatchNo).HasMaxLength(30);
+            b.Property(l => l.Quantity).HasPrecision(12, 3);
+            b.Property(l => l.Rate).HasPrecision(12, 2);
         });
 
         modelBuilder.Entity<CreditNoteLine>(b =>
@@ -389,6 +421,7 @@ public sealed partial class AppDbContext
             b.ToTable("customers");
             b.HasTenantKey();
             b.Property(c => c.PriceGroup).HasMaxLength(12);
+            b.Property(c => c.CreditLimitMode).HasMaxLength(5).HasDefaultValue("staff");
             b.Property(c => c.Name).HasMaxLength(120);
             b.Property(c => c.State).HasMaxLength(2);
             b.Property(c => c.Phone).HasMaxLength(16);
@@ -466,6 +499,14 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.HasIndex(c => new { c.ShopId, c.CustomerId, c.CreatedAt });
             b.HasTenantForeignKey<Ledger.BalanceConfirmation, Customer>(nameof(Ledger.BalanceConfirmation.CustomerId));
+        });
+
+        modelBuilder.Entity<Ledger.CustomerItemRate>(b =>
+        {
+            b.ToTable("customer_item_rates");
+            b.HasTenantKey();
+            b.HasIndex(r => new { r.ShopId, r.CustomerId, r.ProductId }).IsUnique();
+            b.HasTenantForeignKey<Ledger.CustomerItemRate, Customer>(nameof(Ledger.CustomerItemRate.CustomerId));
         });
 
         modelBuilder.Entity<Ledger.CustomerConsent>(b =>

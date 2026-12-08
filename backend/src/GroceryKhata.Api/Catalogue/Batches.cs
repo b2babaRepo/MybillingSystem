@@ -31,6 +31,13 @@ public sealed class ProductBatch : Entity, ITenantOwned
     public decimal Quantity { get; set; }
 
     public DateTimeOffset ReceivedAt { get; set; }
+
+    /// <summary>Marg's three sale rates for this batch (GST included): A for everyone, B and C for customers put on them. Null: the item's own price.</summary>
+    public decimal? RateA { get; set; }
+
+    public decimal? RateB { get; set; }
+
+    public decimal? RateC { get; set; }
 }
 
 /// <summary>How much of a batch a bill took, so cancelling the bill puts it back on that batch.</summary>
@@ -48,9 +55,9 @@ public sealed class BatchSale : Entity, ITenantOwned
 }
 
 /// <summary><see cref="ExpiryMonth"/>: "2027-05" (the month printed on the pack).</summary>
-public sealed record BatchRequest(Guid Id, string? BatchNo, string? ExpiryMonth, decimal Mrp, decimal? CostPrice, decimal Quantity, decimal FreeQuantity = 0);
+public sealed record BatchRequest(Guid Id, string? BatchNo, string? ExpiryMonth, decimal Mrp, decimal? CostPrice, decimal Quantity, decimal FreeQuantity = 0, bool Opening = false);
 
-public sealed record BatchDto(Guid Id, Guid ProductId, string BatchNo, DateOnly Expiry, decimal Mrp, decimal? CostPrice, decimal Quantity, bool Expired, int DaysLeft);
+public sealed record BatchDto(Guid Id, Guid ProductId, string BatchNo, DateOnly Expiry, decimal Mrp, decimal? CostPrice, decimal Quantity, bool Expired, int DaysLeft, decimal? RateA = null, decimal? RateB = null, decimal? RateC = null);
 
 public sealed record ExpiringDto(Guid Id, Guid ProductId, string ProductName, string BatchNo, DateOnly Expiry, decimal Quantity, decimal Value, bool Expired, int DaysLeft);
 
@@ -75,7 +82,7 @@ public static class Batches
     }
 
     private static BatchDto ToDto(ProductBatch b, DateOnly today) =>
-        new(b.Id, b.ProductId, b.BatchNo, b.Expiry, b.Mrp, b.CostPrice, b.Quantity, b.Expiry < today, b.Expiry.DayNumber - today.DayNumber);
+        new(b.Id, b.ProductId, b.BatchNo, b.Expiry, b.Mrp, b.CostPrice, b.Quantity, b.Expiry < today, b.Expiry.DayNumber - today.DayNumber, b.RateA, b.RateB, b.RateC);
 
     private static async Task<IResult> ListAsync(Guid productId, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
@@ -122,10 +129,11 @@ public static class Batches
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await FollowMrpAsync(db, product, request.Mrp, today, ct);
-        await AddToBatchAsync(db, productId, batchNo, expiry, request.Mrp, cost, units, now, ct);
+        var batch = await AddToBatchAsync(db, productId, batchNo, expiry, request.Mrp, cost, units, now, ct);
         db.StockMovements.Add(new StockMovement
         {
-            Id = request.Id, ProductId = productId, Kind = StockMovementKind.Purchase, Quantity = units, CostPrice = cost,
+            // Opening stock entered batch by batch (the shelf on day one) is kept apart from goods bought.
+            Id = request.Id, ProductId = productId, BatchId = batch.Id, Kind = request.Opening ? StockMovementKind.Opening : StockMovementKind.Purchase, Quantity = units, CostPrice = cost,
             Note = $"Batch {batchNo} exp {expiry:MM/yy}", OccurredAt = now, CreatedByUserId = user.UserId()!.Value,
         });
         product.CostPrice = cost ?? product.CostPrice;
@@ -154,8 +162,11 @@ public static class Batches
     public static DateOnly? ParseExpiry(string? month) =>
         DateOnly.TryParseExact($"{month}-01", "yyyy-MM-dd", out var first) ? first.AddMonths(1).AddDays(-1) : null;
 
-    /// <summary>Adds units to a batch on the shelf (same number and expiry), or starts one. The caller moves the item's stock.</summary>
-    public static async Task<ProductBatch> AddToBatchAsync(AppDbContext db, Guid productId, string batchNo, DateOnly expiry, decimal mrp, decimal? cost, decimal units, DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// Adds units to a batch on the shelf (same number and expiry), or starts one. The caller moves the item's stock.
+    /// With <paramref name="keepRates"/> (goods coming back, not bought) a batch already on the shelf keeps its own MRP and cost.
+    /// </summary>
+    public static async Task<ProductBatch> AddToBatchAsync(AppDbContext db, Guid productId, string batchNo, DateOnly expiry, decimal mrp, decimal? cost, decimal units, DateTimeOffset now, CancellationToken ct, bool keepRates = false)
     {
         var batch = db.ProductBatches.Local.SingleOrDefault(b => b.ProductId == productId && b.BatchNo == batchNo && b.Expiry == expiry)
             ?? await db.ProductBatches.SingleOrDefaultAsync(b => b.ProductId == productId && b.BatchNo == batchNo && b.Expiry == expiry, ct);
@@ -164,7 +175,7 @@ public static class Batches
             batch = new ProductBatch { ProductId = productId, BatchNo = batchNo, Expiry = expiry, Mrp = mrp, CostPrice = cost, ReceivedAt = now };
             db.ProductBatches.Add(batch);
         }
-        else
+        else if (!keepRates)
         {
             (batch.Mrp, batch.CostPrice) = (mrp, cost ?? batch.CostPrice);
         }
@@ -192,7 +203,8 @@ public static class Batches
     /// batches are left alone. Returns an error when the unexpired batches don't have enough (an expired pack can't be sold).
     /// Each line gets its batch numbers and expiry, and the cost of the batches it came from.
     /// </summary>
-    public static async Task<string?> AllocateAsync(AppDbContext db, Guid billId, IReadOnlyList<BillLine> lines, IReadOnlyCollection<Guid> productIds, DateOnly today, CancellationToken ct)
+    public static async Task<string?> AllocateAsync(AppDbContext db, Guid billId, IReadOnlyList<BillLine> lines, IReadOnlyCollection<Guid> productIds, DateOnly today, CancellationToken ct,
+        IReadOnlyDictionary<int, Guid>? chosen = null)
     {
         if (productIds.Count == 0)
         {
@@ -207,11 +219,17 @@ public static class Batches
             return null;
         }
 
+        // Units sent to a godown are in the back room: the counter sells the shelf's batches first, the godown's last.
+        var inGodowns = (await Godowns.HeldByBatchAsync(db, ids, ct)).GroupBy(h => h.Key.Batch).ToDictionary(g => g.Key, g => g.Sum(h => h.Value));
+        decimal OnShelf(ProductBatch b) => b.Quantity - Math.Max(0, inGodowns.GetValueOrDefault(b.Id));
         foreach (var line in lines.Where(l => l.ProductId is { } id && batches.Any(b => b.ProductId == id)))
         {
-            var left = line.Quantity;
+            var left = line.Quantity + line.FreeQuantity;
             var taken = new List<(ProductBatch Batch, decimal Quantity)>();
-            foreach (var batch in batches.Where(b => b.ProductId == line.ProductId && b.Expiry >= today && b.Quantity > 0).OrderBy(b => b.Expiry).ThenBy(b => b.ReceivedAt))
+            // The batch the counter picked goes first (the pack in hand), then the one expiring first.
+            var picked = chosen?.GetValueOrDefault(line.LineNo);
+            foreach (var batch in batches.Where(b => b.ProductId == line.ProductId && b.Expiry >= today && b.Quantity > 0)
+                         .OrderBy(b => b.Id == picked ? 0 : 1).ThenBy(b => OnShelf(b) > 0 ? 0 : 1).ThenBy(b => b.Expiry).ThenBy(b => b.ReceivedAt))
             {
                 var take = Math.Min(left, batch.Quantity);
                 batch.Quantity -= take;
@@ -238,6 +256,7 @@ public static class Batches
             }
 
             line.Batch = Label(taken.Select(t => (t.Batch.BatchNo, t.Batch.Expiry)));
+            // Free units' cost is spread over the paid ones, so the margin shows what the scheme really cost.
             if (taken.All(t => t.Batch.CostPrice is not null))
             {
                 line.UnitCost = decimal.Round(taken.Sum(t => t.Quantity * t.Batch.CostPrice!.Value) / line.Quantity, 2, MidpointRounding.AwayFromZero);

@@ -42,7 +42,7 @@ export function ShopLocation({ isOwner }: { isOwner: boolean }) {
   }
 
   return (
-    <section className="mt-3 flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
+    <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
       <div className="flex items-center gap-2">
         <CustIcon name="pin" className="text-brand" />
         <h2 className="flex-1 font-bold">{t('shopLoc.title')}</h2>

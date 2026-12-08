@@ -1,5 +1,7 @@
 import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
+import { useCustomerRates } from '../lib/customerRates'
+import { QtyMatrix, pickedFrom } from '../components/QtyMatrix'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -162,6 +164,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }
   // The style whose sizes/colours are being picked (a tile for a style opens this instead of adding straight away).
   const [stylePick, setStylePick] = useState<string | null>(null)
+  const [styleQty, setStyleQty] = useState<Record<string, string>>({})
   // An exchange's credit is that customer's, so the new bill starts on their name.
   const [customerId, setCustomerId] = useState(() => currentExchange()?.customerId ?? '')
   // Held bills: park this customer's bill, serve the next one, pick it up again, on this till or any other.
@@ -258,7 +261,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const [loose, setLoose] = useState<false | { name: string; unit: Unit }>(false)
   // A contractor's or dealer's percent off the list price (0 for retail and walk-ins). Defined early: totals use it.
   const shopSettings = settings
-  const customerOff = groupOff(customers.find((c) => c.id === customerId)?.priceGroup, shopSettings)
+  const billCustomer = customers.find((c) => c.id === customerId)
+  const customerOff = groupOff(billCustomer?.priceGroup, shopSettings, billCustomer?.discountPercent)
+  // The party's own item rates (owner-set): an item at its list price goes in at this customer's rate.
+  const partyRates = useCustomerRates(shopId, customerId || null)
+  const partyRateOf = (productId?: string | null) => partyRates.find((r) => r.productId === productId)?.rate
   const shopType = settings?.type ?? 'kirana'
   // The shop's own extra bill fields and what was typed in them for this bill.
   const billFieldLabels = settings?.billFields ?? []
@@ -295,7 +302,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     if (customerId && id !== customerId) setDelivery()
     // Lines at the old customer's group price (or the list price) move to the new customer's group price.
     const before = customerOff
-    const after = groupOff(customers.find((c) => c.id === id)?.priceGroup, shopSettings)
+    const next = customers.find((c) => c.id === id)
+    const after = groupOff(next?.priceGroup, shopSettings, next?.discountPercent)
     if (before !== after) {
       setCart((current) => current.map((l) => {
         const p = products.find((x) => x.id === l.productId)
@@ -323,7 +331,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customerId}/bill-details`),
     enabled: !!shopState && !!customerId,
   }).data
-  // The server follows a registered buyer's GSTIN over anything chosen here, so the screen must say the same.
+  // With no delivery state chosen (this screen hides the choice for them), the server follows a registered buyer's GSTIN, so the screen says the same.
   const buyerState = buyer?.gstin && buyer.gstin.length === 15 && GST_STATES[buyer.gstin.slice(0, 2)] ? buyer.gstin.slice(0, 2) : null
   useEffect(() => {
     if (!buyer || stateOffered.current === customerId) return
@@ -341,7 +349,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     enabled: sendsGoods && deliversGoods && !!customerId,
   }).data?.filter((s) => s.site).slice(0, 2).map((s) => s.site).join(', ')
   // Schedule H, H1 and X medicines need the doctor and patient on the bill; H1 and X also the doctor's address (the register).
-  const [rx, setRx] = useState({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '' })
+  const [rx, setRx] = useState({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
   // A link to go with the bill on WhatsApp. It waits for the sync, and offline the message simply goes without one.
   const [savedId, setSavedId] = useState<string | null>(null)
   const billLink = useQuery({
@@ -509,11 +517,13 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const reference = upiNow && utr.length >= 6 ? utr : null
   const schedules = cart.map((l) => products.find((p) => p.id === l.productId)?.schedule).filter((s) => s === 'h' || s === 'h1' || s === 'x')
   const needsAddress = schedules.some((s) => s === 'h1' || s === 'x')
+  // Schedule X: the prescription's date too, as it is dispensed only once.
+  const needsDate = schedules.some((s) => s === 'x')
   // Serialised units go out by serial number, one per unit (the warranty runs from this bill).
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const serialLines = cart.filter((l) => l.productId && products.find((p) => p.id === l.productId)?.tracksSerials)
   const serialsMissing = serialLines.some((l) => (picked[l.productId!] ?? []).length !== l.quantity)
-  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3))
+  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
 
   /** separate: a line of its own at its quantity (a weighed packet), not added onto the same item's line. */
   function add(line: CartLine, separate = false) {
@@ -522,6 +532,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     const item = line.productId ? products.find((p) => p.id === line.productId) : undefined
     const offer = item && line.unitPrice === item.sellingPrice ? bestOffer(offers, item) : null
     if (offer && item) line = { ...line, unitPrice: offerPrice(offer, item.sellingPrice), offerId: offer.id, offerName: offer.name }
+    // The party's own rate for this item comes first: it is what was agreed with them.
+    else if (item && line.unitPrice === item.sellingPrice && partyRateOf(item.id) != null) line = { ...line, unitPrice: partyRateOf(item.id)! }
     // A contractor or dealer pays their group's price, unless an offer is lower.
     else if (item && line.unitPrice === item.sellingPrice && customerOff > 0) line = { ...line, unitPrice: groupPrice(item.sellingPrice, customerOff) }
     if (separate) {
@@ -631,7 +643,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       serials: Object.entries(picked).flatMap(([productId, list]) => list.map((serialNo) => ({ productId, serialNo }))),
       exchangeNoteId: exchange?.noteId ?? null, exchangeCredit,
       payments, placeOfSupply: (picksState && deliveredTo) || null, entrySeconds: billSeconds(startedAt.current, savedAt), withoutGst: picksState && withoutGst, godownId: fromGodown || null,
-      prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null } : null,
+      prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       fields: billFieldLabels.map((label) => ({ label, value: (fieldValues[label] ?? '').trim() })).filter((f) => f.value),
       dueOn: customer && round2(due - paidAmount) > 0 && dueOn ? dueOn : null,
     })
@@ -639,7 +651,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     setDueOn('')
     setLoanRef('')
     setCreditAsked(false)
-    setRx({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '' })
+    setRx({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
     setPicked({})
     setSavedId(result.id)
     setUpiPart(null)
@@ -942,6 +954,22 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               )
             })}
           </div>
+          {/* Marg's size-colour grid: many sizes and colours at once, one line each. */}
+          {(() => {
+            const items = products.filter((p) => p.styleName?.trim() === stylePick)
+            const picked = pickedFrom(items, styleQty)
+            const pieces = picked.reduce((n, x) => n + x.quantity, 0)
+            return items.length > 1 && (
+              <div className="mt-4 border-t border-line pt-3">
+                <p className="mb-2 text-sm font-semibold text-muted">{t('saleGrid.title')}</p>
+                <QtyMatrix items={items} qty={styleQty} setQty={setStyleQty} />
+                <Button className="mt-3 w-full" disabled={pieces <= 0} onClick={() => {
+                  for (const x of picked) add({ productId: x.product.id, name: x.product.name, quantity: x.quantity, unit: x.product.unit, unitPrice: x.product.sellingPrice }, true)
+                  setStyleQty({}); setStylePick(null)
+                }}>{t('saleGrid.add', { count: pieces })}</Button>
+              </div>
+            )
+          })()}
         </Sheet>
       )}
 
@@ -1435,6 +1463,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               <div className="grid grid-cols-2 gap-2">
                 <Field label={t('rx.patient')} value={rx.patientName} onChange={(e) => setRx({ ...rx, patientName: e.target.value })} />
                 <Field label={t('rx.patientAddress')} value={rx.patientAddress} onChange={(e) => setRx({ ...rx, patientAddress: e.target.value })} />
+                {needsDate && <Field label={t('xRegister.prescribedOn')} type="date" value={rx.prescribedOn} onChange={(e) => setRx({ ...rx, prescribedOn: e.target.value })} />}
               </div>
             </div>
           )}

@@ -35,6 +35,7 @@ import { TallyInvoice } from '../components/TallyInvoice'
 import { karat, type JewelleryBill } from '../lib/jewellery'
 import { ask, askSecret, tell } from '../lib/ask'
 import { shownError } from '../lib/notify'
+import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
 
 
@@ -187,12 +188,21 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
   function lineTotal(back: { lineNo: number; quantity: number }[]) {
     return Math.round(back.reduce((sum, b) => { const l = lines[b.lineNo - 1]; return sum + (l && l.quantity > 0 ? (l.amount / l.quantity) * b.quantity : 0) }, 0) * 100) / 100
   }
-  const [open, setOpen] = useState(false)
+  // Come from "Return against a bill": the return form is open and in view.
+  const [open, setOpen] = useState(() => sessionStorage.getItem('openReturn') === billId)
+  useEffect(() => {
+    if (sessionStorage.getItem('openReturn') !== billId) return
+    sessionStorage.removeItem('openReturn')
+    setTimeout(() => document.getElementById('bill-actions')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300)
+  }, [billId])
   const [qty, setQty] = useState<Record<number, string>>({})
   const [reason, setReason] = useState('')
   // Units sold by serial: which ones are coming back, when it isn't all of them.
   const [serials, setSerials] = useState('')
   const [restock, setRestock] = useState(true)
+  // Why it came back, from the list: expired or damaged goods never go back on the shelf.
+  const [kind, setKind] = useState('')
+  const offShelf = kind === 'expired' || kind === 'damaged'
   // Exchange: the goods' value stays as credit for a new bill instead of going back as money.
   const [exchange, setExchange] = useState(false)
   const [refundMode, setRefundMode] = useState<'cash' | 'upi' | 'card' | 'bank'>('cash')
@@ -205,7 +215,7 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
     setMessage('')
     try {
       const body = {
-        id: crypto.randomUUID(), reason: reason.trim(), restock, exchange, refundMode: !customerId && !exchange ? refundMode : undefined, serials: serials.split(/[\s,]+/).filter(Boolean),
+        id: crypto.randomUUID(), reason: reason.trim(), reasonKind: kind || null, restock: restock && !offShelf, exchange, refundMode: !customerId && !exchange ? refundMode : undefined, serials: serials.split(/[\s,]+/).filter(Boolean),
         lines: Object.entries(qty).filter(([, q]) => Number(q) > 0).map(([lineNo, q]) => ({ lineNo: Number(lineNo), quantity: Number(q) })),
         // When it happened (a return made offline reaches the server later) and whose drawer a cash refund came from.
         occurredAt: new Date().toISOString(), shiftId: currentShift(shopId)?.id ?? null,
@@ -266,6 +276,10 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
             ) : null
           })}
           {lines.some((l) => l.batch?.includes('S/N')) && <input aria-label={t('creditNote.serials')} placeholder={t('creditNote.serials')} value={serials} onChange={(e) => setSerials(e.target.value)} className="h-11 rounded-lg border border-line px-3" />}
+          <select aria-label={t('returnReason.pick')} value={kind} onChange={(e) => setKind(e.target.value)} className="h-11 rounded-lg border border-line bg-white px-2">
+            <option value="">{t('returnReason.pick')}</option>
+            {RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
+          </select>
           <input aria-label={t('creditNote.reason')} placeholder={t('creditNote.reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="h-11 rounded-lg border border-line px-3" />
           {!customerId && !exchange && (
             <label className="flex items-center justify-between gap-2 text-sm">{t('creditNote.refundBy')}
@@ -274,8 +288,8 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
               </select>
             </label>
           )}
-          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} className="h-5 w-5" />{t('creditNote.restock')}</label>
-          <button disabled={reason.trim().length < 3 || !Object.values(qty).some((q) => Number(q) > 0)} onClick={() => void save()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{exchange ? t('exchange.next') : t('creditNote.save')}</button>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={restock && !offShelf} disabled={offShelf} onChange={(e) => setRestock(e.target.checked)} className="h-5 w-5" />{offShelf ? t('returnReason.keptApart') : t('creditNote.restock')}</label>
+          <button disabled={(reason.trim().length < 3 && !kind) || !Object.values(qty).some((q) => Number(q) > 0)} onClick={() => void save()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{exchange ? t('exchange.next') : t('creditNote.save')}</button>
           {message && <p className="text-sm text-due">{message}</p>}
         </div>
       )}
@@ -300,7 +314,7 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
           {bill.lines.map((l, i) => (
             <tr key={i} className="border-b border-gray-300">
               <td className="py-1.5 pr-2">{l.name}</td>
-              <td className="text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}</td>
+              <td className="text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}</td>
               <td className="text-right whitespace-nowrap">{formatRupees(l.unitPrice)}</td>
               <td className="text-right whitespace-nowrap">{formatRupees(l.amount)}</td>
             </tr>
@@ -445,6 +459,38 @@ function opensDrawerFor(bill: BillView['bill']) {
   return cash && !bill.cancelledAt && Date.now() - Date.parse(bill.occurredAt) < 15 * 60_000
 }
 
+/** The bill as the e-way bill portal's bulk-upload JSON and, for a registered buyer, the e-invoice JSON, to upload there by hand. */
+function GstFiles({ billId, b2b }: { billId: string; b2b: boolean }) {
+  const { t } = useTranslation()
+  const [notes, setNotes] = useState<string[]>([])
+  const [error, setError] = useState('')
+  async function get(kind: 'eway' | 'einvoice') {
+    setError(''); setNotes([])
+    try {
+      const result = await api<{ file: unknown; warnings: string[] }>(`/v1/bills/${billId}/${kind}.json`)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(result.file, null, 2)], { type: 'application/json' }))
+      link.download = `${kind}-${billId.slice(0, 8)}.json`
+      link.click()
+      URL.revokeObjectURL(link.href)
+      setNotes(result.warnings)
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 402 ? t('gstExport.paid') : e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div className="mt-4 flex flex-col gap-1 print:hidden">
+      <div className="flex flex-wrap gap-2">
+        <button className={btn.outline + ' h-10 rounded-xl px-3 text-sm'} onClick={() => void get('eway')}>{t('gstFiles.eway')}</button>
+        {b2b && <button className={btn.outline + ' h-10 rounded-xl px-3 text-sm'} onClick={() => void get('einvoice')}>{t('gstFiles.einvoice')}</button>}
+      </div>
+      <p className="text-xs text-muted">{t('gstFiles.irnNote')}</p>
+      {notes.map((n) => <p key={n} className="text-xs text-due">{t(`gstFiles.warn_${n}`)}</p>)}
+      {error && <p className="text-xs text-due">{error}</p>}
+    </div>
+  )
+}
+
 function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
   const { t: ui, i18n } = useTranslation()
   // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
@@ -502,6 +548,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     const rows: ReceiptRow[] = [{ text: shopName, align: 'center', big: true }]
     if (bill.shopAddress && shows('address')) rows.push({ text: bill.shopAddress, align: 'center' })
     if (gstin) rows.push({ text: `GSTIN ${gstin}`, align: 'center' })
+    if (bill.drugLicence) rows.push({ text: bill.drugLicence, align: 'center' })
     if ((look?.pan || look?.bisNo) && shows('ids')) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · '), align: 'center' })
     rows.push({ rule: true }, { text: bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill'), align: 'center', bold: true })
     if (copy !== 'none') rows.push({ text: t(`print.copy.${copy}`), align: 'center' })
@@ -519,6 +566,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       rows.push({ text: `${i + 1}. ${l.printName ?? l.name}`, bold: true })
       if (l.batch) rows.push({ text: l.batch })
       if (l.hsnCode) rows.push({ text: `HSN ${l.hsnCode}${gstin && l.gstRate != null ? ` · GST ${l.gstRate}%` : ''}` })
+      if (l.freeQuantity) rows.push({ text: t('freeQty.shown', { n: l.freeQuantity }) })
       if (l.bags) rows.push({ text: `${t('bag.inBags', { count: l.bags })} @ ${formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}` })
       const j = jewel?.lines[i]
       if (j) {
@@ -566,7 +614,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   return (
     <Page title={shopName} subtitle={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
       opensDrawer={() => opensDrawerFor(bill)} rollRows={() => billReceipt()}
-      after={onCancel && !bill.cancelledAt && <div className="mx-auto max-w-2xl"><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></div>}
+      after={!bill.cancelledAt && (onCancel || (gstin && !bare)) && <div className="mx-auto max-w-2xl">{gstin && !bare && <GstFiles billId={bill.id} b2b={!!bill.buyerGstin} />}{onCancel && <><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></>}</div>}
       logo={shows('logo') ? look?.logo : null} theme={look?.theme} accent={accent} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}
       tools={(<>
         {bill.customerId && onCancel && <SendFromShop kind="bill" billId={bill.id} />}
@@ -586,6 +634,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} accent={accent} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} accent={accent} /> : <>
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
       {(bill.shopAddress || gstin || look?.pan || look?.bisNo) && <p className="mb-3 text-sm">{bill.shopAddress && <span data-part="address">{bill.shopAddress} </span>}{[gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`].map((x, i) => x && <span key={i} data-part={i ? 'ids' : undefined}>· {x} </span>)}</p>}
+      {bill.drugLicence && <p className="-mt-2 mb-3 text-sm">{bill.drugLicence}</p>}
       {gstin && !bill.shopAddress && <p className="mb-2 text-sm font-semibold text-due print:hidden">{t('print.shopAddressMissing')}</p>}
       {bill.cancelledAt && <p className="mb-3 border-2 border-black p-2 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
       {bill.prescription && <PrescriptionPhoto billId={bill.id} />}
@@ -639,7 +688,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
                 <tr key={i} className="border-b border-gray-300 align-top">
                   <td className="a4-only py-1.5 text-gray-600">{i + 1}</td>
                   <td className="cell-item py-1.5 pr-2">{l.printName ?? l.name}{l.batch && <span className="block text-xs text-gray-600">{l.batch.startsWith('S/N') ? l.batch : `Batch ${l.batch}`}</span>}{l.hsnCode && <span className="block text-xs text-gray-600">HSN {l.hsnCode}<span className="roll-only">{gstin && l.gstRate != null ? ` · GST ${l.gstRate}%` : ''}</span></span>}</td>
-                  <td className="py-1.5 text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}</td>
+                  <td className="py-1.5 text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}</td>
                   <td className="cell-rate py-1.5 text-right whitespace-nowrap">{formatRupees(l.unitPrice)}</td>
                   {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{l.gstRate != null ? `${l.gstRate}%` : '—'}</td>}
                   {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{formatRupees(lineGst(l))}</td>}

@@ -1,3 +1,4 @@
+using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,12 @@ public sealed record TodayDto(
     decimal NameLaterDue = 0m,
     int NameLaterCount = 0);
 
+/// <summary>
+/// Today's gross profit: sales before GST less what those goods cost. Lines whose cost isn't known are left out of both
+/// and counted, so the margin is never made up.
+/// </summary>
+public sealed record ProfitTodayDto(decimal Sales, decimal Cost, decimal Profit, decimal? MarginPercent, int LinesWithoutCost);
+
 public static class DashboardEndpoints
 {
     /// <summary>Shops are in India: the day runs midnight to midnight IST.</summary>
@@ -34,7 +41,22 @@ public static class DashboardEndpoints
     public static IEndpointRouteBuilder MapDashboard(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/dashboard/today", GetTodayAsync).WithTags("Dashboard").RequireAuthorization(AppPolicies.ShopMember);
+        // Margins are the owner's: helpers see sales, not profit.
+        app.MapGet("/api/v1/dashboard/profit-today", ProfitTodayAsync).WithTags("Dashboard").RequireAuthorization(AppPolicies.ShopOwner);
         return app;
+    }
+
+    private static async Task<ProfitTodayDto> ProfitTodayAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var today = IndiaTime.Today(clock);
+        var start = new DateTimeOffset(today.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime();
+        var lines = await (from l in db.BillLines.AsNoTracking() join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
+                           where b.CancelledAt == null && b.OccurredAt >= start && b.OccurredAt < start.AddDays(1)
+                           select new { l.Amount, l.TaxableValue, l.Quantity, l.UnitCost }).ToListAsync(ct);
+        var costed = lines.Where(l => l.UnitCost != null).ToList();
+        var sales = decimal.Round(costed.Sum(l => l.TaxableValue ?? l.Amount), 2);
+        var cost = decimal.Round(costed.Sum(l => l.Quantity * l.UnitCost!.Value), 2);
+        return new ProfitTodayDto(sales, cost, sales - cost, sales > 0 ? decimal.Round((sales - cost) * 100 / sales, 1) : null, lines.Count - costed.Count);
     }
 
     private static async Task<TodayDto> GetTodayAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BillDispatch } from '../components/BillDispatch'
+import { CustomerRates } from '../components/CustomerRates'
 import { api } from '../lib/api'
 import { uuidv7 } from '../lib/ids'
 import { formatDateTime, formatRupees } from '../lib/format'
@@ -26,6 +27,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   const challans = useQuery({ queryKey: [shopId, 'challans', customer.id], queryFn: () => api<Challan[]>(`/v1/challans?customerId=${customer.id}`) }).data ?? []
   const details = useQuery({ queryKey: [shopId, 'bill-details', customer.id], queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customer.id}/bill-details`) }).data
   const [limit, setLimit] = useState<string | null>(null)
+  const [limitMode, setLimitMode] = useState<'staff' | 'block' | 'warn'>(customer.creditLimitMode ?? 'staff')
   const [delivering, setDelivering] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [paid, setPaid] = useState('0')
@@ -76,7 +78,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   })
 
   const saveLimit = () => run(async () => {
-    await api(`/v1/customers/${customer.id}/credit-limit`, 'PUT', { creditLimit: limit ? Number(limit) : null })
+    await api(`/v1/customers/${customer.id}/credit-limit`, 'PUT', { creditLimit: limit ? Number(limit) : null, mode: limitMode })
     setLimit(null)
   })
 
@@ -115,7 +117,7 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
             <span className="flex flex-col">
               <span className="text-sm text-muted">{t('trade.creditLimit')}</span>
               <span className={`text-lg font-bold ${over ? 'text-due' : ''}`}>
-                {customer.creditLimit ? formatRupees(customer.creditLimit) : t('trade.noLimit')}{over ? ` · ${t('trade.crossed')}` : ''}
+                {customer.creditLimit ? formatRupees(customer.creditLimit) : t('trade.noLimit')}{customer.creditLimit && customer.creditLimitMode && customer.creditLimitMode !== 'staff' ? ` · ${t(`limitMode.${customer.creditLimitMode}`)}` : ''}{over ? ` · ${t('trade.crossed')}` : ''}
               </span>
             </span>
           </span>
@@ -137,6 +139,10 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
           <label className="sr-only" htmlFor="credit-limit">{t('trade.creditLimit')}</label>
           <input id="credit-limit" value={limit} onChange={(e) => setLimit(e.target.value.replace(/[^\d]/g, ''))} inputMode="numeric" placeholder="₹"
             className="h-12 min-w-0 flex-1 rounded-xl border border-line px-3 text-lg font-bold" />
+          {/* What a bill past the limit does: stop helpers (the owner decides), stop everyone, or only warn. */}
+          <select aria-label={t('limitMode.label')} value={limitMode} onChange={(e) => setLimitMode(e.target.value as typeof limitMode)} className="h-12 rounded-xl border border-line bg-white px-2 text-sm">
+            {(['staff', 'block', 'warn'] as const).map((m) => <option key={m} value={m}>{t(`limitMode.${m}`)}</option>)}
+          </select>
           <button disabled={busy} onClick={() => void saveLimit()} className={`h-12 px-4 rounded-xl ${btn.solid}`}>{t('trade.save')}</button>
         </div>
       )}
@@ -150,8 +156,15 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
           <option value="retail">{t('hwp4.retail')}</option>
           <option value="contractor">{t('hwp4.contractor')}</option>
           <option value="dealer">{t('hwp4.dealer')}</option>
+          <option value="rate_b">{t('rateLevel.b')}</option>
+          <option value="rate_c">{t('rateLevel.c')}</option>
         </select>
       </label>
+
+      {/* Marg's party discount: this customer's own percent off the list on every bill, above their group's. */}
+      <CustomerDiscount customerId={customer.id} percent={customer.discountPercent ?? null} busy={busy} run={run} onSaved={(text) => setMessage(shownDone(text))} />
+      <CustomerRoute customerId={customer.id} route={customer.route ?? null} busy={busy} run={run} onSaved={(text) => setMessage(shownDone(text))} />
+      <CustomerRates shopId={shopId} customerId={customer.id} isOwner={isOwner} />
 
       {/* Bill details: what prints on this customer's GST bills */}
       <div className="flex flex-col">
@@ -227,5 +240,44 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
       )}
       {message && <p className="text-sm text-due">{message}</p>}
     </section>
+  )
+}
+
+/** The customer's own discount: typed once, every bill to them takes it off the list price by itself. */
+function CustomerDiscount({ customerId, percent, busy, run, onSaved }: { customerId: string; percent: number | null; busy: boolean; run: (job: () => Promise<void>) => Promise<void> | void; onSaved: (text: string) => void }) {
+  const { t } = useTranslation()
+  const [value, setValue] = useState(percent ? String(percent) : '')
+  return (
+    <div className="rounded-2xl border border-line p-3">
+      <label className="flex items-center justify-between gap-2">
+        <span className="text-sm font-semibold">{t('partyOff.label')}</span>
+        <span className="flex items-center gap-2">
+          <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" placeholder="0" aria-label={t('partyOff.label')} className="h-11 w-20 rounded-xl border border-line px-2 text-right" />%
+          <button type="button" disabled={busy} className={`h-11 px-3 rounded-xl ${btn.solid}`}
+            onClick={() => void run(async () => { await api(`/v1/customers/${customerId}/discount`, 'PUT', { discountPercent: Number(value) || null }); onSaved(Number(value) > 0 ? t('partyOff.saved', { percent: Number(value) }) : t('partyOff.cleared')) })}>
+            {t('trade.save')}
+          </button>
+        </span>
+      </label>
+      <p className="mt-1 text-xs text-muted">{t('partyOff.hint')}</p>
+    </div>
+  )
+}
+
+/** The salesman's route or beat this customer is on: sales and dues add up by route in reports. */
+function CustomerRoute({ customerId, route, busy, run, onSaved }: { customerId: string; route: string | null; busy: boolean; run: (job: () => Promise<void>) => Promise<void> | void; onSaved: (text: string) => void }) {
+  const { t } = useTranslation()
+  const [value, setValue] = useState(route ?? '')
+  return (
+    <label className="flex items-center justify-between gap-2 rounded-2xl border border-line p-3">
+      <span className="text-sm font-semibold">{t('route.label')}</span>
+      <span className="flex items-center gap-2">
+        <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={40} placeholder={t('route.placeholder')} aria-label={t('route.label')} className="h-11 w-44 rounded-xl border border-line px-2" />
+        <button type="button" disabled={busy} className={`h-11 px-3 rounded-xl ${btn.solid}`}
+          onClick={() => void run(async () => { await api(`/v1/customers/${customerId}/route`, 'PUT', { route: value.trim() || null }); onSaved(value.trim() ? t('route.saved', { route: value.trim() }) : t('route.cleared')) })}>
+          {t('trade.save')}
+        </button>
+      </span>
+    </label>
   )
 }

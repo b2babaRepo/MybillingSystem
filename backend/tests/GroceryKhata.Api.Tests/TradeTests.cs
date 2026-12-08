@@ -173,6 +173,17 @@ public sealed class TradeTests(ApiFactory api)
         var other = await Bill(buyer);
         Assert.Equal(("07AAACD1234E1ZB", 180m, 0m), (other.BuyerGstin, other.Lines[0].Igst, other.Lines[0].Cgst));
         Assert.Equal("07", other.PlaceOfSupply);
+        // The registered out-of-state buyer collects at the counter: supply ends in the shop's state, so CGST and SGST.
+        var collected = await Bill(buyer, "08");
+        Assert.Equal(("08", 0m, 90m), (collected.PlaceOfSupply, collected.Lines[0].Igst, collected.Lines[0].Cgst));
+
+        // Wholesale "rate + GST": ₹1000 before 18% GST bills ₹1180, the tax added on top.
+        var exclusive = await (await shop.PostJsonAsync("/api/v1/bills", new
+        {
+            id = Guid.CreateVersion7(), customerId = buyer, paidAmount = 0m, taxExclusive = true,
+            lines = new[] { new { productId = cement.Id, quantity = 1m, unitPrice = 1000m } },
+        })).ReadAsync<BillDto>();
+        Assert.Equal((1180m, 1000m, 180m), (exclusive.Total, exclusive.Lines[0].TaxableValue!.Value, exclusive.Lines[0].Igst!.Value));
         await shop.PutAsJsonAsync("/api/v1/shop", settings with { Gstin = "08ABCDE1234F1Z0", GstComposition = true });
         var supply = await Bill(null);
         Assert.Equal((true, (decimal?)null), (supply.BillOfSupply, supply.Lines[0].TaxableValue));
@@ -384,6 +395,66 @@ public sealed class TradeTests(ApiFactory api)
         (await shop.PutAsJsonAsync("/api/v1/shop", settingsAfter with { StaffMaxDiscountPercent = 2m }, ApiFactory.Json)).EnsureSuccessStatusCode();
         (await helper.PostJsonAsync("/api/v1/bills", Bill(230m))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", Bill(212.5m))).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_batch_keeps_rates_A_B_and_C_and_a_rate_B_customer_may_be_billed_at_B_by_a_helper()
+    {
+        var shop = await SignUpAsync("medical");
+        var med = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Paracip 500", unit = "piece", sellingPrice = 38m, gstRate = 12m, hsnCode = "3004" })).EnsureSuccessStatusCode();
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "UP Pharma" })).EnsureSuccessStatusCode();
+        var expiry = DateTime.Today.AddYears(2).ToString("yyyy-MM");
+        object Purchase(decimal rateB) => new
+        {
+            id = Guid.CreateVersion7(), supplierId = supplier, billNo = "TP-101", paidAmount = 0m, paymentMode = "cash",
+            lines = new object[] { new { productId = med, quantity = 10m, unitCost = 25m, batchNo = "PT01", expiryMonth = expiry, mrp = 45m, gstRate = 12m, saleRate = 38m, rateB, rateC = 30m } },
+        };
+        // No rate above the pack's MRP.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/suppliers/purchases", Purchase(46m))).StatusCode);
+        (await shop.PostJsonAsync("/api/v1/suppliers/purchases", Purchase(34m))).EnsureSuccessStatusCode();
+        var batch = Assert.Single(await shop.GetJsonAsync<List<GroceryKhata.Api.Catalogue.BatchDto>>($"/api/v1/products/{med}/batches"));
+        Assert.Equal((38m, 34m, 30m), (batch.RateA, batch.RateB, batch.RateC));
+
+        var clinic = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/customers", new { id = clinic, name = "City Clinic" });
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{clinic}/price-group", new { priceGroup = "rate_b" }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        var settings = await shop.GetJsonAsync<GroceryKhata.Api.Shops.ShopSettingsDto>("/api/v1/shop");
+        (await shop.PutAsJsonAsync("/api/v1/shop", settings with { StaffMaxDiscountPercent = 2m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+
+        // A helper may bill the clinic at rate B (₹34) from that batch; below it is the helper's own discount, and refused.
+        var helper = await HelperOfAsync(shop);
+        object Bill(decimal price) => new { id = Guid.CreateVersion7(), customerId = clinic, lines = new[] { new { productId = med, quantity = 1m, unitPrice = price, batchId = batch.Id } }, paidAmount = 0m };
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", Bill(33m))).StatusCode);
+        (await helper.PostJsonAsync("/api/v1/bills", Bill(34m))).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task A_free_strip_leaves_the_batch_but_adds_nothing_to_the_bill_or_gst()
+    {
+        var shop = await SignUpAsync("medical");
+        var med = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Paracip 500", unit = "piece", sellingPrice = 38m, gstRate = 12m, hsnCode = "3004" })).EnsureSuccessStatusCode();
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "UP Pharma" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new
+        {
+            id = Guid.CreateVersion7(), supplierId = supplier, billNo = "TP-201", paidAmount = 0m, paymentMode = "cash",
+            lines = new object[] { new { productId = med, quantity = 20m, unitCost = 22m, batchNo = "FR01", expiryMonth = DateTime.Today.AddYears(2).ToString("yyyy-MM"), mrp = 45m, gstRate = 12m } },
+        })).EnsureSuccessStatusCode();
+
+        // 10 + 1 free: the bill is 10 x 38, the batch gives 11, and the cost per paid strip carries the free one.
+        var bill = await (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = med, quantity = 10m, unitPrice = 38m, freeQuantity = 1m } }, paidAmount = 380m, paymentMode = "cash" })).ReadAsync<BillDto>();
+        Assert.Equal(380m, bill.Total);
+        var line = Assert.Single(bill.Lines);
+        Assert.Equal((10m, 1m), (line.Quantity, line.FreeQuantity));
+        Assert.Equal(380m, line.Amount);
+        Assert.Equal(9m, Assert.Single(await shop.GetJsonAsync<List<GroceryKhata.Api.Catalogue.BatchDto>>($"/api/v1/products/{med}/batches")).Quantity);
+        Assert.Equal(9m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{med}")).Stock);
+
+        // A typed (loose) item can't carry free units.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Loose", quantity = 1m, unitPrice = 10m, freeQuantity = 1m } }, paidAmount = 10m, paymentMode = "cash" })).StatusCode);
     }
 
     [Fact]

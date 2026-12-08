@@ -1,0 +1,718 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
+import { useSyncedParty } from '../lib/billParty'
+import { savedLook } from '../lib/billLook'
+import { useTranslation } from 'react-i18next'
+import { ask, confirmAsk } from '../lib/ask'
+import { barcodeIndex, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
+import { billSeconds } from '../lib/billTimer'
+import { saveBill, useCustomers, useProducts, type CartLine } from '../lib/data'
+import { formatRupees } from '../lib/format'
+import { HeldBillGone, useHeldBills } from '../lib/heldBills'
+import { itemName } from '../lib/itemName'
+import { round2 } from '../lib/local'
+import { notify } from '../lib/notify'
+import { bestOffer, offerPrice, perPiece, useOffers } from '../lib/offers'
+import { groupOff, groupPrice } from '../lib/priceGroup'
+import { promoteCart, type Promotion } from '../lib/promotions'
+import { shopTypes, useShopSettings } from '../lib/reports'
+import type { PaymentMode, Product } from '../lib/types'
+import { fitPrice, priceFor } from '../lib/wholesale'
+import { navigate } from '../router'
+import { rankItems } from '../lib/counterSearch'
+import { api } from '../lib/api'
+import { GST_STATES } from '../lib/states'
+import { useQuery } from '@tanstack/react-query'
+import { BillTotalsBox } from '../components/BillTotalsBox'
+import { ItemInfoPanel } from '../components/ItemInfoPanel'
+
+interface Batch { id: string; batchNo: string; expiry: string; mrp: number; quantity: number; expired: boolean; daysLeft: number; rateA?: number | null; rateB?: number | null; rateC?: number | null }
+const batchLabel = (b: Batch) => `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.expiry.slice(2, 4)}`
+
+/** One bill on the counter: its lines, its customer, and when its first item went on (for the bill's entry time). */
+/** pos: the state the goods go to, when the counter chose one (null: the buyer's GSTIN state, else here). exclusive: wholesale "rate + GST". */
+/** rx: the doctor and patient, for Schedule H, H1 and X medicines (the register needs them). */
+/** noGst: a GST-registered shop's choice to make this one bill without GST (Marg's non-GST sale): stock and khata as usual. */
+interface Rx { doctorName: string; doctorAddress: string; doctorRegNo: string; patientName: string; patientAddress: string; prescribedOn: string }
+interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; pos: string | null; exclusive: boolean; rx: Rx; noGst?: boolean }
+const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
+const emptyTab = (): Tab => ({ cart: [], customerId: '', startedAt: null, pos: null, exclusive: false, rx: emptyRx() })
+const MAX_TABS = 5
+const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card']
+
+/**
+ * The bill counter: billing from the keyboard without the full bill form, the way trading billing software works.
+ * One box takes everything: a scanner's code, a scale label, a short code, a name (Hindi or English), "/" for a
+ * category, "@" for a customer, and "3*" before an item for its quantity. Up to five bills stay open (Alt+1..5);
+ * F3 parks one on the server for any till to pick up. Pay in parts (cash, UPI, card, rest on khata) and save with F12.
+ */
+export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOwner?: boolean }) {
+  const { t } = useTranslation()
+  const { products } = useProducts(shopId)
+  const { customers } = useCustomers(shopId)
+  const settings = useShopSettings(shopId).data
+  const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string }>(shopId)
+  const [tabs, setTabs] = useState<Tab[]>([emptyTab()])
+  const [at, setAt] = useState(0)
+  const tab = tabs[at] ?? tabs[0]
+  const [text, setText] = useState('')
+  const [pick, setPick] = useState(0)
+  const [paying, setPaying] = useState(false)
+  const [pay, setPay] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [lastSaved, setLastSaved] = useState<string | null>(null)
+  const [miss, setMiss] = useState<string | null>(null)
+  const box = useRef<HTMLInputElement>(null)
+  const rowBox = useRef<HTMLInputElement>(null)
+  /** Typing in the table's last row: its results open there, and the next add stays in that row. */
+  const [inRow, setInRow] = useState(false)
+  // Midnight or Daylight: chosen in shop settings.
+  const [look] = useState(savedLook)
+  const byCode = useMemo(() => barcodeIndex(products), [products])
+  const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  // Every item is findable, priced or not: one with no rate yet (sold by weight, or new) gets its rate typed on the line.
+  const live = products
+  const categories = useMemo(() => [...new Set(live.map((p) => p.category).filter(Boolean) as string[])].sort(), [live])
+
+  // What the box holds: "@name" a customer, "/cat rest" a category filter, "3*rest" a quantity.
+  const mode = text.startsWith('@') ? 'customer' : 'item'
+  const catMatch = text.match(/^\/(\S*)\s?(.*)$/)
+  const category = catMatch ? categories.find((c) => c.toLowerCase().startsWith(catMatch[1].toLowerCase())) ?? null : null
+  const qtyMatch = (catMatch ? catMatch[2] : text).match(/^(\d+(?:\.\d+)?)\*(.*)$/)
+  const qty = qtyMatch ? Number(qtyMatch[1]) : 1
+  const query = qtyMatch ? qtyMatch[2] : catMatch ? catMatch[2] : text
+  const results = useMemo(() => (mode === 'item' ? rankItems(live, query, category) : []), [mode, live, query, category])
+  const customerHits = useMemo(() => {
+    if (mode !== 'customer') return []
+    const q = text.slice(1).trim().toLowerCase()
+    return customers.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.phone ?? '').includes(q)).slice(0, 8)
+  }, [mode, text, customers])
+  const hits = mode === 'customer' ? customerHits.length : results.length
+
+  const customer = customers.find((c) => c.id === tab.customerId) ?? null
+  /** Marg's sale rates: a picked batch sells at the customer's rate (B or C) if it has one, else its rate A; none: the line keeps its price. */
+  const batchRate = (b: Batch): { unitPrice: number } | Record<string, never> => {
+    const r = customer?.priceGroup === 'rate_b' ? b.rateB ?? b.rateA : customer?.priceGroup === 'rate_c' ? b.rateC ?? b.rateA : b.rateA
+    return r && r > 0 ? { unitPrice: r } : {}
+  }
+  const setTab = (f: (x: Tab) => Tab) => setTabs((all) => all.map((x, i) => (i === at ? f(x) : x)))
+  const focusBox = () => setTimeout(() => (inRow ? rowBox : box).current?.focus(), 0)
+
+  // Priced the way the Bill screen and the server price a bill: a running per-piece offer, else the customer's
+  // contractor/dealer price, the wholesale price from its quantity, then cart-wide offers (buy-get, slabs, combos, bill offers).
+  const groupOffOf = (customerId: string) => { const c = customers.find((x) => x.id === customerId); return groupOff(c?.priceGroup, settings, c?.discountPercent) }
+  const offerData = useOffers(shopId).data
+  // A chemist's counter: lines go out by batch, oldest expiry first.
+  const medical = shopTypes(settings).includes('medical')
+  const offers = useMemo(() => offerData ?? [], [offerData])
+  const promotions = useMemo(() => offers.filter((o) => !perPiece(o)) as Promotion[], [offers])
+  const [clock, setClock] = useState(() => Date.now())
+  useEffect(() => { const tick = setInterval(() => setClock(Date.now()), 60_000); return () => clearInterval(tick) }, [])
+  const billOf = (cart: CartLine[]) => promoteCart(cart, products, promotions, new Date(clock))
+  const billed = useMemo(() => promoteCart(tab.cart, products, promotions, new Date(clock)), [tab.cart, products, promotions, clock])
+  /** A "rate + GST" bill adds each item's GST on top of the typed rate: the GST-inclusive price the bill goes out at. */
+  const billPrice = (l: CartLine, exclusive = tab.exclusive) => {
+    const g = exclusive && l.productId ? productById.get(l.productId)?.gstRate : null
+    return g ? round2(l.unitPrice * (1 + g / 100)) : l.unitPrice
+  }
+  const gstUp = (lines: CartLine[], exclusive = tab.exclusive) => (exclusive ? lines.map((l) => ({ ...l, unitPrice: billPrice(l, exclusive) })) : lines)
+  // Schedule H, H1 and X medicines sell only on a prescription; H1 and X also need the doctor's address.
+  const rx = tab.rx ?? emptyRx()
+  const schedules = tab.cart.map((l) => (l.productId ? productById.get(l.productId)?.schedule : null)).filter((x) => x === 'h' || x === 'h1' || x === 'x')
+  const needsAddress = schedules.some((x) => x === 'h1' || x === 'x')
+  const needsDate = schedules.some((x) => x === 'x')
+  const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
+  const setRx = (patch: Partial<Rx>) => setTab((x) => ({ ...x, rx: { ...(x.rx ?? emptyRx()), ...patch } }))
+  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + lineAmount(l.quantity, l.unitPrice), 0))
+  const listTotal = sumOf(tab.cart.map((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && p.sellingPrice > l.unitPrice ? { ...l, unitPrice: p.sellingPrice } : l }))
+  const total = sumOf(billed.lines)
+  const saved = round2(listTotal - total)
+  // Local or IGST: the state the goods go to (chosen here), else a registered buyer's GSTIN state, else this shop's.
+  const shopState = settings?.gstin && settings.gstin.length === 15 ? settings.gstin.slice(0, 2) : null
+  // A registered shop (not composition) may make one bill without GST; a composition shop's bills are bills of supply already.
+  const picksGst = !!shopState && !settings?.gstComposition
+  const noGst = picksGst && !!tab.noGst
+  const buyer = useQuery({
+    queryKey: [shopId, 'bill-details', tab.customerId],
+    queryFn: () => api<{ gstin: string | null; state: string | null }>(`/v1/customers/${tab.customerId}/bill-details`),
+    enabled: !!shopState && !!tab.customerId,
+  }).data
+  const gstinState = buyer?.gstin && buyer.gstin.length === 15 && GST_STATES[buyer.gstin.slice(0, 2)] ? buyer.gstin.slice(0, 2) : null
+  const supplyState = tab.pos ?? gstinState ?? (buyer?.state && GST_STATES[buyer.state] ? buyer.state : null) ?? shopState
+  const interState = !!shopState && !!supplyState && supplyState !== shopState
+  // The batch picker: which line it is open for, and that item's batches (expiring first).
+  const [batchFor, setBatchFor] = useState<number | null>(null)
+  /** What the line's item cost, when its rate before GST is under it; null when the rate covers the cost. */
+  const belowCostOf = (l: CartLine): number | null => {
+    const p = l.productId ? productById.get(l.productId) : undefined
+    const cost = p?.costPrice
+    if (!p || !cost || l.unitPrice <= 0) return null
+    return round2(l.unitPrice / (1 + (p.gstRate ?? 0) / 100)) < cost ? cost : null
+  }
+  // The line the item panel describes: the one last touched, else the newest.
+  const [infoAt, setInfoAt] = useState<number | null>(null)
+  const batchProduct = batchFor != null ? tab.cart[batchFor]?.productId ?? null : null
+  const batches = useQuery({
+    queryKey: [shopId, 'batches', batchProduct],
+    queryFn: () => api<Batch[]>(`/v1/products/${batchProduct}/batches`),
+    enabled: !!batchProduct,
+  })
+  // A line's discount, as on the Bill screen: % off its regular price (wholesale slab or the customer's group price).
+  const regularOf = (l: CartLine) => { const p = l.productId ? productById.get(l.productId) : undefined; return p ? Math.min(priceFor(p, l.quantity), groupPrice(p.sellingPrice, groupOffOf(tab.customerId))) : 0 }
+  const offOf = (l: CartLine) => { const r = regularOf(l); return r > 0 && l.unitPrice > 0 && l.unitPrice < r ? { amount: round2((r - l.unitPrice) * l.quantity), percent: Math.round(((r - l.unitPrice) / r) * 1000) / 10 } : null }
+  // Helpers can cut a price only so far by hand; planned offers don't count. The owner has no limit.
+  const staffLimit = settings?.staffMaxDiscountPercent ?? 10
+  const overLimit = (l: CartLine) => !isOwner && !l.offerId && (offOf(l)?.percent ?? 0) > staffLimit
+
+  /** The price a new line starts at: a running offer on the item, or the customer's group price. */
+  function startPrice(p: Product, customerId: string): Pick<CartLine, 'unitPrice' | 'offerId' | 'offerName'> {
+    const offer = bestOffer(offers, p)
+    if (offer) return { unitPrice: offerPrice(offer, p.sellingPrice), offerId: offer.id, offerName: offer.name }
+    return { unitPrice: groupPrice(p.sellingPrice, groupOffOf(customerId)), offerId: null, offerName: null }
+  }
+
+  /** Adds an item; the same item again adds to its quantity (a second scan), unless it is a weighed packet of its own. */
+  function add(p: Product, quantity: number, separate = false) {
+    setTab((x) => {
+      const i = separate ? -1 : x.cart.findIndex((l) => l.productId === p.id)
+      let cart: CartLine[]
+      if (i >= 0) {
+        // Quantities keep three decimals, as the server does (1 kg + 0.125 kg is 1.125).
+        cart = x.cart.map((l, j) => { if (j !== i) return l; const q = Math.round((l.quantity + quantity) * 1000) / 1000; return { ...l, quantity: q, unitPrice: fitPrice(p, q, l.unitPrice) } })
+      } else {
+        const start = startPrice(p, x.customerId)
+        cart = [...x.cart, { productId: p.id, name: p.name, quantity, unit: p.unit, ...start, unitPrice: start.offerId ? start.unitPrice : fitPrice(p, quantity, start.unitPrice) }]
+      }
+      return { ...x, cart, startedAt: x.startedAt ?? Date.now() }
+    })
+    setText('')
+    setMiss(null)
+  }
+
+  /** Puts a customer on the bill (or takes them off): lines at the old customer's price move to the new one's. */
+  function setCustomer(id: string) {
+    const before = groupOffOf(tab.customerId)
+    const after = groupOffOf(id)
+    setTab((x) => ({
+      ...x, customerId: id,
+      cart: before === after ? x.cart : x.cart.map((l) => {
+        const p = l.productId ? productById.get(l.productId) : undefined
+        if (!p || l.offerId || (l.unitPrice !== p.sellingPrice && l.unitPrice !== groupPrice(p.sellingPrice, before))) return l
+        return { ...l, unitPrice: groupPrice(p.sellingPrice, after) }
+      }),
+    }))
+  }
+
+  useSyncedParty('customerId', tab.customerId, setCustomer)
+
+  function enter() {
+    if (mode === 'customer') {
+      const c = customerHits[pick]
+      if (c) { setCustomer(c.id); setText('') }
+      return
+    }
+    const code = normBarcode(query.trim())
+    const scanned = code.length >= 4 ? byCode.get(code) : undefined
+    if (scanned) return add(scanned, qty)
+    const label = readScaleLabel(code, settings?.scaleLabel)
+    const weighed = label ? products.find((x) => sameItemCode(x.barcode, label.itemCode)) : undefined
+    if (label && weighed) {
+      const kg = label.kg ?? (weighed.sellingPrice > 0 ? Math.round(((label.price ?? 0) / weighed.sellingPrice) * 1000) / 1000 : 0)
+      if (kg > 0) return add(weighed, kg, true)
+    }
+    const short = /^\d{1,6}$/.test(query.trim()) ? live.find((x) => sameItemCode(x.barcode, query.trim())) : undefined
+    if (short) return add(short, qty)
+    if (results[pick]) return add(results[pick], qty)
+    if (/^\d{6,14}$/.test(code)) setMiss(code)
+  }
+
+  function setLine(i: number, patch: Partial<CartLine>) {
+    setTab((x) => ({ ...x, cart: x.cart.map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
+  }
+  /** A new quantity: the line moves between its regular and wholesale price as the quantity crosses the minimum. */
+  function setQty(i: number, quantity: number) {
+    setTab((x) => ({ ...x, cart: x.cart.map((l, j) => (j === i ? { ...l, quantity, unitPrice: l.offerId ? l.unitPrice : fitPrice(l.productId ? productById.get(l.productId) : undefined, quantity, l.unitPrice) } : l)) }))
+  }
+  // What is being typed in a qty or rate box ("1." on the way to "1.5"), kept as text until it is a number.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  // A parser lets a box take more than digits: the qty box reads "2+4" as 2 strips and 4 tablets.
+  const draftProps = (key: string, value: number, commit: (n: number) => void, parse?: (raw: string) => number | null) => ({
+    value: drafts[key] ?? String(value),
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const raw = e.target.value.replace(parse ? /[^\d.+]/g : /[^\d.]/g, '')
+      setDrafts((d) => ({ ...d, [key]: raw }))
+      const n = parse ? parse(raw) : raw !== '' && Number.isFinite(Number(raw)) ? Number(raw) : null
+      if (n !== null) commit(n)
+    },
+    onBlur: () => setDrafts((d) => { const { [key]: _gone, ...rest } = d; return rest }),
+  })
+  const removeLine = (i: number) => setTab((x) => ({ ...x, cart: x.cart.filter((_, j) => j !== i) }))
+
+  /** F6: every rate on the bill up or down by a percent (a regular customer's rate, a wholesale buyer). */
+  async function rateChange() {
+    const raw = await ask(t('billCounter.ratePrompt'))
+    const pct = raw ? Number(raw.replace('%', '')) : NaN
+    if (!Number.isFinite(pct) || pct <= -100 || pct > 100) return
+    // A rate set by hand is the counter's, not an offer's: offers and counter discounts don't add up.
+    setTab((x) => ({ ...x, cart: x.cart.map((l) => ({ ...l, unitPrice: round2(l.unitPrice * (1 + pct / 100)), offerId: null, offerName: null })) }))
+  }
+
+  function newTab() {
+    if (tabs.length >= MAX_TABS) { notify.error(new Error(t('billCounter.tooMany', { count: MAX_TABS }))); return }
+    setTabs((all) => [...all, emptyTab()])
+    setAt(tabs.length)
+    focusBox()
+  }
+  function closeTab(i: number) {
+    setTabs((all) => (all.length === 1 ? [emptyTab()] : all.filter((_, j) => j !== i)))
+    setAt((a) => Math.max(0, a > i || a === tabs.length - 1 ? a - 1 : a))
+  }
+
+  /** F3: parks this bill on the server (any till can pick it up) and frees this tab. */
+  async function park() {
+    if (tab.cart.length === 0) return
+    await hold({ cart: tab.cart, customerId: tab.customerId }, { label: customer?.name ?? null, total, lines: tab.cart.length })
+    closeTab(at)
+    notify.success(t('billCounter.parked'))
+    focusBox()
+  }
+  async function resume(bill: (typeof held)[number]) {
+    try {
+      const payload = await take(bill)
+      const free = tabs.findIndex((x) => x.cart.length === 0)
+      const next: Tab = { ...emptyTab(), cart: payload.cart, customerId: payload.customerId, startedAt: Date.now() }
+      if (free >= 0) { setTabs((all) => all.map((x, i) => (i === free ? next : x))); setAt(free) }
+      else if (tabs.length < MAX_TABS) { setTabs((all) => [...all, next]); setAt(tabs.length) }
+      else { notify.error(new Error(t('billCounter.tooMany', { count: MAX_TABS }))); return }
+      focusBox()
+    } catch (e) {
+      notify.error(e instanceof HeldBillGone ? new Error(t('hold.gone')) : e)
+    }
+  }
+
+  // Payment: what is typed per mode; whatever is left goes on the customer's khata (a walk-in pays it all).
+  const parts = PAY_MODES.map((m) => ({ mode: m, amount: round2(Number(pay[m] || 0)) })).filter((p) => p.amount > 0)
+  const paid = round2(parts.reduce((s, p) => s + p.amount, 0))
+  const cashGiven = Number(pay.cash || 0)
+  const left = round2(total - paid)
+  function openPay() {
+    if (tab.cart.length === 0) return
+    setPay({ cash: String(total) })
+    setPaying(true)
+  }
+
+  async function save(print: boolean) {
+    if (tab.cart.length === 0 || busy) return
+    if (tab.cart.some((l) => !(l.unitPrice > 0) || !(l.quantity > 0))) { notify.error(new Error(t('billCounter.needRate'))); return }
+    if (tab.cart.some(overLimit)) { notify.error(new Error(t('discount.overLimit', { percent: staffLimit }))); return }
+    // Nothing sells above its MRP: a "rate + GST" price can cross it, so say so here, not after the bill is sent.
+    const aboveMrp = gstUp(billed.lines).find((l) => { const m = l.productId ? productById.get(l.productId)?.mrp : null; return !!m && l.unitPrice > m })
+    if (rxMissing) { notify.error(new Error(t(needsAddress ? 'rx.neededH1' : 'rx.needed'))); return }
+    if (aboveMrp) { notify.error(new Error(t('billLook.aboveMrp', { name: aboveMrp.name, mrp: formatRupees(productById.get(aboveMrp.productId!)!.mrp!) }))); return }
+    // Marg's below-cost alert: a rate (before GST) under what the item cost is asked about, not stopped.
+    const belowCost = gstUp(billed.lines).filter((l) => belowCostOf(l) !== null)
+    if (belowCost.length && !(await confirmAsk(t('belowCost.confirm', { names: belowCost.map((l) => l.name).join(', ') })))) return
+    const parts2 = paying ? parts : [{ mode: 'cash' as PaymentMode, amount: total }]
+    const paid2 = round2(Math.min(total, parts2.reduce((s, p) => s + p.amount, 0)))
+    if (paid2 < total && !customer) { notify.error(new Error(t('billCounter.needCustomer'))); setText('@'); focusBox(); return }
+    setBusy(true)
+    try {
+      const main = [...parts2].sort((a, b) => b.amount - a.amount)[0]?.mode ?? 'cash'
+      // Cash over the bill is change handed back, not money taken.
+      const over = round2(parts2.reduce((s, p) => s + p.amount, 0) - total)
+      const payments = parts2.length > 1 ? parts2.map((p) => (p.mode === 'cash' && over > 0 ? { ...p, amount: round2(p.amount - over) } : p)).filter((p) => p.amount > 0) : undefined
+      // The bill goes as priced here (offers applied), so the server checks the same lines it would have priced itself.
+      // A "rate + GST" bill goes as GST-inclusive prices, worked out the way the server would.
+      // The state goes only when it isn't plain: one chosen here, or an unregistered buyer's own state.
+      const placeOfSupply = tab.pos ?? (!gstinState && buyer?.state && buyer.state !== shopState ? buyer.state : null)
+      const result = await saveBill(shopId, gstUp(billed.lines), customer && { id: customer.id, name: customer.name }, paid2, main, {
+        payments, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
+        prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
+      })
+      notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
+      setLastSaved(result.id)
+      setPaying(false)
+      setPay({})
+      setTabs((all) => (all.length === 1 ? [emptyTab()] : all.filter((_, j) => j !== at)))
+      setAt((a) => (tabs.length === 1 ? 0 : Math.max(0, a - (a === tabs.length - 1 ? 1 : 0))))
+      if (print) { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ } navigate(`/print/bill/${result.id}`) }
+      else focusBox()
+    } catch (e) {
+      notify.error(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // The counter's keys work wherever the focus is on this screen.
+  const keys = useRef<{ park: () => Promise<void>; newTab: () => void; openPay: () => void; save: (print: boolean) => Promise<void>; rateChange: () => void; repeat: () => void; removeLast: () => void; batchLast: () => void } | null>(null)
+  useEffect(() => {
+    keys.current = {
+      park, newTab, openPay, save, rateChange,
+      repeat: () => { const l = tab.cart[tab.cart.length - 1]; const p = l && products.find((x) => x.id === l.productId); if (p) add(p, l.quantity, true) },
+      removeLast: () => setTab((x) => ({ ...x, cart: x.cart.slice(0, -1) })),
+      // F8: the batch list for the last line (medicines only).
+      batchLast: () => { const i = tab.cart.length - 1; const p = i >= 0 ? productById.get(tab.cart[i].productId ?? '') : undefined; if (p && (p.schedule || medical)) setBatchFor(i) },
+    }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = keys.current
+      if (!k) return
+      if (e.altKey && /^[1-5]$/.test(e.key)) { e.preventDefault(); const i = Number(e.key) - 1; if (i < tabs.length) { setAt(i); focusBox() } else k.newTab(); return }
+      const map: Record<string, () => void> = {
+        F1: () => { box.current?.focus(); box.current?.select() },
+        F2: () => k.newTab(),
+        F3: () => void k.park(),
+        F4: () => { setText('@'); box.current?.focus() },
+        F6: () => k.rateChange(),
+        F7: () => k.repeat(),
+        F8: () => k.batchLast(),
+        F9: () => k.removeLast(),
+        F10: () => k.openPay(),
+        F12: () => void k.save(true),
+      }
+      if (map[e.key]) { e.preventDefault(); map[e.key]() }
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void k.save(false) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tabs.length])
+
+  // The open batch list works from the keyboard like Marg's: ↑ ↓ to move, Enter to pick, Esc to close.
+  const [batchPick, setBatchPick] = useState(0)
+  useEffect(() => { setBatchPick(0) }, [batchFor])
+  useEffect(() => {
+    if (batchFor === null) return
+    const onKey = (e: KeyboardEvent) => {
+      const usable = (batches.data ?? []).filter((b) => !b.expired)
+      const count = usable.length + 1 // "Auto" first
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setBatchFor(null) }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); setBatchPick((n) => Math.min(n + 1, count - 1)) }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); setBatchPick((n) => Math.max(n - 1, 0)) }
+      else if (e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation()
+        const b = batchPick > 0 ? usable[batchPick - 1] : null
+        setLine(batchFor, b ? { batchId: b.id, batchLabel: batchLabel(b), ...batchRate(b), ...(batchRate(b).unitPrice ? { offerId: null, offerName: null } : {}) } : { batchId: null, batchLabel: null })
+        setBatchFor(null); box.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
+
+  const boxKeys = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setPick((p) => Math.min(p + 1, Math.max(0, hits - 1))) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => Math.max(0, p - 1)) }
+    else if (e.key === 'Escape') setText('')
+    else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); enter() }
+  }
+  const cell = 'h-11 w-full rounded-lg text-base border border-[var(--bl-line)] bg-transparent px-2 text-right tabular-nums outline-none focus:border-[var(--bl-accent)] focus:ring-2 focus:ring-[var(--bl-accent)]/25'
+  const card = 'rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-card)]'
+  const ghost = 'border border-[var(--bl-line)] bg-transparent text-[var(--bl-ink)] hover:bg-[var(--bl-card2)]'
+  const solid = 'bg-[var(--bl-accent)] font-bold text-[var(--bl-on-accent)]'
+  const muted = 'text-[var(--bl-muted)]'
+  const resultList = hits > 0 ? (
+            <ul role="listbox" className="border-t border-[var(--bl-line)] p-1">
+              {mode === 'customer' ? customerHits.map((c, i) => (
+                <li key={c.id} role="option" aria-selected={i === pick}>
+                  <button onClick={() => { setCustomer(c.id); setText(''); focusBox() }} className={`flex w-full justify-between rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
+                    <span className="font-semibold">{c.name} <span className={`text-sm ${muted}`}>{c.phone}</span></span>
+                    {c.balance > 0 && <span className="text-sm font-bold text-[var(--bl-due)]">{formatRupees(c.balance)}</span>}
+                  </button>
+                </li>
+              )) : results.map((p, i) => (
+                <li key={p.id} role="option" aria-selected={i === pick}>
+                  <button onClick={() => { add(p, qty); focusBox() }} className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
+                    <span className="min-w-0"><span className="font-semibold">{itemName(p)}</span> <span className={`text-xs ${muted}`}>{[p.barcode && /^\d{1,6}$/.test(p.barcode) ? `#${p.barcode}` : null, p.category].filter(Boolean).join(' · ')}</span></span>
+                    <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(p.stock, p.unitsPerPack) })}</span>
+                    <span className="text-right font-bold tabular-nums">{formatRupees(p.sellingPrice)}{p.mrp && p.mrp > p.sellingPrice ? <span className={`block text-xs font-normal line-through ${muted}`}>{formatRupees(p.mrp)}</span> : null}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+  ) : null
+  return (
+    <div className="bill-look m-2 flex min-h-[calc(100vh-5rem)] flex-col gap-4 rounded-[24px] p-4 lg:m-3 lg:p-5" data-look={look}>
+
+      <div className="flex flex-col gap-4">
+      <section className="flex min-w-0 flex-1 flex-col gap-3">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-2 text-xl font-bold">{t('billCounter.title')}</h1>
+        {tabs.map((x, i) => (
+          <button key={i} onClick={() => { setAt(i); focusBox() }} aria-pressed={i === at}
+            className={`flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold ${i === at ? solid : ghost}`}>
+            <span className="text-xs opacity-70">Alt+{i + 1}</span>{x.cart.length ? formatRupees(i === at ? total : sumOf(billOf(x.cart).lines, x.exclusive)) : t('billCounter.empty')}
+          </button>
+        ))}
+        <button onClick={newTab} className={`h-10 rounded-xl px-3 text-sm ${ghost}`}>+ {t('billCounter.newBill')} <span className={`text-xs ${muted}`}>F2</span></button>
+          <div className="ml-auto flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-center">
+          <div className={`${card} p-1.5`}>
+            {paying && (
+              <div className="mb-2 flex flex-wrap items-center gap-2">
+                {PAY_MODES.map((m) => (
+                  <label key={m} className="flex w-40 items-center gap-2"><span className="w-12 text-sm font-semibold">{t(m)}</span>
+                    <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className={cell} /></label>
+                ))}
+                {left > 0 ? <p className="text-sm font-bold text-[var(--bl-due)]">{customer ? t('billCounter.onKhata', { amount: formatRupees(left) }) : t('billCounter.needCustomer')}</p>
+                  : cashGiven > 0 && left < 0 ? <p className="text-lg font-bold text-[var(--bl-accent)]">{t('billCounter.change', { amount: formatRupees(-left) })}</p> : null}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2 lg:flex">
+              {!paying && <button onClick={openPay} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.pay')} <span className="text-xs opacity-70">F10</span></button>}
+              <button onClick={() => void save(true)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl px-3 text-base font-bold ${solid} ${paying ? 'col-span-2 lg:col-span-2' : ''} disabled:opacity-40`}>{t('billCounter.savePrint')} <span className="text-xs opacity-70">F12</span></button>
+              <button onClick={() => void park()} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.park')} <span className="text-xs opacity-70">F3</span></button>
+              <button onClick={() => void save(false)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
+            </div>
+            {lastSaved && <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* fine */ } navigate(`/print/bill/${lastSaved}`) }} className="mt-3 text-sm text-[var(--bl-accent)] underline">{t('billCounter.printLast')}</button>}
+          </div>
+          </div>
+      </header>
+
+        {/* Search on the left half, the total payable on the right: the same height, side by side. */}
+        <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
+        <div className={`${card} border-[var(--bl-accent)] lg:min-h-[104px]`}>
+          <div className="relative flex items-center gap-3 px-4 pt-4">
+            <span aria-hidden className="text-xl text-[var(--bl-accent)]">🔍</span>
+            <input ref={box} autoFocus value={text} onChange={(e) => { setText(e.target.value); setPick(0) }} aria-label={t('billCounter.search')} placeholder={t('counterBox.placeholder')} title={t('billCounter.search')}
+              onFocus={() => setInRow(false)} onKeyDown={boxKeys}
+              className="h-11 min-w-0 flex-1 bg-transparent text-xl font-medium outline-none placeholder:font-normal placeholder:text-[var(--bl-muted)]" />
+            {category && <span className="rounded-full bg-[var(--bl-soft)] px-3 py-1 text-sm font-semibold text-[var(--bl-accent)]">{category}</span>}
+          </div>
+          <p className={`px-4 pb-3 pl-12 text-xs ${muted}`}>{t('counterBox.hint')}</p>
+          {text.startsWith('/') && !category && (
+            <div className="flex flex-wrap gap-2 border-t border-[var(--bl-line)] p-2">{categories.slice(0, 24).map((c) => <button key={c} onClick={() => { setText(`/${c} `); focusBox() }} className={`rounded-full px-3 py-1.5 text-sm ${ghost}`}>{c}</button>)}</div>
+          )}
+          {!inRow && resultList}
+        </div>
+        <div className="flex flex-col justify-center rounded-[18px] border border-[var(--bl-line)] bg-[var(--bl-total-bg)] px-6 py-4 text-[var(--bl-total-ink)] lg:min-h-[104px]">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
+              <p className="mt-1 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, noGst ? t('counterGst.none') : shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
+              {saved > 0 && <p className="mt-1 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
+            </div>
+            <p className="text-5xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
+          </div>
+          {/* Offers the bill took by itself (buy-get, combos, slabs, bill offers), and what the customer saved in all. */}
+          {billed.applied.length > 0 && (
+            <ul className="mt-3 space-y-1 border-t border-white/15 pt-2 text-sm">
+              {billed.applied.map((a) => <li key={a.offerId} className="flex justify-between gap-2"><span>🏷 {a.offerName}</span><span className="tabular-nums">−{formatRupees(a.saved)}</span></li>)}
+            </ul>
+          )}
+        </div>
+        </div>
+        {miss && <p role="alert" className="text-sm font-semibold text-[var(--bl-due)]">{t('billCounter.noCode', { code: miss })}</p>}
+        {hits === 0 && query.trim().length >= 2 && !miss && <p className={`text-sm ${muted}`}>{t('billCounter.noMatch', { text: query.trim() })}</p>}
+
+        <div className={`${card} p-3`}>
+          {/* The customer is picked in the party header above; how GST goes on this bill sits with its items. */}
+          <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
+          {picksGst && (
+            <button onClick={() => setTab((x) => ({ ...x, noGst: !x.noGst, exclusive: x.noGst ? x.exclusive : false }))} aria-pressed={noGst}
+              className={`rounded-full px-3 py-1 text-xs font-bold ${noGst ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : ghost}`}>{t('counterGst.toggle')}</button>
+          )}
+          {shopState && !noGst && (
+            <label className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${interState ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
+              {interState ? t('billLook.igst', { state: GST_STATES[supplyState!] ?? supplyState }) : t('billLook.local')}
+              <select aria-label={t('billLook.supplyTo')} value={tab.pos ?? ''} onChange={(e) => setTab((x) => ({ ...x, pos: e.target.value || null }))}
+                className="w-5 cursor-pointer bg-transparent text-xs outline-none">
+                <option value="">{t('billLook.auto')}</option>
+                {Object.entries(GST_STATES).map(([code, name]) => <option key={code} value={code}>{code === shopState ? t('billLook.collected', { state: name }) : name}</option>)}
+              </select>
+            </label>
+          )}
+          {!noGst && <button onClick={() => setTab((x) => ({ ...x, exclusive: !x.exclusive }))} aria-pressed={tab.exclusive}
+            className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>}
+          </div>
+          {noGst && <p className="mb-2 rounded-xl bg-[var(--bl-warn-bg)] p-2 text-xs text-[var(--bl-warn)]">{t('gstLine.noGstHint')}</p>}
+          {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
+            <table className="w-full text-base">
+              <thead><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-16 pb-2 text-right">{t('freeQty.label')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
+              <tbody>
+                {tab.cart.map((l, i) => {
+                  const p = l.productId ? productById.get(l.productId) : undefined
+                  const notes = l.productId && ((p?.schedule || medical) || isOwner)
+                  return (
+                  <Fragment key={i}>
+                  <tr className={`border-t border-[var(--bl-line)] ${infoAt === i ? 'bg-[var(--bl-card2)]' : ''}`} onFocusCapture={() => setInfoAt(i)} onClick={() => setInfoAt(i)}>
+                    <td className={`py-2 tabular-nums ${muted}`}>{String(i + 1).padStart(2, '0')}</td>
+                    <td className="py-2.5"><span className="text-lg font-semibold">{l.name}</span>
+                      <span className={`block text-sm ${muted}`}>{[t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}</span>
+                      {isOwner && belowCostOf({ ...l, unitPrice: billPrice(l) }) !== null && <span role="alert" className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">⚠ {t('belowCost.tag', { cost: formatRupees(belowCostOf({ ...l, unitPrice: billPrice(l) })!) })}</span>}
+                      {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
+                      {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
+                        {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}
+</td>
+                    {/* Only medicines go out by batch (oldest expiry first); a grocery item has no batch to show. */}
+                    <td className="relative hidden py-2 text-sm lg:table-cell">
+                      {!(p?.schedule || medical) ? <span className={muted}>—</span> : (
+                        <button onClick={() => setBatchFor(batchFor === i ? null : i)} aria-expanded={batchFor === i} className={`rounded-lg px-1.5 py-1 text-left hover:bg-[var(--bl-card2)] ${l.batchId ? 'font-semibold' : muted}`}>
+                          {l.batchLabel ?? t('billLook.batchAuto')}
+                        </button>
+                      )}
+                      {batchFor === i && (
+                        <div role="listbox" aria-label={t('billLook.batch')} className={`${card} absolute left-0 top-full z-20 w-72 p-1 text-sm shadow-lg`}>
+                          <button role="option" aria-selected={!l.batchId} onClick={() => { setLine(i, { batchId: null, batchLabel: null }); setBatchFor(null) }} className={`block w-full rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] ${batchPick === 0 ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>{t('billLook.batchAuto')}</button>
+                          {batches.isLoading && <p className={`px-2 py-2 ${muted}`}>…</p>}
+                          {batches.data?.length === 0 && <p className={`px-2 py-2 ${muted}`}>{t('billLook.noBatches')}</p>}
+                          {batches.data?.map((b) => (
+                            <button key={b.id} role="option" aria-selected={l.batchId === b.id} disabled={b.expired}
+                              onClick={() => { setLine(i, { batchId: b.id, batchLabel: batchLabel(b), ...batchRate(b), ...(batchRate(b).unitPrice ? { offerId: null, offerName: null } : {}) }); setBatchFor(null) }}
+                              className={`grid w-full grid-cols-[1fr_auto] gap-x-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] disabled:opacity-40 ${!b.expired && batchPick > 0 && batches.data?.filter((x) => !x.expired)[batchPick - 1]?.id === b.id ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>
+                              <b>{batchLabel(b)}</b><span className="tabular-nums">{formatRupees(b.mrp)}</span>
+                              <span className={b.expired || b.daysLeft < NEAR_EXPIRY_DAYS ? 'text-[var(--bl-due)]' : muted}>{b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
+                              <span className={`tabular-nums ${muted}`}>{t('billCounter.stock', { n: formatStripQty(b.quantity, productById.get(batchProduct ?? '')?.unitsPerPack) })}</span>
+                              {(b.rateA || b.rateB || b.rateC) && <span className={`col-span-2 text-xs tabular-nums ${muted}`}>{t('rateLevel.shown', { a: b.rateA ?? '—', b: b.rateB ?? '—', c: b.rateC ?? '—' })}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-1.5"><input aria-label={t('print.qty')} inputMode="decimal" placeholder={p?.unitsPerPack ? '2+4' : undefined} {...draftProps(`${i}:q`, l.quantity, (n) => setQty(i, n), p?.unitsPerPack ? (raw) => parseStripQty(raw, p.unitsPerPack) : undefined)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
+                    {/* Free under a scheme (10 + 1): leaves stock, adds nothing to the amount. Catalogue items only. */}
+                    <td className="py-1.5"><input aria-label={`${t('freeQty.label')}: ${l.name}`} inputMode="decimal" disabled={!l.productId} {...draftProps(`${i}:f`, l.freeQuantity ?? 0, (n) => { if (n >= 0) setLine(i, { freeQuantity: n > 0 ? n : null }) })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
+                    {/* A rate typed by hand is the counter's own: the line leaves its offer. */}
+                    <td className="py-1.5"><input aria-label={t('print.rate')} inputMode="decimal" {...draftProps(`${i}:r`, l.unitPrice, (n) => setLine(i, { unitPrice: n, offerId: null, offerName: null }))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={cell} /></td>
+                    {/* Disc %: off the regular price; typing one sets the rate, and the line leaves its offer. */}
+                    <td className="py-1.5"><input aria-label={`${t('billTable.disc')}: ${l.name}`} inputMode="decimal" disabled={!(regularOf(l) > 0)}
+                      {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
+                    <td className={`py-2 text-right tabular-nums ${muted}`}>{!noGst && p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
+                    <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(lineAmount(l.quantity, billPrice(l)))}</td>
+                    <td className="py-1.5 text-right"><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)]">✕</button></td>
+                  </tr>
+                  {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
+                  {notes && l.productId && (
+                    <tr><td /><td colSpan={9} className="pb-2 empty:hidden">
+                      {(p?.schedule || medical) && <NearExpiryNote shopId={shopId} productId={l.productId} batchId={l.batchId ?? null} />}
+                      {isOwner && <LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + (p?.gstRate ?? 0) / 100))} />}
+                    </td></tr>
+                  )}
+                  </Fragment>
+                  )
+                })}
+                <tr className="border-t border-[var(--bl-line)]"><td colSpan={10} className="pt-1">
+                  <input ref={rowBox} value={inRow ? text : ''} onChange={(e) => { setText(e.target.value); setPick(0) }} onFocus={() => setInRow(true)} onKeyDown={boxKeys}
+                    aria-label={t('billLook.nextItem')} placeholder={`+ ${t('billLook.nextItem')}`}
+                    className="h-10 w-full rounded-lg bg-transparent px-1 text-sm outline-none placeholder:text-[var(--bl-muted)] focus:bg-[var(--bl-card2)]" />
+                  {inRow && resultList}
+                </td></tr>
+              </tbody>
+            </table>
+          )}
+        </div>
+        {tab.cart.length > 0 && (() => {
+          const line = tab.cart[infoAt !== null && infoAt < tab.cart.length ? infoAt : tab.cart.length - 1]
+          const lp = line.productId ? productById.get(line.productId) : undefined
+          return (
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch">
+              <ItemInfoPanel shopId={shopId} product={lp} batchId={line.batchId} rate={billPrice(line)} showCost={isOwner} className={`${card} flex-1`} />
+              <BillTotalsBox interState={interState} className={card}
+                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice), gstRate: !noGst && l.productId ? productById.get(l.productId)?.gstRate : null, includesGst: true }))} />
+            </div>
+          )
+        })()}
+        <p className={`hidden text-xs lg:block ${muted}`}>{t('billCounter.keysLine')}</p>
+      </section>
+
+      <aside className="flex w-full flex-col gap-3">
+        {/* Rx details and parked bills side by side; the total and its buttons sit in the header, always in view. */}
+        <div className="grid gap-3 lg:grid-cols-2 empty:hidden">
+        {schedules.length > 0 && (
+          <div className={`${card} grid gap-2 p-4 sm:grid-cols-2 lg:col-span-2 lg:grid-cols-3`}>
+            <p className="text-sm font-semibold text-due sm:col-span-2 lg:col-span-3">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
+            {([['doctorName', 'rx.doctor'], ['doctorRegNo', 'rx.regNo'], ['doctorAddress', needsAddress ? 'rx.doctorAddressRequired' : 'rx.doctorAddress'], ['patientName', 'rx.patient'], ['patientAddress', 'rx.patientAddress']] as const).map(([k, label]) => (
+              <input key={k} aria-label={t(label)} placeholder={t(label)} value={rx[k]} onChange={(e) => setRx({ [k]: e.target.value })}
+                className="w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" />
+            ))}
+            {needsDate && <label className="block text-xs">{t('xRegister.prescribedOn')}<input type="date" value={rx.prescribedOn} onChange={(e) => setRx({ prescribedOn: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}
+          </div>
+        )}
+        {held.length > 0 && (
+          <div className={`${card} p-4`}>
+            <p className="mb-2 text-sm font-bold">{t('billCounter.parkedBills', { count: held.length })}</p>
+            {held.map((h) => (
+              <button key={h.id} onClick={() => void resume(h)} className="flex w-full justify-between rounded-lg px-2 py-2 text-left text-sm hover:bg-[var(--bl-card2)]">
+                <span>{h.label ?? t('hold.walkIn')} · {t('billCounter.items', { count: h.lines })}</span><b>{formatRupees(h.total)}</b>
+              </button>
+            ))}
+            {needsDate && <label className="block text-xs">{t('xRegister.prescribedOn')}<input type="date" value={rx.prescribedOn} onChange={(e) => setRx({ prescribedOn: e.target.value })}
+              className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}
+          </div>
+        )}
+        </div>
+      </aside>
+      </div>
+    </div>
+  )
+}
+
+/** Days left under which a batch counts as near expiry (six months, as pharmacies and Marg treat it). */
+const NEAR_EXPIRY_DAYS = 180
+
+/**
+ * Warns on a medicine line when the batch it will go out from (the one picked, else the one expiring first) runs out
+ * within six months, so the counter can tell the customer or pick a fresher batch (F8).
+ */
+function NearExpiryNote({ shopId, productId, batchId }: { shopId: string; productId: string; batchId: string | null }) {
+  const { t } = useTranslation()
+  const list = useQuery({ queryKey: [shopId, 'batches', productId], queryFn: () => api<Batch[]>(`/v1/products/${productId}/batches`) }).data
+  const b = batchId ? list?.find((x) => x.id === batchId) : list?.find((x) => !x.expired && x.quantity > 0)
+  if (!b || b.expired || b.daysLeft >= NEAR_EXPIRY_DAYS) return null
+  const fresher = list?.some((x) => x.id !== b.id && !x.expired && x.quantity > 0 && x.daysLeft >= NEAR_EXPIRY_DAYS)
+  return (
+    <span role="alert" className="mt-0.5 inline-block rounded-lg bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">
+      ⚠ {t('nearExpiry.line', { batch: batchLabel(b), days: b.daysLeft })}{fresher ? ` · ${t('nearExpiry.fresher')}` : ''}
+    </span>
+  )
+}
+
+interface ItemPurchase { supplier: string; billNo: string | null; date: string; quantity: number; free: number; rate: number; discountPercent: number; costEach: number; batchNo: string | null; mrp: number | null }
+
+/**
+ * The owner's view of a line: who last sold the item to the shop, on which bill, what each unit really cost (after
+ * discount and free goods), and the margin left at this bill's price; GST is out of both sides. Clicking it lists
+ * the item's last ten purchases, to compare suppliers and rates.
+ */
+function LastBought({ shopId, productId, saleBeforeGst }: { shopId: string; productId: string; saleBeforeGst: number }) {
+  const { t, i18n } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const list = useQuery({
+    queryKey: [shopId, 'item-purchases', productId],
+    queryFn: () => api<ItemPurchase[]>(`/v1/suppliers/item-purchases/${productId}?take=10`),
+    staleTime: 60_000,
+  }).data ?? []
+  const last = list[0]
+  if (!last) return null
+  const marginOf = (cost: number) => (saleBeforeGst > 0 ? Math.round(((saleBeforeGst - cost) / saleBeforeGst) * 1000) / 10 : null)
+  const margin = marginOf(last.costEach)
+  const day = (d: string) => new Date(d).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: '2-digit' })
+  const cheapest = Math.min(...list.map((x) => x.costEach))
+  return (
+    <span className="mt-0.5 block text-xs text-[var(--bl-muted)]">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="text-left underline decoration-dotted underline-offset-2">
+        {t('lastBought.line', { supplier: last.supplier, bill: last.billNo ?? '', date: day(last.date), cost: formatRupees(last.costEach) }).replace(' ·  · ', ' · ')}
+      </button>
+      {margin !== null && <b className={margin < 10 ? 'text-[var(--bl-due)]' : 'text-[var(--bl-accent)]'}> · {t('lastBought.margin', { percent: margin })}</b>}
+      {open && (
+        <table aria-label={t('lastBought.history')} className="mt-1 w-full max-w-2xl rounded-lg bg-[var(--bl-card2)] text-xs tabular-nums [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1">
+          <thead><tr className="text-left"><th className="pr-2 font-normal">{t('lastBought.supplier')}</th><th className="pr-2 font-normal">{t('lastBought.bill')}</th><th className="pr-2 font-normal">{t('lastBought.date')}</th>
+            <th className="pr-2 text-right font-normal">{t('lastBought.qty')}</th><th className="pr-2 text-right font-normal">{t('lastBought.rate')}</th><th className="pr-2 text-right font-normal">MRP</th><th className="text-right font-normal">{t('lastBought.costEach')}</th></tr></thead>
+          <tbody>
+            {list.map((x, i) => (
+              <tr key={i} className={x.costEach === cheapest && list.length > 1 ? 'font-semibold text-[var(--bl-accent)]' : ''}>
+                <td className="whitespace-nowrap pr-2">{x.supplier}</td><td className="pr-2">{x.billNo ?? '—'}{x.batchNo ? ` · ${x.batchNo}` : ''}</td><td className="pr-2">{day(x.date)}</td>
+                <td className="pr-2 text-right">{x.quantity}{x.free ? `+${x.free}` : ''}</td>
+                <td className="pr-2 text-right">{formatRupees(x.rate)}{x.discountPercent ? ` −${x.discountPercent}%` : ''}</td>
+                <td className="pr-2 text-right">{x.mrp != null ? formatRupees(x.mrp) : '—'}</td><td className="text-right">{formatRupees(x.costEach)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </span>
+  )
+}

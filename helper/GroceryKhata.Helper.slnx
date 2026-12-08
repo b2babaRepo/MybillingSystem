@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GroceryKhata.Helper.Core/GroceryKhata.Helper.Core.csproj" />
+    <Project Path="src/GroceryKhata.Helper.Browser/GroceryKhata.Helper.Browser.csproj" />
+    <Project Path="src/GroceryKhata.Helper/GroceryKhata.Helper.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/RecipeSigner/RecipeSigner.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GroceryKhata.Helper.Tests/GroceryKhata.Helper.Tests.csproj" />
+  </Folder>
+</Solution>

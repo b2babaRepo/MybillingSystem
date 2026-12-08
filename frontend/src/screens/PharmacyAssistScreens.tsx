@@ -13,7 +13,7 @@ import { shownError } from '../lib/notify'
 
 interface Refill { customerId: string; customerName: string; phone: string | null; productId: string; medicine: string; lastQuantity: number; lastBought: string; everyDays: number; dueOn: string; daysLate: number }
 interface ReorderOption { supplierId: string; name: string; phone: string | null; lastRate: number | null; leadDays: number | null; fillRate: number | null; preferred: boolean }
-interface ReorderGroup { supplierId: string | null; supplierName: string | null; phone: string | null; lines: { productId: string; medicine: string; stock: number; soldLast30Days: number; suggested: number; lastRate: number | null; daysLeft?: number | null; leadDays?: number; options?: ReorderOption[]; needed?: number | null; caseQty?: number | null; minQty?: number | null }[] }
+interface ReorderGroup { supplierId: string | null; supplierName: string | null; phone: string | null; lines: { productId: string; medicine: string; stock: number; soldLast30Days: number; suggested: number; lastRate: number | null; daysLeft?: number | null; leadDays?: number; options?: ReorderOption[]; needed?: number | null; caseQty?: number | null; minQty?: number | null; company?: string | null }[] }
 interface Part { supplierId: string | null; qty: string }
 
 /** Why the order is more than the sales call for: the supplier's case size or minimum order. */
@@ -52,7 +52,15 @@ export function RefillsScreen({ shopId, shopName }: { shopId: string; shopName: 
 export function ReorderScreen({ shopId, shopName, general = false }: { shopId: string; shopName: string; general?: boolean }) {
   // general: any trade's shop (items and suppliers); otherwise a medical shop's wording (medicines and distributors).
   const { t } = useTranslation()
-  const groups = useQuery({ queryKey: [shopId, 'reorder'], queryFn: () => api<ReorderGroup[]>('/v1/pharmacy/reorder') }).data
+  // How many days of sales to order for (Marg's sale × days); items with a max level fill up to it instead.
+  const [days, setDays] = useState(30)
+  // Sales × a multiplier (Marg's "sale ×"): order more before a season, less to run stock down.
+  const [factor, setFactor] = useState(1)
+  // One company's items only, to send a company-wise order (Marg's reorder by company).
+  const [company, setCompany] = useState('')
+  const allGroups = useQuery({ queryKey: [shopId, 'reorder', days, factor], queryFn: () => api<ReorderGroup[]>(`/v1/pharmacy/reorder?days=${days}&factor=${factor}`) }).data
+  const companies = [...new Set((allGroups ?? []).flatMap((g) => g.lines.map((l) => l.company ?? '')).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const groups = company ? allGroups?.map((g) => ({ ...g, lines: g.lines.filter((l) => l.company === company) })).filter((g) => g.lines.length > 0) : allGroups
   // Per item, who gets how much. Unset: all of the suggestion to the group's supplier.
   const [alloc, setAlloc] = useState<Record<string, Part[]>>({})
   const [splitting, setSplitting] = useState<string | null>(null)
@@ -96,6 +104,22 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
   return (
     <div className="flex flex-col gap-3 p-4 pb-28">
       <p className="text-sm text-muted">{t(general ? 'reorder.hintAll' : 'reorder.hint')}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <label className="flex items-center gap-2">{t('reorderDays.label')}
+        <select className="h-10 rounded-lg border border-line bg-white px-2" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {[7, 15, 30, 45, 60, 90].map((d) => <option key={d} value={d}>{t('reorderDays.days', { count: d })}</option>)}
+        </select></label>
+        <label className="flex items-center gap-2">{t('reorderDays.factor')}
+          <select className="h-10 rounded-lg border border-line bg-white px-2" value={factor} onChange={(e) => setFactor(Number(e.target.value))}>
+            {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((f) => <option key={f} value={f}>× {f}</option>)}
+          </select></label>
+        {companies.length > 0 && <label className="flex items-center gap-2">{t('reorderDays.company')}
+          <select className="h-10 rounded-lg border border-line bg-white px-2" value={company} onChange={(e) => setCompany(e.target.value)}>
+            <option value="">{t('reorderDays.allCompanies')}</option>
+            {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select></label>}
+        <span className="text-xs text-muted">{t('reorderDays.maxNote')}</span>
+      </div>
       {Object.values(saved).map((m) => <p key={m} className="rounded-card bg-brand-soft p-3 text-sm text-brand-deep">{m}</p>)}
       {groups?.length === 0 && <p className="rounded-card bg-white p-3 text-sm text-muted">{t('reorder.none')}</p>}
       {(() => {
@@ -184,7 +208,7 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
                     <Fragment key={`${l.productId}-${part}`}>
                       <tr className={l.stock <= 0 ? 'bg-due-soft/40' : ''}>
                         <td className="px-2 py-2 text-muted">{n + 1}</td>
-                        <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}</td>
+                        <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}{l.company && <span className="block text-xs font-normal text-muted">{l.company}</span>}</td>
                         <td className={`px-2 py-2 text-right ${l.stock <= 0 ? 'font-semibold text-due' : ''}`}>{l.stock}</td>
                         <td className="px-2 py-2 text-right">{l.soldLast30Days}</td>
                         <td className="px-2 py-2 text-right">{l.daysLeft != null ? Math.floor(l.daysLeft) : '—'}</td>

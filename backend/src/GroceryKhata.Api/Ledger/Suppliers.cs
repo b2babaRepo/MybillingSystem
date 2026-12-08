@@ -43,6 +43,18 @@ public sealed class Supplier : Entity, ITenantOwned
     /// <summary>The margin the company guarantees on its items (Diversey: 8%), unless an item says otherwise.</summary>
     public decimal? DefaultMarginPercent { get; set; }
 
+    /// <summary>A drug distributor's licence number (form 20B/21B). A pharmacy may buy medicines only from a licensed seller.</summary>
+    public string? DrugLicence { get; set; }
+
+    /// <summary>When that licence runs out: buying after it warns the shop.</summary>
+    public DateOnly? DrugLicenceExpiry { get; set; }
+
+    /// <summary>
+    /// The day the shop last looked the licence up on the government's ONDLS page (or its state's) and found it good.
+    /// The app can't check it itself: that page needs a person (captcha). Null: typed in, never checked.
+    /// </summary>
+    public DateOnly? DrugLicenceCheckedOn { get; set; }
+
     /// <summary>How sales go into this company's portal: its address, and the fixed header values (see <see cref="PortalSettings"/>), as JSON. Null: not set.</summary>
     public string? PortalSettings { get; set; }
 }
@@ -83,6 +95,15 @@ public sealed class Purchase : Entity, ITenantOwned
     public DateTimeOffset? CancelledAt { get; set; }
 
     public List<PurchaseLine> Lines { get; set; } = [];
+
+    /// <summary>
+    /// Goods on consignment (sale or return): they are in stock, but the shop owes the supplier only for what sells.
+    /// The bill puts nothing on the khata; each settlement bills what sold since the last one.
+    /// </summary>
+    public bool OnConsignment { get; set; }
+
+    /// <summary>On consignment: what has been billed to the khata for sold goods so far.</summary>
+    public decimal SettledAmount { get; set; }
 }
 
 public sealed class PurchaseLine : Entity, ITenantOwned
@@ -165,7 +186,8 @@ public sealed class SupplierEntry : Entity, ITenantOwned
 
 /// <summary>On a change, null keeps a detail and an empty value clears it.</summary>
 public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null,
-    bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null);
+    bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null,
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, bool LicenceChecked = false);
 
 /// <summary>
 /// A supplier and what the shop owes them, split by how old the unpaid bills are: payments clear the oldest bills
@@ -174,7 +196,8 @@ public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, strin
 public sealed record SupplierDto(Guid Id, string Name, string? Phone, decimal Due,
     decimal Days0To15 = 0, decimal Days16To30 = 0, decimal Over30 = 0, int OldestDays = 0,
     string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true,
-    bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null);
+    bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null,
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, DateOnly? DrugLicenceCheckedOn = null);
 
 /// <summary><see cref="Balance"/>: what was owed after this line, oldest line first.</summary>
 public sealed record SupplierEntryDto(
@@ -184,7 +207,9 @@ public sealed record SupplierEntryDto(
 /// <summary><see cref="Amount"/>: what was owed when the shop started here; minus when the supplier owed the shop.</summary>
 public sealed record SupplierOpeningRequest(Guid Id, decimal Amount, DateOnly? AsOf = null);
 
-public sealed record PurchaseLineDto(string Name, decimal Quantity, decimal FreeQuantity, decimal UnitCost, decimal DiscountPercent, decimal? GstRate, decimal Taxable, decimal Gst);
+/// <summary><see cref="ProductId"/>, batch, expiry month and MRP: for entering the bill again after cancelling it to correct it.</summary>
+public sealed record PurchaseLineDto(string Name, decimal Quantity, decimal FreeQuantity, decimal UnitCost, decimal DiscountPercent, decimal? GstRate, decimal Taxable, decimal Gst,
+    Guid? ProductId = null, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null);
 
 /// <summary>A supplier's bill as it was entered, line by line.</summary>
 public sealed record PurchaseDetailDto(Guid Id, string? BillNo, decimal Total, decimal Extra, DateTimeOffset OccurredAt, bool Cancelled, IReadOnlyList<PurchaseLineDto> Lines);
@@ -197,11 +222,15 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null);
+    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null)
+{
+    /// <summary>Both trade discounts as one: 10% then 5% is 14.5% off, not 15%.</summary>
+    public decimal TotalDiscount => Discount2Percent <= 0 ? DiscountPercent : decimal.Round(100 - ((100 - DiscountPercent) * (100 - Discount2Percent) / 100), 2);
+}
 
 /// <summary><see cref="Id"/> is made by the app, so a repeated tap saves once.</summary>
 public sealed record PurchaseRequest(Guid Id, Guid SupplierId, string? BillNo, IReadOnlyList<PurchaseLineRequest>? Lines, decimal PaidAmount, PaymentMode? PaymentMode, DateOnly? BillDate = null, decimal Extra = 0, Guid? OrderId = null,
-    IReadOnlyList<Guid>? ReceiptIds = null, IReadOnlyList<LandedChargeRequest>? Charges = null, bool ExtraInCost = false, CostSplit Split = CostSplit.Value, Guid? GodownId = null);
+    IReadOnlyList<Guid>? ReceiptIds = null, IReadOnlyList<LandedChargeRequest>? Charges = null, bool ExtraInCost = false, CostSplit Split = CostSplit.Value, Guid? GodownId = null, bool Consignment = false);
 
 /// <summary>How a lot's charges are shared over its items: by value (default), by units, or by bags.</summary>
 public enum CostSplit
@@ -258,6 +287,13 @@ public sealed record LandedChargeDto(string Label, decimal Amount, bool Paid);
 /// <summary>Charges that came to light after the bill was saved (the transporter's bill came later): added to the lot's cost.</summary>
 public sealed record AddChargesRequest(IReadOnlyList<LandedChargeRequest>? Charges, CostSplit Split = CostSplit.Value);
 
+/// <summary>A consignment line: <see cref="Rate"/> is one unit's cost with GST; <see cref="SoldValue"/> is sold × rate.</summary>
+public sealed record ConsignmentLineDto(Guid ProductId, string Name, decimal Units, decimal Sold, decimal Left, decimal Rate, decimal SoldValue);
+
+/// <summary>A consignment bill: <see cref="Due"/> is what sold and is not yet billed to the khata.</summary>
+public sealed record ConsignmentDto(Guid Id, string? BillNo, Guid SupplierId, string Supplier, DateTimeOffset OccurredAt, decimal Total, decimal SoldValue, decimal Settled, decimal Due,
+    decimal LeftValue, IReadOnlyList<ConsignmentLineDto> Lines);
+
 public sealed record SupplierPaymentRequest(Guid Id, decimal Amount, PaymentMode? PaymentMode, string? Reference = null, DateOnly? PaidOn = null);
 
 /// <summary>
@@ -279,9 +315,35 @@ public static class SupplierEndpoints
         group.MapGet("/purchases/{id:guid}/landed", LotAsync);
         group.MapPost("/purchases/{id:guid}/charges", AddChargesAsync);
         group.MapGet("/lots", LotsAsync);
+        group.MapGet("/consignment", ConsignmentAsync);
+        group.MapPost("/purchases/{id:guid}/settle", SettleAsync);
+        group.MapGet("/item-purchases/{productId:guid}", ItemPurchasesAsync);
         group.MapPut("/{id:guid}", ChangeAsync);
         group.MapPost("/purchases/{id:guid}/cancel", CancelPurchaseAsync).RequireBillPasscode();
         return app;
+    }
+
+    /// <summary>
+    /// An item's latest purchases, newest first: who sold it, on which bill, the rate and what each unit really cost after
+    /// discount and free goods (before GST). The counter shows the last one and the margin it leaves; owner only.
+    /// </summary>
+    private static async Task<IResult> ItemPurchasesAsync(Guid productId, int? take, AppDbContext db, CancellationToken ct)
+    {
+        var rows = await (from l in db.PurchaseLines.AsNoTracking()
+                          join pu in db.Purchases.AsNoTracking() on l.PurchaseId equals pu.Id
+                          join s in db.Suppliers.AsNoTracking() on pu.SupplierId equals s.Id
+                          join b in db.ProductBatches.AsNoTracking() on l.BatchId equals b.Id into bs
+                          from b in bs.DefaultIfEmpty()
+                          where l.ProductId == productId && pu.CancelledAt == null
+                          orderby pu.OccurredAt descending, pu.CreatedAt descending
+                          select new { s.Name, pu.BillNo, pu.OccurredAt, l.Quantity, l.FreeQuantity, l.UnitCost, l.DiscountPercent, l.Taxable, l.LandedUnitCost, BatchNo = b == null ? null : b.BatchNo, Mrp = b == null ? (decimal?)null : b.Mrp })
+                         .Take(Math.Clamp(take ?? 10, 1, 50)).ToListAsync(ct);
+        return Results.Ok(rows.Select(r =>
+        {
+            var units = r.Quantity + r.FreeQuantity;
+            var each = r.LandedUnitCost ?? (units > 0 ? Math.Round(r.Taxable / units, 2) : r.UnitCost);
+            return new ItemPurchaseRow(r.Name, r.BillNo, DateOnly.FromDateTime(r.OccurredAt.ToOffset(IndiaTime.Offset).DateTime), r.Quantity, r.FreeQuantity, r.UnitCost, r.DiscountPercent, each, r.BatchNo, r.Mrp);
+        }).ToList());
     }
 
     private static async Task<IReadOnlyList<SupplierDto>> ListAsync(AppDbContext db, TimeProvider clock, CancellationToken ct) =>
@@ -289,7 +351,7 @@ public static class SupplierEndpoints
 
     public static async Task<IReadOnlyList<SupplierDto>> SupplierDuesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent }).ToListAsync(ct);
+        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn }).ToListAsync(ct);
         // A cancelled bill isn't owed, so it can't be the old bill that makes a supplier look overdue.
         var cancelled = (await db.Purchases.AsNoTracking().Where(p => p.CancelledAt != null).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
         var entries = await db.SupplierEntries.AsNoTracking().Select(e => new { e.SupplierId, e.Amount, e.OccurredAt, e.PurchaseId }).ToListAsync(ct);
@@ -313,11 +375,11 @@ public static class SupplierEndpoints
                 if (days <= 15) d0 += part; else if (days <= 30) d16 += part; else d30 += part;
             }
 
-            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent);
+            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn);
         }).ToList();
     }
 
-    private static async Task<IResult> AddAsync(SupplierRequest request, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> AddAsync(SupplierRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var name = request.Name?.Trim();
         if (request.Id == Guid.Empty || name is not { Length: >= 2 and <= 120 })
@@ -333,7 +395,7 @@ public static class SupplierEndpoints
         if (!await db.Suppliers.AnyAsync(s => s.Id == request.Id, ct))
         {
             var supplier = new Supplier { Id = request.Id, Name = name, Phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim() };
-            ApplyDetails(supplier, request);
+            ApplyDetails(supplier, request, IndiaTime.Today(clock));
             db.Suppliers.Add(supplier);
             await db.SaveChangesAsync(ct);
         }
@@ -363,7 +425,7 @@ public static class SupplierEndpoints
         }).Reverse().ToList();
         return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, IsActive: supplier.IsActive,
             GivesClaims: supplier.GivesClaims, ClaimSteps: supplier.ClaimSteps, ClaimPeriod: supplier.ClaimPeriod,
-            DefaultMarginPercent: supplier.DefaultMarginPercent), entries));
+            DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry, DrugLicenceCheckedOn: supplier.DrugLicenceCheckedOn), entries));
     }
 
     /// <summary>A bill as it was entered, so it can be opened and checked later.</summary>
@@ -377,8 +439,15 @@ public static class SupplierEndpoints
 
         var ids = purchase.Lines.Select(l => l.ProductId).Distinct().ToList();
         var names = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+        var batchIds = purchase.Lines.Where(l => l.BatchId != null).Select(l => l.BatchId!.Value).ToList();
+        var batches = await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => new { b.BatchNo, b.Expiry, b.Mrp }, ct);
         return TypedResults.Ok(new PurchaseDetailDto(purchase.Id, purchase.BillNo, purchase.Total, purchase.ExtraCharges, purchase.OccurredAt, purchase.CancelledAt is not null,
-            purchase.Lines.Select(l => new PurchaseLineDto(names.GetValueOrDefault(l.ProductId) ?? "", l.Quantity, l.FreeQuantity, l.UnitCost, l.DiscountPercent, l.GstRate, l.Taxable, l.Gst)).ToList()));
+            purchase.Lines.Select(l =>
+            {
+                var batch = l.BatchId is { } bid ? batches.GetValueOrDefault(bid) : null;
+                return new PurchaseLineDto(names.GetValueOrDefault(l.ProductId) ?? "", l.Quantity, l.FreeQuantity, l.UnitCost, l.DiscountPercent, l.GstRate, l.Taxable, l.Gst,
+                    l.ProductId, batch?.BatchNo, batch?.Expiry.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture), batch?.Mrp);
+            }).ToList()));
     }
 
     /// <summary>
@@ -547,6 +616,55 @@ public static class SupplierEndpoints
         }).ToList();
     }
 
+    /// <summary>Consignment bills not cancelled, newest first: what came, what sold (first in, first out), what is owed for it.</summary>
+    private static async Task<IReadOnlyList<ConsignmentDto>> ConsignmentAsync(Guid? supplierId, AppDbContext db, CancellationToken ct) =>
+        await ConsignmentsOfAsync(db, db.Purchases.AsNoTracking().Where(p => p.OnConsignment && p.CancelledAt == null && (supplierId == null || p.SupplierId == supplierId))
+            .OrderByDescending(p => p.OccurredAt).Take(100), ct);
+
+    private static async Task<List<ConsignmentDto>> ConsignmentsOfAsync(AppDbContext db, IQueryable<Purchase> query, CancellationToken ct)
+    {
+        var purchases = await query.Include(p => p.Lines).AsSplitQuery().ToListAsync(ct);
+        var lots = (await LotsOfAsync(db, db.Purchases.AsNoTracking().Where(p => purchases.Select(x => x.Id).Contains(p.Id)), ct)).ToDictionary(l => l.Id);
+        return purchases.Select(p =>
+        {
+            var lot = lots[p.Id];
+            var lines = p.Lines.GroupBy(l => l.ProductId).Select(g =>
+            {
+                var units = g.Sum(l => l.Quantity + l.FreeQuantity);
+                // What the supplier charges per piece, GST in: free pieces lower it, as on the bill.
+                var rate = units > 0 ? decimal.Round(g.Sum(l => l.Taxable + l.Gst) / units, 2) : 0;
+                var ll = lot.Lines.Where(x => x.ProductId == g.Key).ToList();
+                var sold = Math.Min(units, ll.Sum(x => x.Sold));
+                return new ConsignmentLineDto(g.Key, ll.FirstOrDefault()?.Name ?? "", units, sold, ll.Sum(x => x.Left), rate, decimal.Round(sold * rate, 2));
+            }).ToList();
+            var soldValue = lines.Sum(l => l.SoldValue);
+            return new ConsignmentDto(p.Id, p.BillNo, p.SupplierId, lot.Supplier, p.OccurredAt, p.Total, soldValue, p.SettledAmount, Math.Max(0, soldValue - p.SettledAmount),
+                decimal.Round(lines.Sum(l => l.Left * l.Rate), 2), lines);
+        }).ToList();
+    }
+
+    /// <summary>Bills the supplier for what sold since the last settlement: one khata line, which the shop then pays as usual.</summary>
+    private static async Task<IResult> SettleAsync(Guid id, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var purchase = await db.Purchases.SingleOrDefaultAsync(p => p.Id == id, ct);
+        if (purchase is not { OnConsignment: true, CancelledAt: null })
+        {
+            return TypedResults.NotFound();
+        }
+
+        var row = (await ConsignmentsOfAsync(db, db.Purchases.AsNoTracking().Where(p => p.Id == id), ct)).Single();
+        if (row.Due <= 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Due"] = ["Nothing new has sold from this bill."] });
+        }
+
+        purchase.SettledAmount += row.Due;
+        var note = $"Consignment sold{(purchase.BillNo is { } no ? $" · bill {no}" : "")}";
+        db.SupplierEntries.Add(new SupplierEntry { SupplierId = purchase.SupplierId, Kind = SupplierEntryKind.Bill, Amount = row.Due, PurchaseId = id, Note = note[..Math.Min(note.Length, 40)], OccurredAt = clock.GetUtcNow(), CreatedByUserId = user.UserId()!.Value });
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(row with { Settled = purchase.SettledAmount, Due = 0 });
+    }
+
     /// <summary>
     /// Matches what left each item to the lots it came in, oldest first (first in, first out). A lot is a supplier bill
     /// (goods counted in on a receipt belong to the bill that took the receipt); opening stock and stock found are lots
@@ -686,6 +804,11 @@ public static class SupplierEndpoints
             return Invalid("ClaimSteps", "Give up to 8 steps, each a short name like TM, ASM or Finance.");
         }
 
+        if (request.DrugLicence?.Trim().Length > 60)
+        {
+            return Invalid("DrugLicence", "Keep the drug licence number under 60 letters.");
+        }
+
         return request.PaymentDays is < 0 or > 365 ? Invalid("PaymentDays", "Enter the days to pay, from 0 to 365.") : null;
     }
 
@@ -693,7 +816,7 @@ public static class SupplierEndpoints
     private static string[] CleanSteps(string?[] steps) =>
         steps.Select(x => x?.Trim() ?? "").Where(x => x.Length > 0).DistinctBy(x => x.ToUpperInvariant()).ToArray();
 
-    private static void ApplyDetails(Supplier supplier, SupplierRequest request)
+    private static void ApplyDetails(Supplier supplier, SupplierRequest request, DateOnly today)
     {
         static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         supplier.Gstin = request.Gstin is null ? supplier.Gstin : Clean(request.Gstin)?.ToUpperInvariant();
@@ -705,6 +828,12 @@ public static class SupplierEndpoints
         supplier.ClaimPeriod = request.ClaimPeriod ?? supplier.ClaimPeriod;
         supplier.DefaultMarginPercent = request.DefaultMarginPercent is null ? supplier.DefaultMarginPercent
             : request.DefaultMarginPercent == 0 ? null : decimal.Round(request.DefaultMarginPercent.Value, 2);
+        var licence = request.DrugLicence is null ? supplier.DrugLicence : Clean(request.DrugLicence)?.ToUpperInvariant();
+        // A different number hasn't been checked yet, whatever the old one was.
+        if (licence != supplier.DrugLicence) supplier.DrugLicenceCheckedOn = null;
+        supplier.DrugLicence = licence;
+        supplier.DrugLicenceExpiry = request.DrugLicence is "" ? null : request.DrugLicenceExpiry ?? supplier.DrugLicenceExpiry;
+        if (request.LicenceChecked && supplier.DrugLicence is not null) supplier.DrugLicenceCheckedOn = today;
     }
 
     private static async Task<IResult> PurchaseAsync(PurchaseRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
@@ -720,9 +849,10 @@ public static class SupplierEndpoints
         // A product can come in two batches on one bill, but not the same batch twice.
         if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchNo?.Trim().ToUpperInvariant())).Distinct().Count() != lines.Count
             || lines.Any(l => !products.ContainsKey(l.ProductId) || !Money.IsValidQuantity(l.Quantity) || l.UnitCost < 0 || l.UnitCost > Money.MaxAmount || decimal.Round(l.UnitCost, 2) != l.UnitCost
-                || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.GstRate is < 0 or > 40)
+                || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.RateB is < 0 or > Money.MaxAmount || l.RateC is < 0 or > Money.MaxAmount
+                || (l.Mrp is { } lineMrp && (l.RateB > lineMrp || l.RateC > lineMrp)) || l.GstRate is < 0 or > 40)
             || Math.Abs(request.Extra) > Money.MaxAmount || decimal.Round(request.Extra, 2) != request.Extra
-            || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
+            || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || (request.Consignment && request.PaidAmount > 0) || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Check the supplier, items, quantities, costs and amount paid."] });
         }
@@ -804,6 +934,7 @@ public static class SupplierEndpoints
         {
             Id = request.Id, SupplierId = request.SupplierId, BillNo = string.IsNullOrEmpty(billNo) ? null : billNo[..Math.Min(billNo.Length, 40)], Total = total,             ExtraCharges = request.Extra, OccurredAt = billDate, CreatedByUserId = userId,
             PurchaseOrderId = request.OrderId, CostSplit = pool == 0 ? null : request.Split, ExtraInCost = request.ExtraInCost && request.Extra != 0,
+            OnConsignment = request.Consignment,
         });
         foreach (var charge in charges)
         {
@@ -822,7 +953,11 @@ public static class SupplierEndpoints
 
             db.PurchaseCharges.Add(new PurchaseCharge { PurchaseId = request.Id, Label = label, Amount = charge.Amount, ExpenseId = expenseId, ReverseChargeRate = charge.ReverseChargeRate });
         }
-        db.SupplierEntries.Add(new SupplierEntry { SupplierId = request.SupplierId, Kind = SupplierEntryKind.Bill, Amount = total, PurchaseId = request.Id, Note = billNo?[..Math.Min(billNo.Length, 40)], OccurredAt = billDate, CreatedByUserId = userId });
+        if (!request.Consignment)
+        {
+            db.SupplierEntries.Add(new SupplierEntry { SupplierId = request.SupplierId, Kind = SupplierEntryKind.Bill, Amount = total, PurchaseId = request.Id, Note = billNo?[..Math.Min(billNo.Length, 40)], OccurredAt = billDate, CreatedByUserId = userId });
+        }
+
         var purchase = db.Purchases.Local.Single(p => p.Id == request.Id);
         var added = new Dictionary<Guid, decimal>();
         // Goods already counted in on receipts of this supplier: the bill takes them over and adds only what is more.
@@ -863,11 +998,21 @@ public static class SupplierEndpoints
             {
                 await Batches.FollowMrpAsync(db, product, line.Mrp!.Value, today, ct);
                 batch = await Batches.AddToBatchAsync(db, line.ProductId, line.BatchNo.Trim().ToUpperInvariant(), Batches.ParseExpiry(line.ExpiryMonth)!.Value, line.Mrp!.Value, unitCost, units, now, ct);
+                // Marg's Rate A, B and C for the batch, when typed (A is the bill's sale rate).
+                if (line.SaleRate is > 0 and var rateA && rateA <= line.Mrp!.Value) batch.RateA = decimal.Round(rateA, 2);
+                if (line.RateB is > 0 and var rateB) batch.RateB = decimal.Round(rateB, 2);
+                if (line.RateC is > 0 and var rateC) batch.RateC = decimal.Round(rateC, 2);
+            }
+
+            // A new sale rate typed on the bill (Marg's "update sale rate") goes on the item, never above the pack's MRP.
+            if (line.SaleRate is > 0 and var rate && (line.Mrp is not { } packMrp || rate <= packMrp))
+            {
+                product.SellingPrice = decimal.Round(rate, 2);
             }
 
             purchase.Lines.Add(new PurchaseLine
             {
-                ProductId = line.ProductId, Quantity = line.Quantity, UnitCost = line.UnitCost, FreeQuantity = line.FreeQuantity, DiscountPercent = line.DiscountPercent, BatchId = batch?.Id,
+                ProductId = line.ProductId, Quantity = line.Quantity, UnitCost = line.UnitCost, FreeQuantity = line.FreeQuantity, DiscountPercent = line.TotalDiscount, BatchId = batch?.Id,
                 GstRate = line.GstRate, Taxable = Taxable(line), Gst = LineTotal(line) - Taxable(line), FromReceipt = fromReceipt, LandedUnitCost = unitCost,
                 Bags = line.Bags is > 0 and <= 100_000 ? line.Bags : null,
             });
@@ -875,7 +1020,7 @@ public static class SupplierEndpoints
             {
                 db.StockMovements.Add(new StockMovement
                 {
-                    RefType = "purchase", RefId = purchase.Id, ProductId = line.ProductId, Kind = StockMovementKind.Purchase, Quantity = units - fromReceipt, CostPrice = unitCost,
+                    RefType = "purchase", RefId = purchase.Id, ProductId = line.ProductId, BatchId = batch?.Id, Kind = StockMovementKind.Purchase, Quantity = units - fromReceipt, CostPrice = unitCost,
                     // Bags already counted in on a receipt aren't counted again: only the share that came with this bill.
                     Bags = line.Bags is > 0 and <= 100_000 ? decimal.Round(line.Bags.Value * (units - fromReceipt) / units, 3) : null,
                     OccurredAt = now, CreatedByUserId = userId, Note = batch is null ? "Supplier bill" : $"Supplier bill · batch {batch.BatchNo}",
@@ -953,13 +1098,13 @@ public static class SupplierEndpoints
 
     /// <summary>The line's value before GST: paid units at the rate, less the trade discount. Free units cost nothing.</summary>
     private static decimal Taxable(PurchaseLineRequest l) =>
-        decimal.Round(l.Quantity * l.UnitCost * (100 - l.DiscountPercent) / 100, 2, MidpointRounding.AwayFromZero);
+        decimal.Round(l.Quantity * l.UnitCost * (100 - l.TotalDiscount) / 100, 2, MidpointRounding.AwayFromZero);
 
     /// <summary>What the line costs on the bill: its value plus the GST charged on it.</summary>
     private static decimal LineTotal(PurchaseLineRequest l) =>
         Taxable(l) + (l.GstRate is { } rate ? decimal.Round(Taxable(l) * rate / 100, 2, MidpointRounding.AwayFromZero) : 0);
 
-    private static async Task<IResult> ChangeAsync(Guid id, SupplierRequest request, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> ChangeAsync(Guid id, SupplierRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         if (DetailsProblem(request) is { } problem)
         {
@@ -979,7 +1124,7 @@ public static class SupplierEndpoints
         }
 
         (supplier.Name, supplier.Phone) = (name, string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim());
-        ApplyDetails(supplier, request);
+        ApplyDetails(supplier, request, IndiaTime.Today(clock));
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
     }
@@ -1037,7 +1182,12 @@ await db.GoodsReceipts.Where(r => r.PurchaseId == id).ExecuteUpdateAsync(s => s.
         var paidCharges = await db.PurchaseCharges.Where(c => c.PurchaseId == id && c.ExpenseId != null).Select(c => c.ExpenseId!.Value).ToListAsync(ct);
         await db.Expenses.Where(e => paidCharges.Contains(e.Id) && e.StruckAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.StruckAt, now).SetProperty(e => e.StruckByUserId, userId), ct);
-        db.SupplierEntries.Add(new SupplierEntry { SupplierId = purchase.SupplierId, Kind = SupplierEntryKind.BillCancelled, Amount = -purchase.Total, PurchaseId = id, Note = "Bill cancelled", OccurredAt = now, CreatedByUserId = userId });
+        // A consignment bill owed only what was settled on it.
+        var owedOnIt = purchase.OnConsignment ? purchase.SettledAmount : purchase.Total;
+        if (owedOnIt != 0)
+        {
+            db.SupplierEntries.Add(new SupplierEntry { SupplierId = purchase.SupplierId, Kind = SupplierEntryKind.BillCancelled, Amount = -owedOnIt, PurchaseId = id, Note = "Bill cancelled", OccurredAt = now, CreatedByUserId = userId });
+        }
         // The bill's units come out of the average cost too: (stock × cost − these units × their cost) over what stays.
         // Without this, a cancelled bill at a higher rate keeps lifting the item's cost, and with it stock value and losses.
         var boughtAt = await db.StockMovements.AsNoTracking()
@@ -1114,3 +1264,5 @@ await db.GoodsReceipts.Where(r => r.PurchaseId == id).ExecuteUpdateAsync(s => s.
         db.Expenses.Add(new Expense { Amount = amount, Category = ExpenseCategory.Purchase, Mode = mode, Note = "Supplier payment", OccurredAt = at, CreatedByUserId = userId });
     }
 }
+
+public sealed record ItemPurchaseRow(string Supplier, string? BillNo, DateOnly Date, decimal Quantity, decimal Free, decimal Rate, decimal DiscountPercent, decimal CostEach, string? BatchNo, decimal? Mrp);

@@ -7,7 +7,7 @@ namespace GroceryKhata.Api.Shops;
 
 /// <summary>
 /// A medical shop's licences and pharmacist. Retail drug licences (Form 20 and 21) no longer expire, but a retention fee
-/// is due every five years from issue (Rule 63, from 2017); the app reminds the shop 60 days before. Shown on bills later.
+/// is due every five years from issue (Rule 63, from 2017); the app reminds the shop 60 days before. Printed on every bill (licence numbers and pharmacist).
 /// </summary>
 public sealed class PharmacyProfile : Entity, ITenantOwned
 {

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '../lib/api'
+import { api, request } from '../lib/api'
 import { formatDateTime, formatRupees } from '../lib/format'
 import { notify } from '../lib/notify'
 import { HandoverProof } from './HandoverProof'
@@ -31,6 +31,7 @@ export function BillDispatch({ doc, id }: { doc: 'bill' | 'challan'; id: string 
   const saved = useQuery({ queryKey: key, queryFn: () => api<Dispatch>(`/v1/dispatch/${doc}/${id}`), retry: false }).data
   const [form, setForm] = useState<Dispatch | null>(null)
   const [busy, setBusy] = useState(false)
+  const [km, setKm] = useState('')
   if (!saved) return null
   const d = form ?? saved
   const set = (patch: Partial<Dispatch>) => setForm({ ...d, ...patch })
@@ -45,6 +46,26 @@ export function BillDispatch({ doc, id }: { doc: 'bill' | 'challan'; id: string 
       setForm(null)
       notify.success(t('dispatch.saved'))
     } catch (e) { notify.error(e) } finally { setBusy(false) }
+  }
+
+  /** Marg's e-way bill: the portal's bulk-upload JSON for this bill, uploaded at ewaybillgst.gov.in for the EWB number. */
+  async function ewayFile() {
+    const q = new URLSearchParams({ distance: km || '0', mode: 'road' })
+    if (d.vehicleNo?.trim()) q.set('vehicle', d.vehicleNo.trim())
+    if (d.transporter?.trim()) q.set('transporterName', d.transporter.trim())
+    const response = await request(`/v1/bills/${id}/eway-bill.json?${q}`)
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { errors?: Record<string, string[]> } | null
+      notify.error(new Error(Object.values(body?.errors ?? {}).flat().join(' ') || t('ewayFile.failed')))
+      return
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(await response.json(), null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `eway-bill-${id.slice(0, 8)}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    notify.success(t('ewayFile.done'))
   }
 
   const input = 'h-11 min-w-0 rounded-xl border border-line bg-white px-3 text-[15px]'
@@ -100,6 +121,13 @@ export function BillDispatch({ doc, id }: { doc: 'bill' | 'challan'; id: string 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input className={input} value={d.vehicleNo ?? ''} onChange={(e) => set({ vehicleNo: e.target.value.toUpperCase() })} placeholder={t('dispatch.vehicleNo')} aria-label={t('dispatch.vehicleNo')} />
             <input className={input} inputMode="numeric" maxLength={14} value={d.ewayBillNo ?? ''} onChange={(e) => set({ ewayBillNo: e.target.value })} placeholder={t('dispatch.ewayNo')} aria-label={t('dispatch.ewayNo')} />
+          </div>
+        )}
+        {doc === 'bill' && d.mode !== 'pickup' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={`${input} w-28`} inputMode="numeric" value={km} onChange={(e) => setKm(e.target.value)} placeholder={t('ewayFile.km')} aria-label={t('ewayFile.km')} />
+            <button type="button" onClick={() => void ewayFile()} className="h-11 rounded-xl border border-line px-3 text-sm font-semibold">⬇ {t('ewayFile.make')}</button>
+            <span className="w-full text-xs text-muted">{t('ewayFile.hint')}</span>
           </div>
         )}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

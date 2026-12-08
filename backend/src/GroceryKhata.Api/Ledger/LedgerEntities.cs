@@ -25,6 +25,12 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>The most this customer may owe; a bill that would cross it warns the shop (it doesn't block). Null: none.</summary>
     public decimal? CreditLimit { get; set; }
 
+    /// <summary>
+    /// What a bill past <see cref="CreditLimit"/> does: "staff" (helpers are stopped, the owner decides; the default),
+    /// "block" (no one can, the owner included) or "warn" (it goes through; the counter only says so).
+    /// </summary>
+    public string CreditLimitMode { get; set; } = "staff";
+
     /// <summary>The shop lets this customer put app orders on their khata (up to <see cref="CreditLimit"/>).</summary>
     public bool OnlineKhata { get; set; }
 
@@ -39,6 +45,16 @@ public sealed class Customer : Entity, ITenantOwned
 
     /// <summary>The customer's price group: "contractor" or "dealer" get the shop's discount off list; null is retail.</summary>
     public string? PriceGroup { get; set; }
+
+    /// <summary>
+    /// This customer's own percent off the list price on every bill (Marg's party discount), above any group's. Null: the
+    /// group's percent, if any.
+    /// </summary>
+    public decimal? DiscountPercent { get; set; }
+
+    /// <summary>The route or beat a wholesaler's salesman covers ("Station Road", "Monday villages"): sales and dues by route.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(40)]
+    public string? Route { get; set; }
 
     public decimal Balance { get; set; }
 
@@ -321,6 +337,9 @@ public sealed class BillLine : Entity, ITenantOwned
     public required string Name { get; set; }
 
     public decimal Quantity { get; set; }
+
+    /// <summary>Units given free under a scheme (10 + 1): they leave stock but add nothing to the amount or GST.</summary>
+    public decimal FreeQuantity { get; set; }
 
     public Unit Unit { get; set; }
 

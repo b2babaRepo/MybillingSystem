@@ -38,6 +38,7 @@ public sealed partial class AppDbContext
             b.Property(s => s.ClaimPeriod).HasMaxLength(10).HasDefaultValue("month");
             b.Property(s => s.DefaultMarginPercent).HasPrecision(5, 2);
             b.Property(s => s.PortalSettings).HasColumnType("jsonb");
+            b.Property(s => s.DrugLicence).HasMaxLength(60);
         });
 
         modelBuilder.Entity<Purchase>(b =>

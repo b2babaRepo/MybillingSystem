@@ -1,4 +1,5 @@
 import { BrandSchemes } from '../components/BrandSchemes'
+import { useSyncedParty } from '../lib/billParty'
 import { ClaimPricesPanel } from '../components/ClaimPrices'
 import { ClaimRulesPanel } from '../components/ClaimRules'
 import { CompanyClaimsPanel } from '../components/CompanyClaims'
@@ -15,11 +16,14 @@ import { chargesBody, noCharges } from '../lib/landedCost'
 import { BagCheck } from './ProductScreen'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ItemPicker } from '../components/ItemPicker'
+import { PurchaseGrid } from '../components/PurchaseGrid'
+import { useWide } from '../lib/useWide'
 import { ListDetail } from '../components/ListDetail'
 import { enqueue } from '../lib/outbox'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field } from '../components/ui'
+import { ConsignmentPanel } from '../components/Consignment'
 import { btn } from '../lib/buttonStyles'
 import { NetworkError, api, request } from '../lib/api'
 import { billFile } from '../lib/billFile'
@@ -33,13 +37,13 @@ import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownDone, shownError } from '../lib/notify'
 
-interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null }
+interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; gst: string; read?: string; problems?: string[]
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; gst: string; read?: string; problems?: string[]
   /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
   serials?: string }
 
@@ -59,6 +63,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<Supplier[]>('/v1/suppliers') })
   // Orders placed opens one supplier here, once.
   const [openId, setOpenId] = useState<string | null>(() => { try { const v = sessionStorage.getItem('gk-open-supplier'); sessionStorage.removeItem('gk-open-supplier'); return v } catch { return null } })
+  useSyncedParty('supplierId', openId ?? '', (id) => setOpenId(id || null))
   const [draft, setDraft] = useState({ name: '', phone: '' })
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
@@ -199,6 +204,13 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   )
 }
 
+/** The government's licence check (ONDLS) needs a person to solve its captcha: copy the number, then open the page. */
+const ondlsUrl = 'https://statedrugs.gov.in/SFDA/third-part-licence-verification.html'
+function verifyOnOndls(licence: string) {
+  void navigator.clipboard?.writeText(licence.trim().toUpperCase()).catch(() => undefined)
+  window.open(ondlsUrl, '_blank', 'noopener,noreferrer')
+}
+
 function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopName: string; id: string; onBack: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
@@ -211,7 +223,10 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const claimsOffered = buysFromCompanies(trades) || detail.data?.supplier?.givesClaims === true
   const [rows, setRows] = useState<Row[]>([empty])
   const [billNo, setBillNo] = useState('')
+  const [inclusive, setInclusive] = useState(false)
   const [paid, setPaid] = useState('')
+  // Sale or return: in stock now, owed only as it sells (settled from the consignment box).
+  const [consign, setConsign] = useState(false)
   const [pay, setPay] = useState('')
   const [mode, setMode] = useState<'cash' | 'upi' | 'bank'>('cash')
   const [message, setMessage] = useState('')
@@ -221,7 +236,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [extra, setExtra] = useState('')
   const [charges, setCharges] = useState<Charges>(noCharges)
   const [godown, setGodown] = useState('')
-  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string } | null>(null)
+  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string; checked: boolean } | null>(null)
   const [opening, setOpening] = useState({ amount: '', owed: true, asOf: '' })
   const [view, setView] = useState<'all' | 'bills' | 'payments'>('all')
   // One view at a time: the tab below the header, and a drawer for paying or adding a bill.
@@ -261,6 +276,20 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       setMessage(shownError(e))
     } finally {
       setReading(false)
+    }
+  }
+  /** A distributor's CSV export of their bill: read by the server into the same draft a photo gives, with this distributor's remembered names. */
+  const readCsv = async (file: File) => {
+    setMessage('')
+    try {
+      if (file.size > 500_000) throw new Error(t('purchaseCsv.tooBig'))
+      const draft = await api<InvoiceDraft>(`/v1/suppliers/${id}/purchases/csv`, 'POST', { text: await file.text() })
+      applyDraft(draft)
+      // The photo's note speaks of a photo: a file gets its own.
+      setPhotoNote(null)
+      setMessage(t('purchaseCsv.read', { count: draft.lines.length, check: draft.lines.filter((l) => l.problems.length > 0).length }))
+    } catch (e) {
+      setMessage(shownError(e))
     }
   }
   /** The read bill's lines into the rows, for the owner to check. */
@@ -324,14 +353,24 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     await queryClient.invalidateQueries({ queryKey: ['ai-status'] })
     setAskConsent(false)
   }
+  // A medical bill on a large screen is entered as one grid; bags and serial numbers keep the card for each row.
+  const wide = useWide()
+  const gridMode = medical && wide && !rows.some((r) => { const p = products.find((x) => x.id === r.productId); return !!p && (p.tracksSerials || !!p.bagSize || p.unit === 'kg') })
   const valid = rows.filter((r) => r.productId && Number(r.quantity) > 0 && r.unitCost !== '' && (!medical || !r.batchNo.trim() || (r.expiry && Number(r.mrp) > 0)))
   // Before GST (after trade discount), then with the GST the distributor charged on top.
   const costEach = (r: Row) => {
     const p = products.find((x) => x.id === r.productId)
     const rate = Number(r.unitCost)
-    return r.basis === 'quintal' ? rate / 100 : r.basis === 'bag' && p?.bagSize ? rate / p.bagSize : r.basis === 'kg' && p?.weightKg ? rate * p.weightKg : rate
+    const each = r.basis === 'quintal' ? rate / 100 : r.basis === 'bag' && p?.bagSize ? rate / p.bagSize : r.basis === 'kg' && p?.weightKg ? rate * p.weightKg : rate
+    // Rates typed with GST in (some distributors print them so): the GST is taken out, as the books keep cost before GST.
+    const gst = Number(r.gst) || 0
+    return inclusive && gst > 0 ? Math.round((each / (1 + gst / 100)) * 100) / 100 : each
   }
-  const taxable = (r: Row) => Math.round(Number(r.quantity) * costEach(r) * (100 - (Number(r.discount) || 0))) / 100
+  // Items taxed on this bill with no HSN code on the item: the GST return wants one, so it is pointed out before saving.
+  const noHsn = [...new Set(valid.filter((r) => Number(r.gst) > 0 && !products.find((x) => x.id === r.productId)?.hsnCode).map((r) => products.find((x) => x.id === r.productId)?.name ?? ''))].filter(Boolean)
+  // Two trade discounts compound: 10% then 5% is 14.5% off, as the server works it out.
+  const offOf = (r: Row) => { const d1 = Number(r.discount) || 0, d2 = Number(r.disc2) || 0; return d2 > 0 ? Math.round((100 - ((100 - d1) * (100 - d2)) / 100) * 100) / 100 : d1 }
+  const taxable = (r: Row) => Math.round(Number(r.quantity) * costEach(r) * (100 - offOf(r))) / 100
   const lineTotal = (r: Row) => taxable(r) + Math.round(taxable(r) * (Number(r.gst) || 0)) / 100
   const total = valid.reduce((sum, r) => sum + lineTotal(r), 0) + (Number(extra) || 0)
 
@@ -375,9 +414,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
   const writeBill = () => run(async () => {
     const saved = await send('/v1/suppliers/purchases', {
-      id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
+      id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: consign ? 0 : Number(paid) || 0, consignment: consign, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
       lines: valid.map((r) => ({
-        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0,
+        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null, rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
@@ -385,12 +424,16 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
     if (!saved) queuedNote = t('suppliers.queued')
+    // What the distributor called each item, so their next file or photo matches by itself.
+    const picks = valid.filter((r) => r.read && r.productId).map((r) => ({ name: r.read!, productId: r.productId }))
+    if (picks.length > 0) await api(`/v1/suppliers/${id}/item-names`, 'POST', { picks }).catch(() => undefined)
     // The uploaded photo is now a purchase: it leaves the waiting list.
     if (fromUpload) { await api(`/v1/suppliers/uploads/${fromUpload}/used`, 'POST', { purchaseId: null }).catch(() => undefined); setFromUpload(null) }
     setRows([empty])
     setFromReceipts([])
     setBillNo('')
     setPaid('')
+    setConsign(false)
     setBillDate('')
     setExtra('')
     setCharges(noCharges)
@@ -398,12 +441,31 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setPhotoNote(null)
     setPanel(null)
   })
+  /** Correcting a saved bill: it is cancelled (only while all its goods are still here, as for any cancel) and its lines come back into the form to fix and save again. */
+  const correctBill = async (purchaseId: string) => {
+    if (!(await confirmAsk(t('purchaseEdit.confirm')))) return
+    void run(async () => {
+      const old = await api<{ billNo: string | null; occurredAt: string; extra: number; lines: { productId: string | null; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; batchNo: string | null; expiryMonth: string | null; mrp: number | null }[] }>(`/v1/suppliers/purchases/${purchaseId}`)
+      await guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))
+      setRows(old.lines.filter((l) => l.productId).map((l) => ({
+        ...empty, productId: l.productId!, quantity: String(l.quantity), unitCost: String(l.unitCost), free: l.freeQuantity ? String(l.freeQuantity) : '', discount: l.discountPercent ? String(l.discountPercent) : '',
+        gst: l.gstRate == null ? '' : String(l.gstRate), batchNo: l.batchNo ?? '', expiry: l.expiryMonth ?? '', mrp: l.mrp == null ? '' : String(l.mrp),
+      })))
+      setBillNo(old.billNo ?? '')
+      setBillDate(old.occurredAt.slice(0, 10))
+      setExtra(old.extra ? String(old.extra) : '')
+      setInclusive(false)
+      setAct('bill'); setPanel('bill')
+      queuedNote = t('purchaseEdit.loaded')
+    })
+  }
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
   const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false,
-    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '' } : null)
+    claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '', checked: false } : null)
   const saveDetails = () => run(async () => {
     await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, isActive: editing!.active,
-      givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0 })
+      givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0,
+      drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null, licenceChecked: editing!.checked })
     setEditing(null)
   })
   const saveOpening = () => run(async () => {
@@ -421,8 +483,36 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const set = (i: number, key: keyof Row, value: string) => setRows(rows.map((r, x) => (x === i ? { ...r, [key]: value } : r)))
   // Typed names find an item; only an exact name sets it, so a half-typed word can't land on the wrong one.
   const choosable = products.filter((p) => !p.isService)
+  const rowNotes = (r: Row) => (
+    <>
+      {r.read && <p className="col-span-2 text-xs text-muted">{t('invoicePhoto.read', { name: r.read })}{r.problems?.length ? ` · ${r.problems.map((p) => t(`invoicePhoto.problem.${p}`)).join(', ')}` : ''}</p>}
+      {against && (() => {
+        const ordered = against.lines.find((l) => l.productId === r.productId)
+        return ordered && <p className="col-span-2 text-xs text-muted">{t('supplier2.ordered', { qty: ordered.quantity - ordered.received })}{ordered.rate != null && r.unitCost !== '' && Number(r.unitCost) !== ordered.rate ? <b className="text-due"> · {t('supplier2.rateDiffers', { rate: formatRupees(ordered.rate) })}</b> : null}</p>
+      })()}
+      {fromReceipts.length > 0 && r.productId && (() => {
+        const good = fromReceipts.flatMap((x) => x.lines).filter((l) => l.productId === r.productId).reduce((s, l) => s + l.quantity - (l.damaged ?? 0), 0)
+        return good > 0 && Number(r.quantity) > good ? <p className="col-span-2 text-xs font-semibold text-due">⚠ {t('gi.billedMore', { billed: Number(r.quantity), good })}</p> : null
+      })()}
+    </>
+  )
   const nameOf = (r: Row) => r.text ?? products.find((p) => p.id === r.productId)?.name ?? ''
-  const pickItem = (i: number, text: string) => setRows(rows.map((r, x) => (x === i ? { ...r, text, productId: choosable.find((p) => p.name.toLowerCase() === text.trim().toLowerCase())?.id ?? '' } : r)))
+  const pickItem = (i: number, text: string) => {
+    const id = choosable.find((p) => p.name.toLowerCase() === text.trim().toLowerCase())?.id ?? ''
+    const was = rows[i]?.productId
+    setRows(rows.map((r, x) => (x === i ? { ...r, text, productId: id } : r)))
+    if (!id || id === was) return
+    // As Marg does: a new line starts with the item's GST and MRP and the rate last paid (this supplier's first), all editable.
+    const p = products.find((x) => x.id === id)
+    const fill = (from: Partial<Row>) => setRows((now) => now.map((r, x) => (x === i && r.productId === id
+      ? { ...r, ...Object.fromEntries(Object.entries(from).filter(([k, v]) => v !== '' && !r[k as keyof Row])) } : r)))
+    fill({ gst: p?.gstRate != null ? String(p.gstRate) : '', mrp: p?.mrp ? String(p.mrp) : '' })
+    const ptr = p?.ptr ? String(p.ptr) : ''
+    void api<{ supplier: string; rate: number; mrp: number | null; discountPercent: number }[]>(`/v1/suppliers/item-purchases/${id}`).then((past) => {
+      const last = past.find((x) => x.supplier === detail.data?.supplier.name) ?? past[0]
+      fill(last ? { unitCost: String(last.rate), mrp: last.mrp ? String(last.mrp) : '', discount: last.discountPercent ? String(last.discountPercent) : '' } : { unitCost: ptr })
+    }).catch(() => fill({ unitCost: ptr }))
+  }
   const shown = (detail.data?.entries ?? []).filter((e) => view === 'all' || (view === 'bills' ? e.purchaseId && e.amount > 0 : e.kind === 'payment'))
 
   const s = detail.data?.supplier
@@ -470,7 +560,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
             <span className="flex min-w-0 items-center gap-2"><span className="truncate text-xl font-extrabold">{s?.name}</span>{s?.givesClaims && <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 text-xs font-bold text-brand" title={(s.claimSteps ?? []).join(' → ')}>{t('companyClaims.badge')}</span>}</span>
             <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted">{s?.phone}{s?.phone && <span aria-hidden>·</span>}<button onClick={startEdit} className={`min-h-9 ${btn.link}`}>{t('supplier2.edit')}</button></span>
           </span>
-          <span className={`shrink-0 text-right text-2xl font-extrabold ${s && s.due < 0 ? 'text-jama' : s && s.due > 0 ? 'text-due' : 'text-muted'}`}>{s ? formatRupees(Math.abs(s.due)) : '–'}{s && s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>
+          {/* The bill header above shows what is owed; a jewellery-only shop has no header, so it stays here. */}
+          {trades.every((x) => x === 'jewellery') && <span className={`shrink-0 text-right text-2xl font-extrabold ${s && s.due < 0 ? 'text-jama' : s && s.due > 0 ? 'text-due' : 'text-muted'}`}>{s ? formatRupees(Math.abs(s.due)) : '–'}{s && s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
           <button onClick={() => { setAct('pay'); setPanel('pay') }} aria-pressed={act === 'pay'} className={action('pay')}>{dot('pay', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5')}{t('suppliers.pay')}</button>
@@ -491,6 +582,20 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           <Field label={t('supplier2.gstin')} value={editing.gstin} onChange={(e) => setEditing({ ...editing, gstin: e.target.value })} maxLength={15} autoCapitalize="characters" />
           <Field label={t('supplier2.address')} value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} maxLength={200} />
           <Field label={t('supplier2.days')} value={editing.days} onChange={(e) => setEditing({ ...editing, days: e.target.value })} inputMode="numeric" />
+          {medical && (
+            <>
+              <Field label={t('pharmaBuy.licence')} value={editing.licence} onChange={(e) => setEditing({ ...editing, licence: e.target.value })} />
+              <Field label={t('pharmaBuy.licenceExpiry')} type="date" value={editing.licenceExpiry} onChange={(e) => setEditing({ ...editing, licenceExpiry: e.target.value })} />
+              {/* The app can't check a licence itself (the government page needs a person), so the owner checks and ticks. */}
+              <p className="text-xs text-muted">{s?.drugLicenceCheckedOn && editing.licence.trim().toUpperCase() === (s.drugLicence ?? '') ? t('pharmaBuy.checkedOn', { date: s.drugLicenceCheckedOn }) : t('pharmaBuy.notVerified')}</p>
+              {editing.licence.trim() && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="button" onClick={() => verifyOnOndls(editing.licence)} className="rounded-full border border-line px-3 py-1.5 text-sm font-semibold">{t('pharmaBuy.verify')}</button>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={editing.checked} onChange={(e) => setEditing({ ...editing, checked: e.target.checked })} />{t('pharmaBuy.checkedToday')}</label>
+                </div>
+              )}
+            </>
+          )}
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} className="h-5 w-5" />{t('supplier2.active')}</label>
           {/* A company that pays claims on what the shop sells (Diversey): its claims use only its own items and bills. */}
           {claimsOffered && <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
@@ -527,6 +632,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         ))}
       </div>
 
+      {tab === 'statement' && <ConsignmentPanel shopId={shopId} supplierId={id} />}
       {tab === 'statement' && (
       <section id="supplier-statement" className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -555,6 +661,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
               {e.purchaseId && e.amount > 0 && (
                 <div className="flex gap-3">
                   <button onClick={() => setOpenBill(openBill === e.purchaseId ? null : e.purchaseId)} aria-expanded={openBill === e.purchaseId} className={`min-h-11 text-xs ${btn.link}`}>{t('suppliers.billLine')} {openBill === e.purchaseId ? '▴' : '▾'}</button>
+                  {!e.cancelled && <button onClick={() => void correctBill(e.purchaseId!)} className={`min-h-11 text-xs ${btn.link}`}>{t('purchaseEdit.button')}</button>}
                   {!e.cancelled && <button onClick={() => void cancelBill(e.purchaseId!)} className={`min-h-9 self-center text-xs ${btn.dangerOutline}`}>{t('suppliers.cancelBill')}</button>}
                 </div>
               )}
@@ -609,7 +716,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       )}
 
       {panel === 'bill' && (
-        <Drawer title={`${t('suppliers.bill')} · ${s?.name ?? ''}`} onClose={() => setPanel(null)}>
+        <Drawer wide={gridMode} title={`${t('suppliers.bill')} · ${s?.name ?? ''}`} onClose={() => setPanel(null)}>
       {fromReceipts.length > 0 && (
         <p className="flex items-start justify-between gap-2 rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">
           <span>{t('receipt.onBill', { numbers: fromReceipts.map((r) => r.number).join(', #') })}</span>
@@ -622,6 +729,11 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           <button onClick={() => setAgainst(null)} className={`min-h-11 shrink-0 ${btn.link}`}>{t('supplier2.clearOrder')}</button>
         </p>
       )}
+      <label className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand font-bold text-brand-strong`}>
+        📄 {t('purchaseCsv.button')}
+        <input type="file" accept=".csv,.txt,text/csv,text/plain" className="sr-only"
+          onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readCsv(file) }} />
+      </label>
       {ai?.canReadPhotos && (ai.consentedAt ? (
         <label className={`flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-brand font-bold text-brand-strong ${reading ? 'opacity-50' : ''}`}>
           📷 {reading ? t('invoicePhoto.reading') : t('invoicePhoto.button')}
@@ -653,19 +765,26 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           {photoNote.differs && photoNote.printed != null ? t('invoicePhoto.totalDiffers', { printed: formatRupees(photoNote.printed), lines: formatRupees(photoNote.lines) }) : t('invoicePhoto.check')}
         </p>
       )}
+      {/* A pharmacy buys medicines only from a licensed distributor: say so when the licence is missing or has run out. */}
+      {medical && s && (!s.drugLicence || (s.drugLicenceExpiry && s.drugLicenceExpiry < new Date().toISOString().slice(0, 10))) && (
+        <p role="alert" className="rounded-lg bg-due-soft px-3 py-2 text-sm font-semibold text-due">{s.drugLicence ? t('pharmaBuy.licenceExpired', { date: s.drugLicenceExpiry }) : t('pharmaBuy.noLicence')}</p>
+      )}
+      {/* A licence typed in but not looked up on the government page in the last year. */}
+      {medical && s?.drugLicence && !(s.drugLicenceExpiry && s.drugLicenceExpiry < new Date().toISOString().slice(0, 10))
+        && (!s.drugLicenceCheckedOn || Date.now() - new Date(s.drugLicenceCheckedOn).getTime() > 365 * 86_400_000) && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn">
+          {s.drugLicenceCheckedOn ? t('pharmaBuy.checkAgain', { date: s.drugLicenceCheckedOn }) : t('pharmaBuy.notVerified')}
+          <button type="button" onClick={() => verifyOnOndls(s.drugLicence!)} className="font-semibold underline">{t('pharmaBuy.verify')}</button>
+        </p>
+      )}
       <Field label={t('suppliers.billNo')} value={billNo} onChange={(e) => setBillNo(e.target.value)} maxLength={40} />
       <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.billDate')}</span><input type="date" value={billDate} onChange={(e) => setBillDate(e.target.value)} className={input} /></label>
-      {rows.map((r, i) => (
+      {gridMode ? (
+        <PurchaseGrid shopId={shopId} supplierGstin={detail.data?.supplier.gstin} rows={rows} products={products} choosable={choosable} nameOf={nameOf} pickItem={pickItem} set={set} lineTotal={lineTotal} notes={rowNotes}
+          onRemove={(i) => setRows(rows.length > 1 ? rows.filter((_, x) => x !== i) : [empty])} />
+      ) : rows.map((r, i) => (
         <div key={i} className={`grid grid-cols-2 gap-2 ${r.problems?.length ? 'rounded-xl bg-warn-soft p-2' : ''}`}>
-          {r.read && <p className="col-span-2 text-xs text-muted">{t('invoicePhoto.read', { name: r.read })}{r.problems?.length ? ` · ${r.problems.map((p) => t(`invoicePhoto.problem.${p}`)).join(', ')}` : ''}</p>}
-          {against && (() => {
-            const ordered = against.lines.find((l) => l.productId === r.productId)
-            return ordered && <p className="col-span-2 text-xs text-muted">{t('supplier2.ordered', { qty: ordered.quantity - ordered.received })}{ordered.rate != null && r.unitCost !== '' && Number(r.unitCost) !== ordered.rate ? <b className="text-due"> · {t('supplier2.rateDiffers', { rate: formatRupees(ordered.rate) })}</b> : null}</p>
-          })()}
-          {fromReceipts.length > 0 && r.productId && (() => {
-            const good = fromReceipts.flatMap((x) => x.lines).filter((l) => l.productId === r.productId).reduce((s, l) => s + l.quantity - (l.damaged ?? 0), 0)
-            return good > 0 && Number(r.quantity) > good ? <p className="col-span-2 text-xs font-semibold text-due">⚠ {t('gi.billedMore', { billed: Number(r.quantity), good })}</p> : null
-          })()}
+          {rowNotes(r)}
           <ItemPicker products={choosable} text={nameOf(r)} placeholder={t('supplier2.itemSearch')} onText={(text) => pickItem(i, text)} onPick={(p) => pickItem(i, p.name)} className="col-span-2" />
           <input aria-label={t('suppliers.qty')} placeholder={t('suppliers.qty')} value={r.quantity} onChange={(e) => set(i, 'quantity', e.target.value)} inputMode="decimal" className={input} />
           <input aria-label={t('suppliers.cost')} placeholder={t('suppliers.cost')} value={r.unitCost} onChange={(e) => set(i, 'unitCost', e.target.value)} inputMode="decimal" className={input} />
@@ -692,6 +811,11 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
               <input aria-label={t('batches.batchNo')} placeholder={t('batches.batchNo')} value={r.batchNo} onChange={(e) => set(i, 'batchNo', e.target.value)} className={input} />
               <input aria-label={t('batches.expiry')} type="month" value={r.expiry} onChange={(e) => set(i, 'expiry', e.target.value)} className={input} />
               <input aria-label="MRP" placeholder="MRP" value={r.mrp} onChange={(e) => set(i, 'mrp', e.target.value)} inputMode="decimal" className={input} />
+              {/* A scheme like "10+1": one free for every ten bought, worked into the free units. */}
+              <input aria-label={t('pharmaBuy.scheme')} placeholder={t('pharmaBuy.scheme')} value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)}
+                onBlur={() => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }} className={input} />
+              <input aria-label={t('pharmaBuy.disc2')} placeholder={t('pharmaBuy.disc2')} value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={input} />
+              <input aria-label={t('pharmaBuy.saleRate')} placeholder={t('pharmaBuy.saleRate')} value={r.saleRate ?? ''} onChange={(e) => set(i, 'saleRate', e.target.value)} inputMode="decimal" className={input} />
             </>
           )}
           <input aria-label={t('batches.free')} placeholder={t('batches.free')} value={r.free} onChange={(e) => set(i, 'free', e.target.value)} inputMode="decimal" className={input} />
@@ -717,11 +841,14 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
         </div>
       ))}
       <button onClick={() => setRows([...rows, empty])} className={`min-h-11 self-start ${btn.add}`}>+ {t('suppliers.addRow')}</button>
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={inclusive} onChange={(e) => setInclusive(e.target.checked)} className="h-5 w-5" />{t('purchaseGst.inclusive')}</label>
+      {noHsn.length > 0 && <p className="rounded-xl bg-warn-soft p-2 text-xs">{t('purchaseGst.noHsn', { items: noHsn.slice(0, 5).join(', ') + (noHsn.length > 5 ? ` +${noHsn.length - 5}` : '') })}</p>}
       <Field label={t('supplier2.extra')} value={extra} onChange={(e) => setExtra(e.target.value)} inputMode="text" />
       <ChargesEditor value={charges} onChange={setCharges} hasExtra={Number(extra) > 0} />
       <GodownPicker shopId={shopId} value={godown} onChange={setGodown} label="in" />
       <p className="flex justify-between font-bold"><span>{t('print.total')}</span><span>{formatRupees(total)}</span></p>
-      <Field label={t('suppliers.paidNow')} value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={consign} onChange={(e) => setConsign(e.target.checked)} className="h-5 w-5" />{t('consign.toggle')}</label>
+      {consign ? <p className="text-xs text-muted">{t('consign.toggleHint')}</p> : <Field label={t('suppliers.paidNow')} value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />}
       <Button disabled={valid.length === 0} onClick={() => void saveBill()}>{t('suppliers.saveBill')}</Button>
           {modePick}
           {message && <p role="status" className="text-sm text-muted">{message}</p>}

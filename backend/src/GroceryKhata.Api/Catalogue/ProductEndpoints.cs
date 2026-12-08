@@ -38,7 +38,14 @@ public sealed record ProductRequest(
     string? Description = null,
     bool PriceOnRequest = false,
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null,
+    decimal? MaxStock = null,
+    bool? Narcotic = null);
 
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(
@@ -58,7 +65,14 @@ public sealed record ProductUpdate(
     bool? PriceOnRequest = null,
     // Null keeps them; 0 free services clears both.
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null,
+    decimal? MaxStock = null,
+    bool? Narcotic = null);
 
 /// <summary><see cref="IsLow"/>: out of stock, or at/below the reorder level.</summary>
 public sealed record ProductDto(
@@ -122,7 +136,14 @@ public sealed record ProductDto(
     string? Description = null,
     bool PriceOnRequest = false,
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null,
+    decimal? MaxStock = null,
+    bool? Narcotic = null);
 
 public sealed record OutTodayRequest(bool Out);
 
@@ -152,7 +173,10 @@ public sealed record StockMovementDto(
     DateTimeOffset OccurredAt);
 
 /// <summary><see cref="Bags"/>: sealed bags counted on the shelf (items kept in bags), beside the total in the item's unit.</summary>
-public sealed record StocktakeCount(Guid ProductId, decimal Counted, decimal? Bags = null);
+/// <summary><see cref="Batches"/>: for a medicine kept by batch, how many of each batch were counted (they add up to <see cref="Counted"/>).</summary>
+public sealed record StocktakeCount(Guid ProductId, decimal Counted, decimal? Bags = null, IReadOnlyList<BatchCount>? Batches = null);
+
+public sealed record BatchCount(Guid BatchId, decimal Counted);
 
 public sealed record StocktakeRequest(Guid Id, IReadOnlyList<StocktakeCount>? Counts);
 
@@ -171,7 +195,14 @@ public sealed record ImportRow(
     // Made to order or a service the shop sells (a dish, an extra bed, DJ hire): never counted as stock.
     bool Uncounted = false,
     int? FreeServices = null,
-    int? FreeServiceEveryDays = null);
+    int? FreeServiceEveryDays = null,
+    // Medicines: salt and strength, maker, rack and price to retailer. On an update, null keeps each; empty (or 0) clears it.
+    string? Salt = null,
+    string? Manufacturer = null,
+    string? Rack = null,
+    decimal? Ptr = null,
+    decimal? MaxStock = null,
+    bool? Narcotic = null);
 
 /// <summary>One item's new rate on the "today's rates" screen.</summary>
 /// <summary><see cref="CostPrice"/>: the buying cost too, when sent (null keeps it).</summary>
