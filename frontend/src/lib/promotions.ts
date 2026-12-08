@@ -11,7 +11,7 @@
  * not used again. Then the best bill offer comes off what is left. Money is worked in whole paise.
  */
 
-export type PromotionKind = 'percent' | 'amount' | 'buy_get' | 'slab' | 'combo' | 'bill_percent' | 'bill_amount'
+export type PromotionKind = 'percent' | 'amount' | 'buy_get' | 'slab' | 'combo' | 'bill_percent' | 'bill_amount' | 'bill_free_item'
 
 export interface Promotion {
   id: string
@@ -29,7 +29,7 @@ export interface Promotion {
   getQty?: number | null
   /** slab: from this many of the covered items. */
   minQty?: number | null
-  /** bill_percent / bill_amount: from this bill amount (₹). */
+  /** bill_percent / bill_amount / bill_free_item: from this bill amount (₹). */
   minBill?: number | null
   /** combo: one of each item in productIds, together, for this price (₹). */
   comboPrice?: number | null
@@ -170,14 +170,14 @@ export interface Applied { offerId: string; offerName: string; saved: number }
  * over the lines' prices, as a whole-bill discount is. Lines with a price of their own pass through unchanged.
  */
 export function promoteCart<L extends { productId: string | null; quantity: number; unitPrice: number; offerId?: string | null; offerName?: string | null }>(
-  cart: L[], products: { id: string; category: string | null; sellingPrice: number }[], promotions: Promotion[], at: Date,
+  cart: L[], products: { id: string; category: string | null; sellingPrice: number; name?: string; unit?: string }[], promotions: Promotion[], at: Date,
 ): { lines: L[]; applied: Applied[]; billOfferId: string | null } {
   const byId = new Map(products.map((p) => [p.id, p]))
   const open = cart.map((l, i) => ({ l, i, p: l.productId ? byId.get(l.productId) : undefined }))
     .filter(({ l, p }) => p && !l.offerId && p.sellingPrice > 0 && l.unitPrice === p.sellingPrice)
   if (promotions.length === 0 || cart.length === 0) return { lines: cart, applied: [], billOfferId: null }
   // Item offers on the lines still at their regular price; the bill offer then on the whole bill.
-  const itemOffers = promotions.filter((p) => p.kind !== 'bill_percent' && p.kind !== 'bill_amount')
+  const itemOffers = promotions.filter((p) => p.kind !== 'bill_percent' && p.kind !== 'bill_amount' && p.kind !== 'bill_free_item')
   const result = applyPromotions(open.map(({ l, p }) => ({ productId: l.productId, category: p!.category, regular: p!.sellingPrice, quantity: l.quantity })), itemOffers, at)
   const saved = new Map<string, Applied>()
   const partsOf = new Map(open.map(({ i }, k) => [i, result.parts[k]]))
@@ -206,7 +206,31 @@ export function promoteCart<L extends { productId: string | null; quantity: numb
     if (gap !== 0 && big !== null) lines[big] = { ...lines[big], unitPrice: Math.round((lines[big].unitPrice + gap) * 100) / 100 }
     saved.set(billOff.offerId, { offerId: billOff.offerId, offerName: billOff.offerName, saved: Math.round((total - lines.reduce((n, x) => n + amount(x), 0)) * 100) / 100 })
   }
+  const free = freeItemFor(lines, promotions, at, byId)
+  if (free) {
+    lines = [...lines, free.line as unknown as L]
+    saved.set(free.line.offerId, { offerId: free.line.offerId, offerName: free.line.offerName, saved: free.worth })
+  }
   return { lines, applied: [...saved.values()], billOfferId: billOff?.offerId ?? null }
+}
+
+/**
+ * Free item on bill value ("₹500 bill: 1 kg sugar free"): of the running offers the bill reaches, the one with the
+ * highest amount gives its item as a ₹0 line. Worked out afresh each time, so a bill that drops under it loses it.
+ */
+function freeItemFor(lines: { quantity: number; unitPrice: number }[], promotions: Promotion[], at: Date,
+  byId: Map<string, { id: string; sellingPrice: number; name?: string; unit?: string }>) {
+  const paid = Math.round(lines.reduce((n, x) => n + Math.round(x.quantity * x.unitPrice * 100) / 100, 0) * 100) / 100
+  const offer = promotions
+    .filter((p) => p.kind === 'bill_free_item' && runsAt(p, at) && (p.minBill ?? 0) <= paid && paid > 0 && byId.get(p.productIds[0] ?? '')?.name)
+    .sort((a, b) => (b.minBill ?? 0) - (a.minBill ?? 0))[0]
+  if (!offer) return null
+  const item = byId.get(offer.productIds[0])!
+  const quantity = offer.getQty ?? 1
+  return {
+    line: { productId: item.id, name: item.name!, unit: item.unit, quantity, unitPrice: 0, offerId: offer.id, offerName: offer.name },
+    worth: Math.round(item.sellingPrice * quantity * 100) / 100,
+  }
 }
 
 /**

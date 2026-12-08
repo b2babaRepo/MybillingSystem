@@ -143,7 +143,12 @@ public sealed record ProductDto(
     string? Rack = null,
     decimal? Ptr = null,
     decimal? MaxStock = null,
-    bool? Narcotic = null);
+    bool? Narcotic = null,
+    // A grocery item whose packs are kept by MRP (two MRPs were on the shelf at once): the counter shows its lots.
+    bool MrpLots = false,
+    // A helper's limits on this item: the most off in percent, and the least margin over cost in percent of the price.
+    decimal? MaxDiscountPercent = null,
+    decimal? MinMarginPercent = null);
 
 public sealed record OutTodayRequest(bool Out);
 

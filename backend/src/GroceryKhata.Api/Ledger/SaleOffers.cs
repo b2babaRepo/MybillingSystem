@@ -30,6 +30,13 @@ public enum SaleOfferKind
 
     /// <summary>Rupees off the whole bill from <see cref="SaleOffer.MinBill"/>.</summary>
     BillAmount,
+
+    /// <summary>
+    /// A bill of at least <see cref="SaleOffer.MinBill"/> gets <see cref="SaleOffer.GetQty"/> of the one item in
+    /// <see cref="SaleOffer.ProductIds"/> free, as its own ₹0 line ("₹500 bill: 1 kg sugar free"). Several make slabs:
+    /// the highest one the bill reaches is given.
+    /// </summary>
+    BillFreeItem,
 }
 
 public enum SaleOfferScope
@@ -215,6 +222,11 @@ public static class SaleOffers
             return Invalid("ProductIds", "A combo is 2 to 10 items.");
         }
 
+        if (request.Kind == SaleOfferKind.BillFreeItem && (request.Scope != SaleOfferScope.Items || products.Count != 1))
+        {
+            return Invalid("ProductIds", "Choose the one item given free.");
+        }
+
         if (request.Kind != SaleOfferKind.Combo && request.Scope == SaleOfferScope.Items && (products.Count is 0 or > 500 || await db.Products.CountAsync(p => products.Contains(p.Id), ct) != products.Count))
         {
             return Invalid("ProductIds", "Choose the items the offer is on.");
@@ -227,9 +239,9 @@ public static class SaleOffers
             EndsAt = new DateTimeOffset(request.EndsOn.AddDays(1).ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime(),
             Category = request.Scope == SaleOfferScope.Category ? category : null, ProductIds = request.Scope == SaleOfferScope.Items || request.Kind == SaleOfferKind.Combo ? products : [],
             CreatedByUserId = user.UserId()!.Value,
-            BuyQty = request.Kind == SaleOfferKind.BuyGet ? request.BuyQty : null, GetQty = request.Kind == SaleOfferKind.BuyGet ? request.GetQty : null,
+            BuyQty = request.Kind == SaleOfferKind.BuyGet ? request.BuyQty : null, GetQty = request.Kind is SaleOfferKind.BuyGet or SaleOfferKind.BillFreeItem ? request.GetQty : null,
             MinQty = request.Kind == SaleOfferKind.Slab ? request.MinQty : null,
-            MinBill = request.Kind is SaleOfferKind.BillPercent or SaleOfferKind.BillAmount ? request.MinBill : null,
+            MinBill = request.Kind is SaleOfferKind.BillPercent or SaleOfferKind.BillAmount or SaleOfferKind.BillFreeItem ? request.MinBill : null,
             ComboPrice = request.Kind == SaleOfferKind.Combo ? request.ComboPrice : null,
             Days = request.Days is 127 ? null : request.Days, FromMinute = request.FromMinute, ToMinute = request.ToMinute,
         };
@@ -253,6 +265,8 @@ public static class SaleOffers
             SaleOfferKind.BuyGet when r.BuyQty is not (>= 1 and <= 100) || r.GetQty is not (>= 1 and <= 100) => ("BuyQty", "Say how many to buy and how many come free, like buy 2 get 1."),
             SaleOfferKind.Slab when r.MinQty is not { } q || !Money.IsValidQuantity(q) || q < 2 => ("MinQty", "Say from how many pieces the discount starts (2 or more)."),
             SaleOfferKind.Combo when r.ComboPrice is not { } c || !Money.IsValidAmount(c) => ("ComboPrice", "Enter the price of the combo."),
+            SaleOfferKind.BillFreeItem when r.MinBill is not { } fb || !Money.IsValidAmount(fb) => ("MinBill", "Enter the bill amount the free item starts from."),
+            SaleOfferKind.BillFreeItem when r.GetQty is not (>= 1 and <= 100) => ("GetQty", "Say how many come free (1 to 100)."),
             SaleOfferKind.BillPercent or SaleOfferKind.BillAmount when r.MinBill is not { } b || !Money.IsValidAmount(b) || (r.Kind == SaleOfferKind.BillAmount && r.Value >= b) => ("MinBill", "Enter the bill amount the offer starts from (more than the rupees off)."),
             _ => null,
         };

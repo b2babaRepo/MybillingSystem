@@ -20,6 +20,7 @@ import type { PaymentMode, Product } from '../lib/types'
 import { fitPrice, priceFor } from '../lib/wholesale'
 import { navigate } from '../router'
 import { rankItems } from '../lib/counterSearch'
+import { ownerCreditReason } from '../lib/creditReason'
 import { api } from '../lib/api'
 import { GST_STATES } from '../lib/states'
 import { useQuery } from '@tanstack/react-query'
@@ -27,7 +28,9 @@ import { BillTotalsBox } from '../components/BillTotalsBox'
 import { ItemInfoPanel } from '../components/ItemInfoPanel'
 
 interface Batch { id: string; batchNo: string; expiry: string; mrp: number; quantity: number; expired: boolean; daysLeft: number; rateA?: number | null; rateB?: number | null; rateC?: number | null }
-const batchLabel = (b: Batch) => `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.expiry.slice(2, 4)}`
+/** A grocery MRP lot never expires: its name ("MRP 27") says all. */
+const isLot = (b: Batch) => b.expiry.startsWith('9999')
+const batchLabel = (b: Batch) => isLot(b) ? b.batchNo : `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.expiry.slice(2, 4)}`
 
 /** One bill on the counter: its lines, its customer, and when its first item went on (for the bill's entry time). */
 /** pos: the state the goods go to, when the counter chose one (null: the buyer's GSTIN state, else here). exclusive: wholesale "rate + GST". */
@@ -162,7 +165,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const offOf = (l: CartLine) => { const r = regularOf(l); return r > 0 && l.unitPrice > 0 && l.unitPrice < r ? { amount: round2((r - l.unitPrice) * l.quantity), percent: Math.round(((r - l.unitPrice) / r) * 1000) / 10 } : null }
   // Helpers can cut a price only so far by hand; planned offers don't count. The owner has no limit.
   const staffLimit = settings?.staffMaxDiscountPercent ?? 10
-  const overLimit = (l: CartLine) => !isOwner && !l.offerId && (offOf(l)?.percent ?? 0) > staffLimit
+  // The item's own limit, when the owner set one, in place of the shop's (the server checks the item's margin too).
+  const limitOf = (l: CartLine) => (l.productId ? productById.get(l.productId)?.maxDiscountPercent : null) ?? staffLimit
+  const overLimit = (l: CartLine) => !isOwner && !l.offerId && (offOf(l)?.percent ?? 0) > limitOf(l)
 
   /** The price a new line starts at: a running offer on the item, or the customer's group price. */
   function startPrice(p: Product, customerId: string): Pick<CartLine, 'unitPrice' | 'offerId' | 'offerName'> {
@@ -304,7 +309,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   async function save(print: boolean) {
     if (tab.cart.length === 0 || busy) return
     if (tab.cart.some((l) => !(l.unitPrice > 0) || !(l.quantity > 0))) { notify.error(new Error(t('billCounter.needRate'))); return }
-    if (tab.cart.some(overLimit)) { notify.error(new Error(t('discount.overLimit', { percent: staffLimit }))); return }
+    const over = tab.cart.find(overLimit)
+    if (over) { notify.error(new Error(t('discount.overLimit', { percent: limitOf(over) }))); return }
     // Nothing sells above its MRP: a "rate + GST" price can cross it, so say so here, not after the bill is sent.
     const aboveMrp = gstUp(billed.lines).find((l) => { const m = l.productId ? productById.get(l.productId)?.mrp : null; return !!m && l.unitPrice > m })
     if (rxMissing) { notify.error(new Error(t(needsAddress ? 'rx.neededH1' : 'rx.needed'))); return }
@@ -315,6 +321,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
     const parts2 = paying ? parts : [{ mode: 'cash' as PaymentMode, amount: total }]
     const paid2 = round2(Math.min(total, parts2.reduce((s, p) => s + p.amount, 0)))
     if (paid2 < total && !customer) { notify.error(new Error(t('billCounter.needCustomer'))); setText('@'); focusBox(); return }
+    // The owner may bill past the customer's credit rules, but says why: it goes in the log.
+    const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(total - paid2), t) : undefined
+    if (creditReason === null) return
     setBusy(true)
     try {
       const main = [...parts2].sort((a, b) => b.amount - a.amount)[0]?.mode ?? 'cash'
@@ -326,7 +335,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       // The state goes only when it isn't plain: one chosen here, or an unregistered buyer's own state.
       const placeOfSupply = tab.pos ?? (!gstinState && buyer?.state && buyer.state !== shopState ? buyer.state : null)
       const result = await saveBill(shopId, gstUp(billed.lines), customer && { id: customer.id, name: customer.name }, paid2, main, {
-        payments, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
+        payments, creditReason, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
         prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       })
       notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
@@ -352,7 +361,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       repeat: () => { const l = tab.cart[tab.cart.length - 1]; const p = l && products.find((x) => x.id === l.productId); if (p) add(p, l.quantity, true) },
       removeLast: () => setTab((x) => ({ ...x, cart: x.cart.slice(0, -1) })),
       // F8: the batch list for the last line (medicines only).
-      batchLast: () => { const i = tab.cart.length - 1; const p = i >= 0 ? productById.get(tab.cart[i].productId ?? '') : undefined; if (p && (p.schedule || medical)) setBatchFor(i) },
+      batchLast: () => { const i = tab.cart.length - 1; const p = i >= 0 ? productById.get(tab.cart[i].productId ?? '') : undefined; if (p && (p.schedule || medical || p.mrpLots)) setBatchFor(i) },
     }
   })
   useEffect(() => {
@@ -543,18 +552,18 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       {isOwner && belowCostOf({ ...l, unitPrice: billPrice(l) }) !== null && <span role="alert" className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">⚠ {t('belowCost.tag', { cost: formatRupees(belowCostOf({ ...l, unitPrice: billPrice(l) })!) })}</span>}
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
-                        {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: staffLimit })}` : ''}</span>}
+                        {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: limitOf(l) })}` : ''}</span>}
 </td>
                     {/* Only medicines go out by batch (oldest expiry first); a grocery item has no batch to show. */}
                     <td className="relative hidden py-2 text-sm lg:table-cell">
-                      {!(p?.schedule || medical) ? <span className={muted}>—</span> : (
+                      {!(p?.schedule || medical || p?.mrpLots) ? <span className={muted}>—</span> : (
                         <button onClick={() => setBatchFor(batchFor === i ? null : i)} aria-expanded={batchFor === i} className={`rounded-lg px-1.5 py-1 text-left hover:bg-[var(--bl-card2)] ${l.batchId ? 'font-semibold' : muted}`}>
-                          {l.batchLabel ?? t('billLook.batchAuto')}
+                          {l.batchLabel ?? t(p?.schedule || medical ? 'billLook.batchAuto' : 'billLook.lotAuto')}
                         </button>
                       )}
                       {batchFor === i && (
                         <div role="listbox" aria-label={t('billLook.batch')} className={`${card} absolute left-0 top-full z-20 w-72 p-1 text-sm shadow-lg`}>
-                          <button role="option" aria-selected={!l.batchId} onClick={() => { setLine(i, { batchId: null, batchLabel: null }); setBatchFor(null) }} className={`block w-full rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] ${batchPick === 0 ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>{t('billLook.batchAuto')}</button>
+                          <button role="option" aria-selected={!l.batchId} onClick={() => { setLine(i, { batchId: null, batchLabel: null }); setBatchFor(null) }} className={`block w-full rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] ${batchPick === 0 ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>{t(p?.schedule || medical ? 'billLook.batchAuto' : 'billLook.lotAuto')}</button>
                           {batches.isLoading && <p className={`px-2 py-2 ${muted}`}>…</p>}
                           {batches.data?.length === 0 && <p className={`px-2 py-2 ${muted}`}>{t('billLook.noBatches')}</p>}
                           {batches.data?.map((b) => (
@@ -562,7 +571,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                               onClick={() => { setLine(i, { batchId: b.id, batchLabel: batchLabel(b), ...batchRate(b), ...(batchRate(b).unitPrice ? { offerId: null, offerName: null } : {}) }); setBatchFor(null) }}
                               className={`grid w-full grid-cols-[1fr_auto] gap-x-2 rounded-lg px-2 py-2 text-left hover:bg-[var(--bl-card2)] disabled:opacity-40 ${!b.expired && batchPick > 0 && batches.data?.filter((x) => !x.expired)[batchPick - 1]?.id === b.id ? 'bg-[var(--bl-card2)] ring-1 ring-[var(--bl-accent)]' : ''}`}>
                               <b>{batchLabel(b)}</b><span className="tabular-nums">{formatRupees(b.mrp)}</span>
-                              <span className={b.expired || b.daysLeft < NEAR_EXPIRY_DAYS ? 'text-[var(--bl-due)]' : muted}>{b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
+                              <span className={!isLot(b) && (b.expired || b.daysLeft < NEAR_EXPIRY_DAYS) ? 'text-[var(--bl-due)]' : muted}>{isLot(b) ? '' : b.expired ? t('billLook.expired') : t('billLook.daysLeft', { n: b.daysLeft })}</span>
                               <span className={`tabular-nums ${muted}`}>{t('billCounter.stock', { n: formatStripQty(b.quantity, productById.get(batchProduct ?? '')?.unitsPerPack) })}</span>
                               {(b.rateA || b.rateB || b.rateC) && <span className={`col-span-2 text-xs tabular-nums ${muted}`}>{t('rateLevel.shown', { a: b.rateA ?? '—', b: b.rateB ?? '—', c: b.rateC ?? '—' })}</span>}
                             </button>

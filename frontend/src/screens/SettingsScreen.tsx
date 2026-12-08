@@ -1,3 +1,4 @@
+import { LoyaltySlabs } from '../components/LoyaltySlabs'
 import { isTrade } from '../lib/reports'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -272,6 +273,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
               <input value={form.loyaltyPointValue} onChange={(e) => setForm({ ...form, loyaltyPointValue: e.target.value.replace(/[^\d.]/g, '') })} inputMode="decimal" className="h-11 rounded-xl border border-line bg-white px-3" /></label>
           </div>
           <p className="text-xs text-muted">{t('points.hint')}</p>
+          {initial.loyaltyEarnPer ? <LoyaltySlabs /> : null}
         </div>
         <label className="block">
           <span className="mb-1 block text-sm font-semibold text-muted">{t('slip.daysLabel')}</span>

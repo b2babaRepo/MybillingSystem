@@ -20,6 +20,8 @@ import { ask, confirmAsk, tell } from '../lib/ask'
 import { notify } from '../lib/notify'
 import { CashLimitNote } from '../components/CashLimitNote'
 import { CreditDays } from '../components/CreditDays'
+import { CreditRules } from '../components/CreditRules'
+import { CustomerOccasions } from '../components/Occasions'
 
 import { OnlineKhataToggle } from '../components/StoreOrderSettings'
 const CustomerTradePanel = lazy(() => import('./CustomerTrade').then((module) => ({ default: module.CustomerTradePanel })))
@@ -334,6 +336,8 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
             </Suspense>
           )}
           {!customer.isNew && <CreditDays shopId={shopId} customerId={customer.id} days={customer.creditDays} isOwner={isOwner} />}
+          {!customer.isNew && <CreditRules shopId={shopId} customer={customer} isOwner={isOwner} withRupees={!settings.data?.type || settings.data.type === 'kirana'} />}
+          {!customer.isNew && <CustomerOccasions shopId={shopId} customer={customer} />}
           {!customer.isNew && customer.phone && <OnlineKhataToggle customerId={customer.id} isOwner={isOwner} />}
         </div>
       )}

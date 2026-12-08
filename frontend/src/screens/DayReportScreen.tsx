@@ -1,4 +1,5 @@
 import { DataTable } from '../components/DataTable'
+import { DayExceptionsPanel } from '../components/DayExceptions'
 import { useItemName } from '../lib/useItemName'
 import { getSession } from '../lib/session'
 import { shownLocale } from '../i18n'
@@ -30,7 +31,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString(shownLocale(), { 
  * The day book: every bill of a day with its items, how it was paid and what went on khata; cancelled bills apart (never
  * hidden); money by mode against the day before; items sold; and the drawer's close. Any past day, not only today.
  */
-export function DayReportScreen({ shopName }: { shopName: string }) {
+export function DayReportScreen({ shopName, isOwner = false }: { shopName: string; isOwner?: boolean }) {
   const { t } = useTranslation()
   const nm = useItemName(getSession()?.shopId)
   const today = indiaToday()
@@ -73,6 +74,8 @@ export function DayReportScreen({ shopName }: { shopName: string }) {
           </div>
           {r.totals.bank > 0 && <p className="text-xs text-muted">{t('bank')} {formatRupees(r.totals.bank)}</p>}
         </section>
+
+        {isOwner && <DayExceptionsPanel date={date} />}
 
         <section className="rounded-card bg-white p-4 shadow-sm">
           <h2 className="mb-1 font-bold">{t('day.bills', { count: r.bills.length })}</h2>

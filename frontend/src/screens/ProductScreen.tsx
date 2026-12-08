@@ -282,6 +282,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     rack: product.rack ?? '',
     ptr: product.ptr ? String(product.ptr) : '',
     maxStock: product.maxStock ? String(product.maxStock) : '',
+    maxOff: product.maxDiscountPercent != null ? String(product.maxDiscountPercent) : '',
+    minMargin: product.minMarginPercent ? String(product.minMarginPercent) : '',
     narcotic: !!product.narcotic,
     serials: !!product.tracksSerials,
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
@@ -363,6 +365,12 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       const reason = repriced ? await ask(t('discountReason.price', { from: product.sellingPrice, to: Number(form.price) || 0 })) : null
       if (repriced && reason === null) return
       await withChangeReason(reason, () => api(`/v1/products/${product.id}`, 'PUT', body()))
+      // A helper's limits on this item: sent only when changed.
+      const maxOff = form.maxOff === '' ? null : Number(form.maxOff)
+      const minMargin = form.minMargin === '' ? null : Number(form.minMargin)
+      if (maxOff !== (product.maxDiscountPercent ?? null) || (minMargin || null) !== (product.minMarginPercent ?? null)) {
+        await api(`/v1/products/${product.id}/discount-rules`, 'PUT', { maxDiscountPercent: maxOff, minMarginPercent: minMargin })
+      }
       setMessage(shownDone(t('saved')))
       notify.success(t('notice.itemSaved', { name: product.name }))
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
@@ -420,6 +428,11 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <Field label={t('stock.reorderLevel')} value={form.reorder} onChange={set('reorder')} inputMode="decimal" />
       </div>
       {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} />}
+      {/* Marg's item max discount and minimum margin: what a helper may do with this item's price. */}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label={t('itemLimits.maxOff')} value={form.maxOff} onChange={(e) => setForm({ ...form, maxOff: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} inputMode="decimal" placeholder={t('itemLimits.shopLimit')} />
+        <Field label={t('itemLimits.minMargin')} value={form.minMargin} onChange={(e) => setForm({ ...form, minMargin: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} inputMode="decimal" placeholder={t('itemLimits.none')} />
+      </div>
       <CategoryInput shopId={shopId} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
       {/* Brand or company (Supreme, Asian Paints, Polycab): brand reports, repricing and schemes group items by it. Medicines keep it as the maker, below. */}
       {!medical && (

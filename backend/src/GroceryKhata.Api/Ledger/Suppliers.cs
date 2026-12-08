@@ -225,7 +225,7 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 /// </summary>
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
-    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null)
+    decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null, string? Barcode = null)
 {
     /// <summary>Both trade discounts as one: 10% then 5% is 14.5% off, not 15%.</summary>
     public decimal TotalDiscount => Discount2Percent <= 0 ? DiscountPercent : decimal.Round(100 - ((100 - DiscountPercent) * (100 - Discount2Percent) / 100), 2);
@@ -864,7 +864,8 @@ public static class SupplierEndpoints
         var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime);
         // An item kept by batch (it has batches already, or is a scheduled medicine) needs its batch on every bill:
         // stock without a batch could never be sold, since medicines sell from batches.
-        var batchKept = (await db.ProductBatches.AsNoTracking().Where(b => lines.Select(l => l.ProductId).Contains(b.ProductId)).Select(b => b.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+        // (A grocery item in MRP lots isn't: its lot is picked from the pack's MRP.)
+        var batchKept = await Batches.KeptByBatchAsync(db, lines.Select(l => l.ProductId), ct);
         if (lines.FirstOrDefault(l => string.IsNullOrWhiteSpace(l.BatchNo) && (batchKept.Contains(l.ProductId) || products[l.ProductId].Schedule is not null)) is { } loose)
         {
             return Invalid("Lines", $"{products[loose.ProductId].Name} is kept by batch: enter its batch number, expiry month and MRP.");
@@ -876,6 +877,29 @@ public static class SupplierEndpoints
             if (l.BatchNo!.Trim().Length > 30) return Invalid("Lines", $"{name}: the batch number is too long.");
             if (Batches.ParseExpiry(l.ExpiryMonth) is not { } expiry || expiry < today) return Invalid("Lines", $"{name}: enter an expiry month that hasn't passed.");
             if (l.Mrp is not { } mrp || mrp <= 0 || !Money.IsValidAmount(mrp)) return Invalid("Lines", $"{name}: enter the MRP for batch {l.BatchNo.Trim()}.");
+        }
+
+        // A grocery pack's MRP, typed on a line with no batch: it has to be a real amount.
+        if (lines.FirstOrDefault(l => string.IsNullOrWhiteSpace(l.BatchNo) && l.Mrp is { } m && (m <= 0 || !Money.IsValidAmount(m))) is { } badMrp)
+        {
+            return Invalid("Lines", $"{products[badMrp.ProductId].Name}: enter a correct MRP, or leave it empty.");
+        }
+
+        // A barcode scanned off the pack while receiving it (Marg's "scan your barcodes"): the item scans as it from now on.
+        var scanned = new Dictionary<Guid, string>();
+        foreach (var l in lines.Where(l => !string.IsNullOrWhiteSpace(l.Barcode)))
+        {
+            var code = Catalogue.Barcodes.Normalize(l.Barcode);
+            var product = products[l.ProductId];
+            if (code.Length is < 4 or > 40) return Invalid("Lines", $"{product.Name}: that barcode is too short or too long.");
+            if (!Catalogue.Barcodes.CheckDigitOk(code)) return Invalid("Lines", $"{product.Name}: barcode {code} doesn't check out. Scan it again.");
+            if (product.Barcode == code || product.ExtraBarcodes.Contains(code)) continue;
+            if (scanned.Values.Contains(code) || await Catalogue.Barcodes.TakenAsync(db, code, product.Id, ct))
+            {
+                return Invalid("Lines", $"{product.Name}: barcode {code} is already on another item.");
+            }
+
+            if (string.IsNullOrEmpty(product.Barcode) || product.ExtraBarcodes.Length < Catalogue.Barcodes.MaxExtra) scanned[product.Id] = code;
         }
 
         // Serial numbers of the units on the bill (typed or scanned off the boxes): kept against this supplier and bill.
@@ -933,6 +957,19 @@ public static class SupplierEndpoints
 
         var (now, userId) = (clock.GetUtcNow(), user.UserId()!.Value);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (scanned.Count > 0)
+        {
+            // Under the shop's barcode lock, checked again: another item may have taken the code since.
+            await Catalogue.Barcodes.LockAsync(db, ct);
+            foreach (var (productId, code) in scanned)
+            {
+                if (await Catalogue.Barcodes.TakenAsync(db, code, productId, ct)) return Invalid("Lines", $"{products[productId].Name}: barcode {code} is already on another item.");
+                var product = products[productId];
+                if (string.IsNullOrEmpty(product.Barcode)) product.Barcode = code;
+                else product.ExtraBarcodes = [.. product.ExtraBarcodes, code];
+            }
+        }
+
         var billNo = request.BillNo?.Trim();
         db.Purchases.Add(new Purchase
         {
@@ -994,10 +1031,12 @@ public static class SupplierEndpoints
             var unitCost = decimal.Round((Taxable(line) + ShareOf(line)) / units, 2, MidpointRounding.AwayFromZero);
             // Units from a receipt are already on the shelf but weren't costed: they take this bill's cost, not the old one.
             var held = Math.Max(0, product.Stock + added.GetValueOrDefault(line.ProductId) - fromReceipt - alreadyIn.GetValueOrDefault(line.ProductId));
+            var heldCost = product.CostPrice;
             product.CostPrice = product.CostPrice is { } cost && held > 0
                 ? decimal.Round(((held * cost) + (units * unitCost)) / (held + units), 2)
                 : unitCost;
             ProductBatch? batch = null;
+            decimal? ceiling = null;
             if (!string.IsNullOrWhiteSpace(line.BatchNo))
             {
                 await Batches.FollowMrpAsync(db, product, line.Mrp!.Value, today, ct);
@@ -1007,11 +1046,17 @@ public static class SupplierEndpoints
                 if (line.RateB is > 0 and var rateB) batch.RateB = decimal.Round(rateB, 2);
                 if (line.RateC is > 0 and var rateC) batch.RateC = decimal.Round(rateC, 2);
             }
+            else if (product.Schedule is null)
+            {
+                // A grocery pack: a new MRP with old packs still in hand starts MRP lots, so the old ones sell first at their own MRP.
+                (batch, ceiling) = await Batches.ReceiveMrpLotAsync(db, product, line.Mrp is > 0 and var lotMrp ? decimal.Round(lotMrp, 2) : null, unitCost, units, held, heldCost, now, ct);
+            }
 
             // A new sale rate typed on the bill (Marg's "update sale rate") goes on the item, never above the pack's MRP.
             if (line.SaleRate is > 0 and var rate && (line.Mrp is not { } packMrp || rate <= packMrp))
             {
-                product.SellingPrice = decimal.Round(rate, 2);
+                // Older packs at a lower MRP sell first: the new rate can't go above theirs until they're gone.
+                product.SellingPrice = decimal.Round(ceiling is { } top ? Math.Min(rate, top) : rate, 2);
             }
 
             purchase.Lines.Add(new PurchaseLine

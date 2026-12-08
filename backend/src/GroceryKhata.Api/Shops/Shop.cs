@@ -58,6 +58,13 @@ public sealed class Shop : Entity
     /// <summary>Loyalty points: 1 point for each this many rupees on a customer's bill. Null: the shop doesn't run points.</summary>
     public decimal? LoyaltyEarnPer { get; set; }
 
+    /// <summary>
+    /// Bigger bills earn more (Marg's bill-value point slabs): "1000:2;5000:3" is double points from ₹1,000 and triple from
+    /// ₹5,000. Null: every bill earns the same.
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(200)]
+    public string? LoyaltySlabs { get; set; }
+
     /// <summary>What 1 point takes off a bill (₹).</summary>
     public decimal LoyaltyPointValue { get; set; } = 1m;
 

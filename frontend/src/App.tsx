@@ -532,7 +532,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/shifts' ? (
           <ShiftsScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/reports/day' ? (
-          <DayReportScreen shopName={shopName} />
+          <DayReportScreen shopName={shopName} isOwner={isOwner} />
         ) : path === '/reports/week' ? (
           <SalesWeekScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : path === '/reports/customers' && isOwner ? (

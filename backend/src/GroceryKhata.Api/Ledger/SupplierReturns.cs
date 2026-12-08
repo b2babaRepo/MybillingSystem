@@ -123,7 +123,9 @@ public static class SupplierReturns
         var batches = await db.ProductBatches.FromSql($"SELECT * FROM product_batches WHERE id = ANY({ids}) FOR UPDATE").ToDictionaryAsync(b => b.Id, ct);
         var involved = batches.Values.Select(b => b.ProductId).Concat(lines.Where(l => l.ProductId != null).Select(l => l.ProductId!.Value)).Distinct().ToList();
         var products = await db.Products.AsNoTracking().Where(p => involved.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.Name, p.CostPrice, p.IsService }, ct);
-        var batched = (await db.ProductBatches.AsNoTracking().Where(b => involved.Contains(b.ProductId)).Select(b => b.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+        var batched = await Batches.KeptByBatchAsync(db, involved, ct);
+        // A grocery item in MRP lots goes back from its oldest lots (the packs the supplier would take back first).
+        var inLots = await Batches.InMrpLotsAsync(db, involved, ct);
         var record = new SupplierReturn
         {
             Id = request.Id, Number = await db.NextNumberAsync<SupplierReturn>(ct), SupplierId = request.SupplierId, OccurredAt = now, CreatedByUserId = userId,
@@ -144,6 +146,7 @@ public static class SupplierReturns
                 }
 
                 var each = item.CostPrice ?? 0;
+                if (inLots.Contains(productId)) await Batches.AdjustAsync(db, productId, -line.Quantity, ct);
                 record.Lines.Add(new SupplierReturnLine { ProductId = productId, Quantity = line.Quantity, UnitCost = each });
                 db.StockMovements.Add(new StockMovement
                 {

@@ -2436,10 +2436,20 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("master_item_id");
 
+                    b.Property<decimal?>("MaxDiscountPercent")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("max_discount_percent");
+
                     b.Property<decimal?>("MaxStock")
                         .HasPrecision(12, 3)
                         .HasColumnType("numeric(12,3)")
                         .HasColumnName("max_stock");
+
+                    b.Property<decimal?>("MinMarginPercent")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_margin_percent");
 
                     b.Property<decimal?>("Mrp")
                         .HasPrecision(18, 2)
@@ -6331,10 +6341,18 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("address");
 
+                    b.Property<DateOnly?>("Anniversary")
+                        .HasColumnType("date")
+                        .HasColumnName("anniversary");
+
                     b.Property<decimal>("Balance")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("balance");
+
+                    b.Property<DateOnly?>("Birthday")
+                        .HasColumnType("date")
+                        .HasColumnName("birthday");
 
                     b.Property<DateTimeOffset?>("ConfirmCodeAt")
                         .HasColumnType("timestamp with time zone")
@@ -6361,6 +6379,14 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("credit_limit");
+
+                    b.Property<int?>("CreditLimitBills")
+                        .HasColumnType("integer")
+                        .HasColumnName("credit_limit_bills");
+
+                    b.Property<int?>("CreditLimitDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("credit_limit_days");
 
                     b.Property<string>("CreditLimitMode")
                         .IsRequired()
@@ -15071,6 +15097,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("loyalty_point_value");
+
+                    b.Property<string>("LoyaltySlabs")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("loyalty_slabs");
 
                     b.Property<Guid?>("MarketId")
                         .HasColumnType("uuid")

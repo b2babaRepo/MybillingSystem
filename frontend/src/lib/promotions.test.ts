@@ -30,4 +30,16 @@ describe('promoteCart', () => {
     expect(applied[0].saved).toBe(100)
     expect(Math.round(lines.reduce((n, l) => n + l.quantity * l.unitPrice, 0) * 100) / 100).toBe(970)
   })
+  it('adds the free item of the highest bill-value slab reached, and takes it off when the bill drops under', () => {
+    const shelf = [...products, { id: 'sugar', category: null, sellingPrice: 45, name: 'Sugar', unit: 'kg' }]
+    const slabs = [
+      offer({ id: 'f500', name: '₹500: 1 kg sugar', kind: 'bill_free_item', minBill: 500, productIds: ['sugar'], getQty: 1, scope: 'items' }),
+      offer({ id: 'f1000', name: '₹1000: 2 kg sugar', kind: 'bill_free_item', minBill: 1000, productIds: ['sugar'], getQty: 2, scope: 'items' }),
+    ]
+    const big = promoteCart([{ productId: 'oil', quantity: 6, unitPrice: 180, offerId: null as string | null }], shelf, slabs, at)
+    expect(big.lines.at(-1)).toMatchObject({ productId: 'sugar', quantity: 2, unitPrice: 0, offerId: 'f1000' })
+    expect(big.applied).toEqual([{ offerId: 'f1000', offerName: '₹1000: 2 kg sugar', saved: 90 }])
+    const small = promoteCart([{ productId: 'oil', quantity: 2, unitPrice: 180, offerId: null as string | null }], shelf, slabs, at)
+    expect(small.lines).toHaveLength(1)
+  })
 })

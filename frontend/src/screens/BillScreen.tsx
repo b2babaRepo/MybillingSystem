@@ -1,3 +1,4 @@
+import { ownerCreditReason } from '../lib/creditReason'
 import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
 import { brandOffFor, useBrandDiscounts, useCustomerRates } from '../lib/customerRates'
@@ -396,7 +397,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const underOffer = (l: CartLine) => !!l.offerId && offers.some((o) => o.id === l.offerId && isRunning(o, Date.now()))
   // A supervisor's PIN lets the cashier keep a price below their limit (checked when the bill reaches the server).
   const [approval, setApproval] = useState<string | null>(null)
-  const overLimit = !isOwner && !approval && cart.some((l) => !underOffer(l) && (offOf(l)?.percent ?? 0) > staffLimit)
+  // The item's own limit, when the owner set one, in place of the shop's.
+  const overLimit = !isOwner && !approval && cart.some((l) => !underOffer(l) && (offOf(l)?.percent ?? 0) > ((l.productId ? products.find((p) => p.id === l.productId)?.maxDiscountPercent : null) ?? staffLimit))
   async function askSupervisor() {
     const pin = (await askSecret(t('super.ask')))?.trim()
     if (pin) setApproval(pin)
@@ -639,8 +641,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     const payments = voucherAmt > 0
       ? [{ mode: 'voucher' as PaymentMode, amount: voucherAmt, reference: voucherPay!.code }, ...(restParts ?? (paidAmount > 0 ? [{ mode, amount: paidAmount }] : []))]
       : restParts
+    // The owner may bill past the customer's credit rules, but says why: it goes in the log.
+    const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(due - paidAmount), t) : undefined
+    if (creditReason === null) return
     const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
-      billOfferId: billed.billOfferId,
+      billOfferId: billed.billOfferId, creditReason,
       loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval, discountReason: billOff?.reason ?? null,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null, painterId: extras.painterId || null,
       serials: Object.entries(picked).flatMap(([productId, list]) => list.map((serialNo) => ({ productId, serialNo }))),
