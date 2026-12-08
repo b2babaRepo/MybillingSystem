@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
+import { shownError } from '../lib/notify'
 import { btn } from '../lib/buttonStyles'
 import { useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
@@ -26,7 +27,7 @@ export function CustomerRates({ shopId, customerId, isOwner }: { shopId: string;
       setRate('')
       setMessage(t(value ? 'partyRate.saved' : 'partyRate.removed'))
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     }
   }
   return (

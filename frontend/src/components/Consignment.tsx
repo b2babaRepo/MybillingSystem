@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
+import { shownError } from '../lib/notify'
 import { btn } from '../lib/buttonStyles'
 import { formatRupees } from '../lib/format'
 
@@ -28,7 +29,7 @@ export function ConsignmentPanel({ shopId, supplierId }: { shopId: string; suppl
       setMessage(t('consign.settled', { amount: formatRupees(row.due) }))
       await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e))
+      setMessage(shownError(e))
     } finally {
       setBusy('')
     }
