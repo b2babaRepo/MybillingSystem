@@ -38,7 +38,7 @@ import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierIm
 import { shownDone, shownError } from '../lib/notify'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null }
-type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled'
+type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled' | 'cash_discount'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
@@ -228,6 +228,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   // Sale or return: in stock now, owed only as it sells (settled from the consignment box).
   const [consign, setConsign] = useState(false)
   const [pay, setPay] = useState('')
+  const [cashDiscount, setCashDiscount] = useState('')
   const [mode, setMode] = useState<'cash' | 'upi' | 'bank'>('cash')
   const [message, setMessage] = useState('')
   const [reference, setReference] = useState('')
@@ -473,9 +474,10 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setOpening({ amount: '', owed: true, asOf: '' })
   })
   const savePayment = () => run(async () => {
-    const saved = await send(`/v1/suppliers/${id}/pay`, { id: crypto.randomUUID(), amount: Number(pay), paymentMode: mode, reference: mode === 'bank' ? reference.trim() || null : null, paidOn: paidOn || null }, `${s?.name ?? ''} · ${t('suppliers.paidShort')} ${formatRupees(Number(pay))}`)
+    const saved = await send(`/v1/suppliers/${id}/pay`, { id: crypto.randomUUID(), amount: Number(pay), paymentMode: mode, reference: mode === 'bank' ? reference.trim() || null : null, paidOn: paidOn || null, cashDiscount: Number(cashDiscount) > 0 ? Number(cashDiscount) : null }, `${s?.name ?? ''} · ${t('suppliers.paidShort')} ${formatRupees(Number(pay))}`)
     if (!saved) queuedNote = t('suppliers.queued')
     setPay('')
+    setCashDiscount('')
     setReference('')
     setPaidOn('')
     setPanel(null)
@@ -708,6 +710,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           <input aria-label={t('suppliers.pay')} value={pay} onChange={(e) => setPay(e.target.value)} inputMode="decimal" className={`${input} flex-1`} />
           <Button disabled={!(Number(pay) > 0)} onClick={() => void savePayment()}>{t('save')}</Button>
         </div>
+        <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.cashDiscount')}</span><input aria-label={t('supplier2.cashDiscount')} value={cashDiscount} onChange={(e) => setCashDiscount(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="₹" className={`${input} w-28`} /></label>
         {mode === 'bank' && <Field label={t('supplier2.reference')} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={40} />}
         <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.paidOn')}</span><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={input} /></label>
           {modePick}

@@ -254,7 +254,7 @@ export const hi: Texts = {
   cust: { tab: { home: 'होम', search: 'खोजें', orders: 'ऑर्डर', cart: 'कार्ट', account: 'खाता' }, myShops: 'मेरी दुकानें', seeAll: 'सब देखें', addShop: 'दुकान जोड़ें' },
   a11y: { less: 'कम करें', more: 'बढ़ाएँ', back: 'वापस', close: 'बंद करें', menu: 'मेन्यू', quantity: 'मात्रा' },
   storeWho: { customer: '{{name}} के रूप में साइन इन · ग्राहक', yourShop: 'आपकी दुकान, जैसी ग्राहकों को दिखती है', openShop: 'मेरी दुकान खोलें' },
-  dues: {
+  dues: { byRoute: 'रूट / इलाके के हिसाब से', noRoute: 'बिना रूट', routeCustomers: '{{count}} ग्राहक', 
     link: 'बकाया वसूली',
   },
   suppliers: { title: 'सप्लायर', },

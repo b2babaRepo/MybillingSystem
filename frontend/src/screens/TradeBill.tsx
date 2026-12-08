@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field, Sheet } from '../components/ui'
@@ -146,6 +146,8 @@ export function TradeBillPanel({ shopId, shopType, customer, onKhata, products, 
  * A tinted tin: pick the base tin (it comes off stock), type the shade code from the tinting machine and the tinting
  * charge; the line's rate is base price + tinting.
  */
+interface RecipePart { colourantId: string; perLitre: number; name?: string | null; unit?: string | null }
+interface Recipe { shade: string; parts: RecipePart[] }
 interface ShadeBefore { productId: string; name: string; shade: string; unitPrice: number; quantity: number; boughtAt: string }
 
 function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: string; customerId: string | null; products: Product[]; onClose: () => void; onAdd: (line: CartLine) => void }) {
@@ -156,6 +158,23 @@ function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: s
   const [tint, setTint] = useState('')
   const [quantity, setQuantity] = useState('1')
   const base = products.find((p) => p.id === baseId)
+  // The shade's recipe (from the tinting machine's card): its colourants come off stock with the tin.
+  const queryClient = useQueryClient()
+  const recipes = useQuery({ queryKey: [shopId, 'tint-recipes'], queryFn: () => api<Recipe[]>('/v1/tint-recipes'), staleTime: 60_000 }).data ?? []
+  const code = shade.trim().toUpperCase()
+  const recipe = recipes.find((r) => r.shade === code)
+  const [editing, setEditing] = useState<{ colourantId: string; perLitre: string }[] | null>(null)
+  const [recipeError, setRecipeError] = useState<string | null>(null)
+  async function saveRecipe() {
+    setRecipeError(null)
+    try {
+      await api('/v1/tint-recipes', 'PUT', { shade: code, parts: (editing ?? []).filter((p) => p.colourantId && Number(p.perLitre) > 0).map((p) => ({ colourantId: p.colourantId, perLitre: Number(p.perLitre) })) })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'tint-recipes'] })
+      setEditing(null)
+    } catch (e) {
+      setRecipeError(shownError(e))
+    }
+  }
   const rate = round2((base?.sellingPrice ?? 0) + (Number(tint) || 0))
   const valid = base && shade.trim() && rate > 0 && Number(quantity) > 0
 
@@ -194,6 +213,37 @@ function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: s
           <Field label={t('quantity')} value={quantity} onChange={(e) => setQuantity(e.target.value)} inputMode="decimal" />
         </div>
         {base && <p className="text-sm text-muted">{t('trade.tintRate', { rate: formatRupees(rate) })}</p>}
+        {code && !editing && (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted">{recipe
+              ? t('tint.takesOff', { parts: recipe.parts.map((p) => `${p.name ?? ''} ${p.perLitre} ${p.unit ? t(`units.${p.unit}`, { defaultValue: p.unit }) : ''}`.trim()).join(', ') })
+              : t('tint.noRecipe')}</span>
+            <button type="button" onClick={() => setEditing(recipe ? recipe.parts.map((p) => ({ colourantId: p.colourantId, perLitre: String(p.perLitre) })) : [{ colourantId: '', perLitre: '' }])}
+              className="min-h-11 rounded-xl border border-line px-3 font-semibold">{t(recipe ? 'tint.edit' : 'tint.add')}</button>
+          </div>
+        )}
+        {code && editing && (
+          <div className="flex flex-col gap-2 rounded-xl border border-line p-2">
+            <span className="text-sm font-semibold">{t('tint.recipeFor', { shade: code })}</span>
+            {editing.map((p, i) => (
+              <div key={i} className="flex gap-2">
+                <select aria-label={t('tint.colourant')} value={p.colourantId} onChange={(e) => setEditing(editing.map((x, j) => j === i ? { ...x, colourantId: e.target.value } : x))} className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-2">
+                  <option value="">{t('tint.colourant')}</option>
+                  {products.filter((x) => !x.isService).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+                <input aria-label={t('tint.perLitre')} placeholder={t('tint.perLitre')} value={p.perLitre} inputMode="decimal"
+                  onChange={(e) => setEditing(editing.map((x, j) => j === i ? { ...x, perLitre: e.target.value.replace(/[^\d.]/g, '') } : x))} className="h-11 w-28 rounded-xl border border-line px-2" />
+              </div>
+            ))}
+            <p className="text-xs text-muted">{t('tint.hint')}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setEditing([...editing, { colourantId: '', perLitre: '' }])} className="min-h-11 rounded-xl border border-line px-3 text-sm">{t('tint.more')}</button>
+              <button type="button" onClick={() => void saveRecipe()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.solid}`}>{t('trade.save')}</button>
+              <button type="button" onClick={() => setEditing(null)} className="min-h-11 px-3 text-sm">{t('cancel')}</button>
+            </div>
+            {recipeError && <p className="text-sm text-due">{recipeError}</p>}
+          </div>
+        )}
         <Button className="w-full" disabled={!valid} onClick={() => {
           onAdd({ productId: base!.id, name: `${base!.name} · ${t('trade.shade')} ${shade.trim()}`.slice(0, 120), quantity: Number(quantity), unit: base!.unit, unitPrice: rate })
           onClose()

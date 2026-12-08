@@ -154,6 +154,9 @@ public enum SupplierEntryKind
     Payment,
     CreditNote,
     BillCancelled,
+
+    /// <summary>Taken off what's owed for paying early (the company's cash discount): no money moves.</summary>
+    CashDiscount,
 }
 
 /// <summary>The supplier's khata, append-only: + a bill, − a payment. What the shop owes is the sum.</summary>
@@ -294,7 +297,8 @@ public sealed record ConsignmentLineDto(Guid ProductId, string Name, decimal Uni
 public sealed record ConsignmentDto(Guid Id, string? BillNo, Guid SupplierId, string Supplier, DateTimeOffset OccurredAt, decimal Total, decimal SoldValue, decimal Settled, decimal Due,
     decimal LeftValue, IReadOnlyList<ConsignmentLineDto> Lines);
 
-public sealed record SupplierPaymentRequest(Guid Id, decimal Amount, PaymentMode? PaymentMode, string? Reference = null, DateOnly? PaidOn = null);
+/// <summary><see cref="CashDiscount"/>: the supplier's cash discount for paying early, taken off what's owed with the payment.</summary>
+public sealed record SupplierPaymentRequest(Guid Id, decimal Amount, PaymentMode? PaymentMode, string? Reference = null, DateOnly? PaidOn = null, decimal? CashDiscount = null);
 
 /// <summary>
 /// Buying: a supplier's bill adds stock and moves each item's cost to the moving average; money paid is also a
@@ -1251,7 +1255,22 @@ await db.GoodsReceipts.Where(r => r.PurchaseId == id).ExecuteUpdateAsync(s => s.
             return Invalid("PaidOn", "The payment date can't be in the future.");
         }
 
+        if (request.CashDiscount is { } cd && (cd < 0 || cd > Money.MaxAmount || decimal.Round(cd, 2) != cd))
+        {
+            return Invalid("CashDiscount", "Enter the cash discount in rupees.");
+        }
+
         var reference = request.Reference?.Trim();
+        if (request.CashDiscount is > 0)
+        {
+            // The early-payment discount lowers what's owed but is not money out, so no kharcha.
+            db.SupplierEntries.Add(new SupplierEntry
+            {
+                SupplierId = id, Kind = SupplierEntryKind.CashDiscount, Amount = -request.CashDiscount.Value, Note = "Cash discount",
+                OccurredAt = paidOn, CreatedByUserId = user.UserId()!.Value,
+            });
+        }
+
         AddPayment(db, id, request.Amount, request.PaymentMode ?? PaymentMode.Cash, string.IsNullOrEmpty(reference) ? null : reference[..Math.Min(reference.Length, 40)], null, paidOn, user.UserId()!.Value, request.Id);
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();

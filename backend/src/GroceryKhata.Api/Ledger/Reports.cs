@@ -58,7 +58,9 @@ public sealed record DueDto(
     DateOnly? DueOn = null,
     // Harvest-time credit: the earliest due date agreed on an unpaid bill, and whether all unpaid bills are still not due.
     DateOnly? BillDueOn = null,
-    bool NotDueYet = false);
+    bool NotDueYet = false,
+    // The customer's route / area, for collecting round by round (ageing by route).
+    string? Route = null);
 
 public sealed record DuesReport(decimal Total, decimal Days0To7, decimal Days8To30, decimal Over30, IReadOnlyList<DueDto> Customers,
     decimal Days31To60 = 0, decimal Days61To90 = 0, decimal Over90 = 0, decimal Overdue = 0);
@@ -295,7 +297,7 @@ public static class ReportEndpoints
                 unpaid.Where(e => Age(e) is > 30 and <= 60).Sum(e => e.Amount),
                 unpaid.Where(e => Age(e) is > 60 and <= 90).Sum(e => e.Amount),
                 unpaid.Where(e => Age(e) > 90).Sum(e => e.Amount),
-                c.CreditDays, overdue, dueOn, billDueOn, notDueYet);
+                c.CreditDays, overdue, dueOn, billDueOn, notDueYet, c.Route);
         })
         // Overdue first (past what was agreed), then the oldest money; credit not due yet last.
         .OrderBy(d => d.NotDueYet).ThenByDescending(d => d.Overdue).ThenByDescending(d => d.Over90).ThenByDescending(d => d.Over30).ThenByDescending(d => d.Days8To30).ThenByDescending(d => d.Balance)

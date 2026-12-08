@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,8 @@ public sealed record ChequeView(
     Guid Id, Guid CustomerId, string Customer, decimal Amount, string? ChequeNo, string? Bank, DateOnly? ChequeDate,
     ChequeStatus Status, DateTimeOffset ReceivedAt, DateTimeOffset? SettledAt, string? BounceNote);
 
-public sealed record ChequeListDto(IReadOnlyList<ChequeView> Cheques, decimal PendingAmount, int PendingCount);
+/// <summary><c>PostDated*</c>: the pending cheques dated after today, which the bank won't pay yet (part of the pending totals).</summary>
+public sealed record ChequeListDto(IReadOnlyList<ChequeView> Cheques, decimal PendingAmount, int PendingCount, decimal PostDatedAmount = 0, int PostDatedCount = 0);
 
 public sealed record SettleChequeRequest(string? Reason);
 
@@ -64,6 +66,8 @@ public static class Cheques
                 r.e.OccurredAt, r.e.ChequeSettledAt, bounceNotes.GetValueOrDefault(r.e.Id)))
             .ToList();
         var pending = list.Where(c => c.Status == ChequeStatus.Pending).ToList();
-        return new ChequeListDto(list, pending.Sum(c => c.Amount), pending.Count);
+        var today = IndiaTime.Today(clock);
+        var postDated = pending.Where(c => c.ChequeDate > today).ToList();
+        return new ChequeListDto(list, pending.Sum(c => c.Amount), pending.Count, postDated.Sum(c => c.Amount), postDated.Count);
     }
 }

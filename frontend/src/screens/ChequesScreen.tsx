@@ -14,7 +14,7 @@ interface Cheque {
   id: string; customerId: string; customer: string; amount: number; chequeNo: string | null; bank: string | null; chequeDate: string | null
   status: 'pending' | 'cleared' | 'bounced'; receivedAt: string; settledAt: string | null; bounceNote: string | null
 }
-interface ChequeList { cheques: Cheque[]; pendingAmount: number; pendingCount: number }
+interface ChequeList { cheques: Cheque[]; pendingAmount: number; pendingCount: number; postDatedAmount?: number; postDatedCount?: number }
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
 
@@ -29,7 +29,9 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
   const { data } = useQuery({ queryKey: ['cheques'], queryFn: () => api<ChequeList>('/v1/cheques') })
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const today = new Date(nowMs).toISOString().slice(0, 10)
+  // The shop's date in India, so a cheque dated today can clear after midnight IST.
+  const today = new Date(nowMs + 5.5 * 3600_000).toISOString().slice(0, 10)
+  const early = (c: Cheque) => c.chequeDate != null && c.chequeDate > today
 
   async function settle(c: Cheque, cleared: boolean) {
     let reason: string | undefined
@@ -66,7 +68,7 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
       </p>
       {c.status === 'pending' && isOwner && (
         <div className="flex gap-2">
-          <button disabled={busy === c.id} onClick={() => void settle(c, true)} className="h-10 flex-1 rounded-xl bg-jama px-3 text-sm font-semibold text-white disabled:opacity-50">{t('cheques.clear')}</button>
+          <button disabled={busy === c.id || early(c)} title={early(c) ? t('cheques.notYet', { date: day(c.chequeDate!) }) : undefined} onClick={() => void settle(c, true)} className="h-10 flex-1 rounded-xl bg-jama px-3 text-sm font-semibold text-white disabled:opacity-50">{t('cheques.clear')}</button>
           <button disabled={busy === c.id} onClick={() => void settle(c, false)} className="h-10 flex-1 rounded-xl border border-line px-3 text-sm font-semibold text-udhaar disabled:opacity-50">{t('cheques.bounce')}</button>
         </div>
       )}
@@ -82,6 +84,9 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
     <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4 lg:max-w-5xl">
       <h1 className="text-xl font-bold">{t('cheques.title')}</h1>
       {error && <p className="rounded-xl bg-due-soft p-3 text-sm text-red-800">{error}</p>}
+      {(data?.postDatedCount ?? 0) > 0 && (
+        <p className="rounded-xl bg-warn-soft p-3 text-sm text-warn">{t('cheques.postDatedTotal', { count: data!.postDatedCount, amount: formatRupees(data!.postDatedAmount ?? 0) })}</p>
+      )}
       {/* A computer: every cheque in one register, waiting ones first. */}
       {data && data.cheques.length > 0 && (
         <div className="hidden lg:block">
@@ -102,7 +107,7 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
                   {t(`cheques.status.${c.status}`)}{c.settledAt ? ` · ${day(c.settledAt)}` : ''}</span>, csv: (c) => t(`cheques.status.${c.status}`) },
               { key: 'act', header: '', width: 'w-44', render: (c) => c.status === 'pending' && isOwner ? (
                 <span className="flex justify-end gap-1">
-                  <button disabled={busy === c.id} onClick={() => void settle(c, true)} className="h-8 rounded-lg bg-jama px-2 text-xs font-semibold text-white disabled:opacity-50">{t('cheques.clear')}</button>
+                  <button disabled={busy === c.id || early(c)} title={early(c) ? t('cheques.notYet', { date: day(c.chequeDate!) }) : undefined} onClick={() => void settle(c, true)} className="h-8 rounded-lg bg-jama px-2 text-xs font-semibold text-white disabled:opacity-50">{t('cheques.clear')}</button>
                   <button disabled={busy === c.id} onClick={() => void settle(c, false)} className="h-8 rounded-lg border border-line px-2 text-xs font-semibold text-udhaar disabled:opacity-50">{t('cheques.bounce')}</button>
                 </span>) : null },
             ]} />

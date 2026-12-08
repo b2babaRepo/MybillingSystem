@@ -98,6 +98,50 @@ public sealed class CustomerDiscountTests(ApiFactory api)
         Assert.Empty(await shop.GetJsonAsync<List<CustomerItemRateDto>>($"/api/v1/customers/{party}/rates"));
     }
 
+    [Fact]
+    public async Task A_party_s_brand_discount_replaces_their_usual_one_for_that_brand_and_a_helper_may_bill_at_it()
+    {
+        var shop = await SignUpAsync("hardware");
+        var settings = await shop.GetJsonAsync<GroceryKhata.Api.Shops.ShopSettingsDto>("/api/v1/shop");
+        (await shop.PutAsJsonAsync("/api/v1/shop", settings with { StaffMaxDiscountPercent = 2m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        var (pipe, tap) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await shop.PostJsonAsync("/api/v1/products", new { id = pipe, name = "CPVC pipe 1 inch", unit = "piece", sellingPrice = 1000m, openingStock = 20m, manufacturer = "Supreme" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = tap, name = "Bib tap", unit = "piece", sellingPrice = 1000m, openingStock = 20m, manufacturer = "Jaquar" })).EnsureSuccessStatusCode();
+        var party = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/customers", new { id = party, name = "Gupta Contractor" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/brand-discounts", new { brand = "Supreme", percent = 95m }, ApiFactory.Json)).StatusCode);
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/brand-discounts", new { brand = "supreme", percent = 10m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/brand-discounts", new { brand = "Supreme", percent = 12m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        var helper = await HelperOfAsync(shop);
+        Assert.Equal(new CustomerBrandDiscountDto("Supreme", 12m), Assert.Single(await helper.GetJsonAsync<List<CustomerBrandDiscountDto>>($"/api/v1/customers/{party}/brand-discounts")));
+        Assert.Equal(HttpStatusCode.Forbidden, (await helper.PutAsJsonAsync($"/api/v1/customers/{party}/brand-discounts", new { brand = "Supreme", percent = 20m }, ApiFactory.Json)).StatusCode);
+
+        object Bill(Guid item, decimal price) => new { id = Guid.CreateVersion7(), customerId = party, lines = new[] { new { productId = item, quantity = 1m, unitPrice = price } }, paidAmount = price };
+        (await helper.PostJsonAsync("/api/v1/bills", Bill(pipe, 880m))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", Bill(pipe, 870m))).StatusCode);
+        // Another brand: only the helper's own 2%.
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", Bill(tap, 880m))).StatusCode);
+
+        (await shop.PutAsJsonAsync($"/api/v1/customers/{party}/brand-discounts", new { brand = "SUPREME", percent = 0m }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        Assert.Empty(await shop.GetJsonAsync<List<CustomerBrandDiscountDto>>($"/api/v1/customers/{party}/brand-discounts"));
+    }
+
+    [Fact]
+    public async Task A_supplier_s_cash_discount_lowers_what_is_owed_without_money_going_out()
+    {
+        var shop = await SignUpAsync("hardware");
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Pipe Distributor" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/suppliers/{supplier}/opening", new { id = Guid.CreateVersion7(), amount = 10000m })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/suppliers/{supplier}/pay", new { id = Guid.CreateVersion7(), amount = 9800m, paymentMode = "upi", cashDiscount = -5m })).StatusCode);
+        (await shop.PostJsonAsync($"/api/v1/suppliers/{supplier}/pay", new { id = Guid.CreateVersion7(), amount = 9800m, paymentMode = "upi", cashDiscount = 200m })).EnsureSuccessStatusCode();
+
+        Assert.Equal(0m, (await shop.GetJsonAsync<List<SupplierDto>>("/api/v1/suppliers")).Single(s => s.Id == supplier).Due);
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        Assert.Equal(9800m, (await shop.GetJsonAsync<ExpensePageDto>($"/api/v1/expenses?date={day:yyyy-MM-dd}")).Total);
+    }
+
     private async Task<HttpClient> SignUpAsync(string type)
     {
         var client = api.CreateClient();

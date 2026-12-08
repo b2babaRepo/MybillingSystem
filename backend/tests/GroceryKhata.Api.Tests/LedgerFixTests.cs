@@ -1194,6 +1194,14 @@ public sealed class LedgerFixTests(ApiFactory api)
         var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
         var book = await shop.GetJsonAsync<CashBookDto>($"/api/v1/cash-book?date={day:yyyy-MM-dd}");
         Assert.Single(book.Lines, l => l.Mode == PaymentMode.Cheque && l.ChequePending);
+
+        // A post-dated cheque: counted apart, and it can't clear before its date (it can still bounce).
+        var later = day.AddDays(10);
+        var pdc = await (await shop.PostJsonAsync("/api/v1/khata-entries", new { id = Guid.CreateVersion7(), customerId = customer, type = "payment", amount = 400m, paymentMode = "cheque", chequeNo = "888888", chequeBank = "SBI", chequeDate = later })).ReadAsync<KhataEntryResponse>();
+        list = await shop.GetJsonAsync<ChequeListDto>("/api/v1/cheques");
+        Assert.Equal((400m, 1), (list.PostDatedAmount, list.PostDatedCount));
+        Assert.Equal(HttpStatusCode.Conflict, (await shop.PostJsonAsync($"/api/v1/cheques/{pdc.Entry.Id}/clear", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await shop.PostJsonAsync($"/api/v1/cheques/{pdc.Entry.Id}/bounce", new { reason = "Stopped by drawer" })).StatusCode);
     }
 
     [Fact]
