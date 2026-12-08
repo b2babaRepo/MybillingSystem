@@ -171,6 +171,38 @@ export interface Applied { offerId: string; offerName: string; saved: number }
  */
 export function promoteCart<L extends { productId: string | null; quantity: number; unitPrice: number; offerId?: string | null; offerName?: string | null }>(
   cart: L[], products: { id: string; category: string | null; sellingPrice: number; name?: string; unit?: string }[], promotions: Promotion[], at: Date,
+): { lines: L[]; applied: Applied[]; billOfferId: string | null; free: FreeShown | null } {
+  const first = promoteLines(cart, products, promotions, at)
+  const freeLine = (lines: L[]) => lines.find((x) => x.unitPrice === 0 && promotions.some((p) => p.id === x.offerId && p.kind === 'bill_free_item'))
+  const free = freeLine(first.lines)
+  const regular = free && products.find((p) => p.id === free.productId)?.sellingPrice
+  const shown = (taken: number[]): FreeShown | null => free
+    ? { offerName: free.offerName ?? '', productId: free.productId!, taken, extra: Math.round((free.quantity - taken.reduce((n, q) => n + q, 0)) * 1000) / 1000 }
+    : null
+  if (!free || !regular) return { ...first, free: shown(cart.map(() => 0)) }
+  // The free item already scanned at its regular price: those pieces become the free line (not one more piece on
+  // top), when the rest of the bill still reaches the offer's amount. Otherwise the bill stays as it was worked out.
+  let take = free.quantity
+  const taken = cart.map((l) => {
+    if (take <= 0 || l.productId !== free.productId || l.offerId || l.unitPrice !== regular) return 0
+    const off = Math.min(take, l.quantity)
+    take -= off
+    return off
+  })
+  if (take === free.quantity) return { ...first, free: shown(taken) }
+  const rest = cart.flatMap((l, i) => (l.quantity - taken[i] > 0 ? [taken[i] ? { ...l, quantity: Math.round((l.quantity - taken[i]) * 1000) / 1000 } : l] : []))
+  const second = promoteLines(rest, products, promotions, at)
+  return freeLine(second.lines)?.offerId === free.offerId ? { ...second, free: shown(taken) } : { ...first, free: shown(cart.map(() => 0)) }
+}
+
+/**
+ * The free item on bill value as the counter shows it: per cart line, how many of its scanned pieces went free, and how
+ * many free pieces come on top of what was scanned (their own row).
+ */
+export interface FreeShown { offerName: string; productId: string; taken: number[]; extra: number }
+
+function promoteLines<L extends { productId: string | null; quantity: number; unitPrice: number; offerId?: string | null; offerName?: string | null }>(
+  cart: L[], products: { id: string; category: string | null; sellingPrice: number; name?: string; unit?: string }[], promotions: Promotion[], at: Date,
 ): { lines: L[]; applied: Applied[]; billOfferId: string | null } {
   const byId = new Map(products.map((p) => [p.id, p]))
   const open = cart.map((l, i) => ({ l, i, p: l.productId ? byId.get(l.productId) : undefined }))

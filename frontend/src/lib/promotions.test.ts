@@ -41,5 +41,25 @@ describe('promoteCart', () => {
     expect(big.applied).toEqual([{ offerId: 'f1000', offerName: '₹1000: 2 kg sugar', saved: 90 }])
     const small = promoteCart([{ productId: 'oil', quantity: 2, unitPrice: 180, offerId: null as string | null }], shelf, slabs, at)
     expect(small.lines).toHaveLength(1)
+    expect(small.free).toBeNull()
+  })
+
+  it('the free item already scanned becomes the free piece, when the rest of the bill still reaches the amount', () => {
+    const shelf = [...products, { id: 'salt', category: null, sellingPrice: 27, name: 'Salt', unit: 'piece' }]
+    const free = [offer({ id: 'f300', name: 'Salt free on ₹300', kind: 'bill_free_item', minBill: 300, productIds: ['salt'], getQty: 1, scope: 'items' })]
+    const line = (productId: string, quantity: number, unitPrice: number) => ({ productId, quantity, unitPrice, offerId: null as string | null })
+    // ₹300 of oil and the salt scanned: the salt is the free one, the bill is ₹300.
+    const scanned = promoteCart([line('oil', 2, 150), line('salt', 1, 27)], shelf, free, at)
+    expect(scanned.lines.map((l) => [l.productId, l.quantity, l.unitPrice])).toEqual([['oil', 2, 150], ['salt', 1, 0]])
+    expect(scanned.free).toEqual({ offerName: 'Salt free on ₹300', productId: 'salt', taken: [0, 1], extra: 0 })
+    // Two salts scanned: one is paid, one free.
+    const two = promoteCart([line('oil', 2, 150), line('salt', 2, 27)], shelf, free, at)
+    expect(two.lines.map((l) => [l.productId, l.quantity, l.unitPrice])).toEqual([['oil', 2, 150], ['salt', 1, 27], ['salt', 1, 0]])
+    // Without the salt the bill is under ₹300: the salt stays paid and one more comes free on top.
+    const under = promoteCart([line('oil', 2, 140), line('salt', 1, 27)], shelf, free, at)
+    expect(under.lines.map((l) => [l.productId, l.quantity, l.unitPrice])).toEqual([['oil', 2, 140], ['salt', 1, 27], ['salt', 1, 0]])
+    expect(under.free).toMatchObject({ taken: [0, 0], extra: 1 })
+    // No salt scanned: it comes on top as its own row.
+    expect(promoteCart([line('oil', 2, 150)], shelf, free, at).free).toMatchObject({ taken: [0], extra: 1 })
   })
 })

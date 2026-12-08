@@ -499,7 +499,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
-              <p className="mt-1 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, noGst ? t('counterGst.none') : shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
+              <p className="mt-1 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length + (billed.free && billed.free.extra > 0 ? 1 : 0) }), tab.exclusive ? t('billLook.gstAdded') : null, noGst ? t('counterGst.none') : shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
               {saved > 0 && <p className="mt-1 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
             </div>
             <p className="text-5xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
@@ -551,6 +551,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       <span className={`block text-sm ${muted}`}>{[t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}</span>
                       {isOwner && belowCostOf({ ...l, unitPrice: billPrice(l) }) !== null && <span role="alert" className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">⚠ {t('belowCost.tag', { cost: formatRupees(belowCostOf({ ...l, unitPrice: billPrice(l) })!) })}</span>}
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
+                      {(billed.free?.taken[i] ?? 0) > 0 && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">{t('offers.freeTaken', { qty: billed.free!.taken[i], name: billed.free!.offerName })}</span>}
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
                         {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: limitOf(l) })}` : ''}</span>}
 </td>
@@ -589,7 +590,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                       {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
                     <td className={`py-2 text-right tabular-nums ${muted}`}>{!noGst && p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
-                    <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(lineAmount(l.quantity, billPrice(l)))}</td>
+                    <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(lineAmount(l.quantity - (billed.free?.taken[i] ?? 0), billPrice(l)))}</td>
                     <td className="py-1.5 text-right"><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)]">✕</button></td>
                   </tr>
                   {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
@@ -602,6 +603,18 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                   </Fragment>
                   )
                 })}
+                {/* Free item on bill value, given on top of what was scanned: its own row at ₹0, so the cashier hands it over. */}
+                {billed.free && billed.free.extra > 0 && (
+                  <tr className="border-t border-[var(--bl-line)]">
+                    <td className={`py-2 tabular-nums ${muted}`}>🎁</td>
+                    <td className="py-2.5" colSpan={2}><span className="text-lg font-semibold">{productById.get(billed.free.productId)?.name}</span>
+                      <span className="mt-0.5 block w-fit rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">{t('offers.freeRow', { name: billed.free.offerName })}</span></td>
+                    <td className="py-2 text-right text-lg tabular-nums">{billed.free.extra}</td>
+                    <td colSpan={4} />
+                    <td className="py-2 text-right text-lg font-bold tabular-nums">{formatRupees(0)}</td>
+                    <td />
+                  </tr>
+                )}
                 <tr className="border-t border-[var(--bl-line)]"><td colSpan={10} className="pt-1">
                   <input ref={rowBox} value={inRow ? text : ''} onChange={(e) => { setText(e.target.value); setPick(0) }} onFocus={() => setInRow(true)} onKeyDown={boxKeys}
                     aria-label={t('billLook.nextItem')} placeholder={`+ ${t('billLook.nextItem')}`}
