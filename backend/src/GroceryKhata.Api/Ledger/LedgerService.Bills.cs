@@ -32,7 +32,8 @@ public sealed partial class LedgerService
                     ? await (from c in db.Customers.AsNoTracking()
                              where c.Id == groupCustomer
                              from sh in db.Shops.AsNoTracking().Where(sh => sh.Id == tenant.ShopId)
-                             select c.PriceGroup == "contractor" ? sh.ContractorDiscountPercent : c.PriceGroup == "dealer" ? sh.DealerDiscountPercent : 0m).FirstOrDefaultAsync(cancellationToken)
+                             // The customer's own percent wins over their group's.
+                             select c.DiscountPercent ?? (c.PriceGroup == "contractor" ? sh.ContractorDiscountPercent : c.PriceGroup == "dealer" ? sh.DealerDiscountPercent : 0m)).FirstOrDefaultAsync(cancellationToken)
                     : 0m;
                 // A customer on rate B or C may be billed at that rate of the batch the line goes out from, by a helper too.
                 var rateLevel = request.CustomerId is { } levelCustomer
@@ -174,7 +175,7 @@ public sealed partial class LedgerService
                             Bags = line.Bags is > 0 and <= 100_000 && product?.BagSize != null ? line.Bags : null,
                             Amount = Money.LineAmount(line.Quantity, line.UnitPrice),
                             // Clothes: 5% or 18% by the piece price (GarmentGst); a bill re-made from a snapshot keeps its rates.
-                            GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice) : taxSnapshot[i].GstRate,
+                            GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice, line.Quantity, line.FreeQuantity) : taxSnapshot[i].GstRate,
                             HsnCode = taxSnapshot is null ? product?.HsnCode : taxSnapshot[i].HsnCode,
                         });
                     }
@@ -655,7 +656,7 @@ public sealed partial class LedgerService
         }
 
         var customer = bill.CustomerId is { } customerId
-            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode)).SingleAsync(cancellationToken)
+            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route)).SingleAsync(cancellationToken)
             : null;
         // What went on the khata is due the customer's credit days after the bill.
         // A date agreed on the bill (harvest-time credit) wins over credit days.

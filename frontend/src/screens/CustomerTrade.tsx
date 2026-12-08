@@ -160,6 +160,10 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
         </select>
       </label>
 
+      {/* Marg's party discount: this customer's own percent off the list on every bill, above their group's. */}
+      <CustomerDiscount customerId={customer.id} percent={customer.discountPercent ?? null} busy={busy} run={run} onSaved={(text) => setMessage(shownDone(text))} />
+      <CustomerRoute customerId={customer.id} route={customer.route ?? null} busy={busy} run={run} onSaved={(text) => setMessage(shownDone(text))} />
+
       {/* Bill details: what prints on this customer's GST bills */}
       <div className="flex flex-col">
         <h2 className="mb-1 text-sm font-bold uppercase tracking-wide text-muted">{t('trade.detailsTitle')}</h2>
@@ -234,5 +238,44 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
       )}
       {message && <p className="text-sm text-due">{message}</p>}
     </section>
+  )
+}
+
+/** The customer's own discount: typed once, every bill to them takes it off the list price by itself. */
+function CustomerDiscount({ customerId, percent, busy, run, onSaved }: { customerId: string; percent: number | null; busy: boolean; run: (job: () => Promise<void>) => Promise<void> | void; onSaved: (text: string) => void }) {
+  const { t } = useTranslation()
+  const [value, setValue] = useState(percent ? String(percent) : '')
+  return (
+    <div className="rounded-2xl border border-line p-3">
+      <label className="flex items-center justify-between gap-2">
+        <span className="text-sm font-semibold">{t('partyOff.label')}</span>
+        <span className="flex items-center gap-2">
+          <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" placeholder="0" aria-label={t('partyOff.label')} className="h-11 w-20 rounded-xl border border-line px-2 text-right" />%
+          <button type="button" disabled={busy} className={`h-11 px-3 rounded-xl ${btn.solid}`}
+            onClick={() => void run(async () => { await api(`/v1/customers/${customerId}/discount`, 'PUT', { discountPercent: Number(value) || null }); onSaved(Number(value) > 0 ? t('partyOff.saved', { percent: Number(value) }) : t('partyOff.cleared')) })}>
+            {t('trade.save')}
+          </button>
+        </span>
+      </label>
+      <p className="mt-1 text-xs text-muted">{t('partyOff.hint')}</p>
+    </div>
+  )
+}
+
+/** The salesman's route or beat this customer is on: sales and dues add up by route in reports. */
+function CustomerRoute({ customerId, route, busy, run, onSaved }: { customerId: string; route: string | null; busy: boolean; run: (job: () => Promise<void>) => Promise<void> | void; onSaved: (text: string) => void }) {
+  const { t } = useTranslation()
+  const [value, setValue] = useState(route ?? '')
+  return (
+    <label className="flex items-center justify-between gap-2 rounded-2xl border border-line p-3">
+      <span className="text-sm font-semibold">{t('route.label')}</span>
+      <span className="flex items-center gap-2">
+        <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={40} placeholder={t('route.placeholder')} aria-label={t('route.label')} className="h-11 w-44 rounded-xl border border-line px-2" />
+        <button type="button" disabled={busy} className={`h-11 px-3 rounded-xl ${btn.solid}`}
+          onClick={() => void run(async () => { await api(`/v1/customers/${customerId}/route`, 'PUT', { route: value.trim() || null }); onSaved(value.trim() ? t('route.saved', { route: value.trim() }) : t('route.cleared')) })}>
+          {t('trade.save')}
+        </button>
+      </span>
+    </label>
   )
 }

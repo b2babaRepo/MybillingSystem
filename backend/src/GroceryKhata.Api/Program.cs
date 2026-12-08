@@ -195,6 +195,7 @@ app.MapDeliveryPlans();
 app.MapPassbook();
 app.MapKhataDues();
 app.MapGstExport();
+app.MapEwayBill();
 app.MapCreditNotes();
 app.MapSaleReturns();
 app.MapBatchReports();

@@ -32,8 +32,9 @@ const batchLabel = (b: Batch) => `${b.batchNo} · ${b.expiry.slice(5, 7)}/${b.ex
 /** One bill on the counter: its lines, its customer, and when its first item went on (for the bill's entry time). */
 /** pos: the state the goods go to, when the counter chose one (null: the buyer's GSTIN state, else here). exclusive: wholesale "rate + GST". */
 /** rx: the doctor and patient, for Schedule H, H1 and X medicines (the register needs them). */
+/** noGst: a GST-registered shop's choice to make this one bill without GST (Marg's non-GST sale): stock and khata as usual. */
 interface Rx { doctorName: string; doctorAddress: string; doctorRegNo: string; patientName: string; patientAddress: string; prescribedOn: string }
-interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; pos: string | null; exclusive: boolean; rx: Rx }
+interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; pos: string | null; exclusive: boolean; rx: Rx; noGst?: boolean }
 const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
 const emptyTab = (): Tab => ({ cart: [], customerId: '', startedAt: null, pos: null, exclusive: false, rx: emptyRx() })
 const MAX_TABS = 5
@@ -99,7 +100,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
 
   // Priced the way the Bill screen and the server price a bill: a running per-piece offer, else the customer's
   // contractor/dealer price, the wholesale price from its quantity, then cart-wide offers (buy-get, slabs, combos, bill offers).
-  const groupOffOf = (customerId: string) => groupOff(customers.find((c) => c.id === customerId)?.priceGroup, settings)
+  const groupOffOf = (customerId: string) => { const c = customers.find((x) => x.id === customerId); return groupOff(c?.priceGroup, settings, c?.discountPercent) }
   const offerData = useOffers(shopId).data
   // A chemist's counter: lines go out by batch, oldest expiry first.
   const medical = shopTypes(settings).includes('medical')
@@ -128,6 +129,9 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const saved = round2(listTotal - total)
   // Local or IGST: the state the goods go to (chosen here), else a registered buyer's GSTIN state, else this shop's.
   const shopState = settings?.gstin && settings.gstin.length === 15 ? settings.gstin.slice(0, 2) : null
+  // A registered shop (not composition) may make one bill without GST; a composition shop's bills are bills of supply already.
+  const picksGst = !!shopState && !settings?.gstComposition
+  const noGst = picksGst && !!tab.noGst
   const buyer = useQuery({
     queryKey: [shopId, 'bill-details', tab.customerId],
     queryFn: () => api<{ gstin: string | null; state: string | null }>(`/v1/customers/${tab.customerId}/bill-details`),
@@ -322,7 +326,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
       // The state goes only when it isn't plain: one chosen here, or an unregistered buyer's own state.
       const placeOfSupply = tab.pos ?? (!gstinState && buyer?.state && buyer.state !== shopState ? buyer.state : null)
       const result = await saveBill(shopId, gstUp(billed.lines), customer && { id: customer.id, name: customer.name }, paid2, main, {
-        payments, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply,
+        payments, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
         prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       })
       notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
@@ -486,7 +490,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider opacity-70">{t('billLook.total')}</p>
-              <p className="mt-1 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
+              <p className="mt-1 text-sm opacity-70">{[t('billCounter.items', { count: tab.cart.length }), tab.exclusive ? t('billLook.gstAdded') : null, noGst ? t('counterGst.none') : shopState ? (interState ? 'IGST' : 'CGST + SGST') : null].filter(Boolean).join(' · ')}</p>
               {saved > 0 && <p className="mt-1 text-sm font-semibold">{t('discount.saved')} {formatRupees(saved)}</p>}
             </div>
             <p className="text-5xl font-bold tabular-nums tracking-tight">{formatRupees(total)}</p>
@@ -505,7 +509,11 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
         <div className={`${card} p-3`}>
           {/* The customer is picked in the party header above; how GST goes on this bill sits with its items. */}
           <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
-          {shopState && (
+          {picksGst && (
+            <button onClick={() => setTab((x) => ({ ...x, noGst: !x.noGst, exclusive: x.noGst ? x.exclusive : false }))} aria-pressed={noGst}
+              className={`rounded-full px-3 py-1 text-xs font-bold ${noGst ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : ghost}`}>{t('counterGst.toggle')}</button>
+          )}
+          {shopState && !noGst && (
             <label className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${interState ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
               {interState ? t('billLook.igst', { state: GST_STATES[supplyState!] ?? supplyState }) : t('billLook.local')}
               <select aria-label={t('billLook.supplyTo')} value={tab.pos ?? ''} onChange={(e) => setTab((x) => ({ ...x, pos: e.target.value || null }))}
@@ -515,9 +523,10 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
               </select>
             </label>
           )}
-          <button onClick={() => setTab((x) => ({ ...x, exclusive: !x.exclusive }))} aria-pressed={tab.exclusive}
-            className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>
+          {!noGst && <button onClick={() => setTab((x) => ({ ...x, exclusive: !x.exclusive }))} aria-pressed={tab.exclusive}
+            className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>}
           </div>
+          {noGst && <p className="mb-2 rounded-xl bg-[var(--bl-warn-bg)] p-2 text-xs text-[var(--bl-warn)]">{t('gstLine.noGstHint')}</p>}
           {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
             <table className="w-full text-base">
               <thead><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-16 pb-2 text-right">{t('freeQty.label')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
@@ -570,7 +579,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                     <td className="py-1.5"><input aria-label={`${t('billTable.disc')}: ${l.name}`} inputMode="decimal" disabled={!(regularOf(l) > 0)}
                       {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
-                    <td className={`py-2 text-right tabular-nums ${muted}`}>{p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
+                    <td className={`py-2 text-right tabular-nums ${muted}`}>{!noGst && p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
                     <td className="py-1.5 text-right text-lg font-bold tabular-nums">{formatRupees(lineAmount(l.quantity, billPrice(l)))}</td>
                     <td className="py-1.5 text-right"><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)]">✕</button></td>
                   </tr>
@@ -601,7 +610,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
             <div className="flex flex-col gap-3 lg:flex-row lg:items-stretch">
               <ItemInfoPanel shopId={shopId} product={lp} batchId={line.batchId} rate={billPrice(line)} showCost={isOwner} className={`${card} flex-1`} />
               <BillTotalsBox interState={interState} className={card}
-                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice), gstRate: l.productId ? productById.get(l.productId)?.gstRate : null, includesGst: true }))} />
+                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice), gstRate: !noGst && l.productId ? productById.get(l.productId)?.gstRate : null, includesGst: true }))} />
             </div>
           )
         })()}

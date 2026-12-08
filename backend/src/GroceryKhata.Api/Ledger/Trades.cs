@@ -102,6 +102,10 @@ public sealed record CustomerStateRequest(string? State);
 
 public sealed record PriceGroupRequest(string? PriceGroup);
 
+public sealed record CustomerDiscountRequest(decimal? DiscountPercent);
+
+public sealed record CustomerRouteRequest(string? Route);
+
 /// <summary>What a bill needs to know about its customer: where the tax goes, and whether the bill has an address.</summary>
 public sealed record CustomerBillDetails(string? Gstin, string? Address, string? State);
 
@@ -144,6 +148,8 @@ public static class TradeEndpoints
                 ? Results.Ok(details) : Results.NotFound());
         shop.MapPut("/customers/{id:guid}/state", SetStateAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/price-group", SetPriceGroupAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapPut("/customers/{id:guid}/discount", SetCustomerDiscountAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        shop.MapPut("/customers/{id:guid}/route", SetCustomerRouteAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapGet("/painters", (AppDbContext db, CancellationToken ct) =>
             db.Painters.AsNoTracking().OrderBy(p => p.Name).Select(p => new PainterDto(p.Id, p.Name, p.Phone, p.CommissionPercent)).ToListAsync(ct));
         shop.MapPost("/painters", AddPainterAsync).RequireAuthorization(AppPolicies.ShopOwner).RequireFeature(Billing.Features.Trade);
@@ -482,6 +488,46 @@ public static class TradeEndpoints
         customer.PriceGroup = group;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(new PriceGroupRequest(group ?? "retail"));
+    }
+
+    /// <summary>The customer's own percent off list on every bill (0 or empty clears it, back to their group's).</summary>
+    public static async Task<IResult> SetCustomerDiscountAsync(Guid id, CustomerDiscountRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var percent = request.DiscountPercent is null or 0 ? (decimal?)null : request.DiscountPercent;
+        if (percent is < 0 or > 90 || (percent is { } p && decimal.Round(p, 2) != p))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["DiscountPercent"] = ["Discount must be between 0 and 90%, with at most two decimals."] });
+        }
+
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (customer is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        customer.DiscountPercent = percent;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerDiscountRequest(percent));
+    }
+
+    /// <summary>The customer's route or beat; empty clears it.</summary>
+    public static async Task<IResult> SetCustomerRouteAsync(Guid id, CustomerRouteRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var route = string.IsNullOrWhiteSpace(request.Route) ? null : string.Join(' ', request.Route.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (route?.Length > 40)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Route"] = ["Keep the route name to 40 letters."] });
+        }
+
+        var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (customer is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        customer.Route = route;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(new CustomerRouteRequest(route));
     }
 
     private static async Task<IResult> SetStateAsync(Guid id, CustomerStateRequest request, AppDbContext db, CancellationToken ct)

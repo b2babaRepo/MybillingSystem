@@ -21,6 +21,7 @@ import type { Product, StockReason, Unit } from '../lib/types'
 import { UnitSelect } from './BillScreen'
 import { StockBadge } from './ItemsScreen'
 import { ItemCard } from '../components/ItemCard'
+import { SizeGrid } from '../components/SizeGrid'
 import { imageUrl, itemPhotos, allPhotos, extraPhotoUrl } from '../lib/images'
 
 /** Photos an item may have besides its main one (the server checks the same). */
@@ -242,6 +243,10 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     await queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
   }
 
+  const [grid, setGrid] = useState(false)
+  const { products: allProducts } = useProducts(shopId)
+  const siblings = product.styleName?.trim() ? allProducts.filter((p) => p.id !== product.id && p.styleName?.trim() === product.styleName?.trim()) : []
+
   async function addVariant() {
     const size = (await ask(t('styles.askSize')))?.trim()
     if (size === undefined || size === null) return
@@ -399,7 +404,14 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={form.uncounted} onChange={(e) => setForm({ ...form, uncounted: e.target.checked })} className="h-5 w-5" />{t('stock.dontCount')}</label>
       )}
       {!product.isService && (
-        <button type="button" onClick={() => void addVariant()} className={`min-h-11 self-start px-3 rounded-xl ${btn.outline}`}>{t('styles.addVariant')}</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void addVariant()} className={`min-h-11 px-3 rounded-xl ${btn.outline}`}>{t('styles.addVariant')}</button>
+          <button type="button" onClick={() => setGrid(true)} className={`min-h-11 px-3 rounded-xl ${btn.outline}`}>{t('sizeGrid.open')}</button>
+        </div>
+      )}
+      {grid && (
+        <SizeGrid shopId={shopId} product={product} siblings={siblings} onClose={() => setGrid(false)}
+          onDone={(count) => { setGrid(false); if (!product.styleName?.trim()) setForm((f) => ({ ...f, styleName: product.name })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />

@@ -12,3 +12,11 @@ describe('price groups', () => {
     expect(groupPrice(100, 0)).toBe(100)
   })
 })
+
+describe('customer discount', () => {
+  it('uses the customer’s own percent over their group', () => {
+    expect(groupOff('dealer', { dealerDiscountPercent: 5 }, 12)).toBe(12)
+    expect(groupOff('dealer', { dealerDiscountPercent: 5 }, null)).toBe(5)
+    expect(groupOff(null, undefined, 0)).toBe(0)
+  })
+})

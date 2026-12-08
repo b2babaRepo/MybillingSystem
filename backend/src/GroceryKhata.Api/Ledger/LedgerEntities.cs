@@ -46,6 +46,16 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>The customer's price group: "contractor" or "dealer" get the shop's discount off list; null is retail.</summary>
     public string? PriceGroup { get; set; }
 
+    /// <summary>
+    /// This customer's own percent off the list price on every bill (Marg's party discount), above any group's. Null: the
+    /// group's percent, if any.
+    /// </summary>
+    public decimal? DiscountPercent { get; set; }
+
+    /// <summary>The route or beat a wholesaler's salesman covers ("Station Road", "Monday villages"): sales and dues by route.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(40)]
+    public string? Route { get; set; }
+
     public decimal Balance { get; set; }
 
     /// <summary>When the shop last sent this customer a payment reminder (shown on the dues list).</summary>

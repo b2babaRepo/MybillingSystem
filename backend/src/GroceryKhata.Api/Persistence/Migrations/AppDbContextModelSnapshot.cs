@@ -6370,6 +6370,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasDefaultValue("staff")
                         .HasColumnName("credit_limit_mode");
 
+                    b.Property<decimal?>("DiscountPercent")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("discount_percent");
+
                     b.Property<string>("Gstin")
                         .HasMaxLength(15)
                         .HasColumnType("character varying(15)")
@@ -6423,6 +6428,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ReminderConsentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reminder_consent_at");
+
+                    b.Property<string>("Route")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("route");
 
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uuid")

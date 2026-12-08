@@ -258,7 +258,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   const [loose, setLoose] = useState<false | { name: string; unit: Unit }>(false)
   // A contractor's or dealer's percent off the list price (0 for retail and walk-ins). Defined early: totals use it.
   const shopSettings = settings
-  const customerOff = groupOff(customers.find((c) => c.id === customerId)?.priceGroup, shopSettings)
+  const billCustomer = customers.find((c) => c.id === customerId)
+  const customerOff = groupOff(billCustomer?.priceGroup, shopSettings, billCustomer?.discountPercent)
   const shopType = settings?.type ?? 'kirana'
   // The shop's own extra bill fields and what was typed in them for this bill.
   const billFieldLabels = settings?.billFields ?? []
@@ -295,7 +296,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     if (customerId && id !== customerId) setDelivery()
     // Lines at the old customer's group price (or the list price) move to the new customer's group price.
     const before = customerOff
-    const after = groupOff(customers.find((c) => c.id === id)?.priceGroup, shopSettings)
+    const next = customers.find((c) => c.id === id)
+    const after = groupOff(next?.priceGroup, shopSettings, next?.discountPercent)
     if (before !== after) {
       setCart((current) => current.map((l) => {
         const p = products.find((x) => x.id === l.productId)
