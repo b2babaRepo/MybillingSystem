@@ -10557,9 +10557,18 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
 
+                    b.Property<bool>("OnConsignment")
+                        .HasColumnType("boolean")
+                        .HasColumnName("on_consignment");
+
                     b.Property<Guid?>("PurchaseOrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("purchase_order_id");
+
+                    b.Property<decimal>("SettledAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("settled_amount");
 
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uuid")

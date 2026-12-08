@@ -95,6 +95,15 @@ public sealed class Purchase : Entity, ITenantOwned
     public DateTimeOffset? CancelledAt { get; set; }
 
     public List<PurchaseLine> Lines { get; set; } = [];
+
+    /// <summary>
+    /// Goods on consignment (sale or return): they are in stock, but the shop owes the supplier only for what sells.
+    /// The bill puts nothing on the khata; each settlement bills what sold since the last one.
+    /// </summary>
+    public bool OnConsignment { get; set; }
+
+    /// <summary>On consignment: what has been billed to the khata for sold goods so far.</summary>
+    public decimal SettledAmount { get; set; }
 }
 
 public sealed class PurchaseLine : Entity, ITenantOwned
@@ -221,7 +230,7 @@ public sealed record PurchaseLineRequest(
 
 /// <summary><see cref="Id"/> is made by the app, so a repeated tap saves once.</summary>
 public sealed record PurchaseRequest(Guid Id, Guid SupplierId, string? BillNo, IReadOnlyList<PurchaseLineRequest>? Lines, decimal PaidAmount, PaymentMode? PaymentMode, DateOnly? BillDate = null, decimal Extra = 0, Guid? OrderId = null,
-    IReadOnlyList<Guid>? ReceiptIds = null, IReadOnlyList<LandedChargeRequest>? Charges = null, bool ExtraInCost = false, CostSplit Split = CostSplit.Value, Guid? GodownId = null);
+    IReadOnlyList<Guid>? ReceiptIds = null, IReadOnlyList<LandedChargeRequest>? Charges = null, bool ExtraInCost = false, CostSplit Split = CostSplit.Value, Guid? GodownId = null, bool Consignment = false);
 
 /// <summary>How a lot's charges are shared over its items: by value (default), by units, or by bags.</summary>
 public enum CostSplit
@@ -278,6 +287,13 @@ public sealed record LandedChargeDto(string Label, decimal Amount, bool Paid);
 /// <summary>Charges that came to light after the bill was saved (the transporter's bill came later): added to the lot's cost.</summary>
 public sealed record AddChargesRequest(IReadOnlyList<LandedChargeRequest>? Charges, CostSplit Split = CostSplit.Value);
 
+/// <summary>A consignment line: <see cref="Rate"/> is one unit's cost with GST; <see cref="SoldValue"/> is sold × rate.</summary>
+public sealed record ConsignmentLineDto(Guid ProductId, string Name, decimal Units, decimal Sold, decimal Left, decimal Rate, decimal SoldValue);
+
+/// <summary>A consignment bill: <see cref="Due"/> is what sold and is not yet billed to the khata.</summary>
+public sealed record ConsignmentDto(Guid Id, string? BillNo, Guid SupplierId, string Supplier, DateTimeOffset OccurredAt, decimal Total, decimal SoldValue, decimal Settled, decimal Due,
+    decimal LeftValue, IReadOnlyList<ConsignmentLineDto> Lines);
+
 public sealed record SupplierPaymentRequest(Guid Id, decimal Amount, PaymentMode? PaymentMode, string? Reference = null, DateOnly? PaidOn = null);
 
 /// <summary>
@@ -299,6 +315,8 @@ public static class SupplierEndpoints
         group.MapGet("/purchases/{id:guid}/landed", LotAsync);
         group.MapPost("/purchases/{id:guid}/charges", AddChargesAsync);
         group.MapGet("/lots", LotsAsync);
+        group.MapGet("/consignment", ConsignmentAsync);
+        group.MapPost("/purchases/{id:guid}/settle", SettleAsync);
         group.MapGet("/item-purchases/{productId:guid}", ItemPurchasesAsync);
         group.MapPut("/{id:guid}", ChangeAsync);
         group.MapPost("/purchases/{id:guid}/cancel", CancelPurchaseAsync).RequireBillPasscode();
@@ -598,6 +616,55 @@ public static class SupplierEndpoints
         }).ToList();
     }
 
+    /// <summary>Consignment bills not cancelled, newest first: what came, what sold (first in, first out), what is owed for it.</summary>
+    private static async Task<IReadOnlyList<ConsignmentDto>> ConsignmentAsync(Guid? supplierId, AppDbContext db, CancellationToken ct) =>
+        await ConsignmentsOfAsync(db, db.Purchases.AsNoTracking().Where(p => p.OnConsignment && p.CancelledAt == null && (supplierId == null || p.SupplierId == supplierId))
+            .OrderByDescending(p => p.OccurredAt).Take(100), ct);
+
+    private static async Task<List<ConsignmentDto>> ConsignmentsOfAsync(AppDbContext db, IQueryable<Purchase> query, CancellationToken ct)
+    {
+        var purchases = await query.Include(p => p.Lines).AsSplitQuery().ToListAsync(ct);
+        var lots = (await LotsOfAsync(db, db.Purchases.AsNoTracking().Where(p => purchases.Select(x => x.Id).Contains(p.Id)), ct)).ToDictionary(l => l.Id);
+        return purchases.Select(p =>
+        {
+            var lot = lots[p.Id];
+            var lines = p.Lines.GroupBy(l => l.ProductId).Select(g =>
+            {
+                var units = g.Sum(l => l.Quantity + l.FreeQuantity);
+                // What the supplier charges per piece, GST in: free pieces lower it, as on the bill.
+                var rate = units > 0 ? decimal.Round(g.Sum(l => l.Taxable + l.Gst) / units, 2) : 0;
+                var ll = lot.Lines.Where(x => x.ProductId == g.Key).ToList();
+                var sold = Math.Min(units, ll.Sum(x => x.Sold));
+                return new ConsignmentLineDto(g.Key, ll.FirstOrDefault()?.Name ?? "", units, sold, ll.Sum(x => x.Left), rate, decimal.Round(sold * rate, 2));
+            }).ToList();
+            var soldValue = lines.Sum(l => l.SoldValue);
+            return new ConsignmentDto(p.Id, p.BillNo, p.SupplierId, lot.Supplier, p.OccurredAt, p.Total, soldValue, p.SettledAmount, Math.Max(0, soldValue - p.SettledAmount),
+                decimal.Round(lines.Sum(l => l.Left * l.Rate), 2), lines);
+        }).ToList();
+    }
+
+    /// <summary>Bills the supplier for what sold since the last settlement: one khata line, which the shop then pays as usual.</summary>
+    private static async Task<IResult> SettleAsync(Guid id, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var purchase = await db.Purchases.SingleOrDefaultAsync(p => p.Id == id, ct);
+        if (purchase is not { OnConsignment: true, CancelledAt: null })
+        {
+            return TypedResults.NotFound();
+        }
+
+        var row = (await ConsignmentsOfAsync(db, db.Purchases.AsNoTracking().Where(p => p.Id == id), ct)).Single();
+        if (row.Due <= 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Due"] = ["Nothing new has sold from this bill."] });
+        }
+
+        purchase.SettledAmount += row.Due;
+        var note = $"Consignment sold{(purchase.BillNo is { } no ? $" · bill {no}" : "")}";
+        db.SupplierEntries.Add(new SupplierEntry { SupplierId = purchase.SupplierId, Kind = SupplierEntryKind.Bill, Amount = row.Due, PurchaseId = id, Note = note[..Math.Min(note.Length, 40)], OccurredAt = clock.GetUtcNow(), CreatedByUserId = user.UserId()!.Value });
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(row with { Settled = purchase.SettledAmount, Due = 0 });
+    }
+
     /// <summary>
     /// Matches what left each item to the lots it came in, oldest first (first in, first out). A lot is a supplier bill
     /// (goods counted in on a receipt belong to the bill that took the receipt); opening stock and stock found are lots
@@ -785,7 +852,7 @@ public static class SupplierEndpoints
                 || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.RateB is < 0 or > Money.MaxAmount || l.RateC is < 0 or > Money.MaxAmount
                 || (l.Mrp is { } lineMrp && (l.RateB > lineMrp || l.RateC > lineMrp)) || l.GstRate is < 0 or > 40)
             || Math.Abs(request.Extra) > Money.MaxAmount || decimal.Round(request.Extra, 2) != request.Extra
-            || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
+            || total <= 0 || request.PaidAmount < 0 || request.PaidAmount > total || (request.Consignment && request.PaidAmount > 0) || !await db.Suppliers.AnyAsync(s => s.Id == request.SupplierId, ct))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Check the supplier, items, quantities, costs and amount paid."] });
         }
@@ -867,6 +934,7 @@ public static class SupplierEndpoints
         {
             Id = request.Id, SupplierId = request.SupplierId, BillNo = string.IsNullOrEmpty(billNo) ? null : billNo[..Math.Min(billNo.Length, 40)], Total = total,             ExtraCharges = request.Extra, OccurredAt = billDate, CreatedByUserId = userId,
             PurchaseOrderId = request.OrderId, CostSplit = pool == 0 ? null : request.Split, ExtraInCost = request.ExtraInCost && request.Extra != 0,
+            OnConsignment = request.Consignment,
         });
         foreach (var charge in charges)
         {
@@ -885,7 +953,11 @@ public static class SupplierEndpoints
 
             db.PurchaseCharges.Add(new PurchaseCharge { PurchaseId = request.Id, Label = label, Amount = charge.Amount, ExpenseId = expenseId, ReverseChargeRate = charge.ReverseChargeRate });
         }
-        db.SupplierEntries.Add(new SupplierEntry { SupplierId = request.SupplierId, Kind = SupplierEntryKind.Bill, Amount = total, PurchaseId = request.Id, Note = billNo?[..Math.Min(billNo.Length, 40)], OccurredAt = billDate, CreatedByUserId = userId });
+        if (!request.Consignment)
+        {
+            db.SupplierEntries.Add(new SupplierEntry { SupplierId = request.SupplierId, Kind = SupplierEntryKind.Bill, Amount = total, PurchaseId = request.Id, Note = billNo?[..Math.Min(billNo.Length, 40)], OccurredAt = billDate, CreatedByUserId = userId });
+        }
+
         var purchase = db.Purchases.Local.Single(p => p.Id == request.Id);
         var added = new Dictionary<Guid, decimal>();
         // Goods already counted in on receipts of this supplier: the bill takes them over and adds only what is more.
@@ -1110,7 +1182,12 @@ await db.GoodsReceipts.Where(r => r.PurchaseId == id).ExecuteUpdateAsync(s => s.
         var paidCharges = await db.PurchaseCharges.Where(c => c.PurchaseId == id && c.ExpenseId != null).Select(c => c.ExpenseId!.Value).ToListAsync(ct);
         await db.Expenses.Where(e => paidCharges.Contains(e.Id) && e.StruckAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.StruckAt, now).SetProperty(e => e.StruckByUserId, userId), ct);
-        db.SupplierEntries.Add(new SupplierEntry { SupplierId = purchase.SupplierId, Kind = SupplierEntryKind.BillCancelled, Amount = -purchase.Total, PurchaseId = id, Note = "Bill cancelled", OccurredAt = now, CreatedByUserId = userId });
+        // A consignment bill owed only what was settled on it.
+        var owedOnIt = purchase.OnConsignment ? purchase.SettledAmount : purchase.Total;
+        if (owedOnIt != 0)
+        {
+            db.SupplierEntries.Add(new SupplierEntry { SupplierId = purchase.SupplierId, Kind = SupplierEntryKind.BillCancelled, Amount = -owedOnIt, PurchaseId = id, Note = "Bill cancelled", OccurredAt = now, CreatedByUserId = userId });
+        }
         // The bill's units come out of the average cost too: (stock × cost − these units × their cost) over what stays.
         // Without this, a cancelled bill at a higher rate keeps lifting the item's cost, and with it stock value and losses.
         var boughtAt = await db.StockMovements.AsNoTracking()

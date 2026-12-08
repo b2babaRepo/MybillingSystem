@@ -23,6 +23,7 @@ import { enqueue } from '../lib/outbox'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field } from '../components/ui'
+import { ConsignmentPanel } from '../components/Consignment'
 import { btn } from '../lib/buttonStyles'
 import { NetworkError, api, request } from '../lib/api'
 import { billFile } from '../lib/billFile'
@@ -224,6 +225,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [billNo, setBillNo] = useState('')
   const [inclusive, setInclusive] = useState(false)
   const [paid, setPaid] = useState('')
+  // Sale or return: in stock now, owed only as it sells (settled from the consignment box).
+  const [consign, setConsign] = useState(false)
   const [pay, setPay] = useState('')
   const [mode, setMode] = useState<'cash' | 'upi' | 'bank'>('cash')
   const [message, setMessage] = useState('')
@@ -411,7 +414,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
   const writeBill = () => run(async () => {
     const saved = await send('/v1/suppliers/purchases', {
-      id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
+      id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: consign ? 0 : Number(paid) || 0, consignment: consign, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
       lines: valid.map((r) => ({
         productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null, rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
@@ -430,6 +433,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setFromReceipts([])
     setBillNo('')
     setPaid('')
+    setConsign(false)
     setBillDate('')
     setExtra('')
     setCharges(noCharges)
@@ -628,6 +632,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         ))}
       </div>
 
+      {tab === 'statement' && <ConsignmentPanel shopId={shopId} supplierId={id} />}
       {tab === 'statement' && (
       <section id="supplier-statement" className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -842,7 +847,8 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       <ChargesEditor value={charges} onChange={setCharges} hasExtra={Number(extra) > 0} />
       <GodownPicker shopId={shopId} value={godown} onChange={setGodown} label="in" />
       <p className="flex justify-between font-bold"><span>{t('print.total')}</span><span>{formatRupees(total)}</span></p>
-      <Field label={t('suppliers.paidNow')} value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />
+      <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={consign} onChange={(e) => setConsign(e.target.checked)} className="h-5 w-5" />{t('consign.toggle')}</label>
+      {consign ? <p className="text-xs text-muted">{t('consign.toggleHint')}</p> : <Field label={t('suppliers.paidNow')} value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />}
       <Button disabled={valid.length === 0} onClick={() => void saveBill()}>{t('suppliers.saveBill')}</Button>
           {modePick}
           {message && <p role="status" className="text-sm text-muted">{message}</p>}
