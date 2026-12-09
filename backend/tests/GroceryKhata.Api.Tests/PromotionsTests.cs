@@ -36,12 +36,12 @@ public sealed class PromotionsTests
     {
         var c = Load().EnumerateArray().Single(x => x.GetProperty("name").GetString() == name);
         var lines = c.GetProperty("lines").EnumerateArray().Select(l => new Promotions.Line(
-            Str(l, "productId") is { } pid ? Id(pid) : null, Str(l, "category"), l.GetProperty("regular").GetDecimal(), l.GetProperty("quantity").GetDecimal())).ToList();
+            Str(l, "productId") is { } pid ? Id(pid) : null, Str(l, "category"), l.GetProperty("regular").GetDecimal(), l.GetProperty("quantity").GetDecimal(), l.TryGetProperty("noOffers", out var no) && no.GetBoolean())).ToList();
         var rules = c.GetProperty("promotions").EnumerateArray().Select(p => new Promotions.Rule(
             Str(p, "id")!, Str(p, "name")!, Str(p, "kind")!, p.GetProperty("value").GetDecimal(),
             DateTimeOffset.Parse(Str(p, "startsAt")!), DateTimeOffset.Parse(Str(p, "endsAt")!), Str(p, "stoppedAt") is { } stopped ? DateTimeOffset.Parse(stopped) : null,
             Str(p, "scope")!, Str(p, "category"), p.GetProperty("productIds").EnumerateArray().Select(x => Id(x.GetString()!)).ToList(),
-            Int(p, "buyQty"), Int(p, "getQty"), Dec(p, "minQty"), Dec(p, "minBill"), Dec(p, "comboPrice"), Int(p, "days"), Int(p, "fromMinute"), Int(p, "toMinute"))).ToList();
+            Int(p, "buyQty"), Int(p, "getQty"), Dec(p, "minQty"), Dec(p, "minBill"), Dec(p, "comboPrice"), Int(p, "days"), Int(p, "fromMinute"), Int(p, "toMinute"), Int(p, "maxQty"))).ToList();
 
         var result = Promotions.Apply(lines, rules, DateTimeOffset.Parse(Str(c, "at")!));
 

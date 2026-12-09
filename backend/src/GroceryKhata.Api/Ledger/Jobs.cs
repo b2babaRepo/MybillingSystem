@@ -66,7 +66,20 @@ public sealed class Job : Entity, ITenantOwned
 
     /// <summary>The technician doing it; a technician login sees only the jobs given to them.</summary>
     public Guid? AssignedToUserId { get; set; }
+
+    /// <summary>A motor rewound: its power in HP, the winding wire's gauge ("22 SWG") and the copper used, in kg.</summary>
+    public decimal? RewindHp { get; set; }
+
+    public string? WireGauge { get; set; }
+
+    public decimal? CopperKg { get; set; }
 }
+
+/// <summary>A motor's rewinding details; all empty clears them.</summary>
+public sealed record JobRewindRequest(decimal? Hp, string? WireGauge, decimal? CopperKg);
+
+/// <summary>A past rewind of a motor of the same power: what it was charged and the copper it took.</summary>
+public sealed record RewindRateDto(int Number, string Title, decimal Price, string? WireGauge, decimal? CopperKg, DateOnly On);
 
 public sealed record JobAssignRequest(Guid? UserId);
 
@@ -151,7 +164,8 @@ public sealed record JobDto(
     Guid Id, int Number, Guid? CustomerId, string? CustomerName, string Title, JobStatus Status, decimal Price, decimal? EstimatedCost,
     DateOnly? DueOn, string? Note, Guid? BillId, decimal Material, decimal Labour, decimal Other, decimal Cost, decimal Advance, decimal Profit,
     DateTimeOffset CreatedAt, string? CustomerPhone = null, string? SerialNo = null, string? Complaint = null, bool InWarranty = false, int? FreeServiceNo = null,
-    Guid? AssignedToUserId = null, string? AssignedToName = null);
+    Guid? AssignedToUserId = null, string? AssignedToName = null, decimal? RewindHp = null, string? WireGauge = null, decimal? CopperKg = null,
+    int? BackAfterNumber = null, int? BackAfterDays = null);
 
 /// <summary>A job's lines, and its estimated share of rent, electricity and repairs (<see cref="Jobs.OverheadShareAsync"/>).</summary>
 public sealed record JobDetail(JobDto Job, IReadOnlyList<JobEntryDto> Entries, decimal Overhead = 0);
@@ -171,6 +185,8 @@ public static class Jobs
         group.MapPost("/{id:guid}/labour", (Guid id, JobSpendRequest r, ClaimsPrincipal u, AppDbContext db, TimeProvider c, CancellationToken ct) => SpendAsync(id, r, JobEntryKind.Labour, u, db, c, ct));
         group.MapPost("/{id:guid}/other", (Guid id, JobSpendRequest r, ClaimsPrincipal u, AppDbContext db, TimeProvider c, CancellationToken ct) => SpendAsync(id, r, JobEntryKind.Other, u, db, c, ct));
         group.MapPost("/{id:guid}/deliver", DeliverAsync);
+        group.MapPut("/{id:guid}/rewinding", RewindAsync);
+        group.MapGet("/rewinding-rates", RewindRatesAsync);
         return app;
     }
 
@@ -197,6 +213,15 @@ public static class Jobs
         var people = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => new { c.Name, c.Phone }, ct);
         var techIds = list.Where(j => j.AssignedToUserId != null).Select(j => j.AssignedToUserId!.Value).Distinct().ToList();
         var techs = await db.Users.AsNoTracking().Where(u => techIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        // A unit back soon after the shop repaired it: the job it came back from, so the shop can decide on free labour.
+        var units = list.Where(j => j.SerialNo != null && j.AmcId == null).Select(j => j.SerialNo!).Distinct().ToList();
+        var handedBack = units.Count == 0 ? [] : await db.Jobs.AsNoTracking()
+            .Where(j => j.SerialNo != null && units.Contains(j.SerialNo) && j.Status == JobStatus.Delivered && j.DeliveredAt != null)
+            .Select(j => new { j.Id, j.Number, j.SerialNo, DeliveredAt = j.DeliveredAt!.Value }).ToListAsync(ct);
+        (int Number, int Days)? BackAfter(Job j) =>
+            j.SerialNo is null || j.AmcId != null ? null
+            : handedBack.Where(p => p.Id != j.Id && p.SerialNo == j.SerialNo && p.DeliveredAt < j.CreatedAt && j.CreatedAt - p.DeliveredAt <= TimeSpan.FromDays(RepeatDays))
+                .OrderByDescending(p => p.DeliveredAt).Select(p => ((int, int)?)(p.Number, (int)(j.CreatedAt - p.DeliveredAt).TotalDays)).FirstOrDefault();
         return list.Select(j =>
         {
             decimal Sum(JobEntryKind k) => sums.Where(s => s.JobId == j.Id && s.Kind == k).Sum(s => s.Total);
@@ -205,9 +230,38 @@ public static class Jobs
             return new JobDto(j.Id, j.Number, j.CustomerId, j.CustomerId is { } c ? people.GetValueOrDefault(c)?.Name : null, j.Title, j.Status, j.Price, j.EstimatedCost,
                 j.DueOn, j.Note, j.BillId, material, labour, other, cost, Sum(JobEntryKind.Advance), j.Price - cost, j.CreatedAt,
                 j.CustomerId is { } p ? people.GetValueOrDefault(p)?.Phone : null, j.SerialNo, j.Complaint, j.InWarranty, j.FreeServiceNo,
-                j.AssignedToUserId, j.AssignedToUserId is { } a ? techs.GetValueOrDefault(a) : null);
+                j.AssignedToUserId, j.AssignedToUserId is { } a ? techs.GetValueOrDefault(a) : null, j.RewindHp, j.WireGauge, j.CopperKg,
+                BackAfter(j)?.Number, BackAfter(j)?.Days);
         }).ToList();
     }
+
+    /// <summary>A unit back for repair within this many days of being handed over counts as a repeat (labour often free).</summary>
+    public const int RepeatDays = 30;
+
+    /// <summary>A motor's rewinding details, known once it is opened: HP, wire gauge, copper used.</summary>
+    private static async Task<IResult> RewindAsync(Guid id, JobRewindRequest request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
+    {
+        var job = await db.Jobs.SingleOrDefaultAsync(j => j.Id == id && (!tenant.IsBlocked(StaffLimits.Technician) || j.AssignedToUserId == tenant.UserId), ct);
+        if (job is null) return TypedResults.NotFound();
+        if (job.Status is JobStatus.Delivered or JobStatus.Cancelled) return Invalid("Status", "This job is closed.");
+        if (request.Hp is { } hp && (hp <= 0 || hp > 500 || decimal.Round(hp, 2) != hp)) return Invalid("Hp", "Write the motor's HP, like 1, 1.5 or 7.5.");
+        var gauge = string.IsNullOrWhiteSpace(request.WireGauge) ? null : request.WireGauge.Trim();
+        if (gauge?.Length > 20) return Invalid("WireGauge", "Write the wire gauge in 20 letters or less, like 22 SWG.");
+        if (request.CopperKg is { } kg && (kg <= 0 || kg > 500 || decimal.Round(kg, 3) != kg)) return Invalid("CopperKg", "Write the copper used in kg, like 2.4.");
+        (job.RewindHp, job.WireGauge, job.CopperKg) = (request.Hp, gauge, request.CopperKg);
+        await db.SaveChangesAsync(ct);
+        return await GetAsync(id, db, tenant, ct);
+    }
+
+    /// <summary>
+    /// What the shop charged last for rewinding a motor of this HP (newest 5, handed over), with the copper it took:
+    /// rewinding is priced by HP band, and the shop's own past bills are its rate card.
+    /// </summary>
+    private static async Task<IReadOnlyList<RewindRateDto>> RewindRatesAsync(decimal hp, AppDbContext db, CancellationToken ct) =>
+        (await db.Jobs.AsNoTracking().Where(j => j.RewindHp == hp && j.Status == JobStatus.Delivered && j.DeliveredAt != null)
+            .OrderByDescending(j => j.DeliveredAt).Take(5)
+            .Select(j => new { j.Number, j.Title, j.Price, j.WireGauge, j.CopperKg, DeliveredAt = j.DeliveredAt!.Value }).ToListAsync(ct))
+        .Select(j => new RewindRateDto(j.Number, j.Title, j.Price, j.WireGauge, j.CopperKg, DateOnly.FromDateTime(j.DeliveredAt.ToOffset(IndiaTime.Offset).DateTime))).ToList();
 
     /// <summary>Open jobs first (quotes and orders being made), then delivered and cancelled, newest first.</summary>
     private static async Task<IReadOnlyList<JobDto>> ListAsync(bool? done, AppDbContext db, ITenantContext tenant, CancellationToken ct)

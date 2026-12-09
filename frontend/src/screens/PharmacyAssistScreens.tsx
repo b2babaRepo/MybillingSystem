@@ -13,7 +13,7 @@ import { shownError } from '../lib/notify'
 
 interface Refill { customerId: string; customerName: string; phone: string | null; productId: string; medicine: string; lastQuantity: number; lastBought: string; everyDays: number; dueOn: string; daysLate: number }
 interface ReorderOption { supplierId: string; name: string; phone: string | null; lastRate: number | null; leadDays: number | null; fillRate: number | null; preferred: boolean }
-interface ReorderGroup { supplierId: string | null; supplierName: string | null; phone: string | null; lines: { productId: string; medicine: string; stock: number; soldLast30Days: number; suggested: number; lastRate: number | null; daysLeft?: number | null; leadDays?: number; options?: ReorderOption[]; needed?: number | null; caseQty?: number | null; minQty?: number | null; company?: string | null }[] }
+interface ReorderGroup { supplierId: string | null; supplierName: string | null; phone: string | null; lines: { productId: string; medicine: string; stock: number; soldLast30Days: number; suggested: number; lastRate: number | null; daysLeft?: number | null; leadDays?: number; options?: ReorderOption[]; needed?: number | null; caseQty?: number | null; minQty?: number | null; company?: string | null; soldLastYear?: number | null }[] }
 interface Part { supplierId: string | null; qty: string }
 
 /** Why the order is more than the sales call for: the supplier's case size or minimum order. */
@@ -58,7 +58,9 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
   const [factor, setFactor] = useState(1)
   // One company's items only, to send a company-wise order (Marg's reorder by company).
   const [company, setCompany] = useState('')
-  const allGroups = useQuery({ queryKey: [shopId, 'reorder', days, factor], queryFn: () => api<ReorderGroup[]>(`/v1/pharmacy/reorder?days=${days}&factor=${factor}`) }).data
+  // Marg's "last year same period": order festival stock on what the coming weeks sold a year ago.
+  const [lastYear, setLastYear] = useState(false)
+  const allGroups = useQuery({ queryKey: [shopId, 'reorder', days, factor, lastYear], queryFn: () => api<ReorderGroup[]>(`/v1/pharmacy/reorder?days=${days}&factor=${factor}${lastYear ? '&basis=last_year' : ''}`) }).data
   const companies = [...new Set((allGroups ?? []).flatMap((g) => g.lines.map((l) => l.company ?? '')).filter(Boolean))].sort((a, b) => a.localeCompare(b))
   const groups = company ? allGroups?.map((g) => ({ ...g, lines: g.lines.filter((l) => l.company === company) })).filter((g) => g.lines.length > 0) : allGroups
   // Per item, who gets how much. Unset: all of the suggestion to the group's supplier.
@@ -118,6 +120,7 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
             <option value="">{t('reorderDays.allCompanies')}</option>
             {companies.map((c) => <option key={c} value={c}>{c}</option>)}
           </select></label>}
+        <label className="flex min-h-10 items-center gap-2"><input type="checkbox" checked={lastYear} onChange={(e) => setLastYear(e.target.checked)} />{t('reorderDays.lastYear')}</label>
         <span className="text-xs text-muted">{t('reorderDays.maxNote')}</span>
       </div>
       {Object.values(saved).map((m) => <p key={m} className="rounded-card bg-brand-soft p-3 text-sm text-brand-deep">{m}</p>)}
@@ -210,7 +213,7 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
                         <td className="px-2 py-2 text-muted">{n + 1}</td>
                         <td className="px-2 py-2 font-semibold">{l.medicine}{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}{l.company && <span className="block text-xs font-normal text-muted">{l.company}</span>}</td>
                         <td className={`px-2 py-2 text-right ${l.stock <= 0 ? 'font-semibold text-due' : ''}`}>{l.stock}</td>
-                        <td className="px-2 py-2 text-right">{l.soldLast30Days}</td>
+                        <td className="px-2 py-2 text-right">{l.soldLast30Days}{l.soldLastYear ? <span className="block text-xs text-muted">{t('reorderDays.thenSold', { qty: l.soldLastYear })}</span> : null}</td>
                         <td className="px-2 py-2 text-right">{l.daysLeft != null ? Math.floor(l.daysLeft) : '—'}</td>
                         <td className="px-2 py-2 text-right">{rate != null ? formatRupees(rate) : '—'}</td>
                         <td className="px-2 py-1.5 text-right">
@@ -243,7 +246,7 @@ export function ReorderScreen({ shopId, shopName, general = false }: { shopId: s
                 <div key={`${l.productId}-${part}`} className="flex flex-col gap-1 border-t border-[#edf2f1] pt-2 text-sm first-of-type:border-t-0">
                   <div className="grid grid-cols-[1fr_5rem] items-center gap-2">
                     <span><b>{l.medicine}</b>{parts.length > 1 && <span className="ml-1 rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{t('rs.splitOf', { total: l.suggested })}</span>}{l.needed != null && <span className="ml-1 rounded-full bg-brand-soft px-1.5 text-[11px] font-semibold text-brand-deep">{packNote(t, l)}</span>}
-                      <span className="block text-xs text-muted">{t('reorder.line', { stock: l.stock, sold: l.soldLast30Days })}{rate != null ? ` · ${formatRupees(rate)}` : ''}{l.daysLeft != null ? ` · ${t('orderToday.daysLeft', { count: Math.floor(l.daysLeft) })}` : ''}</span>
+                      <span className="block text-xs text-muted">{t('reorder.line', { stock: l.stock, sold: l.soldLast30Days })}{rate != null ? ` · ${formatRupees(rate)}` : ''}{l.daysLeft != null ? ` · ${t('orderToday.daysLeft', { count: Math.floor(l.daysLeft) })}` : ''}{l.soldLastYear ? ` · ${t('reorderDays.thenSold', { qty: l.soldLastYear })}` : ''}</span>
                     </span>
                     <input aria-label={`${t('reorder.qty')}: ${l.medicine}`} value={qty} inputMode="decimal"
                       onChange={(e) => setParts(l.productId, parts.map((p, i) => (i === part ? { ...p, qty: e.target.value } : p)))} className="h-11 rounded-lg border border-line px-2" />

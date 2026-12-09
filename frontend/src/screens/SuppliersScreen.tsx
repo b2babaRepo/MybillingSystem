@@ -43,7 +43,7 @@ interface Entry { id: string; amount: number; purchaseId: string | null; note: s
 interface Detail { supplier: Supplier; entries: Entry[] }
 interface BillDetail { billNo: string | null; total: number; extra: number; lines: { name: string; quantity: number; freeQuantity: number; unitCost: number; discountPercent: number; gstRate: number | null; taxable: number; gst: number }[] }
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
-interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; gst: string; read?: string; problems?: string[]
+interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; barcode?: string; passOn?: boolean; gst: string; read?: string; problems?: string[]
   /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
   serials?: string }
 
@@ -235,6 +235,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [paidOn, setPaidOn] = useState('')
   const [billDate, setBillDate] = useState('')
   const [extra, setExtra] = useState('')
+  // The bill's total as printed, typed again (Marg's re-type check): a slip in any row shows before the bill posts.
+  const [printed, setPrinted] = useState('')
   const [charges, setCharges] = useState<Charges>(noCharges)
   const [godown, setGodown] = useState('')
   const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string; checked: boolean } | null>(null)
@@ -374,6 +376,31 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const taxable = (r: Row) => Math.round(Number(r.quantity) * costEach(r) * (100 - offOf(r))) / 100
   const lineTotal = (r: Row) => taxable(r) + Math.round(taxable(r) * (Number(r.gst) || 0)) / 100
   const total = valid.reduce((sum, r) => sum + lineTotal(r), 0) + (Number(extra) || 0)
+  // More than a rupee apart (round-off on the printed bill is fine): a row or the freight was typed wrong.
+  const printedOff = Number(printed) > 0 && Math.abs(Number(printed) - total) > 1
+  /**
+   * Marg's MRP window, on the row: what one unit cost (free units shared in, before GST, which comes back), the margin
+   * at the price it will sell at, and a price that keeps the old margin when the cost has gone up. Freight is spread
+   * when the bill is saved, so it isn't in this cost.
+   */
+  const marginOf = (r: Row) => {
+    const p = products.find((x) => x.id === r.productId)
+    const units = (Number(r.quantity) || 0) + (Number(r.free) || 0)
+    if (!p || !(units > 0) || r.unitCost === '') return null
+    const cost = taxable(r) / units
+    const gst = Number(r.gst) || p.gstRate || 0
+    const sell = Number(r.saleRate) > 0 ? Number(r.saleRate) : p.sellingPrice
+    const mrp = Number(r.mrp) > 0 ? Number(r.mrp) : p.mrp ?? null
+    const net = (price: number) => price / (1 + gst / 100)
+    const margin = sell > 0 ? Math.round(((net(sell) - cost) / net(sell)) * 1000) / 10 : null
+    const last = p.costPrice
+    const oldMargin = last != null && p.sellingPrice > 0 ? (net(p.sellingPrice) - last) / net(p.sellingPrice) : null
+    // The old margin kept on the new cost, up to the next 50 paise and never above MRP.
+    let keep = oldMargin != null && oldMargin > 0 && oldMargin < 1 && last != null && cost > last ? Math.ceil((cost / (1 - oldMargin)) * (1 + gst / 100) * 2) / 2 : null
+    if (keep != null && mrp != null && keep > mrp) keep = mrp
+    if (keep != null && keep <= sell) keep = null
+    return { cost: Math.round(cost * 100) / 100, sell, margin, mrp, last, up: last != null && last > 0 ? Math.round(((cost - last) / last) * 1000) / 10 : null, keep, oldPct: oldMargin != null ? Math.round(oldMargin * 1000) / 10 : null }
+  }
 
   async function run(action: () => Promise<unknown>) {
     setMessage('')
@@ -409,9 +436,16 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const saveBill = async () => {
     const no = billNo.trim()
     if (no && detail.data?.entries.some((e) => e.kind === 'bill' && !e.cancelled && e.note === no) && !(await confirmAsk(t('supplier2.repeatBill', { no })))) return
+    if (printedOff && !(await confirmAsk(t('buyCheck.confirm', { printed: formatRupees(Number(printed)), total: formatRupees(total) })))) return
     await writeBill()
   }
   /** A row's serial numbers: one per line, or separated by commas or spaces (a scanner ends each with Enter). */
+  /** The row's scheme as "buy X get Y" (10+1), when it is one an offer can carry. */
+  const schemeOf = (r: Row) => {
+    const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? '')
+    const [buy, get] = m ? [Number(m[1]), Number(m[2])] : [0, 0]
+    return buy >= 1 && buy <= 100 && get >= 1 && get <= 100 ? { buy, get } : null
+  }
   const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
   const writeBill = () => run(async () => {
     const saved = await send('/v1/suppliers/purchases', {
@@ -420,7 +454,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null, rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
-        ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : {}),
+        ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : Number(r.mrp) > 0 ? { mrp: Number(r.mrp) } : {}),
+        ...(r.barcode?.trim() ? { barcode: r.barcode.trim() } : {}),
+        ...(r.passOn && schemeOf(r) ? { passOnBuy: schemeOf(r)!.buy, passOnGet: schemeOf(r)!.get } : {}),
         ...(serialList(r).length > 0 ? { serials: serialList(r) } : {}),
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
@@ -437,6 +473,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setConsign(false)
     setBillDate('')
     setExtra('')
+    setPrinted('')
     setCharges(noCharges)
     setAgainst(null)
     setPhotoNote(null)
@@ -813,19 +850,44 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
             <>
               <input aria-label={t('batches.batchNo')} placeholder={t('batches.batchNo')} value={r.batchNo} onChange={(e) => set(i, 'batchNo', e.target.value)} className={input} />
               <input aria-label={t('batches.expiry')} type="month" value={r.expiry} onChange={(e) => set(i, 'expiry', e.target.value)} className={input} />
-              <input aria-label="MRP" placeholder="MRP" value={r.mrp} onChange={(e) => set(i, 'mrp', e.target.value)} inputMode="decimal" className={input} />
-              {/* A scheme like "10+1": one free for every ten bought, worked into the free units. */}
-              <input aria-label={t('pharmaBuy.scheme')} placeholder={t('pharmaBuy.scheme')} value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)}
-                onBlur={() => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }} className={input} />
-              <input aria-label={t('pharmaBuy.disc2')} placeholder={t('pharmaBuy.disc2')} value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={input} />
-              <input aria-label={t('pharmaBuy.saleRate')} placeholder={t('pharmaBuy.saleRate')} value={r.saleRate ?? ''} onChange={(e) => set(i, 'saleRate', e.target.value)} inputMode="decimal" className={input} />
             </>
           )}
           <input aria-label={t('batches.free')} placeholder={t('batches.free')} value={r.free} onChange={(e) => set(i, 'free', e.target.value)} inputMode="decimal" className={input} />
-              <input aria-label={t('returns.discount')} placeholder={t('returns.discount')} value={r.discount} onChange={(e) => set(i, 'discount', e.target.value)} inputMode="decimal" className={input} />
-              <select aria-label={t('pmonth.purchaseGst')} value={r.gst} onChange={(e) => set(i, 'gst', e.target.value)} className={input}>
-                <option value="">{t('pmonth.purchaseGst')}</option>{['0', '5', '12', '18', '28', '40'].map((g) => <option key={g} value={g}>GST {g}%</option>)}
+          {/* A scheme like "10+1": one free for every ten bought, worked into the free units. */}
+          <input aria-label={t('pharmaBuy.scheme')} placeholder={t('pharmaBuy.scheme')} value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)}
+            onBlur={() => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }} className={input} />
+          {/* Marg's "+" on the scheme review: the supplier's free goods passed on to customers as a buy-get offer. */}
+          {schemeOf(r) && (
+            <label className="col-span-2 flex min-h-11 items-center gap-2 text-sm">
+              <input type="checkbox" checked={!!r.passOn} onChange={(e) => setRows(rows.map((x, k) => (k === i ? { ...x, passOn: e.target.checked } : x)))} className="h-5 w-5" />
+              {t('schemePass.label', { buy: schemeOf(r)!.buy, get: schemeOf(r)!.get })}
+            </label>
+          )}
+          <input aria-label={t('returns.discount')} placeholder={t('returns.discount')} value={r.discount} onChange={(e) => set(i, 'discount', e.target.value)} inputMode="decimal" className={input} />
+          <input aria-label={t('pharmaBuy.disc2')} placeholder={t('pharmaBuy.disc2')} value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={input} />
+          <select aria-label={t('pmonth.purchaseGst')} value={r.gst} onChange={(e) => set(i, 'gst', e.target.value)} className={input}>
+            <option value="">{t('pmonth.purchaseGst')}</option>{['0', '5', '12', '18', '28', '40'].map((g) => <option key={g} value={g}>GST {g}%</option>)}
           </select>
+          {/* Every shop, as Marg's grocery purchase: the pack's MRP and the new sale rate, decided on the row. */}
+          <input aria-label="MRP" placeholder="MRP" value={r.mrp} onChange={(e) => set(i, 'mrp', e.target.value)} inputMode="decimal" className={input} />
+          <input aria-label={t('pharmaBuy.saleRate')} placeholder={t('pharmaBuy.saleRate')} value={r.saleRate ?? ''} onChange={(e) => set(i, 'saleRate', e.target.value)} inputMode="decimal" className={input} />
+          {/* An item with no barcode yet: scan the pack now and it scans at the counter from the next sale. */}
+          {(() => { const p = products.find((x) => x.id === r.productId); return p && !p.barcode
+            ? <input aria-label={t('buyCheck.barcode')} placeholder={t('buyCheck.barcode')} value={r.barcode ?? ''} onChange={(e) => set(i, 'barcode', e.target.value)} inputMode="numeric" className={`col-span-2 ${input}`} />
+            : null })()}
+          {(() => {
+            const m = marginOf(r)
+            if (!m) return null
+            return (
+              <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#f6faf9] px-2 py-1.5 text-xs">
+                <span>{t('buyCheck.cost', { cost: formatRupees(m.cost) })}{m.up != null && m.up !== 0 && <b className={m.up > 0 ? 'text-due' : 'text-brand-strong'}> {m.up > 0 ? '▲' : '▼'} {Math.abs(m.up)}%</b>}</span>
+                {m.sell > 0 && <span className={m.margin != null && m.margin < 0 ? 'font-semibold text-due' : ''}>{t('buyCheck.sell', { sell: formatRupees(m.sell), margin: m.margin ?? 0 })}</span>}
+                {m.mrp != null && <span className="text-muted">MRP {formatRupees(m.mrp)}</span>}
+                {m.last != null && <span className="text-muted">{t('buyCheck.last', { cost: formatRupees(m.last) })}</span>}
+                {m.keep != null && <button type="button" onClick={() => set(i, 'saleRate', String(m.keep))} className="min-h-8 rounded-lg border border-brand px-2 font-semibold text-brand-strong">{t('buyCheck.keep', { price: formatRupees(m.keep), margin: m.oldPct })}</button>}
+              </div>
+            )
+          })()}
           {/* An item kept by serial number: the units' serials, kept against this supplier and bill (warranty claims ask for both). */}
           {products.find((x) => x.id === r.productId)?.tracksSerials && (() => {
             const units = (Number(r.quantity) || 0) + (Number(r.free) || 0)
@@ -850,6 +912,13 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       <ChargesEditor value={charges} onChange={setCharges} hasExtra={Number(extra) > 0} />
       <GodownPicker shopId={shopId} value={godown} onChange={setGodown} label="in" />
       <p className="flex justify-between font-bold"><span>{t('print.total')}</span><span>{formatRupees(total)}</span></p>
+      <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('buyCheck.printed')}</span>
+        <input value={printed} onChange={(e) => setPrinted(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder={formatRupees(total)} aria-label={t('buyCheck.printed')} className={`${input} ${printedOff ? 'border-due' : ''}`} /></label>
+      {Number(printed) > 0 && (
+        <p role="status" className={`rounded-xl p-2 text-sm ${printedOff ? 'bg-due-soft font-semibold text-due' : 'bg-brand-soft text-brand-deep'}`}>
+          {printedOff ? t('buyCheck.off', { diff: formatRupees(Math.abs(Number(printed) - total)) }) : t('buyCheck.match')}
+        </p>
+      )}
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={consign} onChange={(e) => setConsign(e.target.checked)} className="h-5 w-5" />{t('consign.toggle')}</label>
       {consign ? <p className="text-xs text-muted">{t('consign.toggleHint')}</p> : <Field label={t('suppliers.paidNow')} value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />}
       <Button disabled={valid.length === 0} onClick={() => void saveBill()}>{t('suppliers.saveBill')}</Button>

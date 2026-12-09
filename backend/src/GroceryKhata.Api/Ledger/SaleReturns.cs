@@ -140,7 +140,9 @@ public static class SaleReturns
         var restock = !KeepsOffShelf(request.Reason);
         var today = IndiaTime.Today(clock);
         // An item kept by batch goes back into its batch, so the batch must be named and not expired.
-        var batched = (await db.ProductBatches.AsNoTracking().Where(b => products.Keys.Contains(b.ProductId)).Select(b => b.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+        var batched = await Batches.KeptByBatchAsync(db, products.Keys, ct);
+        // A grocery item in MRP lots goes back on its newest lot, with no batch to name.
+        var inLots = await Batches.InMrpLotsAsync(db, products.Keys, ct);
         foreach (var a in asked.Where(a => restock && (batched.Contains(a.ProductId) || !string.IsNullOrWhiteSpace(a.BatchNo))))
         {
             if (string.IsNullOrWhiteSpace(a.BatchNo) || Batches.ParseExpiry(a.ExpiryMonth) is not { } exp)
@@ -176,6 +178,10 @@ public static class SaleReturns
             if (batchNo is not null && Batches.ParseExpiry(a.ExpiryMonth) is { } expiry)
             {
                 batch = await Batches.AddToBatchAsync(db, a.ProductId, batchNo, expiry, product.Mrp ?? a.Rate, product.CostPrice, a.Quantity, now, ct, keepRates: true);
+            }
+            else if (inLots.Contains(a.ProductId))
+            {
+                await Batches.AdjustAsync(db, a.ProductId, a.Quantity, ct);
             }
 
             db.StockMovements.Add(new StockMovement

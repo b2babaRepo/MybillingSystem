@@ -78,8 +78,10 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             .GroupBy(m => m.ProductId).Select(g => new { g.Key, Bags = g.Sum(m => m.Bags!.Value) }).ToDictionaryAsync(x => x.Key, x => x.Bags, ct);
         var promised = await Ledger.SaleOrders.PromisedAsync(db, ct);
         var photos = await ProductPhotoEndpoints.IdsAsync(db, list.Count == 1 ? [list[0].Id] : null, ct);
+        var inLots = await Batches.InMrpLotsAsync(db, list.Count == 1 ? [list[0].Id] : null, ct);
         return list.Select(p => (daily.TryGetValue(p.Id, out var d) && d > 0 ? p with { DailySales = decimal.Round(d, 3) } : p) with
         {
+            MrpLots = inLots.Contains(p.Id),
             Bags = SealedBags(bags.GetValueOrDefault(p.Id), p.Stock, p.BagSize), Promised = promised.GetValueOrDefault(p.Id), ExtraPhotos = photos.GetValueOrDefault(p.Id),
         }).ToList();
     }
@@ -803,7 +805,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
         p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
-        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic);
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints);
 
     /// <summary>A max stock level above 0 (three decimals at most); 0 or less clears it.</summary>
     private static decimal? CleanMax(decimal? max) => max is > 0 and < 10_000_000 ? decimal.Round(max.Value, 3) : null;

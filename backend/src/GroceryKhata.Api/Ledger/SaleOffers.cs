@@ -30,6 +30,13 @@ public enum SaleOfferKind
 
     /// <summary>Rupees off the whole bill from <see cref="SaleOffer.MinBill"/>.</summary>
     BillAmount,
+
+    /// <summary>
+    /// A bill of at least <see cref="SaleOffer.MinBill"/> gets <see cref="SaleOffer.GetQty"/> of the one item in
+    /// <see cref="SaleOffer.ProductIds"/> free, as its own ₹0 line ("₹500 bill: 1 kg sugar free"). Several make slabs:
+    /// the highest one the bill reaches is given.
+    /// </summary>
+    BillFreeItem,
 }
 
 public enum SaleOfferScope
@@ -77,6 +84,9 @@ public sealed class SaleOffer : Entity, ITenantOwned
 
     public decimal? ComboPrice { get; set; }
 
+    /// <summary>Percent, amount and buy-get: the most pieces of an item one bill gets at the offer ("only 2 per customer"); null: no limit.</summary>
+    public int? MaxQty { get; set; }
+
     /// <summary>Weekdays it runs (bit 0 Sunday … bit 6 Saturday); null: every day.</summary>
     public int? Days { get; set; }
 
@@ -90,7 +100,7 @@ public sealed class SaleOffer : Entity, ITenantOwned
 
 /// <summary><see cref="StartsOn"/> and <see cref="EndsOn"/> are whole days, India time; the offer runs to the end of its last day.</summary>
 public sealed record SaleOfferRequest(Guid Id, string? Name, SaleOfferKind Kind, decimal Value, DateOnly StartsOn, DateOnly EndsOn, SaleOfferScope Scope, string? Category = null, IReadOnlyList<Guid>? ProductIds = null,
-    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null);
+    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null);
 
 /// <summary>How an offer did: on bills not cancelled. Owners only; null for helpers.</summary>
 public sealed record SaleOfferStats(int Bills, decimal Quantity, decimal Sales, decimal Saved);
@@ -98,7 +108,7 @@ public sealed record SaleOfferStats(int Bills, decimal Quantity, decimal Sales, 
 public sealed record SaleOfferDto(
     Guid Id, string Name, SaleOfferKind Kind, decimal Value, DateTimeOffset StartsAt, DateTimeOffset EndsAt, SaleOfferScope Scope, string? Category,
     IReadOnlyList<Guid> ProductIds, DateTimeOffset? StoppedAt, SaleOfferStats? Stats,
-    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null);
+    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null);
 
 public static class SaleOffers
 {
@@ -123,13 +133,16 @@ public static class SaleOffers
     /// <summary>Of the running offers on this item, the one with the lowest price for the customer, and that price.</summary>
     public static (SaleOffer Offer, decimal Price)? Best(IEnumerable<SaleOffer> running, Product product, DateTimeOffset at) =>
         // Only a price per piece is a price the shelf and the online store can show; the other kinds need the whole bill.
-        running.Where(o => o.Kind is SaleOfferKind.Percent or SaleOfferKind.Amount && Covers(o, product, at)).Select(o => (Offer: o, Price: PriceFor(o, product.SellingPrice)))
+        // An offer for a few pieces a bill ("only 2 per customer") isn't the item's price: the bill works it out.
+        running.Where(o => o.Kind is SaleOfferKind.Percent or SaleOfferKind.Amount && o.MaxQty is null && Covers(o, product, at)).Select(o => (Offer: o, Price: PriceFor(o, product.SellingPrice)))
             .OrderBy(x => x.Price).Cast<(SaleOffer, decimal)?>().FirstOrDefault();
 
     public static bool Covers(SaleOffer offer, Product product, DateTimeOffset at) =>
         Promotions.RunsAt(ToRule(offer), at)
         && offer.Scope switch
         {
+            // An item kept out of offers is in one only when the offer names it.
+            _ when product.NoOffers && offer.Scope != SaleOfferScope.Items => false,
             SaleOfferScope.Category => product.Category is { } c && string.Equals(c, offer.Category, StringComparison.OrdinalIgnoreCase),
             SaleOfferScope.Items => offer.ProductIds.Contains(product.Id),
             _ => true,
@@ -166,13 +179,13 @@ public static class SaleOffers
 
     private static SaleOfferDto ToDto(SaleOffer o, SaleOfferStats? stats) =>
         new(o.Id, o.Name, o.Kind, o.Value, o.StartsAt, o.EndsAt, o.Scope, o.Category, o.ProductIds, o.StoppedAt, stats,
-            o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute);
+            o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute, o.MaxQty);
 
     /// <summary>The offer as the promotion engine reads it (names as in the API and the app: percent, buy_get, bill_amount…).</summary>
     public static Promotions.Rule ToRule(SaleOffer o) => new(
         o.Id.ToString(), o.Name, System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(o.Kind.ToString()), o.Value, o.StartsAt, o.EndsAt, o.StoppedAt,
         System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(o.Scope.ToString()), o.Category, o.ProductIds,
-        o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute);
+        o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute, o.MaxQty);
 
     private static async Task<IResult> CreateAsync(SaleOfferRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
@@ -215,6 +228,18 @@ public static class SaleOffers
             return Invalid("ProductIds", "A combo is 2 to 10 items.");
         }
 
+        // One item, or several (a brand's): the customer's pick of them goes free, the first one when they pick none.
+        if (request.Kind == SaleOfferKind.BillFreeItem && (request.Scope != SaleOfferScope.Items || products.Count is 0 or > 500))
+        {
+            return Invalid("ProductIds", "Choose the item given free, or the items to pick it from.");
+        }
+
+        if (request.MaxQty is not null && (request.Kind is not (SaleOfferKind.Percent or SaleOfferKind.Amount or SaleOfferKind.BuyGet) || request.MaxQty is < 1 or > 1000
+            || (request.Kind == SaleOfferKind.BuyGet && request.MaxQty < request.BuyQty + request.GetQty)))
+        {
+            return Invalid("MaxQty", "The most per bill is 1 to 1000 pieces (for buy-get, at least one full set).");
+        }
+
         if (request.Kind != SaleOfferKind.Combo && request.Scope == SaleOfferScope.Items && (products.Count is 0 or > 500 || await db.Products.CountAsync(p => products.Contains(p.Id), ct) != products.Count))
         {
             return Invalid("ProductIds", "Choose the items the offer is on.");
@@ -227,10 +252,10 @@ public static class SaleOffers
             EndsAt = new DateTimeOffset(request.EndsOn.AddDays(1).ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime(),
             Category = request.Scope == SaleOfferScope.Category ? category : null, ProductIds = request.Scope == SaleOfferScope.Items || request.Kind == SaleOfferKind.Combo ? products : [],
             CreatedByUserId = user.UserId()!.Value,
-            BuyQty = request.Kind == SaleOfferKind.BuyGet ? request.BuyQty : null, GetQty = request.Kind == SaleOfferKind.BuyGet ? request.GetQty : null,
+            BuyQty = request.Kind == SaleOfferKind.BuyGet ? request.BuyQty : null, GetQty = request.Kind is SaleOfferKind.BuyGet or SaleOfferKind.BillFreeItem ? request.GetQty : null,
             MinQty = request.Kind == SaleOfferKind.Slab ? request.MinQty : null,
-            MinBill = request.Kind is SaleOfferKind.BillPercent or SaleOfferKind.BillAmount ? request.MinBill : null,
-            ComboPrice = request.Kind == SaleOfferKind.Combo ? request.ComboPrice : null,
+            MinBill = request.Kind is SaleOfferKind.BillPercent or SaleOfferKind.BillAmount or SaleOfferKind.BillFreeItem ? request.MinBill : null,
+            ComboPrice = request.Kind == SaleOfferKind.Combo ? request.ComboPrice : null, MaxQty = request.MaxQty,
             Days = request.Days is 127 ? null : request.Days, FromMinute = request.FromMinute, ToMinute = request.ToMinute,
         };
         if (offer.Kind == SaleOfferKind.Combo)
@@ -253,6 +278,8 @@ public static class SaleOffers
             SaleOfferKind.BuyGet when r.BuyQty is not (>= 1 and <= 100) || r.GetQty is not (>= 1 and <= 100) => ("BuyQty", "Say how many to buy and how many come free, like buy 2 get 1."),
             SaleOfferKind.Slab when r.MinQty is not { } q || !Money.IsValidQuantity(q) || q < 2 => ("MinQty", "Say from how many pieces the discount starts (2 or more)."),
             SaleOfferKind.Combo when r.ComboPrice is not { } c || !Money.IsValidAmount(c) => ("ComboPrice", "Enter the price of the combo."),
+            SaleOfferKind.BillFreeItem when r.MinBill is not { } fb || !Money.IsValidAmount(fb) => ("MinBill", "Enter the bill amount the free item starts from."),
+            SaleOfferKind.BillFreeItem when r.GetQty is not (>= 1 and <= 100) => ("GetQty", "Say how many come free (1 to 100)."),
             SaleOfferKind.BillPercent or SaleOfferKind.BillAmount when r.MinBill is not { } b || !Money.IsValidAmount(b) || (r.Kind == SaleOfferKind.BillAmount && r.Value >= b) => ("MinBill", "Enter the bill amount the offer starts from (more than the rupees off)."),
             _ => null,
         };

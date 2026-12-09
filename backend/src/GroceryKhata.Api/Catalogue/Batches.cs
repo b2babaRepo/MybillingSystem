@@ -74,10 +74,91 @@ public static class Batches
 
     private static DateOnly Today(TimeProvider clock) => DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime);
 
-    /// <summary>"Batch B123, exp 05/27": how a bill line names the batches it came from.</summary>
+    /// <summary>
+    /// A grocery MRP lot: packs of an ordinary item that came at one MRP ("MRP 27"), kept apart from packs at another
+    /// MRP so the older ones sell first at their own printed price (Marg's MRP-wise stock). It never expires. An item
+    /// gets lots only once two MRPs are on its shelf at the same time; until then it is kept as one stock.
+    /// </summary>
+    public static readonly DateOnly MrpLotExpiry = DateOnly.MaxValue;
+
+    public static string MrpLotNo(decimal mrp) => $"MRP {mrp:0.##}";
+
+    public static bool IsMrpLot(ProductBatch b) => b.Expiry == MrpLotExpiry;
+
+    /// <summary>Items kept by real batches (medicines with an expiry), which must name the batch to come in or go back. Items with only MRP lots aren't.</summary>
+    public static async Task<HashSet<Guid>> KeptByBatchAsync(AppDbContext db, IEnumerable<Guid> productIds, CancellationToken ct)
+    {
+        var ids = productIds.Distinct().ToList();
+        return (await db.ProductBatches.AsNoTracking().Where(b => ids.Contains(b.ProductId) && b.Expiry != MrpLotExpiry).Select(b => b.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+    }
+
+    /// <summary>Items kept in MRP lots (and no real batches).</summary>
+    public static async Task<HashSet<Guid>> InMrpLotsAsync(AppDbContext db, IEnumerable<Guid>? productIds, CancellationToken ct)
+    {
+        var lots = db.ProductBatches.AsNoTracking().Where(b => b.Expiry == MrpLotExpiry);
+        if (productIds is not null)
+        {
+            var ids = productIds.Distinct().ToList();
+            lots = lots.Where(b => ids.Contains(b.ProductId));
+        }
+
+        return (await lots.Select(b => b.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
+    }
+
+    /// <summary>
+    /// A grocery pack coming in at <paramref name="mrp"/> (none: the item's MRP). While the item has one MRP it stays one
+    /// stock and only its MRP and price follow. When a different MRP arrives with old packs still in hand, the packs in
+    /// hand become the first lot (at the old MRP and cost) and the new ones a second. Once in lots, every arrival goes on
+    /// its MRP's lot. The price follows as for medicines: a shop selling at MRP sells at the lowest MRP still on the
+    /// shelf, and no price is left above it. Returns the lot the units went on (null when the item isn't in lots) and
+    /// the highest price any pack on the shelf may sell at (the lowest lot's MRP).
+    /// </summary>
+    public static async Task<(ProductBatch? Lot, decimal? Ceiling)> ReceiveMrpLotAsync(AppDbContext db, Product product, decimal? mrp, decimal? cost, decimal units, decimal held, decimal? heldCost,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var lots = db.ProductBatches.Local.Where(b => b.ProductId == product.Id && IsMrpLot(b)).ToList();
+        foreach (var b in await db.ProductBatches.Where(b => b.ProductId == product.Id && b.Expiry == MrpLotExpiry).ToListAsync(ct))
+        {
+            if (!lots.Contains(b)) lots.Add(b);
+        }
+
+        var onShelf = lots.Where(b => b.Quantity > 0).ToList();
+        var lowestBefore = onShelf.Count > 0 ? onShelf.Min(b => b.Mrp) : product.Mrp;
+        var atMrp = product.SellingPrice <= 0 || lowestBefore is null || product.SellingPrice >= lowestBefore;
+        if (mrp is not { } packMrp)
+        {
+            if (lots.Count == 0 || product.Mrp is not { } itemMrp) return (null, null);
+            packMrp = itemMrp;
+        }
+
+        if (lots.Count == 0)
+        {
+            if (product.Mrp is not { } oldMrp || oldMrp == packMrp || held <= 0)
+            {
+                // One MRP on the shelf: no lots, the item just takes the pack's MRP.
+                product.Mrp = packMrp;
+                product.SellingPrice = atMrp ? packMrp : Math.Min(product.SellingPrice, packMrp);
+                return (null, packMrp);
+            }
+
+            // Two MRPs at once: the packs in hand are the first lot, a moment older than the new one.
+            var first = new ProductBatch { ProductId = product.Id, BatchNo = MrpLotNo(oldMrp), Expiry = MrpLotExpiry, Mrp = oldMrp, CostPrice = heldCost, Quantity = held, ReceivedAt = now.AddSeconds(-1) };
+            db.ProductBatches.Add(first);
+            onShelf.Add(first);
+        }
+
+        var lot = await AddToBatchAsync(db, product.Id, MrpLotNo(packMrp), MrpLotExpiry, packMrp, cost, units, now, ct);
+        if (!onShelf.Contains(lot)) onShelf.Add(lot);
+        var lowest = onShelf.Min(b => b.Mrp);
+        product.SellingPrice = atMrp ? lowest : Math.Min(product.SellingPrice, lowest);
+        product.Mrp = onShelf.Max(b => b.Mrp);
+        return (lot, lowest);
+    }
+
+    /// <summary>"Batch B123, exp 05/27": how a bill line names the batches it came from. An MRP lot is just "MRP 27".</summary>
     public static string Label(IEnumerable<(string BatchNo, DateOnly Expiry)> batches)
     {
-        var label = string.Join("; ", batches.Select(b => $"{b.BatchNo} exp {b.Expiry:MM/yy}"));
+        var label = string.Join("; ", batches.Select(b => b.Expiry == MrpLotExpiry ? b.BatchNo : $"{b.BatchNo} exp {b.Expiry:MM/yy}"));
         return label.Length <= 200 ? label : label[..199] + "…";
     }
 
@@ -222,6 +303,7 @@ public static class Batches
         // Units sent to a godown are in the back room: the counter sells the shelf's batches first, the godown's last.
         var inGodowns = (await Godowns.HeldByBatchAsync(db, ids, ct)).GroupBy(h => h.Key.Batch).ToDictionary(g => g.Key, g => g.Sum(h => h.Value));
         decimal OnShelf(ProductBatch b) => b.Quantity - Math.Max(0, inGodowns.GetValueOrDefault(b.Id));
+        var emptiedLots = new List<ProductBatch>();
         foreach (var line in lines.Where(l => l.ProductId is { } id && batches.Any(b => b.ProductId == id)))
         {
             var left = line.Quantity + line.FreeQuantity;
@@ -241,6 +323,13 @@ public static class Batches
                 }
             }
 
+            emptiedLots.AddRange(taken.Where(t => IsMrpLot(t.Batch) && t.Batch.Quantity == 0).Select(t => t.Batch));
+            // A grocery item in MRP lots can have a few units outside them (counted in, or come on a goods receipt): they sell too.
+            if (left > 0 && batches.Any(b => b.ProductId == line.ProductId && IsMrpLot(b)) && !batches.Any(b => b.ProductId == line.ProductId && !IsMrpLot(b)))
+            {
+                left = 0;
+            }
+
             if (left > 0)
             {
                 var good = taken.Sum(t => t.Quantity);
@@ -252,6 +341,7 @@ public static class Batches
             // Each pack's own MRP is the limit, and an older one can be lower than the item's.
             if (taken.Select(t => t.Batch).FirstOrDefault(b => line.UnitPrice > b.Mrp) is { } lower)
             {
+                if (IsMrpLot(lower)) return $"{line.Name}: the packs at MRP ₹{lower.Mrp:0.##} sell first, so the price can't be above ₹{lower.Mrp:0.##}.";
                 return $"{line.Name}: batch {lower.BatchNo} has MRP ₹{lower.Mrp:0.##}, so the price can't be above it.";
             }
 
@@ -263,6 +353,16 @@ public static class Batches
             }
 
             db.BatchSales.AddRange(taken.Select(t => new BatchSale { BillId = billId, BatchId = t.Batch.Id, ProductId = t.Batch.ProductId, Quantity = t.Quantity }));
+        }
+
+        // The last pack at the lower MRP is gone: a shop that sold at that MRP now sells at the next lot's.
+        foreach (var gone in emptiedLots.GroupBy(b => b.ProductId))
+        {
+            var rest = batches.Where(b => b.ProductId == gone.Key && IsMrpLot(b) && b.Quantity > 0).ToList();
+            if (rest.Count == 0 || await db.Products.FindAsync([gone.Key], ct) is not { } product) continue;
+            var next = rest.Min(b => b.Mrp);
+            if (gone.Any(b => b.Mrp == product.SellingPrice) && next > product.SellingPrice) product.SellingPrice = next;
+            product.Mrp = rest.Max(b => b.Mrp);
         }
 
         await db.SaveChangesAsync(ct);

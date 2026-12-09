@@ -64,7 +64,7 @@ public static class GstExport
         ["roundOff"] = "Round Off", ["cash"] = "Cash", ["upi"] = "UPI Collections",
         // Buying and spending: supplier bills, payments and the kharcha book.
         ["purchases"] = "Purchase", ["inputCgst"] = "Input CGST", ["inputSgst"] = "Input SGST", ["inputIgst"] = "Input IGST",
-        ["freight"] = "Freight Inward", ["freightPayable"] = "Freight Payable", ["bank"] = "Bank Account", ["vouchers"] = "Gift Vouchers", ["capital"] = "Capital Account",
+        ["freight"] = "Freight Inward", ["freightPayable"] = "Freight Payable", ["bank"] = "Bank Account", ["vouchers"] = "Gift Vouchers", ["capital"] = "Capital Account", ["tds"] = "TDS Receivable",
         ["tea"] = "Staff Welfare", ["transport"] = "Conveyance", ["rent"] = "Rent", ["electricity"] = "Electricity Charges", ["salary"] = "Salary",
         ["packaging"] = "Packing Material", ["repair"] = "Repairs and Maintenance", ["other"] = "Miscellaneous Expenses",
         ["home"] = "Drawings", ["tax"] = "Taxes Paid", ["loan"] = "Loan Repayment", ["equipment"] = "Furniture and Equipment", ["advance"] = "Staff Advance",
@@ -252,7 +252,9 @@ public static class GstExport
         // party balances match the shop's khata.
         var reversed = db.LedgerEntries.AsNoTracking().Where(e => e.ReversesEntryId != null).Select(e => e.ReversesEntryId!.Value);
         var receipts = await db.LedgerEntries.AsNoTracking()
-            .Where(e => e.Kind == LedgerEntryKind.Payment && (e.PaymentMode == PaymentMode.Cheque ? e.ChequeStatus == ChequeStatus.Cleared && (e.ReversesEntryId == null ? e.ChequeSettledAt >= start && e.ChequeSettledAt < end : e.OccurredAt >= start && e.OccurredAt < end) : e.OccurredAt >= start && e.OccurredAt < end) && !reversed.Contains(e.Id))
+            .Where(e => ((e.Kind == LedgerEntryKind.Payment && (e.PaymentMode == PaymentMode.Cheque ? e.ChequeStatus == ChequeStatus.Cleared && (e.ReversesEntryId == null ? e.ChequeSettledAt >= start && e.ChequeSettledAt < end : e.OccurredAt >= start && e.OccurredAt < end) : e.OccurredAt >= start && e.OccurredAt < end))
+                    // TDS the customer kept back: a receipt into TDS Receivable, so the party's balance still matches.
+                    || (e.Kind == LedgerEntryKind.Tds && e.OccurredAt >= start && e.OccurredAt < end)) && !reversed.Contains(e.Id))
             .OrderBy(e => e.OccurredAt).ToListAsync(ct);
         var ids = all.Where(b => b.CustomerId != null).Select(b => b.CustomerId!.Value).Concat(notes.Where(n => n.CustomerId != null).Select(n => n.CustomerId!.Value))
             .Concat(receipts.Select(e => e.CustomerId)).Distinct().ToList();
@@ -343,7 +345,7 @@ public static class GstExport
             d.Bills.Sum(b => b.Total), taxes.Sum(x => x.Taxable), taxes.Sum(x => x.Cgst), taxes.Sum(x => x.Sgst), taxes.Sum(x => x.Igst),
             d.Bills.Where(b => b.BuyerGstin is not null && IsValidGstin(b.BuyerGstin)).Sum(b => b.Total), checks,
             (await entitlements.ForShopAsync(tenant.ShopId, ct)).Has(Features.GstExport),
-            d.Notes.Count, d.Notes.Sum(n => n.Total), d.Notes.Sum(n => n.Lines.Sum(l => l.Cgst + l.Sgst + l.Igst)), d.Receipts.Count, d.Receipts.Sum(e => Math.Abs(e.Amount)),
+            d.Notes.Count, d.Notes.Sum(n => n.Total), d.Notes.Sum(n => n.Lines.Sum(l => l.Cgst + l.Sgst + l.Igst)), d.Receipts.Count(e => e.Kind == LedgerEntryKind.Payment), d.Receipts.Where(e => e.Kind == LedgerEntryKind.Payment).Sum(e => Math.Abs(e.Amount)),
             d.Purchases.Count, d.Purchases.Sum(p => p.Lines.Sum(l => l.Taxable)), InputTax(d) is var input ? input.Cgst + input.Sgst + input.Igst : 0, payable, d.Composition ? [] : GstReturns.Hsn(saleLines, returnLines)));
     }
 
@@ -414,6 +416,11 @@ public static class GstExport
 
         Ledger(n["roundOff"], "Indirect Expenses");
         Ledger(n["cash"], "Cash-in-Hand");
+        if (d.Receipts.Any(e => e.Kind == LedgerEntryKind.Tds))
+        {
+            Ledger(n["tds"], "Current Assets");
+        }
+
         var walkIn = d.Bills.Where(b => b.CustomerId is null).SelectMany(b => b.Parts()).Select(p => p.Mode).Concat(d.Notes.Where(n => n.RefundMode != null).Select(n => n.RefundMode!.Value)).ToList();
         var upiUsed = d.Receipts.Any(e => e.PaymentMode == PaymentMode.Upi) || walkIn.Contains(PaymentMode.Upi);
         if (upiUsed)
@@ -553,7 +560,8 @@ public static class GstExport
         {
             var party = d.Customers.TryGetValue(e.CustomerId, out var c) ? c.Name : d.Names["cash"];
             // Card and cheque money lands in the bank account; UPI in its own; the rest in cash.
-            var into = e.PaymentMode switch { PaymentMode.Upi => d.Names["upi"], PaymentMode.Card or PaymentMode.Cheque => d.Names["bank"], _ => d.Names["cash"] };
+            var into = e.Kind == LedgerEntryKind.Tds ? d.Names["tds"]
+                : e.PaymentMode switch { PaymentMode.Upi => d.Names["upi"], PaymentMode.Card or PaymentMode.Cheque => d.Names["bank"], _ => d.Names["cash"] };
             var note = string.Join(" · ", new[] { e.Note, e.UpiRef is { } upi ? $"UPI {upi}" : null, e.ChequeNo is { } cheque ? $"Cheque {cheque}" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
             body.Append($"<TALLYMESSAGE><VOUCHER VCHTYPE=\"Receipt\" ACTION=\"Create\"><GUID>gk-{e.Id}</GUID><DATE>{e.OccurredAt.ToOffset(IndiaTime.Offset):yyyyMMdd}</DATE><VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME>")
                 .Append($"<PARTYLEDGERNAME>{X(party)}</PARTYLEDGERNAME>{(note.Length > 0 ? $"<NARRATION>{X(note)}</NARRATION>" : "")}<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>")
@@ -916,7 +924,7 @@ public static class GstExport
         {
             var party = d.Customers.TryGetValue(e.CustomerId, out var c) ? c.Name : "Cash";
             csv.AppendJoin(',', "Receipt", e.OccurredAt.ToOffset(IndiaTime.Offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), C(party),
-                e.PaymentMode switch { PaymentMode.Upi => "UPI", PaymentMode.Card => "Card", PaymentMode.Cheque => "Cheque", _ => "Cash" }, e.UpiRef ?? e.ChequeNo ?? "", Amount(Math.Abs(e.Amount))).Append('\n');
+                e.Kind == LedgerEntryKind.Tds ? "TDS" : e.PaymentMode switch { PaymentMode.Upi => "UPI", PaymentMode.Card => "Card", PaymentMode.Cheque => "Cheque", _ => "Cash" }, e.UpiRef ?? e.ChequeNo ?? "", Amount(Math.Abs(e.Amount))).Append('\n');
         }
 
         return csv.ToString();

@@ -85,8 +85,11 @@ public sealed partial class LedgerService
                     loyaltyValue = value;
                 }
 
-                var promotionsAllow = !isOwner && (billOffer is not null || loyaltyValue > 0 || offers.Values.Any(o => o.Kind is not (SaleOfferKind.Percent or SaleOfferKind.Amount)))
-                    && await PromotionsAllowAsync(request.Lines, products, billAt, cancellationToken, loyaltyValue);
+                // A free item on bill value: a ₹0 line, given only while the rest of the bill reaches the offer's amount.
+                bool IsFreeLine(BillLineRequest l) => l.OfferId is { } fid && offers.GetValueOrDefault(fid)?.Kind == SaleOfferKind.BillFreeItem;
+                var paidPart = request.Lines.Where(l => !IsFreeLine(l)).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));
+                var promotionsAllow = !isOwner && (billOffer is not null || loyaltyValue > 0 || offers.Values.Any(o => o.Kind is not (SaleOfferKind.Percent or SaleOfferKind.Amount or SaleOfferKind.BillFreeItem)))
+                    && await PromotionsAllowAsync(request.Lines.Where(l => !IsFreeLine(l)).ToList(), products, billAt, cancellationToken, loyaltyValue);
 
                 // A till that was turned off can't make new bills (one already queued offline before that still can).
                 var till = request.TerminalId is { } tillId ? await db.Terminals.SingleOrDefaultAsync(t => t.Id == tillId, cancellationToken) : null;
@@ -110,6 +113,13 @@ public sealed partial class LedgerService
                     };
                 }
 
+                // "Only 2 per customer": more pieces of an item than the offer allows can't carry its price on one bill.
+                var pastMost = request.Lines.Select((l, i) => (l, i))
+                    .Where(x => x.l.OfferId is { } oid && x.l.ProductId is not null && offers.GetValueOrDefault(oid) is { Kind: SaleOfferKind.Percent or SaleOfferKind.Amount, MaxQty: not null })
+                    .GroupBy(x => (x.l.OfferId, x.l.ProductId))
+                    .Where(g => g.Sum(x => x.l.Quantity) > offers[g.Key.OfferId!.Value].MaxQty!.Value)
+                    .ToDictionary(g => g.Last().i, g => offers[g.Key.OfferId!.Value]);
+
                 var lines = new List<BillLine>();
                 for (var i = 0; i < request.Lines.Count; i++)
                 {
@@ -124,10 +134,25 @@ public sealed partial class LedgerService
 
                     var name = string.IsNullOrWhiteSpace(line.Name) ? product?.Name : line.Name.Trim();
                     var offer = line.OfferId is { } offerId && product is not null && offers.GetValueOrDefault(offerId) is { } named && SaleOffers.Covers(named, product, billAt) ? named : null;
-                    var offerPrice = offer is { Kind: SaleOfferKind.Percent or SaleOfferKind.Amount } ? SaleOffers.PriceFor(offer, product!.SellingPrice) : (decimal?)null;
+                    var offerPrice = offer is { Kind: SaleOfferKind.Percent or SaleOfferKind.Amount } ? SaleOffers.PriceFor(offer, product!.SellingPrice)
+                        : offer is { Kind: SaleOfferKind.BillFreeItem } ? 0m : (decimal?)null;
+                    var freeProblem = line.OfferId is { } freeId && offers.GetValueOrDefault(freeId) is { Kind: SaleOfferKind.BillFreeItem } free
+                        ? offer is null ? $"{free.Name} is over, or isn't on {name}." 
+                        : line.Quantity > (free.GetQty ?? 0) ? $"{free.Name} gives {free.GetQty} free, not {line.Quantity:0.###}."
+                        : paidPart + loyaltyValue < (free.MinBill ?? 0) ? $"{name} is free only on a bill of ₹{free.MinBill:0.##} or more. This bill is ₹{paidPart:0.##}: take the free item off."
+                        : null
+                        : null;
                     if (string.IsNullOrEmpty(name) || name.Length > 120)
                     {
                         errors[field] = ["Each item needs a name."];
+                    }
+                    else if (freeProblem is not null)
+                    {
+                        errors[field] = [freeProblem];
+                    }
+                    else if (pastMost.TryGetValue(i, out var limited))
+                    {
+                        errors[field] = [$"{limited.Name} is for {limited.MaxQty} of {name} on one bill: bill the rest at the regular price."];
                     }
                     else if (!Money.IsValidQuantity(line.Quantity))
                     {
@@ -491,13 +516,16 @@ public sealed partial class LedgerService
                 // Loyalty: points spent leave, points earned on what is paid for arrive.
                 if (bill.CustomerId is { } pointsOwner)
                 {
-                    var earnPer = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.LoyaltyEarnPer).SingleAsync(cancellationToken);
+                    var points = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.LoyaltyEarnPer, s.LoyaltySlabs }).SingleAsync(cancellationToken);
                     if (bill.LoyaltyPoints > 0)
                     {
                         db.LoyaltyEntries.Add(new LoyaltyEntry { CustomerId = pointsOwner, BillId = bill.Id, Kind = LoyaltyKind.Redeem, Points = -bill.LoyaltyPoints, OccurredAt = occurredAt });
                     }
 
-                    if (Loyalty.Earned(total, earnPer) is > 0 and var earned)
+                    // Items with extra points earn them for each whole piece paid for (not a free piece).
+                    var bonus = (int)request.Lines.Where(l => l.UnitPrice > 0 && l.ProductId is { } bp && products.GetValueOrDefault(bp)?.BonusPoints is > 0)
+                        .Sum(l => Math.Floor(l.Quantity) * products[l.ProductId!.Value].BonusPoints!.Value);
+                    if (Loyalty.Earned(total, points.LoyaltyEarnPer, Loyalty.Slabs(points.LoyaltySlabs), bonus) is > 0 and var earned)
                     {
                         db.LoyaltyEntries.Add(new LoyaltyEntry { CustomerId = pointsOwner, BillId = bill.Id, Kind = LoyaltyKind.Earn, Points = earned, OccurredAt = occurredAt });
                     }
@@ -559,14 +587,30 @@ public sealed partial class LedgerService
                     balance = delta != 0
                         ? await AdjustBalanceAsync(owingCustomerId, delta, cancellationToken)
                         : await BalanceAsync(owingCustomerId, cancellationToken);
-                    // A helper can't take a customer past their credit limit; the owner sees the warning and decides.
-                    // "block" stops everyone, the owner too; "warn" stops no one (the counter says so).
-                    var rule = await db.Customers.Where(c => c.Id == owingCustomerId).Select(c => new { c.CreditLimit, c.CreditLimitMode }).SingleAsync(cancellationToken);
-                    if (delta > 0 && rule.CreditLimit is { } limit && balance > limit && (rule.CreditLimitMode == "block" || (rule.CreditLimitMode != "warn" && !isOwner)))
+                    // A helper can't take a customer past their credit limit (rupees, unpaid bills or days); the owner sees
+                    // the warning and decides, and that decision is logged. "block" stops everyone, the owner too; "warn"
+                    // stops no one (the counter says so).
+                    var rule = await db.Customers.Where(c => c.Id == owingCustomerId)
+                        .Select(c => new { c.CreditLimit, c.CreditLimitMode, c.CreditLimitBills, c.CreditLimitDays }).SingleAsync(cancellationToken);
+                    if (delta > 0 && await CreditBreachAsync(owingCustomerId, bill.Id, balance!.Value, rule.CreditLimit, rule.CreditLimitBills, rule.CreditLimitDays, cancellationToken) is { } breach)
                     {
-                        return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), rule.CreditLimitMode == "block"
-                            ? $"This bill takes the customer past their ₹{limit:0.##} credit limit, which is set to stop every bill. Take more payment now."
-                            : $"This bill takes the customer past their ₹{limit:0.##} credit limit. Take more payment now, or ask the owner.");
+                        if (rule.CreditLimitMode == "block" || (rule.CreditLimitMode != "warn" && !isOwner))
+                        {
+                            return LedgerResult<BillDto>.Invalid(nameof(request.CustomerId), rule.CreditLimitMode == "block"
+                                ? $"{breach.Message}, which is set to stop every bill. Take more payment now."
+                                : $"{breach.Message}. Take more payment now, or ask the owner.");
+                        }
+
+                        if (isOwner && rule.CreditLimitMode != "warn")
+                        {
+                            db.AuditEntries.Add(new AuditEntry
+                            {
+                                ShopId = tenant.ShopId, UserId = userId, Table = "credit_override", RecordId = owingCustomerId, Action = "override",
+                                Changes = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { ["bill"] = bill.Id.ToString(), ["rule"] = breach.Message, ["balance"] = balance.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) }),
+                                Reason = string.IsNullOrWhiteSpace(request.CreditReason) ? null : request.CreditReason.Trim()[..Math.Min(200, request.CreditReason.Trim().Length)],
+                            });
+                            await db.SaveChangesAsync(cancellationToken);
+                        }
                     }
                 }
 
@@ -588,6 +632,52 @@ public sealed partial class LedgerService
                     ExchangeCredit: bill.ExchangeCredit, ExchangeNoteNo: exchange?.NoteNo, PlaceOfSupply: bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter,
                     Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn));
             });
+
+    /// <summary>
+    /// Before an owner saves a credit bill: the credit rule it would break, so the counter can ask why. Null when none
+    /// would, or the customer's limits only warn.
+    /// </summary>
+    public async Task<CreditBreach?> CreditCheckAsync(Guid customerId, decimal onKhata, CancellationToken ct)
+    {
+        var c = await db.Customers.AsNoTracking().Where(x => x.Id == customerId)
+            .Select(x => new { x.Balance, x.CreditLimit, x.CreditLimitMode, x.CreditLimitBills, x.CreditLimitDays }).SingleOrDefaultAsync(ct);
+        return c is null || onKhata <= 0 || c.CreditLimitMode == "warn"
+            ? null
+            : await CreditBreachAsync(customerId, Guid.Empty, c.Balance + onKhata, c.CreditLimit, c.CreditLimitBills, c.CreditLimitDays, ct);
+    }
+
+    /// <summary>
+    /// The first credit rule this bill breaks, or null. Unpaid bills and their age come from the khata, oldest udhaar
+    /// paid first, leaving out this bill itself.
+    /// </summary>
+    private async Task<CreditBreach?> CreditBreachAsync(Guid customerId, Guid billId, decimal balance, decimal? limit, int? maxBills, int? maxDays, CancellationToken ct)
+    {
+        if (limit is { } rupees && balance > rupees)
+        {
+            return new CreditBreach("rupees", rupees, balance);
+        }
+
+        if (maxBills is null && maxDays is null)
+        {
+            return null;
+        }
+
+        var unpaid = Ageing.Unpaid((await db.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == customerId && (e.BillId == null || e.BillId != billId))
+            .Select(e => new { e.OccurredAt, e.Amount }).ToListAsync(ct)).Select(e => new Ageing.Entry(e.OccurredAt, e.Amount)));
+        if (maxBills is { } most && unpaid.Count >= most)
+        {
+            return new CreditBreach("bills", most, unpaid.Count);
+        }
+
+        var today = IndiaTime.Today(clock);
+        if (maxDays is { } days && unpaid.Count > 0
+            && today.DayNumber - DateOnly.FromDateTime(unpaid[0].At.ToOffset(IndiaTime.Offset).DateTime).DayNumber is var age && age > days)
+        {
+            return new CreditBreach("days", days, age);
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Cancels a whole bill, owner only, with a reason. Nothing is deleted: the number stays used, its khata entries are
@@ -688,7 +778,7 @@ public sealed partial class LedgerService
         }
 
         var customer = bill.CustomerId is { } customerId
-            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route)).SingleAsync(cancellationToken)
+            ? await db.Customers.AsNoTracking().Where(c => c.Id == customerId).Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route, c.CreditLimitBills, c.CreditLimitDays, c.Birthday, c.Anniversary)).SingleAsync(cancellationToken)
             : null;
         // What went on the khata is due the customer's credit days after the bill.
         // A date agreed on the bill (harvest-time credit) wins over credit days.
@@ -874,7 +964,7 @@ public sealed partial class LedgerService
     {
         var rules = (await SaleOffers.RunningAsync(db, at, ct)).Select(SaleOffers.ToRule).ToList();
         var cart = requested.Where(l => l.ProductId is not null).GroupBy(l => l.ProductId!.Value)
-            .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity))).ToList();
+            .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity), products.GetValueOrDefault(g.Key)?.NoOffers == true)).ToList();
         var priced = Promotions.Apply(cart, rules, at);
         var floor = priced.Parts.Sum(ps => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice))) - (priced.Bill?.Amount ?? 0) - pointsOff;
         var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));

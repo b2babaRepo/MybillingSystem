@@ -7,7 +7,7 @@ export function BillTabs({ path, isOwner, medical }: { path: string; isOwner: bo
   const { t } = useTranslation()
   const tabs = [
     { path: '/counter', label: t('billKinds.sale') },
-    ...(isOwner ? [{ path: '/suppliers', label: t('billKinds.purchase') }] : []),
+    ...(isOwner ? [{ path: '/purchase', label: t('billKinds.purchase') }] : []),
     { path: '/returns/customer', label: t('billKinds.saleReturn') },
     ...(isOwner && medical ? [{ path: '/medical/returns', label: t('billKinds.purchaseReturn') }] : []),
   ]
@@ -28,7 +28,7 @@ export function BillTabs({ path, isOwner, medical }: { path: string; isOwner: bo
   return (
     <div role="tablist" aria-label={t('billKinds.title')} className="mx-4 mt-3 flex flex-wrap gap-2 print:hidden">
       {tabs.map((x, i) => {
-        const on = x.path === path
+        const on = x.path === path || (x.path === '/purchase' && path === '/suppliers')
         return (
           <button key={x.path} role="tab" aria-selected={on} onClick={() => navigate(x.path)}
             className={`rounded-lg border px-3 py-1.5 text-sm ${on ? 'border-emerald-600 bg-emerald-50 font-medium text-emerald-800' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>

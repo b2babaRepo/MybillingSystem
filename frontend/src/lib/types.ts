@@ -7,8 +7,8 @@ export type AdminRole = 'super' | 'approver' | 'support' | 'billing' | 'agent_ma
 export type Unit = 'piece' | 'kg' | 'g' | 'litre' | 'ml' | 'packet' | 'pair' | 'dozen' | 'box' | 'jar' | 'bag' | 'tonne' | 'brass' | 'cft' | 'metre' | 'sq_ft' | 'running_ft' | 'quintal' | 'carton' | 'bottle' | 'set' | 'strip'
 /** Card and cheque reach the bank, not the drawer. A cheque is for khata payments, and counts once cleared. */
 export type PaymentMode = 'cash' | 'upi' | 'card' | 'cheque' | 'voucher' | 'finance'
-export type LedgerEntryKind = 'credit' | 'payment' | 'reversal' | 'return' | 'opening'
-export type KhataEntryType = 'credit' | 'payment'
+export type LedgerEntryKind = 'credit' | 'payment' | 'reversal' | 'return' | 'opening' | 'tds'
+export type KhataEntryType = 'credit' | 'payment' | 'tds'
 
 export interface MembershipSummary {
   membershipId: string
@@ -41,6 +41,13 @@ export interface Customer {
   creditLimit?: number | null
   /** A bill past the limit: "staff" stops helpers, "block" stops everyone, "warn" only warns. */
   creditLimitMode?: 'staff' | 'block' | 'warn'
+  /** The most unpaid credit bills; one more goes the way the mode says. */
+  creditLimitBills?: number | null
+  /** Credit stops while udhaar this many days old is unpaid. */
+  creditLimitDays?: number | null
+  /** Birthday and wedding anniversary (yyyy-mm-dd); only the day and month are used. */
+  birthday?: string | null
+  anniversary?: string | null
   /** Days the customer has to pay what they take on credit. Null: no terms. */
   creditDays?: number | null
   /** Price group: a contractor or dealer pays the shop's percent off the list price; null is retail. */
@@ -101,8 +108,18 @@ export interface Product {
   ptr?: number | null
   /** The most to keep: a reorder fills up to it. */
   maxStock?: number | null
+  /** The most a helper may take off this item, in percent (null: the shop's limit). */
+  maxDiscountPercent?: number | null
+  /** The least margin over cost a helper's price must keep, in percent of the price. */
+  minMarginPercent?: number | null
+  /** Kept out of shop-wide and category offers and the bill offer (Marg's "no scheme"). */
+  noOffers?: boolean
+  /** Extra loyalty points each piece earns on a customer's bill. */
+  bonusPoints?: number | null
   /** Narcotic or psychotropic (NDPS): kept on the NDPS register. */
   narcotic?: boolean
+  /** Grocery: packs at two MRPs on the shelf, kept as lots; the old MRP sells first. */
+  mrpLots?: boolean
   /** Sales & service: each unit has a serial number, picked on the bill. */
   tracksSerials?: boolean
   warrantyMonths?: number | null

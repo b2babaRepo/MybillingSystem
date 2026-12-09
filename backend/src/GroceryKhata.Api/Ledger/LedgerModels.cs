@@ -8,7 +8,8 @@ public sealed record CustomerRequest(Guid Id, string? Name, string? Phone, bool 
 /// <summary>Puts a paid walk-in bill on a customer's khata after the fact; older than a week needs the owner and a reason.</summary>
 public sealed record AttachCustomerRequest(Guid CustomerId, string? Reason);
 
-public sealed record CustomerDto(Guid Id, string Name, string? Phone, decimal Balance, decimal? CreditLimit = null, bool NameLater = false, int? CreditDays = null, string? PriceGroup = null, string CreditLimitMode = "staff", decimal? DiscountPercent = null, string? Route = null);
+public sealed record CustomerDto(Guid Id, string Name, string? Phone, decimal Balance, decimal? CreditLimit = null, bool NameLater = false, int? CreditDays = null, string? PriceGroup = null, string CreditLimitMode = "staff", decimal? DiscountPercent = null, string? Route = null,
+    int? CreditLimitBills = null, int? CreditLimitDays = null, DateOnly? Birthday = null, DateOnly? Anniversary = null);
 
 /// <summary>
 /// The fast path: "Ramesh, ₹340, udhaar" with no items. <see cref="Amount"/> is always positive;
@@ -34,6 +35,9 @@ public enum KhataEntryType
 
     /// <summary>Jama: the customer paid.</summary>
     Payment,
+
+    /// <summary>The customer kept back income tax (TDS) and paid it to the government for the shop: owner only.</summary>
+    Tds,
 }
 
 public sealed record ReverseRequest(Guid Id, string? Note);
@@ -82,7 +86,9 @@ public sealed record BillRequest(
     // When the khata part is to be paid (harvest-time credit): not before the bill, at most 400 days ahead.
     DateOnly? DueOn = null,
     // Why the price was cut (old stock, a regular customer…): kept on the bill when it carries a discount.
-    string? DiscountReason = null);
+    string? DiscountReason = null,
+    // The owner's reason for billing on credit past the customer's limit (rupees, bills or days): kept in the audit log.
+    string? CreditReason = null);
 
 /// <summary>For Schedule H, H1 and X medicines: who prescribed them and for whom, as the drug rules ask.</summary>
 public sealed record PrescriptionRequest(string? DoctorName, string? DoctorAddress, string? DoctorRegNo, string? PatientName, string? PatientAddress, DateOnly? PrescribedOn);

@@ -47,6 +47,19 @@ On pricing, Indian field-service tools run from about **Rs 3,500 a year** (Fyond
 | 5 | AMC contracts, visit-due list, renewal reminders | Customer khata, WhatsApp |
 | 6 | Voice-to-job card, price-list reading, leakage flags | All of the above |
 
+## Built since this report (December 2026)
+
+- **Rewinding on the job card.** A job can carry the motor's HP, wire gauge and copper used. Saving them shows the last five rewinds of that HP with their prices, as a rate guide.
+- **Repeat repairs.** When a delivered unit comes back with the same serial within 30 days, the new job shows a red line naming the earlier job. The service report counts these per technician, leaving out AMC visits.
+- **AMC visits.** The service report shows visits due, done and late. A late visit opens the AMC.
+- **TDS kept back by customers.** The owner notes TDS on the customer's Details tab: the amount, the kind of payment (contract work, goods and so on, with the old section number in brackets), and an optional certificate number. The khata settles, but the cash book and today's cash don't count it. The Tally file posts it as a receipt into "TDS Receivable". Reports → "TDS kept by customers" lists the year customer by customer, to match with AIS (Form 26AS), with a CSV for the CA. Reversing the entry removes it from the list.
+- **Three more leakage flags** on the service checks list, from the last 30 days:
+  - a job cancelled after parts or wages were already spent on it;
+  - a job billed below what it cost (warranty, AMC and free-service jobs left out, since they are paid otherwise);
+  - a trip that spent half as much again as usual for that place (the median of at least two earlier trips there).
+- **Contractor TDS on technician payouts** is already covered for wages written on job cards: the Karigar tab lists each payee's year total against the 194C limits. Payments made only through the kharcha book have no payee, so they aren't counted.
+- **Not built yet:** presumptive income beside actual profit.
+
 ## Conclusion
 
 The main finding is that in this trade the money is lost in paperwork, not in stocking. A rejected claim over a mismatched serial, a field visit closed without a bill, technician cash that is never settled, or a pending complaint that runs into penalty days each costs more than a slightly wrong price. That changes what "done first" means: the serial register and the claim ageing list are revenue features, not admin. Grocery Khata's advantage is that it already holds the khata, stock and GST side that field-service tools lack, so tying a job to a serial, a stock issue, a trip and a claim in one record is something no competitor found here does.

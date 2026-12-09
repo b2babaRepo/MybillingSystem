@@ -223,6 +223,39 @@ public static class ServiceAssistant
             if (Days(t.StartedAt) >= 5) flags.Add(new ServiceFlag("trip_not_settled", $"Trip #{t.Number} {t.Technician}, {t.Place}", Days(t.StartedAt), null));
         }
 
+        // The last 30 days' closed jobs whose money went out but didn't come back: parts and wages spent on a job then
+        // cancelled, or a job billed for less than it cost. Warranty, AMC and free-service jobs are paid otherwise, so left out.
+        var month = now.AddDays(-30);
+        var closed = await db.Jobs.AsNoTracking()
+            .Where(j => (j.Status == JobStatus.Cancelled && j.UpdatedAt >= month) || (j.Status == JobStatus.Delivered && j.DeliveredAt >= month && !j.InWarranty && j.AmcId == null && j.FreeServiceNo == null))
+            .Select(j => new { j.Id, j.Number, j.Title, j.Status, j.Price, j.UpdatedAt, j.DeliveredAt }).ToListAsync(ct);
+        var closedIds = closed.Select(j => j.Id).ToList();
+        var spent = await db.JobEntries.AsNoTracking().Where(e => closedIds.Contains(e.JobId) && e.Kind != JobEntryKind.Advance)
+            .GroupBy(e => e.JobId).Select(g => new { g.Key, Cost = g.Sum(e => e.Amount) }).ToDictionaryAsync(g => g.Key, g => g.Cost, ct);
+        foreach (var j in closed.OrderBy(j => j.DeliveredAt ?? j.UpdatedAt))
+        {
+            var cost = spent.GetValueOrDefault(j.Id);
+            if (j.Status == JobStatus.Cancelled && cost > 0) flags.Add(new ServiceFlag("job_cancelled_spent", $"Job #{j.Number} {j.Title}", Days(j.UpdatedAt), cost));
+            else if (j.Status == JobStatus.Delivered && cost > j.Price) flags.Add(new ServiceFlag("job_below_cost", $"Job #{j.Number} {j.Title}", Days(j.DeliveredAt!.Value), cost - j.Price));
+        }
+
+        // A trip settled in the last 30 days that spent half as much again as usual for that place (the median of at
+        // least two earlier trips there): fuel, food and stay, not the cash handed over or collected.
+        var trips = await db.Trips.AsNoTracking().Where(t => t.SettledAt != null).OrderBy(t => t.StartedAt).Select(t => new { t.Id, t.Number, t.Technician, t.Place, t.StartedAt, t.SettledAt }).ToListAsync(ct);
+        var tripIds = trips.Select(t => t.Id).ToList();
+        var tripCost = await db.TripEntries.AsNoTracking()
+            .Where(e => tripIds.Contains(e.TripId) && e.Kind != TripEntryKind.Advance && e.Kind != TripEntryKind.Collected)
+            .GroupBy(e => e.TripId).Select(g => new { g.Key, Cost = g.Sum(e => e.Amount) }).ToDictionaryAsync(g => g.Key, g => g.Cost, ct);
+        foreach (var t in trips.Where(t => t.SettledAt >= month))
+        {
+            var before = trips.Where(o => o.StartedAt < t.StartedAt && string.Equals(o.Place.Trim(), t.Place.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(o => tripCost.GetValueOrDefault(o.Id)).Where(c => c > 0).Order().ToList();
+            if (before.Count < 2) continue;
+            var usual = before.Count % 2 == 1 ? before[before.Count / 2] : (before[before.Count / 2 - 1] + before[before.Count / 2]) / 2;
+            var cost = tripCost.GetValueOrDefault(t.Id);
+            if (cost > usual * 1.5m) flags.Add(new ServiceFlag("trip_costly", $"Trip #{t.Number} {t.Technician}, {t.Place}: {cost:0} against usual {usual:0}", Days(t.SettledAt!.Value), cost - usual));
+        }
+
         var sold = await db.ProductSerials.AsNoTracking().Where(s => s.Status == SerialStatus.Sold && !s.WarrantyRegistered && s.SoldOn != null).OrderBy(s => s.SoldOn).Take(50).ToListAsync(ct);
         foreach (var s in sold.Where(s => today.DayNumber - s.SoldOn!.Value.DayNumber >= 7))
         {

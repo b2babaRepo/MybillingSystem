@@ -31,6 +31,18 @@ public sealed class Customer : Entity, ITenantOwned
     /// </summary>
     public string CreditLimitMode { get; set; } = "staff";
 
+    /// <summary>The most unpaid credit bills this customer may have; one more goes the way <see cref="CreditLimitMode"/> says. Null: no count.</summary>
+    public int? CreditLimitBills { get; set; }
+
+    /// <summary>Credit stops while udhaar this many days old is still unpaid (Marg's limit by days), the way <see cref="CreditLimitMode"/> says. Null: none.</summary>
+    public int? CreditLimitDays { get; set; }
+
+    /// <summary>The customer's birthday: the morning list shows who has one soon. Only the month and day are used.</summary>
+    public DateOnly? Birthday { get; set; }
+
+    /// <summary>The customer's wedding anniversary, shown like <see cref="Birthday"/>.</summary>
+    public DateOnly? Anniversary { get; set; }
+
     /// <summary>The shop lets this customer put app orders on their khata (up to <see cref="CreditLimit"/>).</summary>
     public bool OnlineKhata { get; set; }
 
@@ -172,6 +184,12 @@ public enum LedgerEntryKind
     /// not new udhaar or a sale on any day. Its reversal keeps this kind, so it stays out of those figures too.
     /// </summary>
     Opening,
+
+    /// <summary>
+    /// Income tax the customer deducted at source (TDS) and paid to the government for the shop: it settles that much of
+    /// what they owe, but is no money in the drawer or bank. The shop claims it back in its return, against Form 26AS.
+    /// </summary>
+    Tds,
 }
 
 public enum PaymentMode

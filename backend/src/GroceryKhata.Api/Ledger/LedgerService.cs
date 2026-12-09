@@ -23,14 +23,14 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
         }
 
         return await query.OrderBy(c => c.Name).Take(500)
-            .Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route))
+            .Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route, c.CreditLimitBills, c.CreditLimitDays, c.Birthday, c.Anniversary))
             .ToListAsync(cancellationToken);
     }
 
     public Task<LedgerResult<CustomerDto>> CreateCustomerAsync(CustomerRequest request, CancellationToken cancellationToken) =>
         WriteOnceAsync(
             () => db.Customers.AsNoTracking().Where(c => c.Id == request.Id)
-                .Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route)).SingleOrDefaultAsync(cancellationToken),
+                .Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route, c.CreditLimitBills, c.CreditLimitDays, c.Birthday, c.Anniversary)).SingleOrDefaultAsync(cancellationToken),
             async () =>
             {
                 var errors = new Dictionary<string, string[]>();
@@ -93,6 +93,17 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                 }
 
                 CheckBackdate(request.OccurredAt, isOwner, errors);
+                // TDS lowers what is owed without money coming in: only the owner records it, and it has no mode of its own.
+                var isTds = request.Type == KhataEntryType.Tds;
+                if (isTds && !isOwner)
+                {
+                    errors[nameof(request.Type)] = ["Only the shop owner can record TDS deducted by a customer."];
+                }
+                else if (isTds && (request.PaymentMode is not null || !string.IsNullOrWhiteSpace(request.UpiRef) || !string.IsNullOrWhiteSpace(request.ChequeNo)))
+                {
+                    errors[nameof(request.PaymentMode)] = ["TDS is no money received: leave out the payment mode."];
+                }
+
                 // Customers pay by cash or UPI for now: "bank" is for suppliers, and the customer reports and the Tally
                 // file only know cash and UPI, so a bank receipt would go missing from them.
                 if (request.PaymentMode == PaymentMode.Bank)
@@ -150,8 +161,8 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                 {
                     Id = request.Id,
                     CustomerId = request.CustomerId,
-                    Kind = isPayment ? LedgerEntryKind.Payment : LedgerEntryKind.Credit,
-                    Amount = isPayment ? -request.Amount : request.Amount,
+                    Kind = isTds ? LedgerEntryKind.Tds : isPayment ? LedgerEntryKind.Payment : LedgerEntryKind.Credit,
+                    Amount = isPayment || isTds ? -request.Amount : request.Amount,
                     PaymentMode = isPayment ? request.PaymentMode ?? PaymentMode.Cash : null,
                     Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
                     UpiRef = upiRef,
@@ -518,10 +529,27 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
     }
 
     /// <summary>What's wrong with a helper's price for this item, or null when it's inside the shop's discount limit.</summary>
-    public static string? DiscountProblem(string name, Product? product, decimal price, decimal maxDiscount) =>
-        product is { SellingPrice: > 0 } regular && price < regular.SellingPrice && (regular.SellingPrice - price) / regular.SellingPrice * 100 > maxDiscount
-            ? $"{name}: helpers can take off at most {maxDiscount:0.##}% (₹{regular.SellingPrice * (1 - maxDiscount / 100):0.##} or more). Ask the owner."
-            : null;
+    public static string? DiscountProblem(string name, Product? product, decimal price, decimal maxDiscount)
+    {
+        if (product is not { SellingPrice: > 0 } regular || price >= regular.SellingPrice)
+        {
+            return null;
+        }
+
+        // The item's own limit, when the owner set one, in place of the shop's.
+        var most = regular.MaxDiscountPercent ?? maxDiscount;
+        if ((regular.SellingPrice - price) / regular.SellingPrice * 100 > most)
+        {
+            return $"{name}: helpers can take off at most {most:0.##}% (₹{regular.SellingPrice * (1 - most / 100):0.##} or more). Ask the owner.";
+        }
+
+        if (regular is { MinMarginPercent: { } margin and < 100, CostPrice: { } cost and > 0 } && price < decimal.Round(cost / (1 - margin / 100), 2))
+        {
+            return $"{name}: the price must keep a {margin:0.##}% margin over its cost (₹{decimal.Round(cost / (1 - margin / 100), 2):0.##} or more). Ask the owner.";
+        }
+
+        return null;
+    }
 
     /// <summary>A helper can't date an entry more than a week back (room for a phone offline for days): older entries need the owner.</summary>
     private void CheckBackdate(DateTimeOffset? requested, bool isOwner, Dictionary<string, string[]> errors)

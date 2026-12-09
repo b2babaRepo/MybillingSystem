@@ -7,6 +7,7 @@ import { KhataHistory } from '../components/KhataHistory'
 import { KhataTable } from '../components/KhataTable'
 import { Balance, Button, Drawer } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
+import { TdsKeptBack } from '../components/TdsKeptBack'
 import { addKhataEntry, reverseEntry, undoEntry, useCustomers, useStatement } from '../lib/data'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -20,6 +21,8 @@ import { ask, confirmAsk, tell } from '../lib/ask'
 import { notify } from '../lib/notify'
 import { CashLimitNote } from '../components/CashLimitNote'
 import { CreditDays } from '../components/CreditDays'
+import { CreditRules } from '../components/CreditRules'
+import { CustomerOccasions } from '../components/Occasions'
 
 import { OnlineKhataToggle } from '../components/StoreOrderSettings'
 const CustomerTradePanel = lazy(() => import('./CustomerTrade').then((module) => ({ default: module.CustomerTradePanel })))
@@ -333,7 +336,10 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
               <CustomerTradePanel shopId={shopId} customer={customer} isOwner={isOwner} />
             </Suspense>
           )}
+          {isOwner && !customer.isNew && <TdsKeptBack shopId={shopId} customer={customer} />}
           {!customer.isNew && <CreditDays shopId={shopId} customerId={customer.id} days={customer.creditDays} isOwner={isOwner} />}
+          {!customer.isNew && <CreditRules shopId={shopId} customer={customer} isOwner={isOwner} withRupees={!settings.data?.type || settings.data.type === 'kirana'} />}
+          {!customer.isNew && <CustomerOccasions shopId={shopId} customer={customer} />}
           {!customer.isNew && customer.phone && <OnlineKhataToggle customerId={customer.id} isOwner={isOwner} />}
         </div>
       )}
