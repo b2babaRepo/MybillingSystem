@@ -1,7 +1,7 @@
 // Jewellery shop types and small helpers shared by the jewellery screens, the tag printer and the printed bill.
 
 export type Metal = 'gold' | 'silver'
-export type MakingType = 'per_gram' | 'percent' | 'per_piece'
+export type MakingType = 'per_gram' | 'per_gram_gross' | 'percent' | 'per_piece'
 
 export const GOLD_PURITIES = [999, 995, 916, 750, 585] as const
 /** IS 2112:2025 silver grades; a hallmarked silver piece carries a HUID like gold. */

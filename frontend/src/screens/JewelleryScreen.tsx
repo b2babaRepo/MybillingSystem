@@ -309,7 +309,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.wastagePct')}<input value={d.wastage} onChange={(e) => set('wastage', num(e.target.value))} inputMode="decimal" placeholder="0" className={box} /></label>
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.makingType')}
               <select value={d.makingType} onChange={(e) => set('makingType', e.target.value)} className={box}>
-                {(['per_gram', 'percent', 'per_piece'] as const).map((m) => <option key={m} value={m}>{t(`jwl.makingKind.${m}`)}</option>)}
+                {(['per_gram', 'per_gram_gross', 'percent', 'per_piece'] as const).map((m) => <option key={m} value={m}>{t(`jwl.makingKind.${m}`)}</option>)}
               </select></label>
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.makingValue')}<input value={d.making} onChange={(e) => set('making', num(e.target.value))} inputMode="decimal" placeholder="0" className={box} /></label>
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.stoneValue')}<input value={d.stoneValue} onChange={(e) => set('stoneValue', num(e.target.value))} inputMode="decimal" placeholder="0" className={box} /></label>
@@ -334,7 +334,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makingLabel(t: (k: string, o?: any) => string, type: MakingType, value: number) {
   if (!value) return '—'
-  return type === 'per_gram' ? t('jwl.makingPerG', { value: formatRupees(value) }) : type === 'percent' ? `${value}%` : t('jwl.makingPerPiece', { value: formatRupees(value) })
+  return type === 'per_gram' ? t('jwl.makingPerG', { value: formatRupees(value) }) : type === 'per_gram_gross' ? t('jwl8.makingPerGGross', { value: formatRupees(value) }) : type === 'percent' ? `${value}%` : t('jwl.makingPerPiece', { value: formatRupees(value) })
 }
 
 /* ---------------- bill ---------------- */

@@ -85,4 +85,31 @@ public sealed class JewelleryLotTests(ApiFactory api)
         var lot = await close.ReadAsync<JewelleryLotDto>();
         Assert.Equal(60_000m, lot.Pieces.Sum(p => p.Cost));
     }
+
+    [Fact]
+    public async Task A_lot_tag_cannot_be_removed_or_reweighed_but_its_making_can_change()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Lot Guard Jewellers");
+        var supplier = await SupplierAsync(shop, "Kolkata Bangles");
+        var lot = await (await shop.PostJsonAsync("/api/v1/jewellery/lots", new
+        {
+            id = Guid.CreateVersion7(), supplierId = supplier, billNo = "KB/9", metal = "gold", purity = 916, gross = 12m, cost = 70_000m,
+            pieces = new[] { Piece("Bangle 1", 6m), Piece("Bangle 2", 6m) },
+        })).ReadAsync<JewelleryLotDto>();
+        var tag = lot.Pieces[0].Id;
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.DeleteAsync($"/api/v1/jewellery/pieces/{tag}")).StatusCode);
+        var heavier = new { name = "Bangle 1", metal = "gold", purity = 916, gross = 6.5m, makingType = "per_gram", makingValue = 450m, wastagePercent = 8m };
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutJsonAsync($"/api/v1/jewellery/pieces/{tag}", heavier)).StatusCode);
+        var purer = new { name = "Bangle 1", metal = "gold", purity = 999, gross = 6m, makingType = "per_gram", makingValue = 450m, wastagePercent = 8m };
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutJsonAsync($"/api/v1/jewellery/pieces/{tag}", purer)).StatusCode);
+
+        var newMaking = new { name = "Bangle 1 (Bengali)", metal = "gold", purity = 916, gross = 6m, makingType = "per_gram", makingValue = 600m, wastagePercent = 10m };
+        var edited = await (await shop.PutJsonAsync($"/api/v1/jewellery/pieces/{tag}", newMaking)).ReadAsync<JewelleryPieceDto>();
+        Assert.Equal(("Bangle 1 (Bengali)", 600m, 6m), (edited.Name, edited.MakingValue, edited.Gross));
+
+        // A tag added by hand, not from a lot, can still be removed.
+        var loose = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Ring", metal = "gold", purity = 916, gross = 3m })).ReadAsync<JewelleryPieceDto>();
+        Assert.Equal(HttpStatusCode.NoContent, (await shop.DeleteAsync($"/api/v1/jewellery/pieces/{loose.Id}")).StatusCode);
+    }
 }

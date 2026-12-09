@@ -9,9 +9,10 @@ import { grams, type JewelleryPiece, type Metal } from '../lib/jewellery'
 import { canReadScale, readScaleGrams } from '../lib/scale'
 import { useScales, blankStone } from '../lib/jewelleryWorkshop'
 import { useNow } from '../lib/useNow'
+import { useCustomers } from '../lib/data'
 import { shownError } from '../lib/notify'
 
-// Phase 3 of the jewellery counter: karigar and trader metal accounts in fine grams, the shop's loose metal, tray
+// Phase 3 of the jewellery counter: karigar, trader and customer metal accounts in fine grams, the shop's loose metal, tray
 // counts, the counter scales, and the stones set in a piece.
 
 const box = 'h-11 min-w-0 rounded-xl border border-line bg-white px-3 outline-none focus:border-brand-line'
@@ -108,16 +109,19 @@ export function StonesEditor({ stones, onChange }: { stones: StoneDraft[]; onCha
 /* ---------------- karigars and traders ---------------- */
 
 interface Party {
-  id: string; name: string; phone: string | null; kind: 'karigar' | 'trader'; allowancePercent: number; allowanceOnFine: boolean; labourPerGram: number; gstRegistered: boolean; isActive: boolean
+  id: string; name: string; phone: string | null; kind: PartyKind; customerId: string | null; allowancePercent: number; allowanceOnFine: boolean; labourPerGram: number; gstRegistered: boolean; isActive: boolean
   gold: number; silver: number; labourDue: number; reverseChargeGst: number; yearPassed: boolean; oldestDue: string | null
 }
 interface Move {
   id: string; number: number; kind: string; metal: Metal; gross: number; reading: number; fine: number; finished: boolean; allowance: number; labour: number; ratePerGram: number | null
-  cashEffect: number; mode: string | null; balanceEffect: number; looseEffect: number; balanceAfter: number; note: string | null; dueBack: string | null; at: string
+  cashEffect: number; mode: string | null; balanceEffect: number; looseEffect: number; balanceAfter: number; note: string | null; dueBack: string | null; at: string; onKhata?: boolean
 }
+type PartyKind = 'karigar' | 'trader' | 'customer'
 interface Loose { metal: Metal; opening: number; oldBought: number; fromParties: number; toParties: number; fine: number }
 type MoveKind = 'issue' | 'receive' | 'rate_cut' | 'labour_paid' | 'opening'
 interface MoveDraft { party: Party | null; kind: MoveKind; metal: Metal; gross: string; reading: string; finished: boolean; fine: string; rate: string; theyPay: boolean; amount: string; mode: string; note: string }
+
+const kindTone: Record<PartyKind, string> = { karigar: 'bg-[#f1eafd] text-[#6d28d9]', trader: 'bg-[#e8effd] text-[#1d4ed8]', customer: 'bg-[#fdf1e3] text-[#a1460a]' }
 
 /** "has 1.116 g of yours" / "you owe 2.000 g" for a fine balance. */
 function Balance({ fine, metal }: { fine: number; metal: Metal }) {
@@ -131,9 +135,11 @@ function Balance({ fine, metal }: { fine: number; metal: Metal }) {
 export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const { customers } = useCustomers(shopId)
+  const kindLabel = (k: PartyKind) => (k === 'customer' ? t('jwl8.kindCustomer') : t(`jwl3.kind.${k}`))
   const parties = useQuery({ queryKey: [shopId, 'jewellery', 'parties'], queryFn: () => api<Party[]>('/v1/jewellery/parties') }).data ?? []
   const loose = useQuery({ queryKey: [shopId, 'jewellery', 'loose'], queryFn: () => api<Loose[]>('/v1/jewellery/loose-metal') }).data ?? []
-  const [editing, setEditing] = useState<{ id: string | null; name: string; phone: string; kind: 'karigar' | 'trader'; allowance: string; onFine: boolean; labour: string; gst: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ id: string | null; name: string; phone: string; kind: PartyKind; customerId: string; allowance: string; onFine: boolean; labour: string; gst: boolean } | null>(null)
   const [move, setMove] = useState<MoveDraft | null>(null)
   const [history, setHistory] = useState<Party | null>(null)
   const moves = useQuery({ queryKey: [shopId, 'jewellery', 'moves', history?.id], enabled: history != null, queryFn: () => api<Move[]>(`/v1/jewellery/parties/${history!.id}/moves`) }).data ?? []
@@ -162,7 +168,7 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
       {isOwner && (
         <div className="flex flex-wrap justify-end gap-2">
           <button onClick={() => startMove(null, 'opening')} className={`min-h-11 rounded-xl px-4 ${btn.outline}`}>+ {t('jwl3.openingMetal')}</button>
-          <button onClick={() => setEditing({ id: null, name: '', phone: '', kind: 'karigar', allowance: '', onFine: false, labour: '', gst: false })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>+ {t('jwl3.addParty')}</button>
+          <button onClick={() => setEditing({ id: null, name: '', phone: '', kind: 'karigar', customerId: '', allowance: '', onFine: false, labour: '', gst: false })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>+ {t('jwl3.addParty')}</button>
         </div>
       )}
       {parties.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl3.noParties')}</p>}
@@ -170,9 +176,9 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
         {parties.map((p) => (
           <section key={p.id} className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${p.kind === 'karigar' ? 'bg-[#f1eafd] text-[#6d28d9]' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>{t(`jwl3.kind.${p.kind}`)}</span>
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${kindTone[p.kind]}`}>{kindLabel(p.kind)}</span>
               <b className="text-lg">{p.name}</b>{p.phone && <span className="text-sm text-muted">{p.phone}</span>}
-              {isOwner && <button onClick={() => setEditing({ id: p.id, name: p.name, phone: p.phone ?? '', kind: p.kind, allowance: p.allowancePercent ? String(p.allowancePercent) : '', onFine: p.allowanceOnFine, labour: p.labourPerGram ? String(p.labourPerGram) : '', gst: p.gstRegistered })}
+              {isOwner && <button onClick={() => setEditing({ id: p.id, name: p.name, phone: p.phone ?? '', kind: p.kind, customerId: p.customerId ?? '', allowance: p.allowancePercent ? String(p.allowancePercent) : '', onFine: p.allowanceOnFine, labour: p.labourPerGram ? String(p.labourPerGram) : '', gst: p.gstRegistered })}
                 className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl.edit')}</button>}
             </div>
             <div className="flex flex-col gap-0.5 text-sm"><Balance fine={p.gold} metal="gold" />{Math.abs(p.silver) >= 0.0005 && <Balance fine={p.silver} metal="silver" />}</div>
@@ -181,6 +187,7 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
                 {p.labourDue > 0 && <> · <b className="text-ink">{t('jwl3.labourOwed', { amount: formatRupees(p.labourDue) })}</b></>}
                 {p.reverseChargeGst > 0 && <> · {t('jwl3.rcm', { amount: formatRupees(p.reverseChargeGst) })}</>}</p>
             )}
+            {p.kind === 'customer' && <p className="text-xs text-muted">{p.customerId ? t('jwl8.linkedKhata', { name: customers.find((c) => c.id === p.customerId)?.name ?? '…' }) : t('jwl8.notLinked')}</p>}
             {p.yearPassed && p.oldestDue && <p className="rounded-xl bg-due-soft p-2 text-xs font-semibold text-due">{t('jwl3.yearPassed', { date: date(p.oldestDue) })}</p>}
             <div className="flex flex-wrap gap-2 border-t border-line pt-2">
               <button onClick={() => startMove(p, 'issue')} className={`min-h-9 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl3.issue')}</button>
@@ -195,9 +202,18 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
 
       {editing && (
         <Drawer title={editing.id ? editing.name : t('jwl3.addParty')} onClose={() => setEditing(null)}>
-          <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm">
-            {(['karigar', 'trader'] as const).map((k) => <button key={k} onClick={() => setEditing({ ...editing, kind: k })} aria-pressed={editing.kind === k} className={`min-h-11 rounded-xl font-semibold ${editing.kind === k ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{t(`jwl3.kind.${k}`)}</button>)}
+          <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm">
+            {(['karigar', 'trader', 'customer'] as const).map((k) => <button key={k} onClick={() => setEditing({ ...editing, kind: k })} aria-pressed={editing.kind === k} className={`min-h-11 rounded-xl font-semibold ${editing.kind === k ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{kindLabel(k)}</button>)}
           </div>
+          {editing.kind === 'customer' && <>
+            <p className="text-xs text-muted">{t('jwl8.customerHint')}</p>
+            <Field label={t('jwl8.khataCustomer')}>
+              <select value={editing.customerId} onChange={(e) => { const c = customers.find((x) => x.id === e.target.value); setEditing({ ...editing, customerId: e.target.value, name: editing.name || c?.name || '' }) }} className={box}>
+                <option value="">{t('jwl8.notLinked')}</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+          </>}
           <Field label={t('jwl3.name')}><input autoFocus value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={80} className={box} /></Field>
           <Field label={t('jwl3.phone')}><input value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value.replace(/[^\d+ ]/g, '') })} inputMode="tel" maxLength={20} className={box} /></Field>
           {editing.kind === 'karigar' && <>
@@ -213,7 +229,7 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
           </>}
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
           <Button busy={busy} disabled={!editing.name.trim()} onClick={() => void run(() => api(editing.id ? `/v1/jewellery/parties/${editing.id}` : '/v1/jewellery/parties', editing.id ? 'PUT' : 'POST',
-            { name: editing.name, phone: editing.phone || null, kind: editing.kind, allowancePercent: Number(editing.allowance) || 0, allowanceOnFine: editing.onFine, labourPerGram: Number(editing.labour) || 0, gstRegistered: editing.gst }))
+            { name: editing.name, phone: editing.phone || null, kind: editing.kind, customerId: editing.kind === 'customer' && editing.customerId ? editing.customerId : null, allowancePercent: Number(editing.allowance) || 0, allowanceOnFine: editing.onFine, labourPerGram: Number(editing.labour) || 0, gstRegistered: editing.gst }))
             .then((ok) => { if (ok) { setEditing(null); void refresh() } })}>{t('save')}</Button>
         </Drawer>
       )}
@@ -244,25 +260,30 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
           </>}
           {m.kind === 'rate_cut' && m.party && <>
             <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm">
-              {([true, false] as const).map((f) => <button key={String(f)} onClick={() => setMove({ ...m, theyPay: f })} aria-pressed={m.theyPay === f} className={`min-h-11 rounded-xl font-semibold ${m.theyPay === f ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{f ? t('jwl3.theyPay', { name: m.party!.name }) : t('jwl3.wePay')}</button>)}
+              {([true, false] as const).map((f) => <button key={String(f)} onClick={() => setMove({ ...m, theyPay: f, mode: !f && m.mode === 'khata' ? 'cash' : m.mode })} aria-pressed={m.theyPay === f} className={`min-h-11 rounded-xl font-semibold ${m.theyPay === f ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{f ? t('jwl3.theyPay', { name: m.party!.name }) : t('jwl3.wePay')}</button>)}
             </div>
             <div className="grid grid-cols-2 gap-2">
               <Field label={t('jwl3.fineG')}><input value={m.fine} onChange={(e) => setMove({ ...m, fine: num(e.target.value) })} inputMode="decimal" className={box} /></Field>
               <Field label={t('jwl3.ratePerFineG')}><input value={m.rate} onChange={(e) => setMove({ ...m, rate: num(e.target.value) })} inputMode="decimal" className={box} /></Field>
             </div>
-            <p className="rounded-xl bg-[#f6faf9] p-3 text-sm font-semibold">{m.theyPay ? t('jwl3.moneyIn') : t('jwl3.moneyOut')} {formatRupees(Math.round((Number(m.fine) || 0) * (Number(m.rate) || 0)))}</p>
+            <p className="rounded-xl bg-[#f6faf9] p-3 text-sm font-semibold">{m.mode === 'khata' && m.theyPay ? t('jwl8.onKhataNote', { name: customers.find((c) => c.id === m.party!.customerId)?.name ?? m.party.name }) : m.theyPay ? t('jwl3.moneyIn') : t('jwl3.moneyOut')} {formatRupees(Math.round((Number(m.fine) || 0) * (Number(m.rate) || 0)))}</p>
           </>}
           {m.kind === 'labour_paid' && <Field label={t('jwl3.labourAmount')}><input value={m.amount} onChange={(e) => setMove({ ...m, amount: num(e.target.value) })} inputMode="decimal" className={`${box} text-lg font-bold`} /></Field>}
-          {(m.kind === 'rate_cut' || m.kind === 'labour_paid') && (
-            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm">
-              {(['cash', 'upi', 'bank'] as const).map((x) => <button key={x} onClick={() => setMove({ ...m, mode: x })} aria-pressed={m.mode === x} className={`min-h-11 rounded-xl font-semibold ${m.mode === x ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{t(x)}</button>)}
-            </div>
-          )}
+          {(m.kind === 'rate_cut' || m.kind === 'labour_paid') && (() => {
+            // A linked customer who owes metal can take the rate cut on their khata instead of paying now.
+            const khata = m.kind === 'rate_cut' && m.party?.kind === 'customer' && m.party.customerId != null && m.theyPay
+            const modes = khata ? (['cash', 'upi', 'bank', 'khata'] as const) : (['cash', 'upi', 'bank'] as const)
+            return (
+              <div className={`grid ${khata ? 'grid-cols-4' : 'grid-cols-3'} gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm`}>
+                {modes.map((x) => <button key={x} onClick={() => setMove({ ...m, mode: x })} aria-pressed={m.mode === x} className={`min-h-11 rounded-xl font-semibold ${m.mode === x ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted'}`}>{x === 'khata' ? t('jwl8.onKhata') : t(x)}</button>)}
+              </div>
+            )
+          })()}
           <Field label={t('jwl3.note')}><input value={m.note} onChange={(e) => setMove({ ...m, note: e.target.value })} maxLength={200} placeholder={t('jwl3.notePlaceholder')} className={box} /></Field>
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
           <Button busy={busy} disabled={m.kind === 'rate_cut' ? !(Number(m.fine) > 0 && Number(m.rate) > 0) : m.kind === 'labour_paid' ? !(Number(m.amount) > 0) : !(Number(m.gross) > 0 && Number(m.reading) > 0)}
             onClick={() => void run(() => api('/v1/jewellery/metal-moves', 'POST', { partyId: m.party?.id ?? null, kind: m.kind, metal: m.metal, gross: Number(m.gross) || null, reading: Number(m.reading) || null, finished: m.finished,
-              fine: Number(m.fine) || null, ratePerGram: Number(m.rate) || null, theyPay: m.theyPay, amount: Number(m.amount) || null, mode: m.mode, note: m.note || null }))
+              fine: Number(m.fine) || null, ratePerGram: Number(m.rate) || null, theyPay: m.theyPay, amount: Number(m.amount) || null, mode: m.mode === 'khata' ? null : m.mode, onKhata: m.mode === 'khata' && m.theyPay, note: m.note || null }))
               .then((ok) => { if (ok) { setMove(null); void refresh() } })}>{t('save')}</Button>
         </Drawer>
       )}
@@ -274,7 +295,7 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
             <div key={x.id} className="flex flex-col gap-0.5 border-b border-line pb-2 text-sm">
               <span className="flex justify-between gap-2"><b>{t(`jwl3.moveTitle.${x.kind}`)}{x.kind === 'receive' && !x.finished ? ` · ${t('jwl3.scrap')}` : ''}</b><span className="text-xs text-muted">{when(x.at)}</span></span>
               {x.gross > 0 && <span className="text-muted">{t(`jwl.${x.metal}`)} {grams(x.gross)} @ {x.reading}% = {t('jwl.fine')} {grams(x.fine)}{x.allowance > 0 ? ` · ${t('jwl3.allowed')} ${grams(x.allowance)}` : ''}{x.labour > 0 ? ` · ${t('jwl3.labourOn', { amount: formatRupees(x.labour) })}` : ''}</span>}
-              {x.kind === 'rate_cut' && <span className="text-muted">{grams(x.fine)} × {formatRupees(x.ratePerGram ?? 0)} = {formatRupees(Math.abs(x.cashEffect))} ({x.cashEffect > 0 ? t('jwl3.moneyIn') : t('jwl3.moneyOut')})</span>}
+              {x.kind === 'rate_cut' && <span className="text-muted">{grams(x.fine)} × {formatRupees(x.ratePerGram ?? 0)} = {x.onKhata ? `${formatRupees(Math.round(x.fine * (x.ratePerGram ?? 0)))} (${t('jwl8.onKhata')})` : `${formatRupees(Math.abs(x.cashEffect))} (${x.cashEffect > 0 ? t('jwl3.moneyIn') : t('jwl3.moneyOut')})`}</span>}
               {x.kind === 'labour_paid' && <span className="text-muted">{formatRupees(-x.cashEffect)} · {x.mode ? t(x.mode) : ''}</span>}
               {x.note && <span className="text-xs text-muted">{x.note}</span>}
               {x.kind !== 'labour_paid' && <span className="text-xs">{t('jwl3.after')} <Balance fine={x.balanceAfter} metal={x.metal} /></span>}

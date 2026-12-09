@@ -2,12 +2,12 @@ using GroceryKhata.Api.Ledger;
 
 namespace GroceryKhata.Api.Tests;
 
-/// <summary>A jewellery supplier lot is a supplier bill in the GST reports: input credit, purchase register, Tally, GSTR-2B.</summary>
+/// <summary>A jewellery supplier lot is a supplier bill in the GST reports (input credit, purchase register, Tally, GSTR-2B) and in profit and loss.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class JewelleryLotGstTests(ApiFactory api)
 {
     [Fact]
-    public async Task Lot_GST_is_input_credit_in_the_GST_month_register_Tally_export_and_GSTR_2B_match()
+    public async Task Lot_GST_is_input_credit_in_the_GST_month_register_Tally_export_and_GSTR_2B_match_and_the_lot_is_a_supplier_bill_in_profit_and_loss()
     {
         var (shop, _) = await api.SignUpGstAsync("Lot GST Jewellers");
         var registered = Guid.CreateVersion7();
@@ -51,5 +51,34 @@ public sealed class JewelleryLotGstTests(ApiFactory api)
         var match = await (await shop.PostJsonAsync("/api/v1/gst/gstr2b/match", file)).ReadAsync<Gstr2bMatchDto>();
         Assert.Equal((1, 0, 0, 0), (match.Matched, match.Mismatch, match.NotInBooks, match.NotFiled));
         Assert.Equal(3_000m, match.MatchedTax);
+
+        // Profit and loss: both lots are supplier bills for the year, at cost plus GST.
+        var pnl = await shop.GetJsonAsync<ProfitLossReport>("/api/v1/reports/pnl");
+        Assert.Equal(103_000m + 51_500m, pnl.Purchases);
+    }
+
+    [Fact]
+    public async Task Jewellery_tags_in_the_shop_are_closing_stock_at_their_cost_and_sold_ones_are_not()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Closing Stock Jewellers");
+        (await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 14_000m } } })).EnsureSuccessStatusCode();
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Kolkata Bangles" })).EnsureSuccessStatusCode();
+        var lot = await (await shop.PostJsonAsync("/api/v1/jewellery/lots", new
+        {
+            id = Guid.CreateVersion7(), supplierId = supplier, billNo = "KB/1", metal = "gold", purity = 916, gross = 12m, cost = 70_000m,
+            pieces = new[] { new { name = "Bangle 1", metal = "gold", purity = 916, gross = 6m, makingType = "per_gram", makingValue = 450m }, new { name = "Bangle 2", metal = "gold", purity = 916, gross = 6m, makingType = "per_gram", makingValue = 450m } },
+        })).ReadAsync<JewelleryLotDto>();
+        (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Old stock ring", metal = "gold", purity = 916, gross = 3m })).EnsureSuccessStatusCode();
+
+        var before = await shop.GetJsonAsync<ProfitLossReport>("/api/v1/reports/pnl");
+        Assert.Equal((0m, 70_000m, 1), (before.OpeningStock, before.ClosingStock, before.ItemsWithoutCost));
+
+        // Sell one bangle: only the other is left at its ₹35,000.
+        var body = new { lines = new[] { new { pieceId = lot.Pieces[0].Id } } };
+        var quote = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", body)).ReadAsync<JewelleryQuoteDto>();
+        (await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), body.lines, moneyPaid = quote.ToPay, mode = "upi" })).EnsureSuccessStatusCode();
+        var after = await shop.GetJsonAsync<ProfitLossReport>("/api/v1/reports/pnl");
+        Assert.Equal((35_000m, 1), (after.ClosingStock, after.ItemsWithoutCost));
     }
 }

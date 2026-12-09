@@ -8100,8 +8100,8 @@ namespace GroceryKhata.Api.Persistence.Migrations
 
                     b.Property<string>("MakingType")
                         .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
                         .HasColumnName("making_type");
 
                     b.Property<decimal>("MakingValue")
@@ -8501,8 +8501,8 @@ namespace GroceryKhata.Api.Persistence.Migrations
 
                     b.Property<string>("MakingType")
                         .IsRequired()
-                        .HasMaxLength(10)
-                        .HasColumnType("character varying(10)")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
                         .HasColumnName("making_type");
 
                     b.Property<decimal>("MakingValue")
@@ -9655,6 +9655,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("number");
 
+                    b.Property<bool>("OnKhata")
+                        .HasColumnType("boolean")
+                        .HasColumnName("on_khata");
+
                     b.Property<Guid?>("PartyId")
                         .HasColumnType("uuid")
                         .HasColumnName("party_id");
@@ -9710,6 +9714,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
 
                     b.Property<bool>("GstRegistered")
                         .HasColumnType("boolean")

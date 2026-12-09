@@ -28,7 +28,7 @@ B = `backend/src/GroceryKhata.Api`, F = `frontend/src`.
 | Rate board | 4 numbers + per-group rates | Rate per metal and purity, sell and buy, typo check (`B/Ledger/Jewellery.cs` MetalRate, `F/components/MetalRates.tsx`) | Ours better |
 | Tagging | Tag (ref) made on purchase or sale, barcode | Tag per piece, QR, tray, print queue (`F/screens/JewelleryTagsScreen.tsx`) | Same |
 | Gross / stone / net / fine | Yes, plus diamond pcs | Yes, plus stone list with carat, cert, lab-grown (`B/Ledger/JewelleryWorkshop.cs` PieceStone) | Same |
-| Making types | GM, GWT, Set, Pkt, Pcs, % | Per gram (on net), % of metal, per piece | Same. Making on gross is P3 |
+| Making types | GM, GWT, Set, Pkt, Pcs, % | Per gram (on net), % of metal, per piece | **Built 9 Dec:** making per gram of gross weight (stones included), beside per gram of net. Done |
 | Wastage | Polish as extra fine weight | Wastage % on metal value | Same result |
 | Item defaults on the bill | Did not fill in | Come from the tag | Ours better |
 | HUID | Renamed "manufacturer" field | Own field, checked, on bill and tag | Ours better |
@@ -44,7 +44,7 @@ B = `backend/src/GroceryKhata.Api`, F = `frontend/src`.
 | Schemes | Kitty groups | Rupee and gram schemes, bonus, due list | Ours better |
 | Girvi | Own module with its own customers, groups, items. Simple or compound, yearly/monthly/daily rate, minimum 7 days to 1 month, ID image | Simple and compound interest, top-up, part pay, loss warning, same customer list as the khata | Ours better |
 | Orders / advance | Order no. + advance on the line | Orders, repairs, advance, rate lock | Same |
-| Bhav (rate cut) | Metal→Rs, Rs→Metal on a bill | Rate cut for karigars and traders | Same. Customer metal account is P3 |
+| Bhav (rate cut) | Metal→Rs, Rs→Metal on a bill | Rate cut for karigars and traders | **Built 9 Dec:** a customer metal account (wholesale buyer deposits fine gold, takes metal against it, rate cut in money or on their khata). Done |
 | Payment split | Cash, card, MargPay | Cash + UPI + card split, khata due date | Same |
 | PAN / cash limits | Not seen | ₹2 lakh block, PAN or Form 60, PMLA watch | Ours better |
 | Reports | Ref stock, filtered stock (HUID), stock & sales, karigar pendings | Stock by karat, sales by karat, cash per customer, book, karigar ledger, tray counts | Same, minus ageing |
@@ -55,7 +55,7 @@ B = `backend/src/GroceryKhata.Api`, F = `frontend/src`.
 1. **Jewellery sale return (P1).** Pick a sold bill and its tags. Each tag goes back to stock with the same number. A credit note reverses the line's value and its 3% GST. An optional deduction % (owner setting) is kept as income. The refund goes as cash or to khata. Old gold on that bill is not touched. About 1.5 days.
 2. **Purchase lot to tags (P1).** Enter a supplier bill: supplier, bill no., metal, purity, lot gross and fine, cost. Then split it into tags. The tags must add up to the lot weight, within 0.010 g. Each tag keeps its cost and the supplier. About 2 days.
 3. **Old gold register (P2).** One list of all old metal bought, on bills and vouchers. Date, customer, PAN, gross, less, reading, fine, rate and value, with totals by metal. About 0.5 day.
-4. Later (P3): making on gross weight, and a customer metal (fine) account for wholesale buyers.
+4. P3, built 9 Dec: making on gross weight, and a customer metal (fine) account for wholesale buyers.
 
 ## What is built so far
 
@@ -63,7 +63,11 @@ B = `backend/src/GroceryKhata.Api`, F = `frontend/src`.
 2. **Supplier lot to tags.** Done. Tested: weights must match, purity must match, HUID not repeated, cost split adds up, supplier owed cost + 3% GST, same bill number refused.
    - GST: the lot is a supplier bill in the GST reports (built 9 Dec): GST month input credit and GSTR-3B, the purchase register, the Tally export and the GSTR-2B match. Credit only when the supplier has a valid GSTIN.
 3. **Old gold register.** Done. Tested: bill and voucher lots, seller and PAN, cancelled bill left out, totals by metal, other years empty, staff refused.
-4. Next (P3): making on gross weight, and a customer metal account.
+4. Built 9 Dec, all with tests:
+   - Making per gram of gross weight.
+   - Customer metal account, linked to the khata; a rate cut can go on the khata.
+   - Supplier lots in profit and loss (supplier bills), and jewellery tags in opening and closing stock at their cost.
+   - A tag cut from a supplier lot can't be deleted or reweighed (its name, making and HUID can still change).
 
 ## Limits of this check
 

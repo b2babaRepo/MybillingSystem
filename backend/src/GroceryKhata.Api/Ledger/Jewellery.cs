@@ -56,7 +56,7 @@ public sealed class JewelleryPiece : Entity, ITenantOwned
 
     public decimal WastagePercent { get; set; }
 
-    /// <summary>per_gram, percent (of metal value) or per_piece.</summary>
+    /// <summary>per_gram (on net weight), per_gram_gross (on gross weight, stones included), percent (of metal value) or per_piece.</summary>
     public required string MakingType { get; set; }
 
     public decimal MakingValue { get; set; }
@@ -301,7 +301,7 @@ public static class JewelleryMath
     /// <summary>The silver grades of IS 2112:2025 (BIS); a hallmarked silver piece carries a HUID like gold.</summary>
     public static readonly int[] SilverPurities = [999, 990, 970, 958, 925, 900, 800];
 
-    public static readonly string[] MakingTypes = ["per_gram", "percent", "per_piece"];
+    public static readonly string[] MakingTypes = ["per_gram", "per_gram_gross", "percent", "per_piece"];
 
     public static bool ValidPurity(string metal, int purity) => metal switch
     {
@@ -334,6 +334,8 @@ public static class JewelleryMath
             making = makingType switch
             {
                 "per_gram" => decimal.Round(net * makingValue, 2),
+                // Some shops charge making on the whole piece's weight, stones and all.
+                "per_gram_gross" => decimal.Round(Grams(gross) * makingValue, 2),
                 "percent" => decimal.Round(metalValue * makingValue / 100m, 2),
                 _ => decimal.Round(makingValue, 2),
             };
@@ -578,7 +580,7 @@ public static class JewelleryEndpoints
         if (r.Gross <= 0 || r.Gross > 10_000) return "Enter the gross weight in grams.";
         if (r.Stone is < 0 || (r.Stone ?? 0) >= r.Gross) return "Stone weight must be less than the gross weight.";
         if (r.WastagePercent is < 0 or > 50) return "Wastage is a percentage from 0 to 50.";
-        if (r.MakingType is not null && !JewelleryMath.MakingTypes.Contains(r.MakingType)) return "Making is per gram, a percent, or per piece.";
+        if (r.MakingType is not null && !JewelleryMath.MakingTypes.Contains(r.MakingType)) return "Making is per gram (net or gross), a percent, or per piece.";
         if (r.MakingValue is < 0 or > 10_000_000 || r.StoneValue is < 0 or > 100_000_000 || r.HallmarkCharge is < 0 or > 10_000 || r.FixedPrice is <= 0 or > 100_000_000) return "Enter amounts of zero or more.";
         if (!string.IsNullOrWhiteSpace(r.Huid) && !HuidPattern.IsMatch(r.Huid.Trim().ToUpperInvariant())) return "HUID is 6 letters and numbers.";
         if (r.Tray is { Length: > 30 }) return "Tray name is up to 30 letters.";
@@ -626,6 +628,9 @@ public static class JewelleryEndpoints
         if (await db.JewelleryPieces.SingleOrDefaultAsync(p => p.Id == id, ct) is not { } piece) return TypedResults.NotFound();
         if (piece.SoldBillId is not null) return Invalid("Piece", "This piece is sold: its bill keeps what it was sold as.");
         if (CheckPiece(request) is { } problem) return Invalid("Piece", problem);
+        // A tag cut from a supplier lot keeps the lot's metal and purity, and its weight: the lot's tags add up to its bill.
+        if (piece.LotId is not null && (request.Metal != piece.Metal || request.Purity != piece.Purity || JewelleryMath.Grams(request.Gross) != piece.Gross))
+            return Invalid("Piece", "This tag came from a supplier lot: its weight, metal and purity stay as on the supplier's bill.");
         var huid = request.Huid?.Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(huid) && await db.JewelleryPieces.AnyAsync(p => p.Huid == huid && p.Id != id, ct)) return Invalid("Huid", $"HUID {huid} is already on another piece.");
         Apply(piece, request);
@@ -642,6 +647,7 @@ public static class JewelleryEndpoints
         if (!LedgerEndpoints.IsOwner(user)) return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only the owner removes a piece.");
         if (await db.JewelleryPieces.SingleOrDefaultAsync(p => p.Id == id, ct) is not { } piece) return TypedResults.NotFound();
         if (piece.SoldBillId is not null) return Invalid("Piece", "A sold piece stays with its bill.");
+        if (piece.LotId is not null) return Invalid("Piece", "This tag came from a supplier lot and stays with it: its cost is on the supplier's bill.");
         db.JewelleryPieces.Remove(piece);
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
@@ -732,7 +738,7 @@ public static class JewelleryEndpoints
                 if (stone < 0 || stone >= gross) return (null, $"{name}: stone weight must be less than gross.");
             }
 
-            if (!JewelleryMath.MakingTypes.Contains(makingType)) return (null, $"{name}: making is per gram, a percent, or per piece.");
+            if (!JewelleryMath.MakingTypes.Contains(makingType)) return (null, $"{name}: making is per gram (net or gross), a percent, or per piece.");
             if (wastage is < 0 or > 50 || making < 0 || stoneValue < 0 || hallmark < 0) return (null, $"{name}: amounts must be zero or more.");
             var rate = l.RatePerGram ?? (rates.TryGetValue((metal, purity), out var r) ? r.SellPerGram : 0);
             if (l.RatePerGram is null && fixedPrice is null && booked.FirstOrDefault(b => (b.Metal ?? "gold") == metal && (b.Purity ?? purity) == purity) is { } b)

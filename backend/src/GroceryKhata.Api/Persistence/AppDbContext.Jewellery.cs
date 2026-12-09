@@ -34,7 +34,7 @@ public sealed partial class AppDbContext
             b.Property(p => p.Category).HasMaxLength(60);
             b.Property(p => p.Tray).HasMaxLength(30);
             b.Property(p => p.Metal).HasMaxLength(10);
-            b.Property(p => p.MakingType).HasMaxLength(10);
+            b.Property(p => p.MakingType).HasMaxLength(20);
             b.Property(p => p.Huid).HasMaxLength(6);
             b.Property(p => p.Gross).HasPrecision(10, 3);
             b.Property(p => p.Stone).HasPrecision(10, 3);
@@ -84,7 +84,7 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(l => l.Name).HasMaxLength(80);
             b.Property(l => l.Metal).HasMaxLength(10);
-            b.Property(l => l.MakingType).HasMaxLength(10);
+            b.Property(l => l.MakingType).HasMaxLength(20);
             b.Property(l => l.Huid).HasMaxLength(6);
             foreach (var w in new[] { nameof(JewelleryBillLine.Gross), nameof(JewelleryBillLine.Stone), nameof(JewelleryBillLine.Net) }) b.Property(w).HasPrecision(10, 3);
             foreach (var m in new[] { nameof(JewelleryBillLine.RatePerGram), nameof(JewelleryBillLine.MetalValue), nameof(JewelleryBillLine.WastagePercent), nameof(JewelleryBillLine.WastageValue),

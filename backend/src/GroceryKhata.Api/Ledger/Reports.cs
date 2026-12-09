@@ -780,7 +780,9 @@ public static class ReportEndpoints
         return new ProfitLossReport(
             year.FinancialYear, year.Total.Sales, year.Total.Turnover, year.Total.Gst, profit + returns + loss, returns, loss, expenses, profit - expenses - wear + months.Sum(m => m.BagsSold - m.BagsBought),
             months.Sum(m => m.TakenHome),
-            await db.Purchases.AsNoTracking().Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).SumAsync(p => (decimal?)p.Total, ct) ?? 0m,
+            // Supplier bills, jewellery supplier lots among them.
+            (await db.Purchases.AsNoTracking().Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).SumAsync(p => (decimal?)p.Total, ct) ?? 0m)
+                + (await JewelleryLotEndpoints.AsPurchasesAsync(db, start, end, ct)).Sum(p => p.Total),
             opening, closing, DateOnly.FromDateTime(closeAt.AddTicks(-1).ToOffset(IndiaTime.Offset).DateTime),
             await db.SupplierEntries.AsNoTracking().SumAsync(e => (decimal?)e.Amount, ct) ?? 0m,
             await db.Customers.AsNoTracking().Where(c => c.Balance > 0).SumAsync(c => (decimal?)c.Balance, ct) ?? 0m,
@@ -792,7 +794,8 @@ public static class ReportEndpoints
 
     /// <summary>
     /// Stock at cost just before a moment: each item's count from its movements, at its weighted average purchase cost
-    /// by then (the same rule supplier bills keep), else its cost today. Items held with no cost are counted, not valued.
+    /// by then (the same rule supplier bills keep), else its cost today, and the jewellery tags in the shop then at their
+    /// cost. Items held with no cost are counted, not valued.
     /// </summary>
     private static async Task<(decimal Value, int Missing)> StockValueAtAsync(AppDbContext db, DateTimeOffset at, CancellationToken ct)
     {
@@ -819,6 +822,12 @@ public static class ReportEndpoints
             }
         }
 
+        // Jewellery tags in the shop then (made before, not sold by then), at what each cost: a lot's tags carry their
+        // share of the supplier's bill. A tag added by hand has no cost, so it is counted, not valued. A piece taken back
+        // after a sale is counted as never sold.
+        var tags = await db.JewelleryPieces.AsNoTracking().Where(p => p.CreatedAt < at && (p.SoldAt == null || p.SoldAt >= at)).Select(p => p.Cost).ToListAsync(ct);
+        value += tags.Sum(c => c ?? 0);
+        missing += tags.Count(c => c is null);
         return (value, missing);
     }
 

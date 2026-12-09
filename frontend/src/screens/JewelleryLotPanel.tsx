@@ -112,7 +112,7 @@ export function JewelleryLotPanel({ shopId }: { shopId: string }) {
         <div className="grid gap-2 sm:grid-cols-4">
           <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.makingType')}
             <select value={makingType} onChange={(e) => setMakingType(e.target.value as MakingType)} className={box}>
-              {(['per_gram', 'percent', 'per_piece'] as const).map((m) => <option key={m} value={m}>{t(`jwl.makingKind.${m}`)}</option>)}
+              {(['per_gram', 'per_gram_gross', 'percent', 'per_piece'] as const).map((m) => <option key={m} value={m}>{t(`jwl.makingKind.${m}`)}</option>)}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.making')}<input value={making} onChange={(e) => setMaking(decimalText(e.target.value))} inputMode="decimal" className={box} /></label>
