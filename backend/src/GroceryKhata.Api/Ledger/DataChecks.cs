@@ -7,7 +7,7 @@ namespace GroceryKhata.Api.Ledger;
 /// <summary>A thing that doesn't add up, named so the owner can find it: a customer, an item or a bill.</summary>
 public sealed record DataProblem(string Name, string Detail, Guid? Id = null);
 
-/// <summary>One check: <see cref="Code"/> is khata, stock, billNumbers, billPaid or noCost. <see cref="Warning"/>: a gap, not an error.</summary>
+/// <summary>One check: <see cref="Code"/> is khata, stock, billNumbers, billPaid, noCost, negativeStock or hsnRate. <see cref="Warning"/>: a gap, not an error.</summary>
 public sealed record DataCheckResult(string Code, int Checked, int Problems, bool Warning, IReadOnlyList<DataProblem> Samples);
 
 public sealed record DataCheckDto(DateTimeOffset CheckedAt, IReadOnlyList<DataCheckResult> Checks);
@@ -77,6 +77,22 @@ public static class DataChecks
         var negative = products.Where(p => p.Stock < 0).OrderBy(p => p.Stock).ToList();
         checks.Add(new("negativeStock", products.Count, negative.Count, true,
             negative.Take(MaxSamples).Select(p => new DataProblem(p.Name, $"{p.Stock:0.###}", p.Id)).ToList()));
+
+        // 7. GST rate against the HSN code: an item whose rate isn't one the master lists use for its HSN. A warning, since
+        // the shop (or its CA) may know better; a wrong rate shows up in GSTR-1 and in the customer's tax.
+        var taxed = await db.Products.AsNoTracking().Where(p => p.IsActive && p.GstRate != null && p.HsnCode != null).OrderBy(p => p.Name)
+            .Select(p => new { p.Id, p.Name, p.HsnCode, p.GstRate }).ToListAsync(ct);
+        var known = taxed.Count == 0 ? [] : await Catalogue.HsnRates.LoadAsync(db, null, ct);
+        var hsnOff = new List<DataProblem>();
+        foreach (var p in taxed)
+        {
+            if (Catalogue.HsnRates.Mismatch(known, p.HsnCode, p.GstRate, out var usual))
+            {
+                hsnOff.Add(new(p.Name, $"{p.HsnCode}: {p.GstRate:0.##}% / {string.Join(", ", usual.Select(r => $"{r:0.##}%"))}", p.Id));
+            }
+        }
+
+        checks.Add(new("hsnRate", taxed.Count, hsnOff.Count, true, hsnOff.Take(MaxSamples).ToList()));
 
         return TypedResults.Ok(new DataCheckDto(clock.GetUtcNow(), checks));
     }

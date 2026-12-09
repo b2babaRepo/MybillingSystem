@@ -1,5 +1,5 @@
 import { PhotoGallery } from '../components/PhotoGallery'
-import { hsnRateMismatch } from '../lib/hsnRates'
+import { HsnRateWarning } from '../components/HsnRateWarning'
 import { itemName } from '../lib/itemName'
 import { coverText } from '../lib/cover'
 import { ItemSuppliersCard } from '../components/SupplierPanels'
@@ -535,9 +535,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         </label>
         <Field label={t('stock.hsn')} value={form.hsn} onChange={set('hsn')} inputMode="numeric" maxLength={8} />
       </div>
-      {hsnRateMismatch(form.hsn, form.gst === '' ? null : Number(form.gst)) != null && (
-        <p role="alert" className="text-sm text-amber-700">{t('stock.hsnRateMismatch', { rate: hsnRateMismatch(form.hsn, Number(form.gst)) })}</p>
-      )}
+      <HsnRateWarning hsn={form.hsn} gst={form.gst} />
       <Button onClick={save} disabled={!form.name.trim() || product.pending}>{t('stock.saveDetails')}</Button>
       {message && <p className="text-sm text-muted">{message}</p>}
       <button type="button" onClick={() => void remove()} disabled={product.pending} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('stock.remove')}</button>

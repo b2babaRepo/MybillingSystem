@@ -6,6 +6,7 @@ import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
 import { QtyMatrix } from '../components/QtyMatrix'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { GST_RATES } from '../lib/gst'
+import { HsnRateWarning } from '../components/HsnRateWarning'
 import { useTranslation } from 'react-i18next'
 import { Button, Field, PendingDot, Select, Sheet } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
@@ -416,6 +417,7 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
           </label>
           <Field label={t('stock.hsn')} value={hsn} onChange={(e) => setHsn(e.target.value)} inputMode="numeric" maxLength={8} />
         </div>
+        <HsnRateWarning hsn={hsn} gst={gst} />
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           <Button type="button" tone="plain" onClick={onClose}>{t('cancel')}</Button>
           <Button type="submit" disabled={!name.trim() || !(Number(price) > 0)}>{t('save')}</Button>

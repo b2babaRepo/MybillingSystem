@@ -203,6 +203,7 @@ app.MapBatchReports();
 app.MapGstDocuments();
 app.MapPurchaseCsv();
 app.MapMasterItems();
+app.MapHsnRates();
 app.MapRazorpay();
 app.MapSuppliers();
 app.MapJobs();
