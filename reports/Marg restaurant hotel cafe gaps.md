@@ -29,7 +29,13 @@ Marg ERP 9+ (AI+ Silver, trial) was used hands-on on 9 Dec 2026. A company calle
   - The item's tax is checked against the HSN/SAC master (a "TAX ERROR" popup), but the item still saves.
   - Negative stock can be allowed per item.
   - The Item Type list (Normal / Costly / storage temperature) has **no recipe or BOM**, so dishes don't take raw materials off stock.
-- **Hotel.** A "HOTEL & RESORTS" business type exists. It was not set up in this session (the trial allows 7 days). The research report covers how room billing works.
+- **Hotel.** A company TEST SHANTI LODGE was created with the "HOTEL & RESORTS" business type. It adds nothing for rooms:
+  - The home screen has no room grid, unlike the restaurant's table grid.
+  - Masters has no room master. "Floor wise Store Room" is for storing stock, not guest rooms.
+  - Transactions has no booking, check-in or check-out.
+  - The sale bill is the plain item bill (product, qty, M.R.P.), with no stay dates, room number or guest ID.
+
+  So in this edition a hotel bills a room as an ordinary item.
 
 ## Gaps, ranked
 
@@ -37,16 +43,17 @@ Marg ERP 9+ (AI+ Silver, trial) was used hands-on on 9 Dec 2026. A company calle
 |---|---|---|---|---|
 | 1 | **Running tables with KOTs.** The bill can carry only what went on a KOT. | Yes: table grid, KOT, transfer, pending, "only from pending KOT" | Table bookings only. No running table, no KOT. | **Built**: Running tables screen |
 | 2 | **Struck-off dishes need a reason; owner sees the leaks.** | Clear-KOT remark exists but is optional | – | **Built**: a reason is required for every strike-off. The owner's day report lists each one with who did it and when, plus cancelled orders, KOT reprints and tables still open. |
-| 3 | **Room GST below ₹1,000** | (hotel not tried) | **Wrong**: ≤₹1,000 a night was treated as exempt. That exemption ended on 18 Jul 2022. | **Fixed**: 5% up to ₹7,500 a night, 18% above |
+| 3 | **Room GST below ₹1,000** | No room billing at all (rooms are plain items) | **Wrong**: ≤₹1,000 a night was treated as exempt. That exemption ended on 18 Jul 2022. | **Fixed**: 5% up to ₹7,500 a night, 18% above |
 | 4 | **FSSAI number on every food bill** | "Food Lic. No." on the company | Only in the pharmacy profile; never printed on a bill | **Built**: a 14-digit FSSAI number in Settings → Bill print look, printed on every bill format |
 | 5 | **Move or join tables** | KOT Transfer (move only) | – | **Built**: move to a free table; join two tables (guests are added, KOTs move, the joined order is closed as "Joined with T5" and kept out of the leak list) |
 | 6 | **Waiter, guests and order type on each order** | Waiter master; Home Delivery Yes/No | – | **Built**: waiter, guests, and an order type of dine-in, parcel, delivery, Swiggy, Zomato or other app. The day report splits sales by order type and by waiter. |
 | 7 | **Printed KOT slip for the kitchen** | Print on save | – | **Built**: an 80 mm slip with the KOT number, table, guests, waiter, dishes and kitchen notes; reprints are counted |
-| 8 | **Swiggy/Zomato GST under section 9(5)** | Not seen | – | **Partly**: app orders are tagged and shown apart, with a note on screen. The bill still carries the menu's GST. Billing these orders without GST and reporting them in GSTR-1 Table 14(b) is left for later. |
-| 9 | **Recipe stock (dish takes raw materials off stock)** | Not in this edition | Only paint tints use recipes | Not built. Next big gap. |
-| 10 | **Voluntary service charge** | Not seen | – | Not built. It must stay optional and removable on the bill (Delhi HC, March 2025). |
+| 8 | **Swiggy/Zomato GST under section 9(5)** | Not seen | – | **Built**: an app order's bill carries no GST (lines keep HSN/SAC 996331) and prints "GST on this order is paid by Swiggy under section 9(5)". The app's GSTIN is optional and remembered per app. The GST month screen lists app sales by app, and the GSTR-1 file puts them in Table 14(b) (`supeco.paytx`), out of B2CS. |
+| 9 | **Recipe stock (dish takes raw materials off stock)** | Not in this edition | Only paint tints use recipes | **Built**: a Recipes tab (owner only) on Running tables lists each dish's raw materials per plate. The list shows the food cost per plate and as a % of the price. Billing a dish takes its materials off stock, and cancelling the bill puts them back. Recipes are one level deep. |
+| 10 | **Voluntary service charge** | Not seen | – | **Built**: off by default. The owner ticks it while settling a table: 0–20%, with the last rate remembered. It prints as "Service charge 10% (voluntary)" and is taxed at the food's rate. It is never allowed on an app order. |
 | 11 | **Specified-premises flag (restaurant at 18% with ITC)** | Not seen | – | Not built. Needed only by hotels whose rooms went above ₹7,500 a night last year. |
-| 12 | **Separate KOT per kitchen station (bar, tandoor)** | Not seen | – | Not built |
+| 12 | **Separate KOT per kitchen station (bar, tandoor)** | Not seen | – | **Built**: when a KOT has dishes from several menu categories, it prints one slip per category (Tandoor, Bar…), each on its own page with "For: Tandoor" on top |
+| 13 | **Second strike-off on a line lost the first reason** | – | – | **Fixed**: the reasons are kept together, joined with "; " |
 
 Already in Apna Kaarobar and better than Marg for lodges: the room board, double-booking guard, season rates, iCal sync with OTAs, guest ID, the Form C flag for foreign guests, advances, OTA commission booked as an expense, and one checkout bill with SAC 996311.
 
@@ -76,17 +83,22 @@ The migrations are `TableOrdersAndKots` (with row-level security) and `PrintFssa
 
 The frontend has a new screen `RunningTablesScreen.tsx` at `#/running-tables`, with a Home tile for restaurant shops ("Running tables and KOT"). The FSSAI field is in the bill print look settings and prints on simple, bill-book and Tally formats. Text is in English, Hindi and Gujarati.
 
-**Tests:** 3 new backend tests in `TableOrderTests.cs`. The room GST test was updated to expect ₹900 → 5%.
+**Tests:** 6 backend tests in `TableOrderTests.cs`. They cover the table flow, joins, strike-offs, app orders under 9(5) with Table 14(b), recipe stock out and back on cancel, and the service-charge limits. The room GST test was updated to expect ₹900 → 5%. The full backend suite passed: 805/805, before the recipe and service-charge work. Frontend: tsc clean, vitest 316/316, no new lint warnings.
+
+The second round added the migrations `BillEcoOperator` (`eco_operator` and `eco_gstin` on bills) and `DishRecipes` (the table `dish_recipe_lines`, with row-level security), and the endpoint `GET/PUT /api/v1/dish-recipes`.
 
 **Browser check.** Three test shops were made on localhost:
 - **Test Spice Garden (restaurant).** T1 and T5 were opened; KOT 5 was sent and its slip printed; a naan was struck off with a reason; T1 was joined into T5; the table was billed by UPI. The bill was ₹1,510, with dishes merged and the struck-off items left out, counter T5, and FSSAI printed. The day report showed ₹1,910 in sales, ₹150 struck off with both reasons, and the split by order type and waiter.
 - **Test Brew Cafe (restaurant type).** C1 and a parcel order were running.
-- **Test Shanti Lodge.** Rooms at ₹900, ₹1,800 and ₹8,500.
+- **Test Shanti Lodge.** Rooms at ₹900, ₹1,800 and ₹8,500. Room 102 was booked for 2 nights. The guest was checked in with a made-up ID (only "ending 0001" is kept), ₹150 of laundry was added, and the guest checked out on a ₹3,750 UPI bill.
+- **Second round, Test Spice Garden:**
+  - A Swiggy order for Paneer Butter Masala was billed at ₹280 with no GST and the 9(5) line printed.
+  - A recipe was saved for Paneer Butter Masala: 0.12 kg paneer and 0.025 kg butter, cost ₹56.20 (20% of the price).
+  - T7 was billed for 2 plates with a 10% service charge: ₹560 + ₹56 = ₹616. Stock then showed paneer 5 → 4.76 kg and butter 2 → 1.95 kg.
 
 ## Next to build
 
-1. **Swiggy/Zomato under section 9(5).** Settle these orders without GST, list them apart for GSTR-1 Table 14(b) and GSTR-3B 3.1.1(ii), and match the payout (commission 16–30%).
-2. **Recipe stock for dishes.** A dish takes its raw materials off stock when billed. Show the gap between expected and actual stock at day end.
-3. **A voluntary service charge,** off by default and removable on the bill.
-4. **Kitchen stations:** one KOT per station (bar, tandoor, kitchen).
-5. **The specified-premises setting** for hotels with a restaurant.
+1. **Swiggy/Zomato payout matching:** commission (16–30%) and TCS taken by the app, against what reached the bank.
+2. **Kitchen stock count at day end:** expected stock (from recipes) against counted stock, to show wastage and theft.
+3. **The specified-premises setting** for hotels with a restaurant.
+4. **Service charge on the bill:** count it apart in the day report and leave it out of the item quantity total. Today the bill's quantity total counts it as "1 pc".

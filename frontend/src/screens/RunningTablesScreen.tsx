@@ -27,6 +27,8 @@ interface DaySummary {
 }
 interface Draft { productId: string | null; name: string; quantity: number; unitPrice: number; note: string }
 
+const APP_KINDS: Kind[] = ['swiggy', 'zomato', 'other_app']
+const gstinKey = (kind: Kind) => `appGstin:${kind}`
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
 
@@ -36,7 +38,7 @@ const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new D
  */
 export function RunningTablesScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const { t } = useTranslation()
-  const [tab, setTab] = useState<'running' | 'day'>('running')
+  const [tab, setTab] = useState<'running' | 'day' | 'recipes'>('running')
   const [openId, setOpenId] = useState<string | null>(null)
   const orders = useQuery({ queryKey: [shopId, 'table-orders'], queryFn: () => api<Order[]>('/v1/table-orders'), refetchInterval: 20000 }).data
   const current = orders?.find((o) => o.id === openId)
@@ -47,13 +49,13 @@ export function RunningTablesScreen({ shopId, isOwner }: { shopId: string; isOwn
     <div className="flex flex-col gap-3 p-4 pb-28 print:hidden">
       <p className="text-sm text-muted">{t('kot.hint')}</p>
       {isOwner && (
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-white p-1" role="tablist">
-          {(['running', 'day'] as const).map((x) => (
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1" role="tablist">
+          {(['running', 'day', 'recipes'] as const).map((x) => (
             <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)} className={`h-11 rounded-lg font-semibold ${tab === x ? 'bg-brand text-white' : 'text-muted'}`}>{t(`kot.${x}`)}</button>
           ))}
         </div>
       )}
-      {tab === 'day' && isOwner ? <DayReport shopId={shopId} /> : (
+      {tab === 'recipes' && isOwner ? <Recipes shopId={shopId} /> : tab === 'day' && isOwner ? <DayReport shopId={shopId} /> : (
         <>
           <OpenTable shopId={shopId} onOpened={setOpenId} />
           {orders?.length === 0 && <p className="rounded-card bg-white p-4 text-center text-muted">{t('kot.none')}</p>}
@@ -122,7 +124,11 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
   const [search, setSearch] = useState('')
   const [extra, setExtra] = useState({ name: '', price: '' })
   const [printKot, setPrintKot] = useState<Kot | null>(null)
-  const [pay, setPay] = useState({ mode: 'cash', customerId: '', paid: '' })
+  const isApp = APP_KINDS.includes(order.kind)
+  const [pay, setPay] = useState(() => ({ mode: isApp ? 'upi' : 'cash', customerId: '', paid: '', gstin: isApp ? localStorage.getItem(gstinKey(order.kind)) ?? '' : '', charge: false, chargePct: localStorage.getItem('serviceChargePct') ?? '5' }))
+  const chargePct = !isApp && pay.charge ? Math.min(20, Math.max(0, Number(pay.chargePct) || 0)) : 0
+  const charge = Math.round(order.total * chargePct) / 100
+  const billTotal = order.total + charge
   const [message, setMessage] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: [shopId, 'table-orders'] })
   const found = useMemo(() => {
@@ -130,6 +136,15 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
     return q.length < 1 ? [] : products.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8)
   }, [products, search])
   const draftTotal = draft.reduce((s, l) => s + l.quantity * l.unitPrice, 0)
+  // One slip per kitchen station: the menu category of each dish (Tandoor, Bar, Chinese…), so each counter gets its own.
+  const stations = (k: Kot): [string, KotLine[]][] => {
+    const groups = new Map<string, KotLine[]>()
+    for (const l of k.lines.filter((x) => x.quantity > x.voidQuantity)) {
+      const station = (l.productId && products.find((p) => p.id === l.productId)?.category) || ''
+      groups.set(station, [...(groups.get(station) ?? []), l])
+    }
+    return [...groups.entries()]
+  }
 
   useEffect(() => {
     if (!printKot) return
@@ -189,9 +204,14 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
   async function settle() {
     const billId = crypto.randomUUID()
     const khata = pay.mode === 'khata'
-    const paid = khata ? Number(pay.paid) || 0 : pay.paid === '' ? order.total : Number(pay.paid) || 0
-    const done = await run<Order>('/settle', { billId, paidAmount: paid, mode: khata ? 'cash' : pay.mode, customerId: pay.customerId || null })
-    if (done) navigate(`/print/bill/${billId}`)
+    const paid = khata ? Number(pay.paid) || 0 : pay.paid === '' ? billTotal : Number(pay.paid) || 0
+    const gstin = pay.gstin.trim().toUpperCase()
+    const done = await run<Order>('/settle', { billId, paidAmount: paid, mode: khata ? 'cash' : pay.mode, customerId: pay.customerId || null, operatorGstin: isApp && gstin ? gstin : null, serviceChargePercent: chargePct || null })
+    if (done) {
+      if (isApp) localStorage.setItem(gstinKey(order.kind), gstin)
+      if (chargePct) localStorage.setItem('serviceChargePct', String(chargePct))
+      navigate(`/print/bill/${billId}`)
+    }
   }
 
   async function cancel() {
@@ -215,7 +235,7 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
           </span>
           <b className="text-xl">{formatRupees(order.total)}</b>
         </div>
-        {(order.kind === 'swiggy' || order.kind === 'zomato') && <p className="rounded-xl bg-sky-50 p-2 text-sm text-sky-800">{t('kot.appNote')}</p>}
+        {isApp && <p className="rounded-xl bg-sky-50 p-2 text-sm text-sky-800">{t('kot.appNote')}</p>}
 
         {order.kots.map((k) => (
           <section key={k.id} className="rounded-card bg-white p-3" aria-label={t('kot.slipTitle', { number: k.number })}>
@@ -276,15 +296,24 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
                 <select value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })} className="h-12 w-full rounded-xl border border-line bg-white px-2">
                   <option value="cash">{t('cash')}</option><option value="upi">UPI</option><option value="card">Card</option><option value="khata">{t('kot.onKhata')}</option>
                 </select></label>
-              <Field label={t('kot.paid')} value={pay.paid} onChange={(e) => setPay({ ...pay, paid: e.target.value })} inputMode="decimal" placeholder={pay.mode === 'khata' ? '0' : String(order.total)} />
+              <Field label={t('kot.paid')} value={pay.paid} onChange={(e) => setPay({ ...pay, paid: e.target.value })} inputMode="decimal" placeholder={pay.mode === 'khata' ? '0' : String(billTotal)} />
             </div>
+            {!isApp && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={pay.charge} onChange={(e) => setPay({ ...pay, charge: e.target.checked })} className="h-5 w-5" />{t('kot.serviceCharge')}</label>
+                {pay.charge && <input value={pay.chargePct} onChange={(e) => setPay({ ...pay, chargePct: e.target.value.replace(/[^0-9.]/g, '') })} inputMode="decimal" aria-label={t('kot.serviceChargePct')} className="h-11 w-16 rounded-xl border border-line px-2 text-center" />}
+                {pay.charge && <span className="text-sm">% · {formatRupees(charge)}</span>}
+                <span className="basis-full text-xs text-muted">{t('kot.serviceChargeHint')}</span>
+              </div>
+            )}
+            {isApp && <Field label={t('kot.appGstin')} value={pay.gstin} onChange={(e) => setPay({ ...pay, gstin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15) })} placeholder="27AAFCB7707D1ZU" />}
             {pay.mode === 'khata' && (
               <select value={pay.customerId} onChange={(e) => setPay({ ...pay, customerId: e.target.value })} aria-label={t('jobs.customer')} className="h-12 w-full rounded-xl border border-line bg-white px-2">
                 <option value="">{t('jobs.customer')}</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             )}
-            <Button disabled={draft.length > 0 || (pay.mode === 'khata' && !pay.customerId)} onClick={() => void settle()}>{t('kot.settle')} · {formatRupees(order.total)}</Button>
+            <Button disabled={draft.length > 0 || (pay.mode === 'khata' && !pay.customerId)} onClick={() => void settle()}>{t('kot.settle')} · {formatRupees(billTotal)}</Button>
           </section>
         )}
 
@@ -297,18 +326,19 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
         </div>
       </div>
 
-      {printKot && (
-        <div className="hidden font-mono text-[13px] leading-tight text-black print:block" style={{ width: '72mm' }}>
+      {printKot && stations(printKot).map(([station, lines], i, all) => (
+        <div key={station} className="hidden font-mono text-[13px] leading-tight text-black print:block" style={{ width: '72mm', breakAfter: i < all.length - 1 ? 'page' : undefined }}>
           <p className="text-center text-base font-bold">{t('kot.slipTitle', { number: printKot.number })}{printKot.reprints > 0 && ` · ${t('kot.reprinted')}`}</p>
+          {all.length > 1 && <p className="text-center font-bold">{t('kot.station', { station: station || t('kot.otherStation') })}</p>}
           <p className="text-center">{t('kot.slipFor', { table: order.table, covers: order.covers, waiter: order.waiter ?? '' })}</p>
           <p className="text-center">{new Date(printKot.sentAt).toLocaleString(shownLocale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</p>
           <hr className="my-1 border-dashed border-black" />
-          {printKot.lines.filter((l) => l.quantity > l.voidQuantity).map((l) => (
+          {lines.map((l) => (
             <div key={l.id}><b>{l.quantity - l.voidQuantity} × {l.name}</b>{l.note && <div>  » {l.note}</div>}</div>
           ))}
           <hr className="my-1 border-dashed border-black" />
         </div>
-      )}
+      ))}
     </>
   )
 }
@@ -356,6 +386,88 @@ function DayReport({ shopId }: { shopId: string }) {
           )}
         </>
       )}
+    </div>
+  )
+}
+
+interface RecipePart { ingredientId: string; perPortion: number; name?: string | null; unit?: string | null; costPrice?: number | null }
+interface Recipe { dishId: string; parts: RecipePart[]; dishName?: string | null; sellingPrice?: number | null; costPerPortion?: number | null }
+
+/** Each dish's raw materials per portion: billing the dish takes them off stock, and the cost shows the food margin. */
+function Recipes({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const { products } = useProducts(shopId)
+  const recipes = useQuery({ queryKey: [shopId, 'dish-recipes'], queryFn: () => api<Recipe[]>('/v1/dish-recipes') }).data
+  const [dishId, setDishId] = useState('')
+  const [parts, setParts] = useState<{ ingredientId: string; perPortion: string }[]>([])
+  const [search, setSearch] = useState('')
+  const [message, setMessage] = useState('')
+  const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const found = search.trim() ? products.filter((p) => !p.isService && p.id !== dishId && !parts.some((x) => x.ingredientId === p.id) && p.name.toLowerCase().includes(search.trim().toLowerCase())).slice(0, 8) : []
+
+  const edit = (id: string) => {
+    setDishId(id)
+    setMessage('')
+    setParts((recipes?.find((r) => r.dishId === id)?.parts ?? []).map((p) => ({ ingredientId: p.ingredientId, perPortion: String(p.perPortion) })))
+  }
+
+  async function save() {
+    setMessage('')
+    try {
+      await api('/v1/dish-recipes', 'PUT', { dishId, parts: parts.map((p) => ({ ingredientId: p.ingredientId, perPortion: Number(p.perPortion) })) })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'dish-recipes'] })
+      setDishId('')
+    } catch (e) {
+      setMessage(shownError(e))
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted">{t('kot.recipeHint')}</p>
+      <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('kot.dish')}</span>
+        <select value={dishId} onChange={(e) => edit(e.target.value)} className="h-12 w-full rounded-xl border border-line bg-white px-2">
+          <option value="">{t('kot.chooseDish')}</option>
+          {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></label>
+      {dishId && (
+        <section className="flex flex-col gap-2 rounded-card bg-white p-3" aria-label={t('kot.recipes')}>
+          {parts.map((p, i) => {
+            const item = byId.get(p.ingredientId)
+            return (
+              <div key={p.ingredientId} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1">{item?.name}</span>
+                <input value={p.perPortion} onChange={(e) => setParts((x) => x.map((y, j) => (j === i ? { ...y, perPortion: e.target.value.replace(/[^0-9.]/g, '') } : y)))} inputMode="decimal" aria-label={t('kot.perPortion', { name: item?.name ?? '' })} className="h-11 w-24 rounded-xl border border-line px-2 text-right" />
+                <span className="w-12 text-sm text-muted">{item && t(`units.${item.unit}`)}</span>
+                <button onClick={() => setParts((x) => x.filter((_, j) => j !== i))} aria-label={t('kot.removePart', { name: item?.name ?? '' })} className={`h-11 w-11 ${btn.dangerOutline}`}>×</button>
+              </div>
+            )
+          })}
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('kot.addMaterial')} aria-label={t('kot.addMaterial')} className="h-12 rounded-xl border border-line px-3" />
+          {found.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {found.map((p) => <li key={p.id}><button onClick={() => { setParts((x) => [...x, { ingredientId: p.id, perPortion: '' }]); setSearch('') }} className="min-h-11 rounded-xl border border-brand px-3 text-sm font-semibold text-brand-strong">{p.name}</button></li>)}
+            </ul>
+          )}
+          {message && <p className="text-sm text-due">{message}</p>}
+          <div className="grid grid-cols-[1fr_2fr] gap-2">
+            <Button tone="plain" onClick={() => setDishId('')}>{t('cancel')}</Button>
+            <Button disabled={parts.some((p) => !(Number(p.perPortion) > 0))} onClick={() => void save()}>{t('save')}</Button>
+          </div>
+        </section>
+      )}
+      {recipes?.length === 0 && !dishId && <p className="rounded-card bg-white p-4 text-center text-muted">{t('kot.noRecipes')}</p>}
+      <ul className="flex flex-col gap-2">
+        {recipes?.map((r) => (
+          <li key={r.dishId}>
+            <button onClick={() => edit(r.dishId)} className="w-full rounded-card bg-white p-3 text-left">
+              <span className="flex justify-between"><b>{r.dishName}</b>{r.costPerPortion != null && r.sellingPrice ? <span className="text-sm">{t('kot.foodCost', { cost: formatRupees(r.costPerPortion), pct: Math.round((r.costPerPortion / r.sellingPrice) * 100) })}</span> : null}</span>
+              <span className="block text-xs text-muted">{r.parts.map((p) => `${p.name} ${p.perPortion} ${p.unit ? t(`units.${p.unit}`) : ''}`).join(' · ')}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

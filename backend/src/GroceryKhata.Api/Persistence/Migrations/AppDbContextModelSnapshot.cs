@@ -4517,6 +4517,16 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("due_on");
 
+                    b.Property<string>("EcoGstin")
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)")
+                        .HasColumnName("eco_gstin");
+
+                    b.Property<string>("EcoOperator")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("eco_operator");
+
                     b.Property<int?>("EntrySeconds")
                         .HasColumnType("integer")
                         .HasColumnName("entry_seconds");
@@ -7024,6 +7034,48 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.HasIndex("ShopId", "For", "From");
 
                     b.ToTable("dairy_rate_plans", (string)null);
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.DishRecipeLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dish_id");
+
+                    b.Property<Guid>("IngredientId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ingredient_id");
+
+                    b.Property<decimal>("PerPortion")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)")
+                        .HasColumnName("per_portion");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "DishId", "IngredientId")
+                        .IsUnique();
+
+                    b.ToTable("dish_recipe_lines", (string)null);
                 });
 
             modelBuilder.Entity("GroceryKhata.Api.Ledger.Dispute", b =>

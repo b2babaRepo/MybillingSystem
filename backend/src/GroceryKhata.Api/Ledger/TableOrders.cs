@@ -118,7 +118,7 @@ public sealed record VoidLineRequest(string? Reason, decimal? Quantity);
 
 public sealed record MoveTableRequest(string? Table, Guid? IntoOrderId);
 
-public sealed record SettleTableRequest(Guid BillId, decimal PaidAmount, PaymentMode? Mode, Guid? CustomerId, IReadOnlyList<BillPaymentRequest>? Payments = null);
+public sealed record SettleTableRequest(Guid BillId, decimal PaidAmount, PaymentMode? Mode, Guid? CustomerId, IReadOnlyList<BillPaymentRequest>? Payments = null, string? OperatorGstin = null, decimal? ServiceChargePercent = null);
 
 public sealed record CancelTableRequest(string? Reason);
 
@@ -158,6 +158,18 @@ public static class TableOrders
         group.MapPost("/{id:guid}/cancel", CancelAsync);
         return app;
     }
+
+    /// <summary>SAC for restaurant service, used on an app order's line when the dish has no HSN of its own.</summary>
+    public const string RestaurantSac = "996331";
+
+    /// <summary>The app that pays GST on an order under section 9(5); null for dine-in, parcel and the shop's own delivery.</summary>
+    public static string? EcoOperatorOf(TableOrderKind kind) => kind switch
+    {
+        TableOrderKind.Swiggy => "Swiggy",
+        TableOrderKind.Zomato => "Zomato",
+        TableOrderKind.OtherApp => "Other app",
+        _ => null,
+    };
 
     private static bool IsOwner(ClaimsPrincipal user) => user.HasClaim(AppClaims.Role, RoleNames.ToName(ShopRole.Owner));
 
@@ -412,13 +424,46 @@ public static class TableOrders
             return Invalid("Lines", "Nothing to bill: send a KOT, or cancel the table.");
         }
 
+        // Swiggy, Zomato and other apps pay the GST on food ordered through them (section 9(5)): the bill carries none,
+        // keeps the item's HSN, and is marked with the app so the GST file reports it apart.
+        var operatorName = EcoOperatorOf(order.Kind);
+        var operatorGstin = request.OperatorGstin?.Trim().ToUpperInvariant() is { Length: > 0 } g ? g : null;
+        if (operatorName is null && operatorGstin is not null) return Invalid("OperatorGstin", "Only an app order has an app GSTIN.");
+        if (operatorGstin is not null && !GstExport.IsValidGstin(operatorGstin)) return Invalid("OperatorGstin", "Check the app's GSTIN: 15 characters, like 27AAFCB7707D1ZU.");
+        // A service charge is the guest's choice (CCPA guidelines, Delhi HC 2025): only when asked for at settling, never
+        // on an app order, named "voluntary" on the bill, and taxed like the food it is charged on.
+        var charge = request.ServiceChargePercent ?? 0;
+        if (charge is < 0 or > 20) return Invalid("ServiceChargePercent", "A service charge is between 0 and 20%.");
+        if (charge > 0 && operatorName is not null) return Invalid("ServiceChargePercent", "No service charge on an app order.");
+        var pids = lines.Where(l => l.ProductId != null).Select(l => l.ProductId!.Value).Distinct().ToList();
+        var dishes = await db.Products.AsNoTracking().Where(p => pids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.HsnCode, p.GstRate }, ct);
+        List<(decimal? GstRate, string? HsnCode)>? tax = null;
+        if (operatorName is not null)
+        {
+            tax = lines.Select(l => ((decimal?)null, (l.ProductId is { } p ? dishes.GetValueOrDefault(p)?.HsnCode : null) ?? RestaurantSac)).ToList();
+        }
+        else if (charge > 0)
+        {
+            var food = lines.Sum(l => decimal.Round(l.Quantity * l.UnitPrice, 2));
+            var amount = decimal.Round(food * charge / 100, 2);
+            tax = lines.Select(l => l.ProductId is { } p && dishes.GetValueOrDefault(p) is { } d ? (d.GstRate, d.HsnCode) : ((decimal?)null, (string?)null)).ToList();
+            var foodRate = tax.Where(t => t.GstRate != null).Select(t => t.GstRate).DefaultIfEmpty(null).Max();
+            lines.Add(new BillLineRequest(null, $"Service charge {charge:0.##}% (voluntary)", 1, null, amount));
+            tax.Add((foodRate, RestaurantSac));
+        }
+
         var customer = request.CustomerId ?? order.CustomerId;
         var result = await ledger.CreateBillAsync(
             new BillRequest(request.BillId, customer, lines, request.PaidAmount, request.Mode, null, Payments: request.Payments, Counter: order.Table),
-            user.UserId()!.Value, ct, isOwner: IsOwner(user));
+            user.UserId()!.Value, ct, isOwner: IsOwner(user), taxSnapshot: tax);
         if (result.Value is not { } bill)
         {
             return result.ToHttp("");
+        }
+
+        if (operatorName is not null && await db.Bills.SingleOrDefaultAsync(b => b.Id == bill.Id, ct) is { } saved)
+        {
+            (saved.EcoOperator, saved.EcoGstin) = (operatorName, operatorGstin);
         }
 
         (order.Status, order.BillId, order.CustomerId, order.ClosedAt) = (TableOrderStatus.Billed, bill.Id, customer, clock.GetUtcNow());

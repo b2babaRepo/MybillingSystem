@@ -520,6 +520,14 @@ public sealed partial class AppDbContext
             b.HasIndex(r => new { r.ShopId, r.Shade, r.ColourantId }).IsUnique();
         });
 
+        modelBuilder.Entity<Ledger.DishRecipeLine>(b =>
+        {
+            b.ToTable("dish_recipe_lines");
+            b.HasTenantKey();
+            b.Property(r => r.PerPortion).HasPrecision(12, 3);
+            b.HasIndex(r => new { r.ShopId, r.DishId, r.IngredientId }).IsUnique();
+        });
+
         modelBuilder.Entity<Ledger.CustomerBrandDiscount>(b =>
         {
             b.ToTable("customer_brand_discounts");

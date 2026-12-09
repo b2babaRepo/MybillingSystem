@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using GroceryKhata.Api.Catalogue;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Ledger;
 
@@ -119,6 +120,95 @@ public sealed class TableOrderTests(ApiFactory api)
         Assert.Equal("12224008000123", (await shop.GetJsonAsync<GroceryKhata.Api.Shops.BillPrintDto>("/api/v1/shop/print")).FssaiNo);
         (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "classic", fssaiNo = "" })).EnsureSuccessStatusCode();
         Assert.Null((await shop.GetJsonAsync<GroceryKhata.Api.Shops.BillPrintDto>("/api/v1/shop/print")).FssaiNo);
+    }
+
+    [Fact]
+    public async Task A_swiggy_order_is_billed_without_GST_and_goes_to_table_14b_not_b2cs()
+    {
+        var (shop, _) = await api.SignUpGstAsync("App Orders Kitchen");
+        var biryani = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = biryani, name = "Veg Biryani", unit = "piece", sellingPrice = 210m, gstRate = 5m, hsnCode = "996331" })).EnsureSuccessStatusCode();
+
+        // A dine-in table pays 5% GST as usual.
+        var dine = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/table-orders", new { id = dine, table = "T2", covers = 1 });
+        await shop.PostJsonAsync($"/api/v1/table-orders/{dine}/kot", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = biryani, quantity = 1m } } });
+        var dineBill = Guid.CreateVersion7();
+        (await shop.PostJsonAsync($"/api/v1/table-orders/{dine}/settle", new { billId = dineBill, paidAmount = 210m, mode = "cash" })).EnsureSuccessStatusCode();
+        Assert.Equal(5m, Assert.Single((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{dineBill}")).Bill.Lines).GstRate);
+
+        // Two Swiggy orders: section 9(5), so no GST on the bill; a bad app GSTIN is refused, and a dine-in can't carry one.
+        var app = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/table-orders", new { id = app, kind = "swiggy" });
+        await shop.PostJsonAsync($"/api/v1/table-orders/{app}/kot", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = biryani, quantity = 2m } } });
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/table-orders/{app}/settle", new { billId = Guid.CreateVersion7(), paidAmount = 420m, mode = "upi", operatorGstin = "12345" })).StatusCode);
+        var appBill = Guid.CreateVersion7();
+        (await shop.PostJsonAsync($"/api/v1/table-orders/{app}/settle", new { billId = appBill, paidAmount = 420m, mode = "upi", operatorGstin = "27AAFCB7707D1ZU" })).EnsureSuccessStatusCode();
+        var bill = (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{appBill}")).Bill;
+        var line = Assert.Single(bill.Lines);
+        Assert.Equal((null, "996331", 420m), (line.GstRate, line.HsnCode, bill.Total));
+        Assert.Equal(("Swiggy", "27AAFCB7707D1ZU"), (bill.EcoOperator, bill.EcoGstin));
+
+        var month = DateTime.UtcNow.AddHours(5.5).ToString("yyyy-MM");
+        var gst = await shop.GetJsonAsync<GstMonthDto>($"/api/v1/gst/month?month={month}");
+        Assert.Equal(new AppSalesDto("Swiggy", "27AAFCB7707D1ZU", 1, 420m), Assert.Single(gst.AppSales!));
+        Assert.Equal(10m, gst.Cgst + gst.Sgst); // only the dine-in bill: ₹210 with 5% in it
+        Assert.DoesNotContain(gst.Checks, c => c.Code == "noRate");
+
+        var file = (await shop.GetJsonAsync<System.Text.Json.JsonElement>($"/api/v1/gst/gstr1.json?month={month}")).GetProperty("file");
+        var b2cs = Assert.Single(file.GetProperty("b2cs").EnumerateArray());
+        Assert.Equal(200m, b2cs.GetProperty("txval").GetDecimal());
+        var paytx = Assert.Single(file.GetProperty("supeco").GetProperty("paytx").EnumerateArray());
+        Assert.Equal(("27AAFCB7707D1ZU", 420m), (paytx.GetProperty("etin").GetString(), paytx.GetProperty("suppval").GetDecimal()));
+    }
+
+    [Fact]
+    public async Task A_dish_takes_its_raw_materials_off_stock_and_a_cancelled_bill_puts_them_back()
+    {
+        var shop = await SignUpAsync("restaurant");
+        var paneer = Guid.CreateVersion7();
+        var oil = Guid.CreateVersion7();
+        var dish = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = paneer, name = "Paneer", unit = "kg", sellingPrice = 400m, costPrice = 360m, openingStock = 5m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = oil, name = "Refined oil", unit = "litre", sellingPrice = 150m, costPrice = 140m, openingStock = 10m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = dish, name = "Paneer Tikka", unit = "piece", sellingPrice = 260m })).EnsureSuccessStatusCode();
+
+        // A material can't be listed twice, and a dish can't be its own material.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/dish-recipes", new { dishId = dish, parts = new[] { new { ingredientId = dish, perPortion = 1m } } }, ApiFactory.Json)).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/dish-recipes", new { dishId = dish, parts = new[] { new { ingredientId = paneer, perPortion = 0.15m }, new { ingredientId = oil, perPortion = 0.02m } } }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        var recipe = Assert.Single(await shop.GetJsonAsync<List<DishRecipeDto>>("/api/v1/dish-recipes"));
+        Assert.Equal((2, (decimal?)56.8m), (recipe.Parts.Count, recipe.CostPerPortion)); // 0.15 × 360 + 0.02 × 140
+
+        var id = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/table-orders", new { id, table = "T3", covers = 3 });
+        await shop.PostJsonAsync($"/api/v1/table-orders/{id}/kot", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = dish, quantity = 3m } } });
+        var billId = Guid.CreateVersion7();
+        // The service charge is the guest's choice: asked for here, 10% of ₹780, printed as voluntary.
+        (await shop.PostJsonAsync($"/api/v1/table-orders/{id}/settle", new { billId, paidAmount = 858m, mode = "cash", serviceChargePercent = 10m })).EnsureSuccessStatusCode();
+        var bill = (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{billId}")).Bill;
+        Assert.Equal(858m, bill.Total);
+        Assert.Contains(bill.Lines, l => l.Name == "Service charge 10% (voluntary)" && l.Amount == 78m);
+
+        Assert.Equal(4.55m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{paneer}")).Stock); // 5 − 3 × 0.15
+        Assert.Equal(9.94m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{oil}")).Stock);  // 10 − 3 × 0.02
+
+        (await shop.PostJsonAsync($"/api/v1/bills/{billId}/cancel", new { reason = "Wrong table billed" })).EnsureSuccessStatusCode();
+        Assert.Equal(5m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{paneer}")).Stock);
+        Assert.Equal(10m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{oil}")).Stock);
+    }
+
+    [Fact]
+    public async Task No_service_charge_on_an_app_order_and_never_above_20_percent()
+    {
+        var shop = await SignUpAsync("restaurant");
+        var app = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/table-orders", new { id = app, kind = "zomato" });
+        await shop.PostJsonAsync($"/api/v1/table-orders/{app}/kot", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Thali", quantity = 1m, unitPrice = 200m } } });
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/table-orders/{app}/settle", new { billId = Guid.CreateVersion7(), paidAmount = 210m, mode = "upi", serviceChargePercent = 5m })).StatusCode);
+        var dine = Guid.CreateVersion7();
+        await shop.PostJsonAsync("/api/v1/table-orders", new { id = dine, table = "T9", covers = 2 });
+        await shop.PostJsonAsync($"/api/v1/table-orders/{dine}/kot", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Thali", quantity = 1m, unitPrice = 200m } } });
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/table-orders/{dine}/settle", new { billId = Guid.CreateVersion7(), paidAmount = 250m, mode = "cash", serviceChargePercent = 25m })).StatusCode);
     }
 
     private async Task<HttpClient> SignUpAsync(string type)

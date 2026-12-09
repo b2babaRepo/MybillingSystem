@@ -127,6 +127,7 @@ app.MapCatalogue();
 app.MapLedger();
 app.MapSaleOffers();
 app.MapTintRecipes();
+app.MapDishRecipes();
 app.MapDashboard();
 app.MapCashBook();
 app.MapBankBook();

@@ -466,7 +466,10 @@ public sealed partial class LedgerService
                 {
                     var colourant = await TintRecipes.UsedAsync(db, lines.Where(l => l.ProductId is not null && !services.Contains(l.ProductId.Value))
                         .Select(l => (l.ProductId!.Value, l.Name, l.Quantity)), products, cancellationToken);
-                    foreach (var (colourantId, used) in colourant)
+                    // Dishes with a recipe take their raw materials off stock the same way (paneer, oil, flour per portion).
+                    var dishLines = lines.Where(l => l.ProductId is not null).Select(l => (l.ProductId!.Value, l.Quantity + l.FreeQuantity)).ToList();
+                    var rawMaterials = dishLines.Count == 0 ? new Dictionary<Guid, decimal>() : await DishRecipes.UsedAsync(db, dishLines, cancellationToken);
+                    foreach (var (colourantId, used) in colourant.Concat(rawMaterials))
                     {
                         var at = sold.FindIndex(s => s.ProductId == colourantId);
                         if (at >= 0)
@@ -851,7 +854,8 @@ public sealed partial class LedgerService
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),
             bill.ExchangeCredit,
             bill.ExchangeNoteId is { } exchangeId ? (await db.CreditNotes.AsNoTracking().Where(n => n.Id == exchangeId).Select(n => new { n.FinancialYear, n.Number, n.TaxFree }).SingleOrDefaultAsync(cancellationToken)) is { } x ? CreditNote.No(x.FinancialYear, x.Number, x.TaxFree) : null : null,
-            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, DiscountReason: bill.DiscountReason);
+            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, DiscountReason: bill.DiscountReason,
+            EcoOperator: bill.EcoOperator, EcoGstin: bill.EcoGstin);
     }
 
     /// <summary>

@@ -549,6 +549,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     if (bill.shopAddress && shows('address')) rows.push({ text: bill.shopAddress, align: 'center' })
     if (gstin) rows.push({ text: `GSTIN ${gstin}`, align: 'center' })
     if (bill.drugLicence) rows.push({ text: bill.drugLicence, align: 'center' })
+    if (bill.ecoOperator) rows.push({ text: t('kot.ecoNote', { app: bill.ecoOperator }), align: 'center' })
     if ((look?.pan || look?.bisNo || look?.fssaiNo) && shows('ids')) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`, look.fssaiNo && `FSSAI ${look.fssaiNo}`].filter(Boolean).join(' · '), align: 'center' })
     rows.push({ rule: true }, { text: bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill'), align: 'center', bold: true })
     if (copy !== 'none') rows.push({ text: t(`print.copy.${copy}`), align: 'center' })
@@ -635,6 +636,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
       {(bill.shopAddress || gstin || look?.pan || look?.bisNo || look?.fssaiNo) && <p className="mb-3 text-sm">{bill.shopAddress && <span data-part="address">{bill.shopAddress} </span>}{[gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`, look?.fssaiNo && `FSSAI ${look.fssaiNo}`].map((x, i) => x && <span key={i} data-part={i ? 'ids' : undefined}>· {x} </span>)}</p>}
       {bill.drugLicence && <p className="-mt-2 mb-3 text-sm">{bill.drugLicence}</p>}
+      {bill.ecoOperator && <p className="mb-3 text-sm font-semibold">{t('kot.ecoNote', { app: bill.ecoOperator })}{bill.ecoGstin && ` (GSTIN ${bill.ecoGstin})`}</p>}
       {gstin && !bill.shopAddress && <p className="mb-2 text-sm font-semibold text-due print:hidden">{t('print.shopAddressMissing')}</p>}
       {bill.cancelledAt && <p className="mb-3 border-2 border-black p-2 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
       {bill.prescription && <PrescriptionPhoto billId={bill.id} />}

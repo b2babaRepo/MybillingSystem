@@ -359,6 +359,9 @@ export interface BillView {
     oldMetalMode?: PaymentMode | null
     /** A medical shop's drug licence numbers and pharmacist, printed under the GSTIN. */
     drugLicence?: string | null
+    /** Swiggy, Zomato or another app that pays this bill's GST under section 9(5), and its GSTIN. */
+    ecoOperator?: string | null
+    ecoGstin?: string | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */
