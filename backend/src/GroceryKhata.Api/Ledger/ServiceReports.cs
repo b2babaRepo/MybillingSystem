@@ -10,9 +10,16 @@ namespace GroceryKhata.Api.Ledger;
 public sealed record SplitPart(string Kind, decimal Sales, decimal Cost, decimal Profit, int Bills);
 
 /// <summary>A technician's jobs: delivered in the period and how long they took, and what is still open with them.</summary>
-public sealed record TechnicianTurnaround(Guid? UserId, string? Name, int Delivered, decimal AverageDays, decimal LongestDays, int Open, int OpenOverWeek);
+/// <remarks><see cref="CameBack"/>: of those delivered, how many units were back for repair within 30 days (a repeat visit).</remarks>
+public sealed record TechnicianTurnaround(Guid? UserId, string? Name, int Delivered, decimal AverageDays, decimal LongestDays, int Open, int OpenOverWeek, int CameBack = 0);
 
-public sealed record ServiceReportDto(DateOnly From, DateOnly To, IReadOnlyList<SplitPart> Split, IReadOnlyList<TechnicianTurnaround> Technicians);
+/// <summary>A contract visit that should have happened by now and hasn't been opened.</summary>
+public sealed record OverdueVisit(Guid AmcId, int Number, string Title, string CustomerName, string? SerialNo, DateOnly DueOn, int Visit, int Visits);
+
+/// <summary>AMC visits in the period: falling due, and opened; and every visit late today, across all running contracts.</summary>
+public sealed record AmcVisitCount(int Due, int Done, IReadOnlyList<OverdueVisit> Overdue);
+
+public sealed record ServiceReportDto(DateOnly From, DateOnly To, IReadOnlyList<SplitPart> Split, IReadOnlyList<TechnicianTurnaround> Technicians, AmcVisitCount? Amc = null);
 
 /// <summary>A sold machine found by the buyer's phone number, with its warranty.</summary>
 public sealed record PhoneWarrantyDto(Guid SerialId, string SerialNo, string ProductName, string CustomerName, DateOnly? SoldOn, DateOnly? WarrantyUntil, bool InWarranty, string? BillNo);
@@ -65,20 +72,60 @@ public static class ServiceReports
         // Technicians: delivered in the period (time from opening to delivery), and open now.
         var jobs = await db.Jobs.AsNoTracking()
             .Where(j => j.Status != JobStatus.Cancelled && (j.Status != JobStatus.Delivered || (j.DeliveredAt >= startAt && j.DeliveredAt < endAt)))
-            .Select(j => new { j.AssignedToUserId, j.Status, j.CreatedAt, j.DeliveredAt }).ToListAsync(ct);
+            .Select(j => new { j.Id, j.AssignedToUserId, j.Status, j.CreatedAt, j.DeliveredAt, j.ProductSerialId, j.SerialNo }).ToListAsync(ct);
+        // A repeat visit: the same unit opened again for repair (not a contract visit) within 30 days of being handed back.
+        static string? UnitOf(Guid? serialId, string? serialNo) =>
+            serialId?.ToString() ?? (string.IsNullOrWhiteSpace(serialNo) ? null : serialNo.Trim().ToUpperInvariant());
+        var since = startAt;
+        var reopened = (await db.Jobs.AsNoTracking()
+                .Where(j => j.Status != JobStatus.Cancelled && j.AmcId == null && j.CreatedAt >= since && (j.ProductSerialId != null || j.SerialNo != null))
+                .Select(j => new { j.Id, j.ProductSerialId, j.SerialNo, j.CreatedAt }).ToListAsync(ct))
+            .Select(j => (j.Id, Unit: UnitOf(j.ProductSerialId, j.SerialNo), j.CreatedAt)).Where(j => j.Unit != null).ToLookup(j => j.Unit!);
+        bool CameBack(Guid id, Guid? serialId, string? serialNo, DateTimeOffset handedBack) =>
+            UnitOf(serialId, serialNo) is { } unit && reopened[unit].Any(r => r.Id != id && r.CreatedAt > handedBack && r.CreatedAt <= handedBack.AddDays(30));
         var techIds = jobs.Where(j => j.AssignedToUserId != null).Select(j => j.AssignedToUserId!.Value).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => techIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         var now = clock.GetUtcNow();
         var technicians = jobs.GroupBy(j => j.AssignedToUserId).Select(g =>
         {
-            var done = g.Where(j => j.Status == JobStatus.Delivered && j.DeliveredAt != null).Select(j => (decimal)(j.DeliveredAt!.Value - j.CreatedAt).TotalDays).ToList();
+            var delivered = g.Where(j => j.Status == JobStatus.Delivered && j.DeliveredAt != null).ToList();
+            var done = delivered.Select(j => (decimal)(j.DeliveredAt!.Value - j.CreatedAt).TotalDays).ToList();
             var open = g.Where(j => j.Status != JobStatus.Delivered).ToList();
             return new TechnicianTurnaround(g.Key, g.Key is { } id ? names.GetValueOrDefault(id) : null, done.Count,
                 done.Count == 0 ? 0 : decimal.Round(done.Average(), 1), done.Count == 0 ? 0 : decimal.Round(done.Max(), 1),
-                open.Count, open.Count(j => now - j.CreatedAt > TimeSpan.FromDays(7)));
+                open.Count, open.Count(j => now - j.CreatedAt > TimeSpan.FromDays(7)),
+                delivered.Count(j => CameBack(j.Id, j.ProductSerialId, j.SerialNo, j.DeliveredAt!.Value)));
         }).OrderByDescending(t => t.Delivered + t.Open).ToList();
 
-        return new ServiceReportDto(start, end, parts, technicians);
+        return new ServiceReportDto(start, end, parts, technicians, await AmcVisitsAsync(db, start, end, startAt, endAt, today, ct));
+    }
+
+    /// <summary>
+    /// Contract visits (Marg and Zoho's PM schedule): each running contract's visits fall due evenly over its term
+    /// (<see cref="Amcs.DueOn"/>). Due counts those dated in the period, done the visits opened in it; a visit is late
+    /// when fewer have been opened than have fallen due by today, on a contract still running.
+    /// </summary>
+    private static async Task<AmcVisitCount?> AmcVisitsAsync(AppDbContext db, DateOnly start, DateOnly end, DateTimeOffset startAt, DateTimeOffset endAt, DateOnly today, CancellationToken ct)
+    {
+        var amcs = (await db.Amcs.AsNoTracking().ToListAsync(ct)).Where(a => Amcs.EndsOn(a) >= start || Amcs.EndsOn(a) >= today).ToList();
+        if (amcs.Count == 0) return null;
+        var ids = amcs.Select(a => a.Id).ToList();
+        var visits = await db.Jobs.AsNoTracking().Where(j => j.AmcId != null && ids.Contains(j.AmcId.Value) && j.Status != JobStatus.Cancelled)
+            .Select(j => new { AmcId = j.AmcId!.Value, j.CreatedAt }).ToListAsync(ct);
+        var opened = visits.GroupBy(v => v.AmcId).ToDictionary(g => g.Key, g => g.Count());
+        var customerIds = amcs.Select(a => a.CustomerId).Distinct().ToList();
+        var customers = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+
+        var due = amcs.Sum(a => Enumerable.Range(1, a.Visits).Count(k => Amcs.DueOn(a, k) is var d && d >= start && d <= end));
+        var done = visits.Count(v => v.CreatedAt >= startAt && v.CreatedAt < endAt);
+        var overdue = amcs.Where(a => Amcs.EndsOn(a) >= today).Select(a =>
+        {
+            var next = opened.GetValueOrDefault(a.Id) + 1;
+            return next <= a.Visits && Amcs.DueOn(a, next) < today
+                ? new OverdueVisit(a.Id, a.Number, a.Title, customers.GetValueOrDefault(a.CustomerId) ?? "", a.SerialNo, Amcs.DueOn(a, next), next, a.Visits)
+                : null;
+        }).OfType<OverdueVisit>().OrderBy(v => v.DueOn).ToList();
+        return new AmcVisitCount(due, done, overdue);
     }
 
     /// <summary>A customer rings about warranty: their machines found by phone number, each with its warranty.</summary>

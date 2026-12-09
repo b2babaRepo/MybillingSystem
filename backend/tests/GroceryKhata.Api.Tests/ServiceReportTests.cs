@@ -46,4 +46,40 @@ public sealed class ServiceReportTests(ApiFactory api)
         Assert.Equal(("MX1", "Mehta Petrol Pump", true), (found.SerialNo, found.CustomerName, found.InWarranty));
         Assert.Empty(await shop.GetJsonAsync<List<PhoneWarrantyDto>>($"/api/v1/serials/by-phone?phone={ApiFactory.NewPhone()[^10..]}"));
     }
+
+    [Fact]
+    public async Task A_machine_back_within_a_month_counts_against_the_technician_and_a_late_contract_visit_is_listed()
+    {
+        var (shop, auth) = await api.SignUpAsync("Note Tech Services");
+        var customer = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/customers", new { id = customer, name = "SBI Station Road", phone = ApiFactory.NewPhone() })).EnsureSuccessStatusCode();
+
+        // Repaired and handed back, then the same machine in again a few days later: one repeat visit for that technician.
+        var first = await (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), customerId = customer, title = "Counts wrong", price = 800m, serialNo = "NC-77" })).ReadAsync<JobDetail>();
+        (await shop.PutAsJsonAsync($"/api/v1/jobs/{first.Job.Id}/assign", new { userId = auth.User.Id }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/jobs/{first.Job.Id}/deliver", new { billId = Guid.CreateVersion7(), paidAmount = 800m, mode = "cash" })).EnsureSuccessStatusCode();
+        var other = await (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), customerId = customer, title = "Jams", price = 500m, serialNo = "NC-12" })).ReadAsync<JobDetail>();
+        (await shop.PutAsJsonAsync($"/api/v1/jobs/{other.Job.Id}/assign", new { userId = auth.User.Id }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/jobs/{other.Job.Id}/deliver", new { billId = Guid.CreateVersion7(), paidAmount = 500m, mode = "cash" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), customerId = customer, title = "Counts wrong again", price = 0m, serialNo = " nc-77 " })).EnsureSuccessStatusCode();
+
+        // A year's contract with 4 visits, begun 100 days ago: the first visit was due on day 72 and nobody went.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        var amc = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/amc", new { id = amc, customerId = customer, title = "Note counter AMC", serialNo = "NC-77", startOn = today.AddDays(-100), months = 12, visits = 4, fee = 4_000m, paidAmount = 4_000m, mode = "cash" }))
+            .EnsureSuccessStatusCode();
+
+        var report = await shop.GetJsonAsync<ServiceReportDto>("/api/v1/reports/service");
+        var me = Assert.Single(report.Technicians, t => t.UserId == auth.User.Id);
+        Assert.Equal((2, 1), (me.Delivered, me.CameBack));
+        var late = Assert.Single(report.Amc!.Overdue);
+        Assert.Equal(("SBI Station Road", 1, 4), (late.CustomerName, late.Visit, late.Visits));
+        Assert.True(late.DueOn < today);
+
+        // The visit is opened: nothing is late now, and it counts as done.
+        (await shop.PostJsonAsync($"/api/v1/amc/{amc}/visit", new { jobId = Guid.CreateVersion7() })).EnsureSuccessStatusCode();
+        report = await shop.GetJsonAsync<ServiceReportDto>("/api/v1/reports/service");
+        Assert.Empty(report.Amc!.Overdue);
+        Assert.Equal(1, report.Amc.Done);
+    }
 }

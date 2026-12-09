@@ -31,7 +31,8 @@ interface PhoneWarranty { serialId: string; serialNo: string; productName: strin
 interface ServiceReport {
   from: string; to: string
   split: { kind: 'machines' | 'parts' | 'service' | 'amc'; sales: number; cost: number; profit: number; bills: number }[]
-  technicians: { userId: string | null; name: string | null; delivered: number; averageDays: number; longestDays: number; open: number; openOverWeek: number }[]
+  technicians: { userId: string | null; name: string | null; delivered: number; averageDays: number; longestDays: number; open: number; openOverWeek: number; cameBack?: number }[]
+  amc?: { due: number; done: number; overdue: { amcId: string; number: number; title: string; customerName: string; serialNo: string | null; dueOn: string; visit: number; visits: number }[] } | null
 }
 
 /**
@@ -66,10 +67,29 @@ export function ServiceReportCard() {
             {report.technicians.map((x) => (
               <li key={x.userId ?? 'none'} className="flex flex-wrap justify-between gap-x-2 border-t border-line pt-1">
                 <b>{x.name ?? t('serviceReport.unassigned')}</b>
-                <span>{t('serviceReport.techLine', { done: x.delivered, avg: x.averageDays, open: x.open })}{x.openOverWeek > 0 ? <span className="font-semibold text-due"> · {t('serviceReport.overWeek', { count: x.openOverWeek })}</span> : null}</span>
+                <span>{t('serviceReport.techLine', { done: x.delivered, avg: x.averageDays, open: x.open })}{x.openOverWeek > 0 ? <span className="font-semibold text-due"> · {t('serviceReport.overWeek', { count: x.openOverWeek })}</span> : null}{x.cameBack ? <span className="font-semibold text-due"> · {t('serviceReport.cameBack', { count: x.cameBack })}</span> : null}</span>
               </li>
             ))}
           </ul>
+        </>
+      )}
+      {/* Contract visits across all AMCs: what fell due this month, what was done, and every visit running late. */}
+      {report.amc && (
+        <>
+          <h4 className="m-0 mt-1 text-sm font-bold">{t('serviceReport.amcVisits')}</h4>
+          <p className="m-0 text-sm">{t('serviceReport.amcLine', { due: report.amc.due, done: report.amc.done })}</p>
+          {report.amc.overdue.length > 0 && (
+            <ul className="flex flex-col gap-1 text-sm">
+              {report.amc.overdue.map((v) => (
+                <li key={v.amcId} className="border-t border-line pt-1">
+                  <button onClick={() => navigate('/amc')} className="w-full text-left">
+                    <b>{v.customerName}</b> · AMC #{v.number}{v.serialNo ? ` · ${v.serialNo}` : ''}
+                    <span className="block font-semibold text-due">{t('serviceReport.lateVisit', { visit: v.visit, visits: v.visits, date: new Date(v.dueOn).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }) })}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       )}
     </section>
