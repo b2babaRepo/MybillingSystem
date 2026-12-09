@@ -58,7 +58,7 @@ On pricing, Indian field-service tools run from about **Rs 3,500 a year** (Fyond
   - a job billed below what it cost (warranty, AMC and free-service jobs left out, since they are paid otherwise);
   - a trip that spent half as much again as usual for that place (the median of at least two earlier trips there).
 - **Contractor TDS on technician payouts** is already covered for wages written on job cards: the Karigar tab lists each payee's year total against the 194C limits. Payments made only through the kharcha book have no payee, so they aren't counted.
-- **Not built yet:** presumptive income beside actual profit.
+- **Presumptive income** was already there: the year's income tax report shows profit under 44AD (8% of cash, 6% of digital receipts) beside the books' profit. Nothing from this report is left to build.
 
 ## Conclusion
 

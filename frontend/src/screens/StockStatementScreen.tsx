@@ -164,9 +164,10 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
       {statement.isError && <p className="text-due">{t('error')}</p>}
       {d && groups.length === 0 && <p className="py-6 text-center text-muted">{t('st.none')}</p>}
       {groups.map(([category, lines]) => (
-        <section key={category} className="overflow-x-auto rounded-card bg-white shadow-sm">
+        <section key={category} className="overflow-hidden rounded-card bg-white shadow-sm">
           <h2 className="bg-[#f6faf9] px-4 py-2 text-sm font-bold text-muted">{category || t('sl.noCategory')} · {formatRupees(lines.reduce((s, l) => s + (l.value ?? 0), 0))}</h2>
-          <table className="w-full min-w-[640px] text-sm">
+          <div className="overflow-x-auto">
+          <table className="pin-first w-full min-w-[640px] text-sm">
             <thead><tr className="border-b border-line text-right text-xs text-muted">
               <th className="px-3 py-2 text-left">{t('items2.colName')}</th>
               {cols.map((c) => (
@@ -186,6 +187,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       ))}
     </div>

@@ -129,7 +129,7 @@ export function GstExportScreen() {
       )}
       {data && !data.composition && view === 'ledger' && (
         <section className="overflow-x-auto rounded-xl border border-line bg-white">
-          <table className="w-full min-w-[640px] border-collapse text-sm">
+          <table className="pin-first w-full min-w-[640px] border-collapse text-sm">
             <caption className="p-3 text-left font-bold">{t('rv.table3b')}</caption>
             <thead><tr className="bg-[#f3f6f5] text-right"><th className="border-b border-line px-3 py-2 text-left">{t('rv.head')}</th><th className="border-b border-line px-3 py-2">{t('gstExport.taxable')}</th><th className="border-b border-line px-3 py-2">CGST</th><th className="border-b border-line px-3 py-2">SGST</th><th className="border-b border-line px-3 py-2">IGST</th><th className="border-b border-line px-3 py-2">{t('rv.totalTax')}</th></tr></thead>
             <tbody className="text-right tabular-nums">
