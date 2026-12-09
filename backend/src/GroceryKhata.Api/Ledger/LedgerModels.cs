@@ -35,6 +35,9 @@ public enum KhataEntryType
 
     /// <summary>Jama: the customer paid.</summary>
     Payment,
+
+    /// <summary>The customer kept back income tax (TDS) and paid it to the government for the shop: owner only.</summary>
+    Tds,
 }
 
 public sealed record ReverseRequest(Guid Id, string? Note);

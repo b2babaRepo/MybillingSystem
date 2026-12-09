@@ -184,6 +184,12 @@ public enum LedgerEntryKind
     /// not new udhaar or a sale on any day. Its reversal keeps this kind, so it stays out of those figures too.
     /// </summary>
     Opening,
+
+    /// <summary>
+    /// Income tax the customer deducted at source (TDS) and paid to the government for the shop: it settles that much of
+    /// what they owe, but is no money in the drawer or bank. The shop claims it back in its return, against Form 26AS.
+    /// </summary>
+    Tds,
 }
 
 public enum PaymentMode

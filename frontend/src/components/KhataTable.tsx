@@ -25,8 +25,8 @@ export function KhataTable({ entries, customerName, canRemove, onRemove }: {
   const { t } = useTranslation()
   const [type, setType] = useState<'all' | 'udhaar' | 'jama' | 'other'>('all')
   const due = useMemo(() => dueByLine(entries), [entries])
-  const kindOf = (e: Line) => (e.kind === 'reversal' || e.kind === 'return' ? 'other' : e.amount > 0 ? 'udhaar' : 'jama')
-  const label = (e: Line) => e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.amount > 0 ? (e.billId ? t('khataTable.sale') : t('creditShort')) : t('paymentShort')
+  const kindOf = (e: Line) => (e.kind === 'reversal' || e.kind === 'return' || e.kind === 'tds' ? 'other' : e.amount > 0 ? 'udhaar' : 'jama')
+  const label = (e: Line) => e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.kind === 'tds' ? t('tdsIn.short') : e.amount > 0 ? (e.billId ? t('khataTable.sale') : t('creditShort')) : t('paymentShort')
   const statusOf = (e: Line): Status | null => {
     const left = due.get(e.id)
     if (left == null) return null

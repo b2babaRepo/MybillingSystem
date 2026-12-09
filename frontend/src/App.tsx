@@ -100,6 +100,7 @@ const LoansScreen = lazy(() => import('./screens/LoansScreen').then((module) => 
 const DataCheckScreen = lazy(() => import('./screens/DataCheckScreen').then((module) => ({ default: module.DataCheckScreen })))
 const TrialBalanceScreen = lazy(() => import('./screens/YearReportsScreen').then((module) => ({ default: module.TrialBalanceScreen })))
 const GstAnnualScreen = lazy(() => import('./screens/YearReportsScreen').then((module) => ({ default: module.GstAnnualScreen })))
+const TdsReceivedScreen = lazy(() => import('./screens/YearReportsScreen').then((module) => ({ default: module.TdsReceivedScreen })))
 const BalanceSheetScreen = lazy(() => import('./screens/BalanceSheetScreen').then((module) => ({ default: module.BalanceSheetScreen })))
 const ClientCardsScreen = lazy(() => import('./screens/ClientCardsScreen').then((module) => ({ default: module.ClientCardsScreen })))
 const BridalScreen = lazy(() => import('./screens/BridalScreen').then((module) => ({ default: module.BridalScreen })))
@@ -397,7 +398,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
     { key: 'reports', title: t('menu.reports'), links: [
       { path: '/reports', label: t('side.reports') },
       { path: '/sales-by', label: t('sl.salesByShort') },
-      ...(isOwner ? [{ path: '/pnl', label: t('side.pnl') }, { path: '/balance-sheet', label: t('rv.balance') }, { path: '/trial-balance', label: t('yearRep.tbLink') }, { path: '/gst', label: 'GST' }, { path: '/gst-annual', label: t('yearRep.gstLink') }, { path: '/verify-data', label: t('dataCheck.link') }, { path: '/discounts', label: t('disc.title') }] : []),
+      ...(isOwner ? [{ path: '/pnl', label: t('side.pnl') }, { path: '/balance-sheet', label: t('rv.balance') }, { path: '/trial-balance', label: t('yearRep.tbLink') }, { path: '/gst', label: 'GST' }, { path: '/gst-annual', label: t('yearRep.gstLink') }, { path: '/tds-received', label: t('tdsIn.link') }, { path: '/verify-data', label: t('dataCheck.link') }, { path: '/discounts', label: t('disc.title') }] : []),
     ] },
     { key: 'more', title: t('menu.more'), links: [
       ...(isOwner ? [{ path: '/store', label: t('menu.store') }] : []),
@@ -554,6 +555,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <TrialBalanceScreen shopId={shopId} />
         ) : path === '/gst-annual' && isOwner ? (
           <GstAnnualScreen shopId={shopId} />
+        ) : path === '/tds-received' && isOwner ? (
+          <TdsReceivedScreen shopId={shopId} />
         ) : path === '/balance-sheet' && isOwner ? (
           <BalanceSheetScreen shopId={shopId} />
         ) : path === '/client-cards' ? (

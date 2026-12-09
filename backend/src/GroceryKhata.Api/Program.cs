@@ -288,6 +288,7 @@ app.MapGstr2bMatch();
 app.MapServiceRecords();
 app.MapShopApprovals();
 app.MapServiceReports();
+app.MapTdsReceived();
 app.MapShopMenuPrefs();
 app.MapSaleDispatches();
 app.MapHandoverProofs();

@@ -171,7 +171,7 @@ export async function addKhataEntry(
     },
     customerId: customer.id,
     delta: type === 'credit' ? amount : -amount,
-    label: `${customer.name} ₹${amount} ${type === 'credit' ? 'udhaar' : 'jama'}`,
+    label: `${customer.name} ₹${amount} ${type === 'credit' ? 'udhaar' : type === 'tds' ? 'TDS' : 'jama'}`,
   })
   return id
 }

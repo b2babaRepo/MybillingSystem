@@ -83,7 +83,7 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
           </span>
           <div className="min-w-0 flex-1">
             <div className={`flex flex-wrap items-center gap-x-2 font-semibold ${e.isReversed ? 'line-through' : ''}`}>
-              {e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.amount > 0 ? t('creditShort') : t('paymentShort')}
+              {e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.kind === 'tds' ? t('tdsIn.short') : e.amount > 0 ? t('creditShort') : t('paymentShort')}
               {e.paymentMode && <span className="rounded-full bg-[#edf2f1] px-2 py-0.5 text-[11px] font-semibold text-muted uppercase">{t(e.paymentMode)}{e.chequeNo ? ` #${e.chequeNo}` : ''}</span>}
               {e.chequeStatus && e.kind !== 'reversal' && <span className={`rounded px-1 text-xs font-normal ${e.chequeStatus === 'cleared' ? 'bg-emerald-50 text-emerald-800' : e.chequeStatus === 'bounced' ? 'bg-due-soft text-red-800' : 'bg-warn-soft text-warn'}`}>{t(`cheques.status.${e.chequeStatus}`)}</span>}
               {items.length > 0 && (

@@ -119,7 +119,9 @@ export function mergeToday(server: Today | undefined, ops: OutboxOp[]): Today | 
   const today = { ...server }
   for (const op of live(ops)) {
     if (op.kind === 'khata') {
-      const body = op.body as { type: 'credit' | 'payment'; amount: number; paymentMode?: string | null }
+      const body = op.body as { type: 'credit' | 'payment' | 'tds'; amount: number; paymentMode?: string | null }
+      // TDS a customer kept back settles khata but is no money in.
+      if (body.type === 'tds') continue
       if (body.type === 'credit') today.udhaar = round2(today.udhaar + body.amount)
       else if (body.paymentMode === 'upi') today.upi = round2(today.upi + body.amount)
       else if (body.paymentMode === 'card') today.card = round2((today.card ?? 0) + body.amount)

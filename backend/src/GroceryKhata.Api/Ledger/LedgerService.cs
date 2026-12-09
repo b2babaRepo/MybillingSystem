@@ -93,6 +93,17 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                 }
 
                 CheckBackdate(request.OccurredAt, isOwner, errors);
+                // TDS lowers what is owed without money coming in: only the owner records it, and it has no mode of its own.
+                var isTds = request.Type == KhataEntryType.Tds;
+                if (isTds && !isOwner)
+                {
+                    errors[nameof(request.Type)] = ["Only the shop owner can record TDS deducted by a customer."];
+                }
+                else if (isTds && (request.PaymentMode is not null || !string.IsNullOrWhiteSpace(request.UpiRef) || !string.IsNullOrWhiteSpace(request.ChequeNo)))
+                {
+                    errors[nameof(request.PaymentMode)] = ["TDS is no money received: leave out the payment mode."];
+                }
+
                 // Customers pay by cash or UPI for now: "bank" is for suppliers, and the customer reports and the Tally
                 // file only know cash and UPI, so a bank receipt would go missing from them.
                 if (request.PaymentMode == PaymentMode.Bank)
@@ -150,8 +161,8 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                 {
                     Id = request.Id,
                     CustomerId = request.CustomerId,
-                    Kind = isPayment ? LedgerEntryKind.Payment : LedgerEntryKind.Credit,
-                    Amount = isPayment ? -request.Amount : request.Amount,
+                    Kind = isTds ? LedgerEntryKind.Tds : isPayment ? LedgerEntryKind.Payment : LedgerEntryKind.Credit,
+                    Amount = isPayment || isTds ? -request.Amount : request.Amount,
                     PaymentMode = isPayment ? request.PaymentMode ?? PaymentMode.Cash : null,
                     Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
                     UpiRef = upiRef,

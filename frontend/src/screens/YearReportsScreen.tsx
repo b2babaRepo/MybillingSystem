@@ -98,6 +98,37 @@ export function TrialBalanceScreen({ shopId }: { shopId: string }) {
   )
 }
 
+interface TdsYear { financialYear: string; total: number; customers: { customerId: string; name: string; gstin: string | null; total: number; entries: { id: string; on: string; amount: number; note: string | null }[] }[] }
+
+/** TDS customers kept back in the year: the shop's tax credit, to match with AIS (Form 26AS) before the return is filed. */
+export function TdsReceivedScreen({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const [fy, setFy] = useState(years()[0])
+  const q = useQuery({ queryKey: [shopId, 'tds-received', fy], queryFn: () => api<TdsYear>(`/v1/reports/tds-received?year=${fy}`) })
+  const y = q.data
+  return (
+    <div className="flex flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h1 className="text-lg font-extrabold">{t('tdsIn.yearTitle')}</h1><p className="text-sm text-muted">{t('tdsIn.yearHint')}</p></div>
+        <YearPicker fy={fy} onChange={setFy} />
+      </div>
+      {y && (y.customers.length === 0 ? <p className="text-sm text-muted">{t('tdsIn.none')}</p> : <>
+        <p className="text-lg font-bold">{t('tdsIn.total', { amount: formatRupees(y.total) })}</p>
+        {y.customers.map((c) => (
+          <section key={c.customerId} className="rounded-card bg-white p-3">
+            <h2 className="flex justify-between gap-2 font-bold"><span>{c.name}{c.gstin ? <span className="block text-xs font-normal text-muted">{c.gstin}</span> : null}</span><span>{formatRupees(c.total)}</span></h2>
+            <ul className="m-0 mt-1 flex flex-col gap-1 p-0 text-sm">
+              {c.entries.map((e) => <li key={e.id} className="flex list-none justify-between gap-2 border-t border-line pt-1"><span>{e.on}{e.note ? ` · ${e.note}` : ''}</span><span>{formatRupees(e.amount)}</span></li>)}
+            </ul>
+          </section>
+        ))}
+        <button onClick={() => download(`tds-received-${y.financialYear}.csv`, [[t('tdsIn.customer'), 'GSTIN', t('tdsIn.date'), t('tdsIn.note'), t('tdsIn.amount')], ...y.customers.flatMap((c) => c.entries.map((e) => [c.name, c.gstin ?? '', e.on, e.note ?? '', e.amount]))])}
+          className="self-start rounded-xl border border-line bg-white px-4 py-2 text-sm font-semibold">{t('tdsIn.csv')}</button>
+      </>)}
+    </div>
+  )
+}
+
 /** GSTR-9 working: the year added up from the months, as tables 4, 6, 9 and 17 of the annual return want it. */
 export function GstAnnualScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
