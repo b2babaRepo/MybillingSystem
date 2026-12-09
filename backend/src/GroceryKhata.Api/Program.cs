@@ -209,6 +209,7 @@ app.MapJobs();
 app.MapWorkshop();
 app.MapBookings();
 app.MapTableBookings();
+app.MapTableOrders();
 app.MapStays();
 app.MapAppointments();
 app.MapBridal();

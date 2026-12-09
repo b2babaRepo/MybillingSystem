@@ -283,6 +283,12 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<StayCharge> StayCharges => Set<StayCharge>();
 
+    public DbSet<TableOrder> TableOrders => Set<TableOrder>();
+
+    public DbSet<Kot> Kots => Set<Kot>();
+
+    public DbSet<KotLine> KotLines => Set<KotLine>();
+
     public DbSet<RatePeriod> RatePeriods => Set<RatePeriod>();
 
     public DbSet<Appointment> Appointments => Set<Appointment>();

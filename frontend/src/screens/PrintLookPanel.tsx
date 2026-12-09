@@ -45,6 +45,7 @@ function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; a
   const [stamp, setStamp] = useState(initial.stamp ?? true)
   const [pan, setPan] = useState(initial.pan ?? '')
   const [bisNo, setBisNo] = useState(initial.bisNo ?? '')
+  const [fssaiNo, setFssaiNo] = useState(initial.fssaiNo ?? '')
   const [billLanguage, setBillLanguage] = useState(initial.billLanguage ?? '')
   const [hide, setHide] = useState<BillPart[]>(initial.hide ?? [])
   const [accent, setAccent] = useState(initial.accent ?? '')
@@ -60,7 +61,7 @@ function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; a
   async function save() {
     setMessage('')
     try {
-      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp, pan, bisNo, billLanguage, hide, accent })
+      await api('/v1/shop/print', 'PUT', { logo, signature, theme, terms, format, upiQr, stamp, pan, bisNo, fssaiNo, billLanguage, hide, accent })
       setMessage(shownDone(t('printLook.saved')))
       onSaved()
     } catch (err) {
@@ -90,8 +91,8 @@ function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; a
       { productId: null, name: t('billParts.sampleItem1'), quantity: 2, unit: 'piece', unitPrice: 1000, amount: 2000, hsnCode: '7113', gstRate: shop?.gstin ? 3 : null },
       { productId: null, name: t('billParts.sampleItem2'), quantity: 1, unit: 'piece', unitPrice: 950, amount: 950, hsnCode: '7113', gstRate: shop?.gstin ? 3 : null },
     ],
-    print: { logo, signature, theme, terms: terms || null, format, upiQr, stamp, upiId: initial.upiId, pan: pan || null, bisNo: bisNo || null, billLanguage: (billLanguage || null) as BillPrint['billLanguage'], hide, accent: accent || null },
-  }) as BillView['bill'], [shop, t, logo, signature, theme, terms, format, upiQr, stamp, initial.upiId, pan, bisNo, billLanguage, hide, accent])
+    print: { logo, signature, theme, terms: terms || null, format, upiQr, stamp, upiId: initial.upiId, pan: pan || null, bisNo: bisNo || null, fssaiNo: fssaiNo || null, billLanguage: (billLanguage || null) as BillPrint['billLanguage'], hide, accent: accent || null },
+  }) as BillView['bill'], [shop, t, logo, signature, theme, terms, format, upiQr, stamp, initial.upiId, pan, bisNo, fssaiNo, billLanguage, hide, accent])
 
   return (
     <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -124,6 +125,8 @@ function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; a
           <input value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="ABCDE1234F" className="h-11 w-full rounded-xl border border-line bg-white px-3 font-mono" /></label>
         <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('shopIds.bis')}</span>
           <input value={bisNo} maxLength={40} onChange={(e) => setBisNo(e.target.value)} placeholder="HM/C-1234567890" className="h-11 w-full rounded-xl border border-line bg-white px-3" /></label>
+        <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('shopIds.fssai')}</span>
+          <input value={fssaiNo} inputMode="numeric" maxLength={14} onChange={(e) => setFssaiNo(e.target.value.replace(/\D/g, ''))} placeholder="12224008000123" className="h-11 w-full rounded-xl border border-line bg-white px-3 font-mono" /></label>
       </div>
       <label className="flex min-h-11 items-start gap-2"><input type="checkbox" checked={upiQr} onChange={(e) => setUpiQr(e.target.checked)} className="mt-0.5 h-5 w-5" />
         <span><b>{t('upiDue.setting')}</b> <span className="block text-sm text-muted">{initial.upiId ? t('upiDue.settingHint', { upi: initial.upiId }) : t('upiDue.noUpi')}</span></span></label>

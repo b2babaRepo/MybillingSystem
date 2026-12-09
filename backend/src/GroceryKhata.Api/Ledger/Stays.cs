@@ -490,10 +490,11 @@ public static class Stays
     }
 
     /// <summary>
-    /// GST on a room night by what the guest pays for it, as found from 22 Sep 2025: up to ₹1,000 exempt, up to ₹7,500
-    /// 5% (no input credit), above that 18%. SAC 996311. To be confirmed by the shop's CA before relying on it.
+    /// GST on a room night by what the guest pays for it, from 22 Sep 2025: up to ₹7,500 5% (no input credit), above
+    /// that 18%. The old ₹1,000 exemption ended on 18 Jul 2022, so even a cheap lodge room takes 5%. SAC 996311.
+    /// To be confirmed by the shop's CA before relying on it.
     /// </summary>
-    public static decimal RoomGstRate(decimal nightRate) => nightRate <= 1000 ? 0 : nightRate <= 7500 ? 5 : 18;
+    public static decimal RoomGstRate(decimal nightRate) => nightRate <= 0 ? 0 : nightRate <= 7500 ? 5 : 18;
 
     public const string RoomSac = "996311";
 

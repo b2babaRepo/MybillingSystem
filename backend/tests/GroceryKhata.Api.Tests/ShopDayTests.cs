@@ -948,7 +948,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var line = Assert.Single(bill.Bill.Lines);
         Assert.Equal((5m, "996311", 9000m), (line.GstRate, line.HsnCode, line.Amount)); // â‚¹3,000 a night on average: 5%
         Assert.NotNull(line.TaxableValue);
-        Assert.Equal((0m, 5m, 18m), (Stays.RoomGstRate(900m), Stays.RoomGstRate(7500m), Stays.RoomGstRate(7501m)));
+        Assert.Equal((5m, 5m, 18m), (Stays.RoomGstRate(900m), Stays.RoomGstRate(7500m), Stays.RoomGstRate(7501m)));
     }
 
     [Fact]
