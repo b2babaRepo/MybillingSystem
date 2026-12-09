@@ -284,6 +284,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     maxStock: product.maxStock ? String(product.maxStock) : '',
     maxOff: product.maxDiscountPercent != null ? String(product.maxDiscountPercent) : '',
     minMargin: product.minMarginPercent ? String(product.minMarginPercent) : '',
+    noOffers: product.noOffers === true,
+    bonus: product.bonusPoints ? String(product.bonusPoints) : '',
     narcotic: !!product.narcotic,
     serials: !!product.tracksSerials,
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
@@ -304,7 +306,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     description: product.description ?? '',
     priceOnRequest: !!product.priceOnRequest,
   })
-  const types = shopTypes(useShopSettings(shopId).data)
+  const shopSettings = useShopSettings(shopId).data
+  const types = shopTypes(shopSettings)
+  const pointsOn = !!shopSettings?.loyaltyEarnPer
   const medical = types.includes('medical')
   const service = servesUnits(types)
   const [message, setMessage] = useState('')
@@ -368,8 +372,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       // A helper's limits on this item: sent only when changed.
       const maxOff = form.maxOff === '' ? null : Number(form.maxOff)
       const minMargin = form.minMargin === '' ? null : Number(form.minMargin)
-      if (maxOff !== (product.maxDiscountPercent ?? null) || (minMargin || null) !== (product.minMarginPercent ?? null)) {
-        await api(`/v1/products/${product.id}/discount-rules`, 'PUT', { maxDiscountPercent: maxOff, minMarginPercent: minMargin })
+      if (maxOff !== (product.maxDiscountPercent ?? null) || (minMargin || null) !== (product.minMarginPercent ?? null) || form.noOffers !== (product.noOffers === true) || (Number(form.bonus) || null) !== (product.bonusPoints ?? null)) {
+        await api(`/v1/products/${product.id}/discount-rules`, 'PUT', { maxDiscountPercent: maxOff, minMarginPercent: minMargin, noOffers: form.noOffers, bonusPoints: Number(form.bonus) || 0 })
       }
       setMessage(shownDone(t('saved')))
       notify.success(t('notice.itemSaved', { name: product.name }))
@@ -433,6 +437,13 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <Field label={t('itemLimits.maxOff')} value={form.maxOff} onChange={(e) => setForm({ ...form, maxOff: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} inputMode="decimal" placeholder={t('itemLimits.shopLimit')} />
         <Field label={t('itemLimits.minMargin')} value={form.minMargin} onChange={(e) => setForm({ ...form, minMargin: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} inputMode="decimal" placeholder={t('itemLimits.none')} />
       </div>
+      {/* Marg's "no scheme": shop-wide and category sales and the bill discount leave this item at its price. */}
+      <label className="flex min-h-11 items-start gap-2 text-sm">
+        <input type="checkbox" checked={form.noOffers} onChange={(e) => setForm({ ...form, noOffers: e.target.checked })} className="mt-1" />
+        <span><span className="font-medium">{t('itemLimits.noOffers')}</span><span className="block text-xs text-muted">{t('itemLimits.noOffersHint')}</span></span>
+      </label>
+      {/* Marg's extra points on chosen items: shown when the shop runs loyalty points. */}
+      {pointsOn && <Field label={t('itemLimits.bonus')} value={form.bonus} onChange={(e) => setForm({ ...form, bonus: e.target.value.replace(/\D/g, '').slice(0, 4) })} inputMode="numeric" placeholder={t('itemLimits.none')} />}
       <CategoryInput shopId={shopId} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
       {/* Brand or company (Supreme, Asian Paints, Polycab): brand reports, repricing and schemes group items by it. Medicines keep it as the maker, below. */}
       {!medical && (

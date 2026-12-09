@@ -148,7 +148,11 @@ public sealed record ProductDto(
     bool MrpLots = false,
     // A helper's limits on this item: the most off in percent, and the least margin over cost in percent of the price.
     decimal? MaxDiscountPercent = null,
-    decimal? MinMarginPercent = null);
+    decimal? MinMarginPercent = null,
+    // Kept out of shop-wide and category offers and the bill offer (Marg's "no scheme").
+    bool NoOffers = false,
+    // Extra loyalty points each piece earns on a customer's bill.
+    int? BonusPoints = null);
 
 public sealed record OutTodayRequest(bool Out);
 

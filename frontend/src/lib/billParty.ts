@@ -57,3 +57,16 @@ export function useSyncedParty(kind: keyof BillParty, local: string, setLocal: (
     else if (shared !== local) { seen.current = shared; setLocal(shared) }
   })
 }
+
+/**
+ * A mobile number typed in the customer box that no customer has: the counter offers to add them. "+91 98…" and
+ * "098…" count as the same ten digits.
+ */
+export function newMobile(typed: string, knownPhones: (string | null | undefined)[]): string | null {
+  let d = typed.replace(/[\s\-+()]/g, '')
+  if (!/^\d+$/.test(d)) return null
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2)
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1)
+  if (!/^[6-9]\d{9}$/.test(d)) return null
+  return knownPhones.some((p) => (p ?? '').replace(/\D/g, '').endsWith(d)) ? null : d
+}

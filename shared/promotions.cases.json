@@ -991,5 +991,224 @@
    "billOff": null,
    "saved": 0
   }
+ },
+ {
+  "name": "most per bill: 10% off only on the first 2 pieces",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "rice"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "p10max2",
+    "name": "p10max2",
+    "kind": "percent",
+    "value": 10,
+    "maxQty": 2
+   }
+  ],
+  "lines": [
+   {
+    "productId": "rice",
+    "category": null,
+    "regular": 70,
+    "quantity": 5
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 2,
+      "unitPrice": 63,
+      "offerId": "p10max2"
+     },
+     {
+      "quantity": 3,
+      "unitPrice": 70,
+      "offerId": null
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 14
+  }
+ },
+ {
+  "name": "most per bill: buy 2 get 1 counts 3 pieces of 7, so 1 free",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "rice"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "bg21max3",
+    "name": "bg21max3",
+    "kind": "buy_get",
+    "value": 0,
+    "buyQty": 2,
+    "getQty": 1,
+    "maxQty": 3
+   }
+  ],
+  "lines": [
+   {
+    "productId": "rice",
+    "category": null,
+    "regular": 70,
+    "quantity": 7
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 6,
+      "unitPrice": 70,
+      "offerId": null
+     },
+     {
+      "quantity": 1,
+      "unitPrice": 0,
+      "offerId": "bg21max3"
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 70
+  }
+ },
+ {
+  "name": "an item kept out of offers: no shop-wide offer, and the bill offer works on the rest",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "all",
+    "category": null,
+    "productIds": [],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "all10",
+    "name": "all10",
+    "kind": "percent",
+    "value": 10
+   },
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "all",
+    "category": null,
+    "productIds": [],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "bill20",
+    "name": "bill20",
+    "kind": "bill_amount",
+    "value": 20,
+    "minBill": 150
+   }
+  ],
+  "lines": [
+   {
+    "productId": "sugar",
+    "category": null,
+    "regular": 70,
+    "quantity": 1,
+    "noOffers": true
+   },
+   {
+    "productId": "dal",
+    "category": null,
+    "regular": 120,
+    "quantity": 1
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 1,
+      "unitPrice": 70,
+      "offerId": null
+     }
+    ],
+    [
+     {
+      "quantity": 1,
+      "unitPrice": 108,
+      "offerId": "all10"
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 12
+  }
+ },
+ {
+  "name": "an item kept out of offers is still in an offer that names it",
+  "at": "2026-11-26T06:30:00Z",
+  "promotions": [
+   {
+    "startsAt": "2026-11-01T00:00:00Z",
+    "endsAt": "2026-12-31T00:00:00Z",
+    "stoppedAt": null,
+    "scope": "items",
+    "category": null,
+    "productIds": [
+     "sugar"
+    ],
+    "days": null,
+    "fromMinute": null,
+    "toMinute": null,
+    "id": "sugar5",
+    "name": "sugar5",
+    "kind": "amount",
+    "value": 5
+   }
+  ],
+  "lines": [
+   {
+    "productId": "sugar",
+    "category": null,
+    "regular": 70,
+    "quantity": 2,
+    "noOffers": true
+   }
+  ],
+  "expect": {
+   "parts": [
+    [
+     {
+      "quantity": 2,
+      "unitPrice": 65,
+      "offerId": "sugar5"
+     }
+    ]
+   ],
+   "billOff": null,
+   "saved": 10
+  }
  }
 ]

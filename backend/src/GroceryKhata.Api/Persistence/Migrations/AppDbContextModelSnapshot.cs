@@ -2343,6 +2343,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("bill_name");
 
+                    b.Property<int?>("BonusPoints")
+                        .HasColumnType("integer")
+                        .HasColumnName("bonus_points");
+
                     b.Property<int?>("CatalogueItemId")
                         .HasColumnType("integer")
                         .HasColumnName("catalogue_item_id");
@@ -2465,6 +2469,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<bool>("Narcotic")
                         .HasColumnType("boolean")
                         .HasColumnName("narcotic");
+
+                    b.Property<bool>("NoOffers")
+                        .HasColumnType("boolean")
+                        .HasColumnName("no_offers");
 
                     b.Property<DateOnly?>("OutOn")
                         .HasColumnType("date")
@@ -11535,6 +11543,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("kind");
+
+                    b.Property<int?>("MaxQty")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_qty");
 
                     b.Property<decimal?>("MinBill")
                         .HasPrecision(18, 2)

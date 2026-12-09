@@ -113,6 +113,13 @@ public sealed partial class LedgerService
                     };
                 }
 
+                // "Only 2 per customer": more pieces of an item than the offer allows can't carry its price on one bill.
+                var pastMost = request.Lines.Select((l, i) => (l, i))
+                    .Where(x => x.l.OfferId is { } oid && x.l.ProductId is not null && offers.GetValueOrDefault(oid) is { Kind: SaleOfferKind.Percent or SaleOfferKind.Amount, MaxQty: not null })
+                    .GroupBy(x => (x.l.OfferId, x.l.ProductId))
+                    .Where(g => g.Sum(x => x.l.Quantity) > offers[g.Key.OfferId!.Value].MaxQty!.Value)
+                    .ToDictionary(g => g.Last().i, g => offers[g.Key.OfferId!.Value]);
+
                 var lines = new List<BillLine>();
                 for (var i = 0; i < request.Lines.Count; i++)
                 {
@@ -142,6 +149,10 @@ public sealed partial class LedgerService
                     else if (freeProblem is not null)
                     {
                         errors[field] = [freeProblem];
+                    }
+                    else if (pastMost.TryGetValue(i, out var limited))
+                    {
+                        errors[field] = [$"{limited.Name} is for {limited.MaxQty} of {name} on one bill: bill the rest at the regular price."];
                     }
                     else if (!Money.IsValidQuantity(line.Quantity))
                     {
@@ -511,7 +522,10 @@ public sealed partial class LedgerService
                         db.LoyaltyEntries.Add(new LoyaltyEntry { CustomerId = pointsOwner, BillId = bill.Id, Kind = LoyaltyKind.Redeem, Points = -bill.LoyaltyPoints, OccurredAt = occurredAt });
                     }
 
-                    if (Loyalty.Earned(total, points.LoyaltyEarnPer, Loyalty.Slabs(points.LoyaltySlabs)) is > 0 and var earned)
+                    // Items with extra points earn them for each whole piece paid for (not a free piece).
+                    var bonus = (int)request.Lines.Where(l => l.UnitPrice > 0 && l.ProductId is { } bp && products.GetValueOrDefault(bp)?.BonusPoints is > 0)
+                        .Sum(l => Math.Floor(l.Quantity) * products[l.ProductId!.Value].BonusPoints!.Value);
+                    if (Loyalty.Earned(total, points.LoyaltyEarnPer, Loyalty.Slabs(points.LoyaltySlabs), bonus) is > 0 and var earned)
                     {
                         db.LoyaltyEntries.Add(new LoyaltyEntry { CustomerId = pointsOwner, BillId = bill.Id, Kind = LoyaltyKind.Earn, Points = earned, OccurredAt = occurredAt });
                     }
@@ -950,7 +964,7 @@ public sealed partial class LedgerService
     {
         var rules = (await SaleOffers.RunningAsync(db, at, ct)).Select(SaleOffers.ToRule).ToList();
         var cart = requested.Where(l => l.ProductId is not null).GroupBy(l => l.ProductId!.Value)
-            .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity))).ToList();
+            .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity), products.GetValueOrDefault(g.Key)?.NoOffers == true)).ToList();
         var priced = Promotions.Apply(cart, rules, at);
         var floor = priced.Parts.Sum(ps => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice))) - (priced.Bill?.Amount ?? 0) - pointsOff;
         var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));

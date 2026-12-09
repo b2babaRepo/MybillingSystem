@@ -128,6 +128,15 @@ public sealed class Product : Entity, ITenantOwned
     public decimal? MaxDiscountPercent { get; set; }
 
     /// <summary>
+    /// Marg's "no scheme": kept out of shop-wide and category offers and out of the bill offer (an offer naming the item
+    /// still covers it). Its price is set by the owner, not by the sale.
+    /// </summary>
+    public bool NoOffers { get; set; }
+
+    /// <summary>Marg's extra points on chosen items: loyalty points each piece sold earns on top of the bill's (null: none).</summary>
+    public int? BonusPoints { get; set; }
+
+    /// <summary>
     /// The least margin a helper's price must keep over cost, in percent of the price (Marg's minimum margin). Null: none.
     /// The regular selling price itself is never refused, even when cost has caught up with it.
     /// </summary>

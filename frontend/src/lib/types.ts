@@ -112,6 +112,10 @@ export interface Product {
   maxDiscountPercent?: number | null
   /** The least margin over cost a helper's price must keep, in percent of the price. */
   minMarginPercent?: number | null
+  /** Kept out of shop-wide and category offers and the bill offer (Marg's "no scheme"). */
+  noOffers?: boolean
+  /** Extra loyalty points each piece earns on a customer's bill. */
+  bonusPoints?: number | null
   /** Narcotic or psychotropic (NDPS): kept on the NDPS register. */
   narcotic?: boolean
   /** Grocery: packs at two MRPs on the shelf, kept as lots; the old MRP sells first. */

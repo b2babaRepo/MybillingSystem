@@ -8,12 +8,13 @@ namespace GroceryKhata.Api.Ledger;
 /// </summary>
 public static class Promotions
 {
-    public sealed record Line(Guid? ProductId, string? Category, decimal Regular, decimal Quantity);
+    /// <summary><paramref name="NoOffers"/>: the item is kept out of shop-wide and category offers and out of the bill offer.</summary>
+    public sealed record Line(Guid? ProductId, string? Category, decimal Regular, decimal Quantity, bool NoOffers = false);
 
     public sealed record Rule(
         string Id, string Name, string Kind, decimal Value, DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset? StoppedAt,
         string Scope, string? Category, IReadOnlyList<Guid> ProductIds, int? BuyQty = null, int? GetQty = null, decimal? MinQty = null,
-        decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null);
+        decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null);
 
     public sealed record Part(decimal Quantity, decimal UnitPrice, string? OfferId, string? OfferName);
 
@@ -55,6 +56,8 @@ public static class Promotions
     private static bool Covers(Rule p, Line line) =>
         line.ProductId is { } id && p.Scope switch
         {
+            // An item kept out of offers is in one only when the offer names it.
+            _ when line.NoOffers && p.Scope != "items" => false,
             "all" => true,
             "category" => line.Category is { } c && p.Category is { } want && string.Equals(c, want, StringComparison.OrdinalIgnoreCase),
             _ => p.ProductIds.Contains(id),
@@ -79,11 +82,13 @@ public static class Promotions
                 case "percent" or "amount":
                     foreach (var i in covered)
                     {
+                        // At most MaxQty pieces of the item at the offer price on one bill; the rest at the regular price.
                         var price = Math.Max(0, p.Kind == "percent" ? Round(regular[i] * (100 - p.Value) / 100) : regular[i] - Paise(p.Value));
-                        var saving = Round((regular[i] - price) * lines[i].Quantity);
+                        var offered = p.MaxQty is { } most ? Math.Min(lines[i].Quantity, most) : lines[i].Quantity;
+                        var saving = Round((regular[i] - price) * offered);
                         if (saving > 0)
                         {
-                            candidates.Add(new Candidate(saving, order, [i], new() { [i] = [PartOf(p, lines[i].Quantity, price)] }));
+                            candidates.Add(new Candidate(saving, order, [i], new() { [i] = [PartOf(p, offered, price), .. Rest(i, lines[i].Quantity - offered)] }));
                         }
                     }
 
@@ -91,7 +96,9 @@ public static class Promotions
                 case "buy_get" when p.BuyQty >= 1 && p.GetQty >= 1:
                     foreach (var i in covered)
                     {
-                        var sets = (long)Math.Floor(Math.Floor(lines[i].Quantity) / (p.BuyQty!.Value + p.GetQty!.Value));
+                        // MaxQty counts the pieces the offer may take, the free ones among them.
+                        var counted = p.MaxQty is { } most ? Math.Min(lines[i].Quantity, most) : lines[i].Quantity;
+                        var sets = (long)Math.Floor(Math.Floor(counted) / (p.BuyQty!.Value + p.GetQty!.Value));
                         var free = sets * p.GetQty!.Value;
                         if (free > 0)
                         {
@@ -176,8 +183,8 @@ public static class Promotions
             saved += c.Saving;
         }
 
-        // The bill offer comes off what is left after item offers.
-        var subtotal = chosen.Sum(ps => ps.Sum(x => Round(Paise(x.UnitPrice) * x.Quantity)));
+        // The bill offer comes off what is left after item offers, on the items not kept out of offers.
+        var subtotal = chosen.Where((_, i) => !lines[i].NoOffers).Sum(ps => ps.Sum(x => Round(Paise(x.UnitPrice) * x.Quantity)));
         BillOff? bill = null;
         long best = 0;
         foreach (var p in running.Where(r => r.Kind is "bill_percent" or "bill_amount"))

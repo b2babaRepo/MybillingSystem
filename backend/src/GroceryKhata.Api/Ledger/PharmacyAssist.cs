@@ -16,7 +16,9 @@ public sealed record ReorderLineDto(Guid ProductId, string Medicine, decimal Sto
     // What the sales call for, before rounding up to the supplier's case size and minimum order (null when not rounded).
     decimal? Needed = null, decimal? CaseQty = null, decimal? MinQty = null,
     // The company that makes it, to order one company's items together (Marg's company-wise reorder).
-    string? Company = null);
+    string? Company = null,
+    // On the "same weeks last year" basis: what sold in the coming days a year ago (null on the usual basis).
+    decimal? SoldLastYear = null);
 
 /// <summary>A supplier who has delivered the item: their last rate, delivery days and 90-day fill rate, to split an order.</summary>
 public sealed record ReorderOption(Guid SupplierId, string Name, string? Phone, decimal? LastRate, int? LeadDays, decimal? FillRate, bool Preferred);
@@ -99,12 +101,14 @@ public static class PharmacyAssist
     /// plus a safety margin of half that again (at least 2 days of sales). The suggestion covers a month of sales and
     /// the delivery time, less what's on the shelf and on its way. Grouped by the supplier it last came from.
     /// </summary>
-    private static async Task<IReadOnlyList<ReorderGroupDto>> ReorderAsync(int? days, decimal? factor, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IReadOnlyList<ReorderGroupDto>> ReorderAsync(int? days, decimal? factor, string? basis, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         // How many days of sales to order for (Marg's "sale × days"): a month unless the shop asks otherwise.
         var (needs, last) = await NeedsAsync(db, clock, ct, days is >= 7 and <= 120 ? days.Value : 30,
             // Sales × a multiplier (Marg's "sale ×"): more ahead of a season, less to run stock down.
-            factor is >= 0.25m and <= 5m ? factor.Value : 1m);
+            factor is >= 0.25m and <= 5m ? factor.Value : 1m,
+            // Marg's "last year same period": festival stock ordered on what the coming weeks sold a year ago.
+            lastYear: basis == "last_year");
         var suppliers = await db.Suppliers.AsNoTracking().ToDictionaryAsync(s => s.Id, s => new { s.Name, s.Phone }, ct);
         // Everyone who has delivered each item, with what helps choose between them.
         var productIds = needs.Select(n => n.ProductId).ToList();
@@ -130,8 +134,22 @@ public static class PharmacyAssist
     }
 
     /// <summary>Every item to order now (the current shop), with its days left, delivery days and reorder point.</summary>
-    internal static async Task<(List<ReorderLineDto> Lines, Dictionary<Guid, (Guid SupplierId, decimal? UnitCost)> Last)> NeedsAsync(AppDbContext db, TimeProvider clock, CancellationToken ct, int coverDays = 30, decimal factor = 1m)
+    internal static async Task<(List<ReorderLineDto> Lines, Dictionary<Guid, (Guid SupplierId, decimal? UnitCost)> Last)> NeedsAsync(AppDbContext db, TimeProvider clock, CancellationToken ct, int coverDays = 30, decimal factor = 1m, bool lastYear = false)
     {
+        // The same days a year ago (from a year back today, for as many days as the order covers): what each item sold then.
+        var yearAgo = new Dictionary<Guid, decimal>();
+        if (lastYear)
+        {
+            var from = IndiaTime.Today(clock).AddYears(-1);
+            var (start, end) = (new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime(),
+                new DateTimeOffset(from.AddDays(coverDays).ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime());
+            yearAgo = (await (from l in db.BillLines.AsNoTracking()
+                              join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
+                              where l.ProductId != null && b.CancelledAt == null && b.OccurredAt >= start && b.OccurredAt < end
+                              select new { ProductId = l.ProductId!.Value, l.Quantity }).ToListAsync(ct))
+                .GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        }
+
         var rates = await Catalogue.Cover.RatesAsync(db, clock, ct);
         // Items that sold in the last 90 days: an empty shelf for a whole month hides their sales from the 30-day rate.
         var since = clock.GetUtcNow().AddDays(-90);
@@ -156,13 +174,23 @@ public static class PharmacyAssist
             // Per day in stock, so a month half spent out of stock doesn't halve the order. When to order goes by the faster of
             // the month's and the last week's rate (an item taking off is caught before it runs out); how much, by the month's.
             var daily = rate?.Daily ?? 0;
+            // Last year's coming weeks sold faster (a festival ahead): order on that rate instead.
+            var soldThen = lastYear ? yearAgo.GetValueOrDefault(p.Id) : (decimal?)null;
+            var seasonal = soldThen is > 0 && soldThen.Value / coverDays > daily;
+            if (seasonal)
+            {
+                daily = soldThen!.Value / coverDays;
+            }
+
             var timing = rate?.Timing ?? 0;
             var leadDays = last.TryGetValue(p.Id, out var from) && lead.TryGetValue(from.SupplierId, out var days) ? days : DefaultLeadDays;
             decimal? point = timing > 0 ? Math.Ceiling((timing * leadDays) + Math.Max(timing * 2, timing * leadDays / 2)) : null;
             var onOrder = pending.GetValueOrDefault(p.Id);
             // Held for online orders (Reserved) and promised on sale orders: neither is free to sell.
             var free = p.Stock - p.Reserved - promised.GetValueOrDefault(p.Id);
-            var due = free <= 0 || (p.ReorderLevel is { } level && free <= level) || (point is { } rop && free + onOrder <= rop);
+            var due = free <= 0 || (p.ReorderLevel is { } level && free <= level) || (point is { } rop && free + onOrder <= rop)
+                // On last year's basis, also what won't cover the coming weeks as they sold then.
+                || (seasonal && free + onOrder < daily * coverDays * factor);
             if (!due)
             {
                 continue;
@@ -187,7 +215,7 @@ public static class PharmacyAssist
             var rounded = PackRound(suggested, caseQty, minQty);
             lines.Add(new ReorderLineDto(p.Id, p.Name, p.Stock, soldMonth, rounded, last.TryGetValue(p.Id, out var l) ? l.UnitCost : null, onOrder,
                 timing > 0 ? decimal.Round(Math.Max(0, p.Stock) / timing, 1) : null, leadDays, point,
-                Needed: rounded != suggested ? suggested : null, CaseQty: caseQty, MinQty: minQty, Company: string.IsNullOrWhiteSpace(p.Manufacturer) ? null : p.Manufacturer.Trim()));
+                Needed: rounded != suggested ? suggested : null, CaseQty: caseQty, MinQty: minQty, Company: string.IsNullOrWhiteSpace(p.Manufacturer) ? null : p.Manufacturer.Trim(), SoldLastYear: soldThen));
         }
 
         return (lines, last);

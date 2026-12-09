@@ -62,4 +62,23 @@ describe('promoteCart', () => {
     // No salt scanned: it comes on top as its own row.
     expect(promoteCart([line('oil', 2, 150)], shelf, free, at).free).toMatchObject({ taken: [0], extra: 1 })
   })
+
+  it('a brand free on bill value: the brand item scanned goes free, else the first one listed', () => {
+    const shelf = [...products, { id: 'soap', category: null, sellingPrice: 40, name: 'Soap', unit: 'piece' }, { id: 'paste', category: null, sellingPrice: 55, name: 'Paste', unit: 'piece' }]
+    const free = [offer({ id: 'brand', name: 'Brand item free on ₹300', kind: 'bill_free_item', minBill: 300, productIds: ['soap', 'paste'], getQty: 1, scope: 'items' })]
+    const line = (productId: string, quantity: number, unitPrice: number) => ({ productId, quantity, unitPrice, offerId: null as string | null })
+    const picked = promoteCart([line('oil', 2, 150), line('paste', 1, 55)], shelf, free, at)
+    expect(picked.lines.map((l) => [l.productId, l.quantity, l.unitPrice])).toEqual([['oil', 2, 150], ['paste', 1, 0]])
+    const none = promoteCart([line('oil', 2, 150)], shelf, free, at)
+    expect(none.lines.at(-1)).toMatchObject({ productId: 'soap', unitPrice: 0, offerId: 'brand' })
+  })
+
+  it('an item kept out of offers takes no share of the bill discount', () => {
+    const shelf = [...products, { id: 'sugar', category: null, sellingPrice: 50, name: 'Sugar', unit: 'kg', noOffers: true }]
+    const bill = [offer({ id: 'b10', name: '10% off ₹200', kind: 'bill_percent', value: 10, minBill: 200, scope: 'all', productIds: [] })]
+    const line = (productId: string, quantity: number, unitPrice: number) => ({ productId, quantity, unitPrice, offerId: null as string | null })
+    const r = promoteCart([line('oil', 2, 150), line('sugar', 1, 50)], shelf, bill, at)
+    expect(r.lines.map((l) => [l.productId, l.unitPrice])).toEqual([['oil', 135], ['sugar', 50]])
+    expect(r.applied).toEqual([{ offerId: 'b10', offerName: '10% off ₹200', saved: 30 }])
+  })
 })

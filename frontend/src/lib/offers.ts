@@ -23,6 +23,8 @@ export interface SaleOffer {
   days?: number | null
   fromMinute?: number | null
   toMinute?: number | null
+  /** percent / amount / buy_get: the most pieces of an item one bill gets at the offer. */
+  maxQty?: number | null
 }
 
 /** A price per piece the shelf can show (percent or rupees off); the other kinds work on the whole bill (lib/promotions). */
@@ -39,9 +41,12 @@ export function isRunning(offer: Pick<SaleOffer, 'startsAt' | 'endsAt' | 'stoppe
 }
 
 /** Of the offers running now that cover this item, the one that gives the customer the lowest price. */
-export function bestOffer(offers: SaleOffer[], product: { id: string; category: string | null; sellingPrice: number }, now = Date.now()) {
-  const covering = offers.filter((o) => perPiece(o) && isRunning(o, now)
-    && (o.scope === 'all' || (o.scope === 'category' && !!product.category && o.category?.toLowerCase() === product.category.toLowerCase()) || (o.scope === 'items' && o.productIds.includes(product.id))))
+export function bestOffer(offers: SaleOffer[], product: { id: string; category: string | null; sellingPrice: number; noOffers?: boolean }, now = Date.now()) {
+  // An offer for a few pieces a bill isn't the item's price (the bill's promotion engine splits the line); an item kept
+  // out of offers is only in one that names it.
+  const covering = offers.filter((o) => perPiece(o) && o.maxQty == null && isRunning(o, now)
+    && ((o.scope === 'items' && o.productIds.includes(product.id)) || (!product.noOffers
+      && (o.scope === 'all' || (o.scope === 'category' && !!product.category && o.category?.toLowerCase() === product.category.toLowerCase())))))
   return covering.sort((a, b) => offerPrice(a, product.sellingPrice) - offerPrice(b, product.sellingPrice))[0] ?? null
 }
 

@@ -41,6 +41,41 @@ public sealed class GroceryOffersAndDayTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Offer_extras_most_per_bill_a_brands_free_item_and_an_item_kept_out_of_offers()
+    {
+        var (shop, _) = await api.SignUpAsync("Offer Extras Mart");
+        var (biscuit, toffee, sugar) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await shop.PostJsonAsync("/api/v1/products", new { id = biscuit, name = "Biscuit", unit = "piece", sellingPrice = 50m, manufacturer = "Parle" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = toffee, name = "Toffee", unit = "piece", sellingPrice = 10m, manufacturer = "Parle" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = sugar, name = "Sugar", unit = "kg", sellingPrice = 45m })).EnsureSuccessStatusCode();
+        var today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(5.5)).ToString("yyyy-MM-dd");
+        var (two, all, brand) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await shop.PostJsonAsync("/api/v1/offers", new { id = two, name = "Biscuit 10% (2 a bill)", kind = "percent", value = 10m, startsOn = today, endsOn = today, scope = "items", productIds = new[] { biscuit }, maxQty = 2 })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/offers", new { id = Guid.CreateVersion7(), name = "Bad limit", kind = "slab", value = 5m, minQty = 3m, startsOn = today, endsOn = today, scope = "all", maxQty = 2 })).StatusCode);
+        (await shop.PostJsonAsync("/api/v1/offers", new { id = all, name = "Everything 10%", kind = "percent", value = 10m, startsOn = today, endsOn = today, scope = "all" })).EnsureSuccessStatusCode();
+        // Any Parle item free on a ₹100 bill: the customer picks it.
+        (await shop.PostJsonAsync("/api/v1/offers", new { id = brand, name = "Parle item free", kind = "bill_free_item", value = 0m, startsOn = today, endsOn = today, scope = "items", productIds = new[] { biscuit, toffee }, minBill = 100m, getQty = 1 })).EnsureSuccessStatusCode();
+        // Sugar: no offers, and no discount for helpers.
+        (await shop.PutJsonAsync($"/api/v1/products/{sugar}/discount-rules", new { maxDiscountPercent = 0m, noOffers = true })).EnsureSuccessStatusCode();
+        Assert.True((await shop.GetJsonAsync<JsonElement>($"/api/v1/products/{sugar}")).GetProperty("noOffers").GetBoolean());
+        var helper = await HelperAsync(shop);
+        object Line(Guid item, string name, decimal qty, decimal price, Guid? offer = null) => new { productId = item, name, quantity = qty, unitPrice = price, offerId = offer };
+        Task<HttpResponseMessage> Sell(decimal paid, params object[] lines) => helper.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), paidAmount = paid, paymentMode = "cash", lines });
+
+        // Three biscuits can't all carry the 2-a-bill price; two at it and one at the regular price can.
+        var three = await Sell(135m, Line(biscuit, "Biscuit", 3m, 45m, two));
+        Assert.Equal(HttpStatusCode.BadRequest, three.StatusCode);
+        Assert.Contains("is for 2 of Biscuit", await three.Content.ReadAsStringAsync());
+        (await Sell(140m, Line(biscuit, "Biscuit", 2m, 45m, two), Line(biscuit, "Biscuit", 1m, 50m))).EnsureSuccessStatusCode();
+
+        // Sugar is out of the shop-wide 10%: the helper can't sell it at the offer price.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Sell(40.5m, Line(sugar, "Sugar", 1m, 40.5m, all))).StatusCode);
+
+        // The toffee the customer picked is the free one on a ₹100 bill.
+        (await Sell(100m, Line(biscuit, "Biscuit", 2m, 50m), Line(toffee, "Toffee", 1m, 0m, brand))).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task A_helper_keeps_to_an_items_own_discount_limit_and_margin()
     {
         var (shop, _) = await api.SignUpAsync("Limits Mart");
@@ -114,6 +149,29 @@ public sealed class GroceryOffersAndDayTests(ApiFactory api)
         Assert.Equal(5 + 24, await AfterBill(1200m));  // 12 × 2
         Assert.Equal(29 + 150, await AfterBill(5000m)); // 50 × 3
         Assert.Equal(2, (await owner.GetJsonAsync<JsonElement>("/api/v1/shop/loyalty-slabs")).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task An_item_with_extra_points_earns_them_for_each_piece_paid_for()
+    {
+        var (owner, _) = await api.SignUpAsync("Bonus Points Mart");
+        (await owner.PutAsJsonAsync("/api/v1/shop", new { name = "Bonus Points Mart", loyaltyEarnPer = 100m, loyaltyPointValue = 1m })).EnsureSuccessStatusCode();
+        var oil = Guid.CreateVersion7();
+        (await owner.PostJsonAsync("/api/v1/products", new { id = oil, name = "Oil tin", unit = "piece", sellingPrice = 150m })).EnsureSuccessStatusCode();
+        (await owner.PutJsonAsync($"/api/v1/products/{oil}/discount-rules", new { bonusPoints = 5 })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutJsonAsync($"/api/v1/products/{oil}/discount-rules", new { bonusPoints = 5000 })).StatusCode);
+        Assert.Equal(5, (await owner.GetJsonAsync<JsonElement>($"/api/v1/products/{oil}")).GetProperty("bonusPoints").GetInt32());
+        var customer = Guid.CreateVersion7();
+        (await owner.PostJsonAsync("/api/v1/customers", new { id = customer, name = "Asha", phone = ApiFactory.NewPhone() })).EnsureSuccessStatusCode();
+
+        // Two tins (₹300): 3 points on the amount and 2 × 5 for the tins.
+        (await owner.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), customerId = customer, paidAmount = 300m, paymentMode = "cash", lines = new[] { new { productId = oil, name = "Oil tin", quantity = 2m, unitPrice = 150m } } })).EnsureSuccessStatusCode();
+        Assert.Equal(13, (await owner.GetJsonAsync<LoyaltyDto>($"/api/v1/customers/{customer}/loyalty")).Points);
+
+        // Cleared: back to the bill's points only.
+        (await owner.PutJsonAsync($"/api/v1/products/{oil}/discount-rules", new { bonusPoints = 0 })).EnsureSuccessStatusCode();
+        (await owner.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), customerId = customer, paidAmount = 150m, paymentMode = "cash", lines = new[] { new { productId = oil, name = "Oil tin", quantity = 1m, unitPrice = 150m } } })).EnsureSuccessStatusCode();
+        Assert.Equal(14, (await owner.GetJsonAsync<LoyaltyDto>($"/api/v1/customers/{customer}/loyalty")).Points);
     }
 
     private async Task<HttpClient> HelperAsync(HttpClient shop)

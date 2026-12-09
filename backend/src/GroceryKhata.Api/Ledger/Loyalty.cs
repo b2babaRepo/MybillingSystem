@@ -124,9 +124,10 @@ public static class Loyalty
     /// Points a bill of this amount earns: 1 for each full earnPer rupees, times the highest slab the bill reaches;
     /// none when the shop doesn't run points.
     /// </summary>
-    public static int Earned(decimal amount, decimal? earnPer, IReadOnlyList<LoyaltySlab>? slabs = null) =>
+    /// <param name="bonus">Extra points the bill's items earn on their own (<see cref="Catalogue.Product.BonusPoints"/>), not multiplied by the slab.</param>
+    public static int Earned(decimal amount, decimal? earnPer, IReadOnlyList<LoyaltySlab>? slabs = null, int bonus = 0) =>
         earnPer is > 0 && amount > 0
-            ? (int)Math.Floor(Math.Floor(amount / earnPer.Value) * (slabs?.Where(s => s.From <= amount).OrderByDescending(s => s.From).Select(s => s.Times).FirstOrDefault() is > 0 and var times ? times : 1m))
+            ? (int)Math.Floor(Math.Floor(amount / earnPer.Value) * (slabs?.Where(s => s.From <= amount).OrderByDescending(s => s.From).Select(s => s.Times).FirstOrDefault() is > 0 and var times ? times : 1m)) + Math.Max(0, bonus)
             : 0;
 
     /// <summary>The slabs as kept ("1000:2;5000:3"), lowest first; a part that doesn't read is left out.</summary>

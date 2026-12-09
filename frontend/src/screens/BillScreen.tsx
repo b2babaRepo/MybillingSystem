@@ -409,7 +409,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // typed; the bill is billed as these lines. A whole-bill discount typed by hand replaces them.
   const [clock, setClock] = useState(() => Date.now())
   useEffect(() => { const tick = setInterval(() => setClock(Date.now()), 60_000); return () => clearInterval(tick) }, [])
-  const promotions = useMemo(() => offers.filter((o) => !perPiece(o)) as Promotion[], [offers])
+  // Per-piece offers price the line as it goes in; one limited to a few pieces a bill is the engine's, which splits the line.
+  const promotions = useMemo(() => offers.filter((o) => !perPiece(o) || o.maxQty != null) as Promotion[], [offers])
   const billed = useMemo(() => promoteCart(cart, products, billOff ? [] : promotions, new Date(clock)), [cart, products, promotions, clock, billOff])
   const cartTotal = round2(cart.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
   // Loyalty points: the customer's balance, and the points they chose to spend with the code sent to their mobile.

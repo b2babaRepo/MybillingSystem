@@ -2,21 +2,22 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
-import { backDate, backDatedAt, firstBackDate, setBillParty, todayIso, useBillParty } from '../lib/billParty'
-import { useCustomers } from '../lib/data'
+import { backDate, backDatedAt, firstBackDate, newMobile, setBillParty, todayIso, useBillParty } from '../lib/billParty'
+import { addCustomer, useCustomers } from '../lib/data'
 import { formatRupees } from '../lib/format'
+import { shownError } from '../lib/notify'
 import { useShopSettings } from '../lib/reports'
 import { GST_STATES, stateLabel } from '../lib/states'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; gstin?: string | null; paymentDays?: number | null; isActive?: boolean; drugLicenceExpiry?: string | null }
-interface Pick { id: string; name: string; sub: string }
+interface Pick { id: string; name: string; sub: string; also?: string }
 
 const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
 
 /** The party box under the bill tabs: one customer for sale and sale return, one supplier for purchase and purchase return. */
 export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string; path: string; isOwner?: boolean }) {
   const { t, i18n } = useTranslation()
-  const buying = path === '/suppliers' || path === '/medical/returns'
+  const buying = path === '/suppliers' || path === '/purchase' || path === '/medical/returns'
   const party = useBillParty()
   const id = buying ? party.supplierId : party.customerId
   const shopState = stateOfGstin(useShopSettings(shopId).data?.gstin)
@@ -47,12 +48,30 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
   }).data?.billNo
 
   const [text, setText] = useState<string | null>(null)
-  const name = customer?.name ?? supplier?.name ?? ''
+  // A new customer by mobile: the number typed that nobody has, then their name. Added at once (offline too, by the
+  // outbox), so the bill is theirs; until the server answers, the name shows from here.
+  const [adding, setAdding] = useState<{ phone: string; name: string } | null>(null)
+  const [made, setMade] = useState<{ id: string; name: string } | null>(null)
+  const fresh = buying || text === null ? null : newMobile(text, customers.map((c) => c.phone))
+  const name = customer?.name ?? supplier?.name ?? (made && made.id === id ? made.name : '')
   const q = (text ?? '').trim().toLowerCase()
   const all: Pick[] = buying
-    ? suppliers.filter((s) => s.isActive !== false).map((s) => ({ id: s.id, name: s.name, sub: s.phone ?? '' }))
+    ? suppliers.filter((s) => s.isActive !== false).map((s) => ({ id: s.id, name: s.name, sub: s.phone ?? '', also: (s.gstin ?? '').toLowerCase() }))
     : customers.map((c) => ({ id: c.id, name: c.name, sub: c.phone ?? '' }))
-  const hits = text === null ? [] : all.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sub.includes(q)).slice(0, 6)
+  const hits = text === null ? [] : all.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sub.includes(q) || (!!p.also && p.also.includes(q))).slice(0, 6)
+  const [addError, setAddError] = useState('')
+  const startAdding = (phone: string) => { setAdding({ phone, name: '' }); setAddError(''); setText(null) }
+  const addNew = async () => {
+    if (!adding || !adding.name.trim()) return
+    try {
+      const newId = await addCustomer(shopId, adding.name.trim(), adding.phone)
+      setMade({ id: newId, name: adding.name.trim() })
+      setBillParty({ customerId: newId })
+      setAdding(null)
+    } catch (e) {
+      setAddError(shownError(e))
+    }
+  }
   const choose = (pid: string) => { setBillParty(buying ? { supplierId: pid } : { customerId: pid }); setText(null) }
 
   const gstin = buying ? supplier?.gstin ?? null : details?.gstin ?? null
@@ -64,7 +83,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
   const note = !id ? null
     : path === '/counter' ? (customer?.creditLimit ? t('partyHead.limit', { amount: formatRupees(customer.creditLimit) }) : null)
     : path === '/returns/customer' ? t('partyHead.refundKhata')
-    : path === '/suppliers' ? (supplier?.paymentDays ? t('partyHead.payDays', { days: supplier.paymentDays }) : null)
+    : path === '/suppliers' || path === '/purchase' ? (supplier?.paymentDays ? t('partyHead.payDays', { days: supplier.paymentDays }) : null)
     : t('partyHead.expiring', { count: expiring })
 
   return (
@@ -89,10 +108,30 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
           <div className="flex gap-1">
             <input id="bill-party" autoComplete="off" value={text ?? name} placeholder={buying ? t('partyHead.findSupplier') : t('partyHead.walkIn')}
               onFocus={() => setText('')} onBlur={() => setTimeout(() => setText(null), 150)} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Enter' && fresh) { e.preventDefault(); startAdding(fresh) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
           </div>
+          {fresh && hits.length === 0 && (
+            <button onMouseDown={(e) => { e.preventDefault(); startAdding(fresh) }}
+              className="absolute z-30 mt-1 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
+              {t('partyHead.newByPhone', { phone: fresh })} <span className="text-xs font-normal text-gray-400">Enter</span>
+            </button>
+          )}
+          {adding && (
+            <div className="absolute z-30 mt-1 flex w-full flex-col gap-2 rounded-lg bg-white p-3 text-sm shadow-lg ring-1 ring-gray-200">
+              <label htmlFor="bill-party-new" className="text-xs text-gray-500">{t('partyHead.newName', { phone: adding.phone })}</label>
+              <div className="flex gap-2">
+                <input id="bill-party-new" autoFocus autoComplete="off" maxLength={120} value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addNew() } else if (e.key === 'Escape') setAdding(null) }}
+                  className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2" />
+                <button onClick={() => void addNew()} disabled={!adding.name.trim()} className="rounded-lg bg-emerald-600 px-3 font-semibold text-white disabled:opacity-40">{t('partyHead.add')}</button>
+                <button onClick={() => setAdding(null)} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-gray-500">×</button>
+              </div>
+              {addError && <p role="alert" className="text-xs text-red-700">{addError}</p>}
+              <p className="text-xs text-gray-400">{t('partyHead.newHint')}</p>
+            </div>
+          )}
           {hits.length > 0 && (
             <ul role="listbox" className="absolute z-30 mt-1 w-full rounded-lg bg-white text-sm shadow-lg ring-1 ring-gray-200">
               {hits.map((p, i) => (

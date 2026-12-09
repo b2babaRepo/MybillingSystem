@@ -21,8 +21,12 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString(shownLocale(), { 
 export function DayExceptionsPanel({ date }: { date: string }) {
   const { t } = useTranslation()
   const [byBill, setByBill] = useState(false)
+  // Marg's "loss bills only": the bills sold under cost, without scrolling the whole day.
+  const [lossOnly, setLossOnly] = useState(false)
   const r = useQuery({ queryKey: ['day-exceptions', date], queryFn: () => api<DayExceptions>(`/v1/reports/day/exceptions?date=${date}`) }).data
   if (!r) return null
+  const losses = r.bills.filter((b) => (b.profit ?? 0) < 0)
+  const shown = lossOnly ? losses : r.bills
   const money = (n: number | null) => (n == null ? '—' : formatRupees(n))
   const line = (e: DayException) => t(`dayCheck.k.${e.kind}`, {
     name: e.name, bill: e.billNo ?? '', from: money(e.from), to: e.kind === 'short_stock' ? e.to : money(e.to), percent: e.percent, limit: e.note, interpolation: { escapeValue: false },
@@ -41,9 +45,12 @@ export function DayExceptionsPanel({ date }: { date: string }) {
             {byBill ? t('dayCheck.hideBills') : t('dayCheck.byBill', { count: r.bills.length })}
           </button>
         )}
+        {byBill && losses.length > 0 && (
+          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={lossOnly} onChange={(e) => setLossOnly(e.target.checked)} />{t('dayCheck.lossOnly', { count: losses.length })}</label>
+        )}
         {byBill && (
           <ul className="divide-y divide-[#edf2f1] text-sm">
-            {r.bills.map((b) => (
+            {shown.map((b) => (
               <li key={b.id}>
                 <button onClick={() => navigate(`/print/bill/${b.id}`)} className="flex w-full items-center justify-between gap-2 py-2 text-left">
                   <span className="min-w-0 truncate">{time(b.at)} · {b.billNo ?? ''} · {b.customer ?? t('hold.walkIn')}<span className="block text-xs text-muted">{t('dayCheck.sales', { amount: formatRupees(b.sales) })}</span></span>

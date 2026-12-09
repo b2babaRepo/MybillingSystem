@@ -19,7 +19,7 @@ import { navigate, usePath } from './router'
 import { BillTabs } from './components/BillTabs'
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
 const PartyHeader = lazy(() => import('./components/PartyHeader').then((module) => ({ default: module.PartyHeader })))
-const BILL_TAB_PATHS = ['/counter', '/suppliers', '/returns/customer', '/medical/returns']
+const BILL_TAB_PATHS = ['/counter', '/purchase', '/suppliers', '/returns/customer', '/medical/returns']
 import { confirmAsk } from './lib/ask'
 import { useAccountLanguage } from './i18n'
 // Signed-in people (most opens) never need the sign-in screen, so it loads on demand.
@@ -137,6 +137,7 @@ const OffersScreen = lazy(() => import('./screens/OffersScreen').then((module) =
 const PurchaseUploadsScreen = lazy(() => import('./screens/PurchaseUploadsScreen').then((module) => ({ default: module.PurchaseUploadsScreen })))
 const PhoneUploadPage = lazy(() => import('./screens/PurchaseUploadsScreen').then((module) => ({ default: module.PhoneUploadPage })))
 const PostersScreen = lazy(() => import('./screens/PostersScreen').then((module) => ({ default: module.PostersScreen })))
+const PurchaseCounterScreen = lazy(() => import('./screens/PurchaseCounterScreen').then((module) => ({ default: module.PurchaseCounterScreen })))
 const SuppliersScreen = lazy(() => import('./screens/SuppliersScreen').then((module) => ({ default: module.SuppliersScreen })))
 const ProfileScreen = lazy(() => import('./screens/ProfileScreen').then((module) => ({ default: module.ProfileScreen })))
 const MyPlanScreen = lazy(() => import('./screens/MyPlanScreen').then((module) => ({ default: module.MyPlanScreen })))
@@ -364,7 +365,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/wa-inbox', label: t('waInbox.link') },
       { path: '/disputes', label: t('menu.disputes') },
     ] },
-    ...(isOwner ? [{ key: 'buy', title: t('menu.buy'), add: { path: '/suppliers', label: t('menu.addPurchase') }, links: [
+    ...(isOwner ? [{ key: 'buy', title: t('menu.buy'), add: { path: '/purchase', label: t('menu.addPurchase') }, links: [
       { path: '/suppliers', label: t('side.suppliers') },
       { path: '/purchase-uploads', label: t('upload.link') },
       { path: '/reorder', label: t('reorder.link') },
@@ -479,7 +480,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       </header>
 
       {/* Desktop width: billing and the item list use the room; the other pages stay a readable width. */}
-      <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
+      <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/purchase' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
         {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <><BillTabs path={path} isOwner={isOwner} medical={medical} /><Suspense fallback={null}><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense></>}
@@ -629,6 +630,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <PostersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/offers' && isOwner ? (
           <OffersScreen shopId={shopId} />
+        ) : path === '/purchase' && isOwner ? (
+          <PurchaseCounterScreen shopId={shopId} />
         ) : path === '/suppliers' ? (
           <SuppliersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/profile' ? (

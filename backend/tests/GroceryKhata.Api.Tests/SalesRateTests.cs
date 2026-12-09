@@ -94,6 +94,22 @@ public sealed class SalesRateTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Festival_stock_is_ordered_on_what_the_same_weeks_sold_last_year()
+    {
+        var (shop, _) = await ShopAsync();
+        var diya = await ItemAsync(shop, "Diya pack", 100m);
+        // 90 went in the coming weeks a year ago (Diwali); nothing this month, 10 left.
+        await BillOnAsync(shop, diya, 90m, 360);
+
+        // On this month's pace it isn't due at all.
+        Assert.DoesNotContain((await shop.GetJsonAsync<List<ReorderGroupDto>>("/api/v1/pharmacy/reorder")).SelectMany(g => g.Lines), l => l.ProductId == diya);
+        // On last year's: 90 over the month to come, so the 10 left won't do.
+        var line = (await shop.GetJsonAsync<List<ReorderGroupDto>>("/api/v1/pharmacy/reorder?basis=last_year")).SelectMany(g => g.Lines).Single(l => l.ProductId == diya);
+        Assert.Equal(90m, line.SoldLastYear);
+        Assert.True(line.Suggested >= 80m, $"suggested {line.Suggested}");
+    }
+
+    [Fact]
     public async Task One_big_sale_this_week_is_not_taken_as_a_trend()
     {
         var (shop, _) = await ShopAsync();

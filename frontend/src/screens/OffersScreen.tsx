@@ -26,6 +26,8 @@ const billWide = (k: SaleOffer['kind']) => k === 'bill_percent' || k === 'bill_a
 /** Free item on bill value: an amount, how many free, and the one item. */
 const freeItem = (k: SaleOffer['kind']) => k === 'bill_free_item'
 const needsValue = (k: SaleOffer['kind']) => k !== 'buy_get' && k !== 'combo' && k !== 'bill_free_item'
+/** "Only 2 per customer": the kinds that can cap the pieces one bill gets. */
+const limitable = (k: SaleOffer['kind']) => k === 'percent' || k === 'amount' || k === 'buy_get'
 
 export function OffersScreen({ shopId }: { shopId: string }) {
   const nowMs = useNow()
@@ -36,8 +38,10 @@ export function OffersScreen({ shopId }: { shopId: string }) {
   const categories = orderedNames(useCategories(shopId).data, products.map((p) => p.category))
   const blank = {
     name: '', kind: 'percent' as SaleOffer['kind'], value: '', startsOn: today(), endsOn: today(), scope: 'all' as SaleOffer['scope'], category: '', items: [] as string[], itemText: '',
-    buyQty: '2', getQty: '1', minQty: '', minBill: '', comboPrice: '', days: 127, from: '', to: '',
+    buyQty: '2', getQty: '1', minQty: '', minBill: '', comboPrice: '', days: 127, from: '', to: '', maxQty: '',
   }
+  // The brands on the shop's items, for a free item picked from a brand.
+  const brands = [...new Set(products.map((p) => p.manufacturer?.trim()).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b))
   const [draft, setDraft] = useState<typeof blank | null>(null)
   const [message, setMessage] = useState('')
   const now = nowMs
@@ -66,6 +70,7 @@ export function OffersScreen({ shopId }: { shopId: string }) {
       buyQty: d.kind === 'buy_get' ? Number(d.buyQty) : null, getQty: d.kind === 'buy_get' || freeItem(d.kind) ? Number(d.getQty) : null,
       minQty: d.kind === 'slab' ? Number(d.minQty) : null, minBill: billWide(d.kind) || freeItem(d.kind) ? Number(d.minBill) : null, comboPrice: combo ? Number(d.comboPrice) : null,
       days: d.days, fromMinute: d.from && d.to ? minute(d.from) : null, toMinute: d.from && d.to ? minute(d.to) : null,
+      maxQty: limitable(d.kind) && Number(d.maxQty) > 0 ? Number(d.maxQty) : null,
     })
     setDraft(null)
   })
@@ -74,7 +79,8 @@ export function OffersScreen({ shopId }: { shopId: string }) {
     && (d.kind !== 'slab' || Number(d.minQty) >= 2)
     && (d.kind !== 'combo' || (Number(d.comboPrice) > 0 && d.items.length >= 2))
     && (!billWide(d.kind) || Number(d.minBill) > 0)
-    && (!freeItem(d.kind) || (Number(d.minBill) > 0 && Number(d.getQty) >= 1 && d.items.length === 1))
+    && (!freeItem(d.kind) || (Number(d.minBill) > 0 && Number(d.getQty) >= 1 && d.items.length >= 1))
+    && (!limitable(d.kind) || d.maxQty === '' || (Number.isInteger(Number(d.maxQty)) && Number(d.maxQty) >= (d.kind === 'buy_get' ? Number(d.buyQty) + Number(d.getQty) : 1)))
     && (billWide(d.kind) || freeItem(d.kind) || d.kind === 'combo' || ((d.scope !== 'category' || !!d.category) && (d.scope !== 'items' || d.items.length > 0)))
     && (!d.from === !d.to)
   const hours = (o: SaleOffer) => (o.fromMinute != null && o.toMinute != null
@@ -83,9 +89,11 @@ export function OffersScreen({ shopId }: { shopId: string }) {
     percent: t('offers.d.percent', { value: o.value }), amount: t('offers.d.amount', { amount: formatRupees(o.value) }),
     buy_get: t('offers.d.buy_get', { buy: o.buyQty, get: o.getQty }), slab: t('offers.d.slab', { value: o.value, qty: o.minQty }),
     combo: t('offers.d.combo', { amount: formatRupees(o.comboPrice ?? 0) }),
-    bill_free_item: t('offers.d.bill_free_item', { qty: o.getQty ?? 1, name: products.find((p) => p.id === o.productIds[0])?.name ?? '', bill: formatRupees(o.minBill ?? 0) }),
+    bill_free_item: o.productIds.length > 1
+      ? t('offers.d.bill_free_any', { qty: o.getQty ?? 1, count: o.productIds.length, bill: formatRupees(o.minBill ?? 0) })
+      : t('offers.d.bill_free_item', { qty: o.getQty ?? 1, name: products.find((p) => p.id === o.productIds[0])?.name ?? '', bill: formatRupees(o.minBill ?? 0) }),
     bill_percent: t('offers.d.bill_percent', { value: o.value, bill: formatRupees(o.minBill ?? 0) }), bill_amount: t('offers.d.bill_amount', { amount: formatRupees(o.value), bill: formatRupees(o.minBill ?? 0) }),
-  })[o.kind] + hours(o)
+  })[o.kind] + (o.maxQty ? ` · ${t('offers.mostShown', { qty: o.maxQty })}` : '') + hours(o)
   const stop = async (o: SaleOffer) => { if (await confirmAsk(t('offers.stopConfirm', { name: o.name }))) void run(() => api(`/v1/offers/${o.id}/stop`, 'POST', {})) }
   const what = (o: SaleOffer) => o.scope === 'all' ? t('offers.onAll') : o.scope === 'category' ? t('offers.onCategory', { category: o.category }) : t('offers.onItems', { count: o.productIds.length })
 
@@ -111,6 +119,7 @@ export function OffersScreen({ shopId }: { shopId: string }) {
             {draft.kind === 'slab' && <input aria-label={t('offers.fromQty')} placeholder={t('offers.fromQty')} value={draft.minQty} onChange={(e) => setDraft({ ...draft, minQty: e.target.value })} inputMode="decimal" className={input} />}
             {draft.kind === 'combo' && <input aria-label={t('offers.comboPrice')} placeholder={t('offers.comboPrice')} value={draft.comboPrice} onChange={(e) => setDraft({ ...draft, comboPrice: e.target.value })} inputMode="decimal" className={input} />}
             {freeItem(draft.kind) && <label className="flex flex-col gap-1 text-sm"><span className="text-muted">{t('offers.getFree')}</span><input value={draft.getQty} onChange={(e) => setDraft({ ...draft, getQty: e.target.value })} inputMode="numeric" className={input} /></label>}
+            {limitable(draft.kind) && <label className="flex flex-col gap-1 text-sm"><span className="text-muted">{t('offers.mostPerBill')}</span><input value={draft.maxQty} placeholder={t('offers.noLimit')} onChange={(e) => setDraft({ ...draft, maxQty: e.target.value.replace(/\D/g, '').slice(0, 4) })} inputMode="numeric" className={input} /></label>}
             {(billWide(draft.kind) || freeItem(draft.kind)) && <input aria-label={t('offers.fromBill')} placeholder={t('offers.fromBill')} value={draft.minBill} onChange={(e) => setDraft({ ...draft, minBill: e.target.value })} inputMode="decimal" className={input} />}
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -131,6 +140,12 @@ export function OffersScreen({ shopId }: { shopId: string }) {
             <label className="flex flex-col gap-1 text-sm"><span className="text-muted">{t('offers.hoursTo')}</span><input type="time" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} className={input} /></label>
           </div>
           {freeItem(draft.kind) && <p className="text-sm text-muted">{t('offers.freeItemPick')}</p>}
+          {freeItem(draft.kind) && brands.length > 0 && (
+            <select aria-label={t('offers.freeBrand')} value="" className={input}
+              onChange={(e) => { const b = e.target.value.toLowerCase(); setDraft({ ...draft, items: [...draft.items, ...products.filter((p) => !p.isService && p.manufacturer?.trim().toLowerCase() === b && !draft.items.includes(p.id)).map((p) => p.id)] }) }}>
+              <option value="">{t('offers.freeBrand')}</option>{brands.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          )}
           {!billWide(draft.kind) && !freeItem(draft.kind) && draft.kind !== 'combo' && (
             <select aria-label={t('offers.scope')} value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as SaleOffer['scope'] })} className={input}>
               <option value="all">{t('offers.onAll')}</option><option value="category">{t('offers.scopeCategory')}</option><option value="items">{t('offers.scopeItems')}</option>
@@ -142,7 +157,7 @@ export function OffersScreen({ shopId }: { shopId: string }) {
               <option value="">{t('offers.chooseCategory')}</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           )}
-          {((draft.scope === 'items' && !billWide(draft.kind)) || draft.kind === 'combo' || freeItem(draft.kind)) && (!freeItem(draft.kind) || draft.items.length < 2) && (
+          {((draft.scope === 'items' && !billWide(draft.kind)) || draft.kind === 'combo' || freeItem(draft.kind)) && (
             <>
               <ItemPicker products={products.filter((p) => !draft.items.includes(p.id))} text={draft.itemText} placeholder={t('supplier2.itemSearch')}
                 onText={(text) => setDraft({ ...draft, itemText: text })} onPick={(p) => setDraft({ ...draft, items: [...draft.items, p.id], itemText: '' })} />

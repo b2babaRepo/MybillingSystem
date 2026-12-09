@@ -278,3 +278,30 @@ It also gets a "Today's profit" card that drills down bill by bill.
     - stock gone below zero
 - **Loyalty slabs.** In Settings, under points, up to 5 slabs such as "from ₹1,000 2× points, from ₹5,000 3×".
 - **Tests:** `GroceryOffersAndDayTests` on the server (4) and a `promoteCart` free-item test in the app.
+
+*Purchase counter, new customer by mobile and offer extras, as built (9 December 2026).* One migration, `OfferLimitsAndNoOffers`, adds two columns (`sale_offers.max_qty`, `products.no_offers`).
+
+- **Purchase counter** (`#/purchase`, the Purchase bill tab). It has the sale counter's layout and keys for a supplier's bill:
+  - The supplier is found in the bill header by name, phone or GSTIN. The form takes their bill number and date, plus a "rates include GST" tick.
+  - Rows go in by keyboard: Enter picks the item, then moves along the row. Alt+N goes to the next item and F12 saves.
+  - The last rate paid, the GST and the MRP fill in by themselves.
+  - Each row can set a new sale price. A note counts how many prices will change.
+  - A bill number already entered for that supplier turns red and asks before saving.
+  - The printed-total check works as on the supplier page. With no network, the bill waits in the outbox.
+- **New customer by mobile at the counter.** A 10-digit number nobody has offers "+ New customer". Enter, the name, and Enter again add the customer to this bill, offline too.
+- **Offer extras:**
+  - **Most per bill.** Percent, rupees-off and buy-get offers can limit the pieces one bill gets ("only 2 per customer"). The rest bill at the regular price. The server refuses a line past the limit.
+  - **A brand free on bill value.** A free-item offer can name several items; the brand picker adds all of a brand's items. The one the customer brings goes free, else the first listed.
+  - **No offers on an item.** A tick on the item keeps it out of shop-wide and category offers and the bill discount. An offer naming the item still works.
+- Both engines share the new cases in `shared/promotions.cases.json`. There is a server test in `GroceryOffersAndDayTests` and app tests for the brand free item and the bill discount.
+
+*The last three gaps, as built (9 December 2026).* One migration, `ItemBonusPoints`, adds `products.bonus_points`.
+
+- **Extra points on chosen items.** When the shop gives loyalty points, an item can carry extra points per piece (0–1000, on the item's limits). A bill earns them for each whole piece sold at a price, on top of the usual points. They are not multiplied by the big-bill slabs. Test: `GroceryOffersAndDayTests`.
+- **Reorder on the same weeks last year.** A tick on the reorder screen, "On the same weeks last year (festivals)", looks at what each item sold in the coming days a year ago. Where that is faster than this month's pace, it orders on last year's rate and shows "last year N" under the sold column. Items this month's pace would skip, such as Diwali stock, now come up. Test: `SalesRateTests`.
+- **Loss bills only.** Today's bill-by-bill profit on the day book has an "Only bills at a loss (N)" tick, shown when any bill sold under cost.
+
+*Purchase counter: the supplier's own deal and a barcode on the row (9 December 2026).*
+
+- **This supplier's discount and scheme come back.** Picking an item fills in the discount and the free scheme (50 + 2 becomes "25+1") from this supplier's last bill for it. Another supplier's discount no longer carries over. The free quantity works itself out from the scheme when the quantity is typed. Test: `purchaseRow.test.ts`.
+- **Barcode on the purchase row.** An item with no barcode shows a scan box under it on the purchase grid. The barcode is saved with the bill, and the item scans at the counter from the next sale.

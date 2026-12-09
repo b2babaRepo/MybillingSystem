@@ -108,7 +108,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   // A chemist's counter: lines go out by batch, oldest expiry first.
   const medical = shopTypes(settings).includes('medical')
   const offers = useMemo(() => offerData ?? [], [offerData])
-  const promotions = useMemo(() => offers.filter((o) => !perPiece(o)) as Promotion[], [offers])
+  // Per-piece offers price the line as it goes in; one limited to a few pieces a bill is the engine's, which splits the line.
+  const promotions = useMemo(() => offers.filter((o) => !perPiece(o) || o.maxQty != null) as Promotion[], [offers])
   const [clock, setClock] = useState(() => Date.now())
   useEffect(() => { const tick = setInterval(() => setClock(Date.now()), 60_000); return () => clearInterval(tick) }, [])
   const billOf = (cart: CartLine[]) => promoteCart(cart, products, promotions, new Date(clock))
