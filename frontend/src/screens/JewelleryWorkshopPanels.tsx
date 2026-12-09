@@ -114,7 +114,7 @@ interface Party {
 }
 interface Move {
   id: string; number: number; kind: string; metal: Metal; gross: number; reading: number; fine: number; finished: boolean; allowance: number; labour: number; ratePerGram: number | null
-  cashEffect: number; mode: string | null; balanceEffect: number; looseEffect: number; balanceAfter: number; note: string | null; dueBack: string | null; at: string; onKhata?: boolean
+  cashEffect: number; mode: string | null; balanceEffect: number; looseEffect: number; balanceAfter: number; note: string | null; dueBack: string | null; at: string; onKhata?: boolean; billId?: string | null
 }
 type PartyKind = 'karigar' | 'trader' | 'customer'
 interface Loose { metal: Metal; opening: number; oldBought: number; fromParties: number; toParties: number; fine: number }
@@ -267,6 +267,7 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
               <Field label={t('jwl3.ratePerFineG')}><input value={m.rate} onChange={(e) => setMove({ ...m, rate: num(e.target.value) })} inputMode="decimal" className={box} /></Field>
             </div>
             <p className="rounded-xl bg-[#f6faf9] p-3 text-sm font-semibold">{m.mode === 'khata' && m.theyPay ? t('jwl8.onKhataNote', { name: customers.find((c) => c.id === m.party!.customerId)?.name ?? m.party.name }) : m.theyPay ? t('jwl3.moneyIn') : t('jwl3.moneyOut')} {formatRupees(Math.round((Number(m.fine) || 0) * (Number(m.rate) || 0)))}</p>
+            {m.party.kind === 'customer' && m.theyPay && <p className="text-xs text-muted">{t('jwl8.gstBillNote')}</p>}
           </>}
           {m.kind === 'labour_paid' && <Field label={t('jwl3.labourAmount')}><input value={m.amount} onChange={(e) => setMove({ ...m, amount: num(e.target.value) })} inputMode="decimal" className={`${box} text-lg font-bold`} /></Field>}
           {(m.kind === 'rate_cut' || m.kind === 'labour_paid') && (() => {
@@ -293,9 +294,10 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
           {moves.length === 0 && <p className="text-sm text-muted">{t('jwl3.noMoves')}</p>}
           {moves.map((x) => (
             <div key={x.id} className="flex flex-col gap-0.5 border-b border-line pb-2 text-sm">
-              <span className="flex justify-between gap-2"><b>{t(`jwl3.moveTitle.${x.kind}`)}{x.kind === 'receive' && !x.finished ? ` · ${t('jwl3.scrap')}` : ''}</b><span className="text-xs text-muted">{when(x.at)}</span></span>
+              <span className="flex justify-between gap-2"><b>{x.kind === 'on_bill' ? t('jwl8.paidBillFromDeposit') : t(`jwl3.moveTitle.${x.kind}`)}{x.kind === 'receive' && !x.finished ? ` · ${t('jwl3.scrap')}` : ''}</b><span className="text-xs text-muted">{when(x.at)}</span></span>
               {x.gross > 0 && <span className="text-muted">{t(`jwl.${x.metal}`)} {grams(x.gross)} @ {x.reading}% = {t('jwl.fine')} {grams(x.fine)}{x.allowance > 0 ? ` · ${t('jwl3.allowed')} ${grams(x.allowance)}` : ''}{x.labour > 0 ? ` · ${t('jwl3.labourOn', { amount: formatRupees(x.labour) })}` : ''}</span>}
-              {x.kind === 'rate_cut' && <span className="text-muted">{grams(x.fine)} × {formatRupees(x.ratePerGram ?? 0)} = {x.onKhata ? `${formatRupees(Math.round(x.fine * (x.ratePerGram ?? 0)))} (${t('jwl8.onKhata')})` : `${formatRupees(Math.abs(x.cashEffect))} (${x.cashEffect > 0 ? t('jwl3.moneyIn') : t('jwl3.moneyOut')})`}</span>}
+              {x.kind === 'rate_cut' && <span className="text-muted">{grams(x.fine)} × {formatRupees(x.ratePerGram ?? 0)} = {x.billId ? `${formatRupees(Math.round(x.fine * (x.ratePerGram ?? 0)))} · ${t('jwl8.gstBill')}${x.onKhata ? ` · ${t('jwl8.onKhata')}` : ''}` : x.onKhata ? `${formatRupees(Math.round(x.fine * (x.ratePerGram ?? 0)))} (${t('jwl8.onKhata')})` : `${formatRupees(Math.abs(x.cashEffect))} (${x.cashEffect > 0 ? t('jwl3.moneyIn') : t('jwl3.moneyOut')})`}</span>}
+              {x.kind === 'on_bill' && <span className="text-muted">{grams(x.fine)} × {formatRupees(x.ratePerGram ?? 0)} = {formatRupees(x.fine * (x.ratePerGram ?? 0))}</span>}
               {x.kind === 'labour_paid' && <span className="text-muted">{formatRupees(-x.cashEffect)} · {x.mode ? t(x.mode) : ''}</span>}
               {x.note && <span className="text-xs text-muted">{x.note}</span>}
               {x.kind !== 'labour_paid' && <span className="text-xs">{t('jwl3.after')} <Balance fine={x.balanceAfter} metal={x.metal} /></span>}

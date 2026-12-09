@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using GroceryKhata.Api.Catalogue;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Persistence;
@@ -85,6 +86,12 @@ public sealed class MetalMove : Entity, ITenantOwned
 
     /// <summary>A customer's rate cut put on their khata (udhaar) instead of paid: no money moved.</summary>
     public bool OnKhata { get; set; }
+
+    /// <summary>
+    /// The GST bill a customer's metal was sold on: their rate cut, or the deposit they paid a jewellery bill with. The
+    /// bill carries the money, so the move itself moves none.
+    /// </summary>
+    public Guid? BillId { get; set; }
 
     public decimal BalanceEffect { get; set; }
 
@@ -184,7 +191,7 @@ public sealed record MetalMoveRequest(
 public sealed record MetalMoveDto(
     Guid Id, int Number, Guid? PartyId, string? Party, string Kind, string Metal, decimal Gross, decimal Reading, decimal Fine, bool Finished, decimal Allowance,
     decimal Labour, decimal? RatePerGram, decimal CashEffect, PaymentMode? Mode, decimal BalanceEffect, decimal LooseEffect, decimal BalanceAfter, string? Note,
-    DateOnly? DueBack, DateTimeOffset At, bool OnKhata = false);
+    DateOnly? DueBack, DateTimeOffset At, bool OnKhata = false, Guid? BillId = null);
 public sealed record LooseMetalDto(string Metal, decimal Opening, decimal OldBought, decimal FromParties, decimal ToParties, decimal Fine);
 public sealed record StoneRequest(string Kind, bool? LabGrown, int? Count, decimal? Carat, string? Shape, string? Colour, string? Clarity, string? CertLab, string? CertNo, decimal? RatePerCarat, decimal? Value);
 public sealed record StoneDto(string Kind, bool LabGrown, int Count, decimal Carat, string? Shape, string? Colour, string? Clarity, string? CertLab, string? CertNo, decimal RatePerCarat, decimal Value);
@@ -316,7 +323,7 @@ public static class JewelleryWorkshopEndpoints
         {
             running[m.Metal] = running.GetValueOrDefault(m.Metal) + effect(m);
             return new MetalMoveDto(m.Id, m.Number, m.PartyId, m.PartyId is { } pid ? names.GetValueOrDefault(pid) : null, m.Kind, m.Metal, m.Gross, m.Reading, m.Fine,
-                m.Finished, m.Allowance, m.Labour, m.RatePerGram, m.CashEffect, m.Mode, m.BalanceEffect, m.LooseEffect, JewelleryMath.Grams(running[m.Metal]), m.Note, m.DueBack, m.At, m.OnKhata);
+                m.Finished, m.Allowance, m.Labour, m.RatePerGram, m.CashEffect, m.Mode, m.BalanceEffect, m.LooseEffect, JewelleryMath.Grams(running[m.Metal]), m.Note, m.DueBack, m.At, m.OnKhata, m.BillId);
         }).ToList();
     }
 
@@ -329,7 +336,7 @@ public static class JewelleryWorkshopEndpoints
         return TypedResults.Ok(list);
     }
 
-    private static async Task<IResult> AddMoveAsync(MetalMoveRequest r, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> AddMoveAsync(MetalMoveRequest r, ClaimsPrincipal user, AppDbContext db, LedgerService ledger, TimeProvider clock, CancellationToken ct)
     {
         if (r.Kind is not ("issue" or "receive" or "rate_cut" or "labour_paid" or "opening")) return Invalid("Kind", "Choose what this entry is.");
         if (r.Metal is not ("gold" or "silver")) return Invalid("Metal", "Choose gold or silver.");
@@ -385,6 +392,12 @@ public static class JewelleryWorkshopEndpoints
                     if (party!.Kind != "customer" || party.CustomerId is null) return Invalid("OnKhata", "Only a customer linked to a khata can take a rate cut on khata.");
                     if (!theyPay) return Invalid("OnKhata", "On khata is for metal the customer pays for. To pay them for their metal, pay by cash, UPI or bank.");
                     move.OnKhata = true;
+                }
+
+                if (theyPay && party!.Kind == "customer")
+                {
+                    // A customer buying the shop's metal is a sale: it goes on a GST bill (below), which carries the money.
+                    move.Mode = move.OnKhata ? null : r.Mode ?? PaymentMode.Cash;
                     break;
                 }
 
@@ -402,29 +415,72 @@ public static class JewelleryWorkshopEndpoints
         }
 
         if (move.Mode is { } mode && mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Bank)) return Invalid("Mode", "Pay by cash, UPI or bank.");
-        await using var tx = move.OnKhata ? await db.Database.BeginTransactionAsync(ct) : null;
-        move.Number = await db.NextNumberAsync<MetalMove>(ct);
-        db.MetalMoves.Add(move);
-        if (move.OnKhata)
+        if (move.Kind == "rate_cut" && move.BalanceEffect < 0 && party!.Kind == "customer")
         {
-            var owed = decimal.Round(move.Fine * move.RatePerGram!.Value, 0);
-            db.LedgerEntries.Add(new LedgerEntry
-            {
-                CustomerId = party!.CustomerId!.Value, Kind = LedgerEntryKind.Credit, Amount = owed,
-                Note = $"Metal rate cut M-{move.Number}: {move.Fine:0.000} g {move.Metal} @ {move.RatePerGram:0.##}", OccurredAt = move.At, CreatedByUserId = move.ByUserId,
-            });
-            await db.SaveChangesAsync(ct);
-            await db.Customers.Where(c => c.Id == party.CustomerId).ExecuteUpdateAsync(u => u.SetProperty(c => c.Balance, c => c.Balance + owed), ct);
-            await tx!.CommitAsync(ct);
+            var sold = await SellMetalAsync(db, ledger, user, party, move, ct);
+            if (sold is not null) return sold;
         }
         else
         {
+            move.Number = await db.NextNumberAsync<MetalMove>(ct);
+            db.MetalMoves.Add(move);
             await db.SaveChangesAsync(ct);
         }
 
         var names = party is null ? new Dictionary<Guid, string>() : new Dictionary<Guid, string> { [party.Id] = party.Name };
         var all = await db.MetalMoves.AsNoTracking().Where(m => party == null ? m.PartyId == null : m.PartyId == party.Id).ToListAsync(ct);
         return TypedResults.Ok(WithBalances(all, m => party is null ? m.LooseEffect : m.BalanceEffect, names).Single(m => m.Id == move.Id));
+    }
+
+    /// <summary>
+    /// A customer's rate cut where they pay for metal they hold: a sale of gold (HSN 7108) or silver (7106), so a GST bill
+    /// at 3% on the agreed value from a registered shop. Paid in money, or left on their khata. The bill and the move are
+    /// saved together, in the bill's transaction. Null when saved; otherwise the problem.
+    /// </summary>
+    private static async Task<IResult?> SellMetalAsync(AppDbContext db, LedgerService ledger, ClaimsPrincipal user, MetalParty party, MetalMove move, CancellationToken ct)
+    {
+        if (party.CustomerId is null && move.OnKhata) return Invalid("OnKhata", "Link this customer's khata first.");
+        var shop = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new { s.Gstin, s.GstComposition }).SingleAsync(ct);
+        var gstCharged = !string.IsNullOrWhiteSpace(shop.Gstin) && !shop.GstComposition;
+        var value = decimal.Round(move.Fine * move.RatePerGram!.Value, 0);
+        var total = decimal.Round(value + (gstCharged ? value * JewelleryMath.GstPercent / 100m : 0), 0, MidpointRounding.AwayFromZero);
+        move.Number = await db.NextNumberAsync<MetalMove>(ct);
+        var name = $"Fine {move.Metal} {move.Fine:0.000} g @ ₹{move.RatePerGram:0.##}/g (rate cut M-{move.Number})";
+        var billId = Guid.CreateVersion7();
+        var result = await ledger.CreateBillAsync(
+            new BillRequest(billId, party.CustomerId, [new BillLineRequest(null, name, 1, Unit.Piece, total)], move.OnKhata ? 0 : total, move.OnKhata ? null : move.Mode, null, WithoutGst: !gstCharged),
+            user.UserId()!.Value, ct, isOwner: true, taxSnapshot: [(gstCharged ? JewelleryMath.GstPercent : 0m, move.Metal == "gold" ? "7108" : "7106")],
+            beforeCommit: async () =>
+            {
+                move.BillId = billId;
+                db.MetalMoves.Add(move);
+                await db.SaveChangesAsync(ct);
+                return null;
+            });
+        return result.Value is null ? result.ToHttp("") : null;
+    }
+
+    internal sealed record DepositUse(MetalParty Party, string Metal, decimal Fine, decimal Rate, decimal Value);
+
+    /// <summary>
+    /// Fine metal from a customer's metal account to pay a jewellery bill with: a customer (kind) whose account the shop
+    /// owes at least that much, linked to the bill's customer if linked at all, valued at today's pure (999) selling rate.
+    /// </summary>
+    internal static async Task<(DepositUse? Use, string? Problem)> DepositAsync(JewelleryBillRequest r, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (r.DepositPartyId is not { } partyId || r.DepositFine is not { } asked || asked == 0) return (null, null);
+        var metal = r.DepositMetal ?? "gold";
+        if (metal is not ("gold" or "silver")) return (null, "Choose gold or silver.");
+        if (asked is < 0 or > 100_000) return (null, "Enter the fine grams to use from the deposit.");
+        var party = await db.MetalParties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == partyId, ct);
+        if (party is not { Kind: "customer" }) return (null, "Choose the customer's metal account.");
+        if (party.CustomerId is { } linked && linked != r.CustomerId) return (null, $"{party.Name}'s metal account belongs to another khata: bill it to that customer.");
+        var fine = JewelleryMath.Grams(asked);
+        var balance = await db.MetalMoves.Where(m => m.PartyId == partyId && m.Metal == metal).SumAsync(m => (decimal?)m.BalanceEffect, ct) ?? 0;
+        if (fine > -balance + Settled) return (null, $"{party.Name} has only {Math.Max(0, -balance):0.000} g fine {metal} on deposit.");
+        var rates = (await JewelleryEndpoints.CurrentRatesAsync(db, clock, ct)).Current;
+        if (rates.FirstOrDefault(x => x.Metal == metal && x.Purity == 999) is not { } pure) return (null, $"Set today's pure {metal} rate first.");
+        return (new DepositUse(party, metal, fine, pure.SellPerGram, decimal.Round(fine * pure.SellPerGram, 2)), null);
     }
 
     /// <summary>The shop's own loose metal in fine grams: opening stock, old metal bought over the counter, and what went to and came from parties.</summary>

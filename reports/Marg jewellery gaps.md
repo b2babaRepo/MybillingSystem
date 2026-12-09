@@ -68,6 +68,11 @@ B = `backend/src/GroceryKhata.Api`, F = `frontend/src`.
    - Customer metal account, linked to the khata; a rate cut can go on the khata.
    - Supplier lots in profit and loss (supplier bills), and jewellery tags in opening and closing stock at their cost.
    - A tag cut from a supplier lot can't be deleted or reweighed (its name, making and HUID can still change).
+5. Built 9 Dec (second set), all with tests:
+   - A customer's metal rate cut is a sale: it makes a GST bill (3%, HSN 7108 gold or 7106 silver), paid or on their khata. The bill carries the money, so the cash book counts it once.
+   - A customer can pay part of a jewellery bill from their gold deposit, at today's 24K rate. The deposit is checked against what they hold and must be theirs (same khata).
+   - Cost price on tags added by hand. Only the owner sees and sets it; staff edits keep it; a lot's tag keeps its share of the supplier's bill.
+   - Opening and closing stock now follow each tag's sales and take-backs, so a piece sold and later taken back is out of stock between the two.
 
 ## Limits of this check
 

@@ -198,8 +198,8 @@ function RatesPanel({ shopId, shopName, isOwner, rates }: { shopId: string; shop
 
 /* ---------------- stock ---------------- */
 
-interface PieceDraft { name: string; category: string; metal: Metal; purity: number; gross: string; stone: string; wastage: string; makingType: MakingType; making: string; stoneValue: string; hallmark: string; huid: string; fixed: string; tray: string; stones: StoneDraft[] }
-const blankPiece: PieceDraft = { name: '', category: '', metal: 'gold', purity: 916, gross: '', stone: '', wastage: '', makingType: 'per_gram', making: '', stoneValue: '', hallmark: '', huid: '', fixed: '', tray: '', stones: [] }
+interface PieceDraft { name: string; category: string; metal: Metal; purity: number; gross: string; stone: string; wastage: string; makingType: MakingType; making: string; stoneValue: string; hallmark: string; huid: string; fixed: string; tray: string; stones: StoneDraft[]; cost: string; fromLot?: boolean }
+const blankPiece: PieceDraft = { name: '', category: '', metal: 'gold', purity: 916, gross: '', stone: '', wastage: '', makingType: 'per_gram', making: '', stoneValue: '', hallmark: '', huid: '', fixed: '', tray: '', stones: [], cost: '' }
 
 function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const { t } = useTranslation()
@@ -221,12 +221,13 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     setError('')
     try {
       const body = { name: d.name, category: d.category || null, metal: d.metal, purity: d.purity, gross: Number(d.gross), stone: Number(d.stone) || 0, wastagePercent: Number(d.wastage) || 0,
-        makingType: d.makingType, makingValue: Number(d.making) || 0, stoneValue: Number(d.stoneValue) || 0, hallmarkCharge: Number(d.hallmark) || 0, huid: d.huid || null, fixedPrice: Number(d.fixed) || null, tray: d.tray || null, stones: d.stones.map(stoneBody) }
+        makingType: d.makingType, makingValue: Number(d.making) || 0, stoneValue: Number(d.stoneValue) || 0, hallmarkCharge: Number(d.hallmark) || 0, huid: d.huid || null, fixedPrice: Number(d.fixed) || null, tray: d.tray || null, stones: d.stones.map(stoneBody),
+        ...(isOwner && !d.fromLot && d.cost !== '' ? { cost: Number(d.cost) } : {}) }
       if (editing.id) await api(`/v1/jewellery/pieces/${editing.id}`, 'PUT', body)
       else await api('/v1/jewellery/pieces', 'POST', body)
       await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery', 'pieces'] })
       // A new piece: keep the form for the next one, same metal, purity and making.
-      setEditing(editing.id ? null : { id: null, draft: { ...d, name: '', gross: '', stone: '', huid: '', stoneValue: '', stones: [] } })
+      setEditing(editing.id ? null : { id: null, draft: { ...d, name: '', gross: '', stone: '', huid: '', stoneValue: '', stones: [], cost: '' } })
     } catch (e) {
       setError(shownError(e))
     } finally {
@@ -234,7 +235,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     }
   }
   const toDraft = (p: JewelleryPiece): PieceDraft => ({ name: p.name, category: p.category ?? '', metal: p.metal, purity: p.purity, gross: String(p.gross), stone: p.stone ? String(p.stone) : '', wastage: p.wastagePercent ? String(p.wastagePercent) : '',
-    makingType: p.makingType, making: p.makingValue ? String(p.makingValue) : '', stoneValue: p.stoneValue ? String(p.stoneValue) : '', hallmark: p.hallmarkCharge ? String(p.hallmarkCharge) : '', huid: p.huid ?? '', fixed: p.fixedPrice ? String(p.fixedPrice) : '', tray: p.tray ?? '', stones: (p.stones ?? []).map(stoneToDraft) })
+    makingType: p.makingType, making: p.makingValue ? String(p.makingValue) : '', stoneValue: p.stoneValue ? String(p.stoneValue) : '', hallmark: p.hallmarkCharge ? String(p.hallmarkCharge) : '', huid: p.huid ?? '', fixed: p.fixedPrice ? String(p.fixedPrice) : '', tray: p.tray ?? '', stones: (p.stones ?? []).map(stoneToDraft), cost: p.cost != null ? String(p.cost) : '', fromLot: p.fromLot })
   const set = (k: keyof PieceDraft, v: string | number | StoneDraft[]) => editing && setEditing({ ...editing, draft: { ...editing.draft, [k]: v } })
   const d = editing?.draft
   const net = d ? Math.max(0, (Number(d.gross) || 0) - (Number(d.stone) || 0)) : 0
@@ -320,6 +321,11 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
           <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl3.tray')}<input value={d.tray} onChange={(e) => set('tray', e.target.value)} maxLength={30} placeholder={t('jwl3.trayPlaceholder')} className={box} /></label>
           <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.fixedPrice')}<input value={d.fixed} onChange={(e) => set('fixed', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.fixedPlaceholder')} className={box} />
             <span className="text-xs font-normal text-muted">{t('jwl.fixedHint')}</span></label>
+          {isOwner && (
+            <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl8.costPrice')}
+              <input value={d.cost} onChange={(e) => set('cost', num(e.target.value))} disabled={d.fromLot} inputMode="decimal" placeholder="₹" className={box} />
+              <span className="text-xs font-normal text-muted">{d.fromLot ? t('jwl8.costFromLot') : t('jwl8.costHint')}</span></label>
+          )}
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
           <Button busy={busy} disabled={d.name.trim().length < 1 || !(Number(d.gross) > 0)} onClick={() => void save()}>{editing.id ? t('save') : t('jwl.savePiece')}</Button>
           {editing.id && isOwner && (
@@ -391,8 +397,15 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   // A finished savings scheme for this customer: its bonus comes off the making charges.
   const members = useQuery({ queryKey: [shopId, 'jewellery', 'members'], queryFn: () => api<Member[]>('/v1/jewellery/schemes/members'), enabled: customerId != null }).data ?? []
   const ready = members.filter((m) => m.customerId === customerId && m.complete && !m.redeemedBillId)
+  // A wholesale customer's gold deposit on their metal account can pay part of the bill, at today's pure (24K) rate.
+  const [depositFine, setDepositFine] = useState('')
   const [schemeFor, setSchemeFor] = useState(customerId)
-  if (schemeFor !== customerId) { setSchemeFor(customerId); setSchemeMemberId(null) }
+  if (schemeFor !== customerId) { setSchemeFor(customerId); setSchemeMemberId(null); setDepositFine('') }
+  const metalParties = useQuery({ queryKey: [shopId, 'jewellery', 'parties'], queryFn: () => api<{ id: string; name: string; kind: string; customerId: string | null; gold: number }[]>('/v1/jewellery/parties'), enabled: customerId != null }).data ?? []
+  const depositParty = metalParties.find((p) => p.kind === 'customer' && p.customerId === customerId && p.gold < -0.0005) ?? null
+  const pureGold = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') }).data?.current.find((r) => r.metal === 'gold' && r.purity === 999)?.sellPerGram ?? 0
+  const depositGrams = depositParty ? Math.min(Number(depositFine) || 0, -depositParty.gold) : 0
+  const depositValue = round2(depositGrams * pureGold)
 
   const body = {
     customerId,
@@ -410,9 +423,9 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const qd = quote.data
   const toPay = qd ? Math.max(0, qd.toPay) : 0
   // Money received defaults to what is left to pay; in cash, never more than the day's limit allows.
-  const paidFor = qd ? `${qd.toPay}|${qd.khataAdvance ?? 0}` : null
+  const paidFor = qd ? `${qd.toPay}|${qd.khataAdvance ?? 0}|${depositValue}` : null
   const [paidSetFor, setPaidSetFor] = useState<string | null | undefined>(undefined)
-  const owed = qd ? Math.max(0, qd.toPay - (qd.khataAdvance ?? 0)) : 0
+  const owed = qd ? Math.max(0, qd.toPay - (qd.khataAdvance ?? 0) - depositValue) : 0
   if (paidSetFor !== paidFor) {
     setPaidSetFor(paidFor)
     setPays([{ mode: pays[0]?.mode ?? 'cash', amount: qd ? String(owed) : '' }])
@@ -464,6 +477,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', {
         ...body, billId, estimateId: estimate?.id ?? null, moneyPaid: paid, mode: parts[0]?.mode ?? pays[0].mode, payments: parts.length > 1 ? parts : null,
         dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null,
+        ...(depositParty && depositGrams > 0 ? { depositPartyId: depositParty.id, depositFine: depositGrams, depositMetal: 'gold' } : {}),
       })
       await queryClient.invalidateQueries({ queryKey: [shopId] })
       setSavedBill({ billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null })
@@ -664,6 +678,18 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
               <p className={`flex justify-between rounded-xl px-3 py-2 text-lg font-extrabold ${qd.toPay < 0 ? 'bg-due-soft text-due' : 'bg-brand-soft text-brand-deep'}`}><span>{qd.toPay < 0 ? t('jwl.shopPays') : t('jwl.toPay')}</span><span>{formatRupees(Math.abs(qd.toPay))}</span></p>
               {qd.khataAdvance > 0 && qd.toPay > 0 && <p className="text-xs text-muted">{t('jwl2.advanceUsed', { amount: formatRupees(Math.min(qd.khataAdvance, qd.toPay)) })}</p>}
             </div>
+            {depositParty && qd.toPay > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3 text-sm">
+                <p className="font-bold text-[#a1460a]">{t('jwl8.depositTitle', { grams: grams(-depositParty.gold) })}</p>
+                <div className="flex items-center gap-2">
+                  <input value={depositFine} onChange={(e) => setDepositFine(num(e.target.value))} inputMode="decimal" placeholder="0.000" aria-label={t('jwl8.depositUse')} className={`${box} w-32 text-right`} />
+                  <span className="text-muted">{t('jwl8.depositAt', { rate: formatRupees(pureGold) })}</span>
+                  <button type="button" onClick={() => setDepositFine(String(Math.min(-depositParty.gold, pureGold > 0 ? Math.floor((qd.toPay / pureGold) * 1000) / 1000 : 0)))} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl8.depositMax')}</button>
+                </div>
+                {depositValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t('jwl8.depositLess', { grams: grams(depositGrams) })}</span><span>−{formatRupees(depositValue)}</span></p>}
+                {pureGold === 0 && <p className="text-xs font-semibold text-due">{t('jwl8.depositNoRate')}</p>}
+              </div>
+            )}
             {qd.problems.map((p) => <p key={p} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{p}</p>)}
             {qd.toPay > 0 && <>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('jwl.payAllBy')}>

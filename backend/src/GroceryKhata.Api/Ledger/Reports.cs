@@ -822,14 +822,31 @@ public static class ReportEndpoints
             }
         }
 
-        // Jewellery tags in the shop then (made before, not sold by then), at what each cost: a lot's tags carry their
-        // share of the supplier's bill. A tag added by hand has no cost, so it is counted, not valued. A piece taken back
-        // after a sale is counted as never sold.
-        var tags = await db.JewelleryPieces.AsNoTracking().Where(p => p.CreatedAt < at && (p.SoldAt == null || p.SoldAt >= at)).Select(p => p.Cost).ToListAsync(ct);
-        value += tags.Sum(c => c ?? 0);
-        missing += tags.Count(c => c is null);
+        // Jewellery tags in the shop then, at what each cost: a lot's tags carry their share of the supplier's bill, a tag
+        // added by hand the cost the owner gave it (none: counted, not valued). In the shop means made before then and
+        // taken back as often as sold by then, from its bills and credit notes, so a piece sold and later taken back is
+        // out of stock between the two.
+        var pieces = await db.JewelleryPieces.AsNoTracking().Where(p => p.CreatedAt < at).Select(p => new { p.Id, p.Cost, p.CreatedAt }).ToListAsync(ct);
+        var sales = (await (from l in db.JewelleryBillLines.AsNoTracking()
+                            join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
+                            where l.PieceId != null && b.CancelledAt == null && b.OccurredAt < at
+                            select new { PieceId = l.PieceId!.Value, b.OccurredAt }).ToListAsync(ct)).ToLookup(x => x.PieceId, x => x.OccurredAt);
+        var returns = (await (from c in db.CreditNotes.AsNoTracking()
+                              join cl in db.CreditNoteLines.AsNoTracking() on c.Id equals cl.CreditNoteId
+                              join l in db.JewelleryBillLines.AsNoTracking() on new { c.BillId, LineNo = cl.BillLineNo } equals new { l.BillId, l.LineNo }
+                              where l.PieceId != null && c.OccurredAt < at
+                              select new { PieceId = l.PieceId!.Value, c.OccurredAt }).ToListAsync(ct)).ToLookup(x => x.PieceId, x => x.OccurredAt);
+        foreach (var p in pieces.Where(p => TagInStockAt(p.CreatedAt, sales[p.Id], returns[p.Id], at)))
+        {
+            if (p.Cost is { } c) value += c; else missing++;
+        }
+
         return (value, missing);
     }
+
+    /// <summary>A jewellery tag is in the shop at <paramref name="at"/> if it was made before then and every sale before then was taken back before then.</summary>
+    public static bool TagInStockAt(DateTimeOffset createdAt, IEnumerable<DateTimeOffset> soldAt, IEnumerable<DateTimeOffset> returnedAt, DateTimeOffset at) =>
+        createdAt < at && soldAt.Count(s => s < at) <= returnedAt.Count(r => r < at);
 
     private static async Task<IResult> YearAsync(int? fy, AppDbContext db, TimeProvider clock, CancellationToken ct) =>
         TypedResults.Ok(await BuildYearAsync(db, fy ?? ThisFinancialYear(clock), ct));

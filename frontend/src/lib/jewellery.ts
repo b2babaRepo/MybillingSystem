@@ -35,6 +35,8 @@ export interface JewelleryPiece {
   id: string; tagNo: number; name: string; category: string | null; metal: Metal; purity: number; gross: number; stone: number; net: number
   wastagePercent: number; makingType: MakingType; makingValue: number; stoneValue: number; hallmarkCharge: number; huid: string | null
   fixedPrice: number | null; sold: boolean; soldBillId: string | null; createdAt: string; onApproval: boolean; tray: string | null; tagPrintedAt?: string | null
+  /** Owner only: what the piece cost the shop before GST; a lot's tag carries its share of the supplier's bill. */
+  cost?: number | null; fromLot?: boolean
   stones?: { kind: string; labGrown: boolean; count: number; carat: number; shape: string | null; colour: string | null; clarity: string | null; certLab: string | null; certNo: string | null; ratePerCarat: number; value: number }[]
 }
 
@@ -54,7 +56,7 @@ export interface JewelleryQuote {
   gstCharged: boolean; gstRegistered: boolean
 }
 
-export interface JewelleryBill { billId: string; pan: string | null; moneyPaid: number; mode: string; oldMetalValue: number; lines: JewelleryLine[]; oldMetal: OldMetal[] }
+export interface JewelleryBill { billId: string; pan: string | null; moneyPaid: number; mode: string; oldMetalValue: number; lines: JewelleryLine[]; oldMetal: OldMetal[]; depositValue?: number }
 
 /** 916 → "22K"; silver shows its fineness (925). */
 export function karat(metal: Metal, purity: number) {
