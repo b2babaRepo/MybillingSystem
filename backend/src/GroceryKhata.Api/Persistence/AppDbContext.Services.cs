@@ -162,6 +162,38 @@ public sealed partial class AppDbContext
             b.HasIndex(x => new { x.ShopId, x.Date });
         });
 
+        modelBuilder.Entity<TableOrder>(b =>
+        {
+            b.ToTable("table_orders");
+            b.HasTenantKey();
+            b.Property(o => o.Table).HasMaxLength(30);
+            b.Property(o => o.Waiter).HasMaxLength(40);
+            b.Property(o => o.CancelReason).HasMaxLength(100);
+            b.HasMany(o => o.Kots).WithOne().HasForeignKey(k => k.TableOrderId);
+            b.HasIndex(o => new { o.ShopId, o.Number }).IsUnique();
+            b.HasIndex(o => new { o.ShopId, o.Status });
+        });
+
+        modelBuilder.Entity<Kot>(b =>
+        {
+            b.ToTable("kots");
+            b.HasTenantKey();
+            b.HasMany(k => k.Lines).WithOne().HasForeignKey(l => l.KotId);
+            b.HasIndex(k => new { k.ShopId, k.Number }).IsUnique();
+        });
+
+        modelBuilder.Entity<KotLine>(b =>
+        {
+            b.ToTable("kot_lines");
+            b.HasTenantKey();
+            b.Property(l => l.Name).HasMaxLength(80);
+            b.Property(l => l.Note).HasMaxLength(80);
+            b.Property(l => l.VoidReason).HasMaxLength(200);
+            b.Property(l => l.Quantity).HasPrecision(12, 3);
+            b.Property(l => l.VoidQuantity).HasPrecision(12, 3);
+            b.Property(l => l.UnitPrice).HasPrecision(12, 2);
+        });
+
         modelBuilder.Entity<Room>(b =>
         {
             b.ToTable("rooms");

@@ -329,6 +329,17 @@ public sealed class Bill : Entity, ITenantOwned
     /// <summary>A composition shop's bill: a bill of supply, no tax on it.</summary>
     public bool BillOfSupply { get; set; }
 
+    /// <summary>
+    /// A food order taken through Swiggy, Zomato or another app: under section 9(5) the app pays the GST, so the bill
+    /// carries none and the sale is reported apart (GSTR-1 Table 14(b), GSTR-3B 3.1.1(ii)). Null: an ordinary sale.
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(40)]
+    public string? EcoOperator { get; set; }
+
+    /// <summary>The app's GSTIN in the shop's state, for Table 14(b). Null: not given yet.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(15)]
+    public string? EcoGstin { get; set; }
+
     /// <summary>Seconds from the first item to saving, as the counter timed it. Null: not timed.</summary>
     public int? EntrySeconds { get; set; }
 

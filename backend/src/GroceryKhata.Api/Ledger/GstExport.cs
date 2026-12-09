@@ -17,6 +17,9 @@ public sealed record TallyLedgerDto(string Key, string Default, string Name);
 public sealed record GstCheck(string Code, int Count);
 
 /// <summary>One month of GST for the owner: what goes to the CA, and what to fix first.</summary>
+/// <summary>A month's sales through one app that pays their GST under section 9(5): GSTR-1 Table 14(b), GSTR-3B 3.1.1(ii).</summary>
+public sealed record AppSalesDto(string Operator, string? Gstin, int Bills, decimal Value);
+
 public sealed record GstMonthDto(
     string Month, bool Composition, int Bills, int Cancelled, string? FirstBillNo, string? LastBillNo,
     decimal Sales, decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst, decimal B2bSales, IReadOnlyList<GstCheck> Checks, bool CanDownload,
@@ -24,7 +27,9 @@ public sealed record GstMonthDto(
     // Input tax credit on the month's purchase bills (none for a composition shop), for "collected less credit".
     int PurchaseBills = 0, decimal InputTaxable = 0, decimal InputGst = 0,
     // GSTR-3B (or CMP-08) working and the GSTR-1 HSN table, net of credit notes.
-    TaxPayableDto? Payable = null, IReadOnlyList<HsnRow>? Hsn = null);
+    TaxPayableDto? Payable = null, IReadOnlyList<HsnRow>? Hsn = null,
+    // Food sold through Swiggy, Zomato and other apps: the app pays the GST, so it stays out of the tax above.
+    IReadOnlyList<AppSalesDto>? AppSales = null);
 
 /// <summary>
 /// "GST &amp; Tally": a month's bills as Tally import files (parties first, then sales) and a summary sheet, for the
@@ -125,7 +130,7 @@ public static class GstExport
         var home = d.ShopGstin[..2];
         static decimal R(decimal x) => decimal.Round(x, 2, MidpointRounding.AwayFromZero);
         static string Day(DateTimeOffset at) => at.ToOffset(IndiaTime.Offset).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
-        var taxed = d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply).ToList();
+        var taxed = d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply && b.EcoOperator == null).ToList();
         object Items(Bill b, bool inter) => b.Lines.GroupBy(l => l.GstRate ?? 0).OrderBy(g => g.Key).Select((g, i) =>
         {
             var t = g.Select(LineTax).ToList();
@@ -158,7 +163,7 @@ public static class GstExport
 
         // B2CS: the rest of the unregistered sales, by state and rate, less the month's credit notes on such bills.
         var small = taxed.Where(b => !Registered(b) && !large.Contains(b)).SelectMany(b => b.Lines.Select(l => (Pos: Pos(b), Rate: l.GstRate ?? 0, Tax: LineTax(l), Sign: 1m)));
-        var smallReturns = d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && !Registered(nb) && !(Pos(nb) != home && nb.Total > B2clLimit))
+        var smallReturns = d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && nb.EcoOperator == null && !Registered(nb) && !(Pos(nb) != home && nb.Total > B2clLimit))
             .SelectMany(n => n.Lines.Select(l => (Pos: Pos(d.NoteBills[n.BillId]), Rate: l.GstRate ?? 0, Tax: (l.TaxableValue, l.Cgst, l.Sgst, l.Igst), Sign: -1m)));
         var b2cs = small.Concat(smallReturns).GroupBy(x => (x.Pos, x.Rate)).OrderBy(g => g.Key.Pos).ThenBy(g => g.Key.Rate).Select(g =>
         {
@@ -180,6 +185,14 @@ public static class GstExport
         var warnings = new List<string>();
         var b2bNotes = d.Notes.Count(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && Registered(nb));
         if (b2bNotes > 0) warnings.Add($"{b2bNotes} credit note(s) to registered buyers (CDNR) are not in this file: the CA adds them.");
+        // Table 14(b): supplies through an app that pays the tax under section 9(5), by the app's GSTIN; value only.
+        var apps = AppSales(d);
+        var paytx = apps.Where(a => a.Gstin is not null).GroupBy(a => a.Gstin!).OrderBy(g => g.Key).Select(g => new Dictionary<string, object>
+        {
+            ["etin"] = g.Key, ["suppval"] = R(g.Sum(a => a.Value)), ["igst"] = 0, ["cgst"] = 0, ["sgst"] = 0, ["cess"] = 0, ["flag"] = "N",
+        }).ToList();
+        var noAppGstin = apps.Where(a => a.Gstin is null).ToList();
+        if (noAppGstin.Count > 0) warnings.Add($"{noAppGstin.Sum(a => a.Bills)} app order bill(s) ({string.Join(", ", noAppGstin.Select(a => a.Operator))}) have no app GSTIN, so Table 14(b) leaves them out: the CA adds the app's GSTIN for your state.");
         var noHsn = hsn.Count(h => h.Hsn == "No HSN");
         if (noHsn > 0) warnings.Add($"{noHsn} HSN row(s) have no HSN code: add HSN codes to those items before filing.");
         var file = new Dictionary<string, object>
@@ -187,6 +200,7 @@ public static class GstExport
             ["gstin"] = d.ShopGstin, ["fp"] = $"{period.Month:D2}{period.Year}", ["b2b"] = b2b, ["b2cl"] = b2cl, ["b2cs"] = b2cs,
             ["hsn"] = new Dictionary<string, object> { ["hsn_b2b"] = HsnRows("B2B"), ["hsn_b2c"] = HsnRows("B2C") },
         };
+        if (paytx.Count > 0) file["supeco"] = new Dictionary<string, object> { ["paytx"] = paytx };
         return TypedResults.Ok(new { file, warnings, counts = new { b2b = b2b.Sum(x => ((List<Dictionary<string, object>>)x["inv"]).Count), b2cl = large.Count, b2cs = b2cs.Count } });
     }
 
@@ -322,7 +336,7 @@ public static class GstExport
         }
 
         var d = await LoadAsync(db, tenant, period, ct);
-        var lines = d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply).SelectMany(b => b.Lines).ToList();
+        var lines = d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply && b.EcoOperator == null).SelectMany(b => b.Lines).ToList();
         var checks = new List<GstCheck>
         {
             new("noGstin", d.Bills.Count(b => b.Gstin is null)),
@@ -346,8 +360,16 @@ public static class GstExport
             d.Bills.Where(b => b.BuyerGstin is not null && IsValidGstin(b.BuyerGstin)).Sum(b => b.Total), checks,
             (await entitlements.ForShopAsync(tenant.ShopId, ct)).Has(Features.GstExport),
             d.Notes.Count, d.Notes.Sum(n => n.Total), d.Notes.Sum(n => n.Lines.Sum(l => l.Cgst + l.Sgst + l.Igst)), d.Receipts.Count(e => e.Kind == LedgerEntryKind.Payment), d.Receipts.Where(e => e.Kind == LedgerEntryKind.Payment).Sum(e => Math.Abs(e.Amount)),
-            d.Purchases.Count, d.Purchases.Sum(p => p.Lines.Sum(l => l.Taxable)), InputTax(d) is var input ? input.Cgst + input.Sgst + input.Igst : 0, payable, d.Composition ? [] : GstReturns.Hsn(saleLines, returnLines)));
+            d.Purchases.Count, d.Purchases.Sum(p => p.Lines.Sum(l => l.Taxable)), InputTax(d) is var input ? input.Cgst + input.Sgst + input.Igst : 0, payable, d.Composition ? [] : GstReturns.Hsn(saleLines, returnLines), AppSales(d)));
     }
+
+    /// <summary>The month's app-order sales (section 9(5)) by app and GSTIN, less credit notes on them.</summary>
+    private static List<AppSalesDto> AppSales(MonthData d) =>
+        d.Bills.Where(b => b.EcoOperator != null).Select(b => (b.EcoOperator!, b.EcoGstin, Bill: 1, Value: b.Total))
+            .Concat(d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.EcoOperator != null)
+                .Select(n => (d.NoteBills[n.BillId].EcoOperator!, d.NoteBills[n.BillId].EcoGstin, Bill: 0, Value: -n.Total)))
+            .GroupBy(x => (x.Item1, x.EcoGstin)).OrderBy(g => g.Key.Item1)
+            .Select(g => new AppSalesDto(g.Key.Item1, g.Key.EcoGstin, g.Sum(x => x.Bill), g.Sum(x => x.Value))).ToList();
 
     private static async Task<IResult> ExportAsync(string? month, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
@@ -576,7 +598,7 @@ public static class GstExport
 
     /// <summary>Every taxed sale line of the month, for the HSN table and the tax summary.</summary>
     private static List<GstReturns.TaxLine> SaleLines(MonthData d) =>
-        d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply).SelectMany(b => b.Lines.Select(l =>
+        d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply && b.EcoOperator == null).SelectMany(b => b.Lines.Select(l =>
         {
             var t = LineTax(l);
             return new GstReturns.TaxLine(b.BuyerGstin is { } g && IsValidGstin(g), l.HsnCode, l.GstRate, l.Unit, l.Quantity, t.Taxable, t.Cgst, t.Sgst, t.Igst);
@@ -584,7 +606,7 @@ public static class GstExport
 
     /// <summary>The month's credit notes on taxed bills, line by line, with the unit and buyer of the bill they turn round.</summary>
     private static List<GstReturns.TaxLine> ReturnLines(MonthData d) =>
-        d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var b) && b.Gstin != null && !b.BillOfSupply).SelectMany(n => n.Lines.Select(l =>
+        d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var b) && b.Gstin != null && !b.BillOfSupply && b.EcoOperator == null).SelectMany(n => n.Lines.Select(l =>
         {
             var bill = d.NoteBills[n.BillId];
             var unit = d.NoteSources.TryGetValue((n.BillId, l.BillLineNo), out var source) ? source.Unit : Catalogue.Unit.Piece;
