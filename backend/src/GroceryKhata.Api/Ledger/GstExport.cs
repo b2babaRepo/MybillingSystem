@@ -264,7 +264,9 @@ public static class GstExport
         var returns = await db.LedgerEntries.AsNoTracking().CountAsync(e => e.Kind == LedgerEntryKind.Return && e.OccurredAt >= start && e.OccurredAt < end && (e.Note == null || !(e.Note.StartsWith("CN/") || e.Note.StartsWith("RN/"))), ct);
         // Buying and spending. Supplier payments also write a "Supplier payment" kharcha line, and a credit-note refund is in the
         // credit note, so those lines are left out of the kharcha here: nothing goes into Tally twice.
-        var purchases = await db.Purchases.AsNoTracking().Include(p => p.Lines).Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).OrderBy(p => p.OccurredAt).ToListAsync(ct);
+        // Jewellery supplier lots are supplier bills too: their GST is input credit like any other.
+        var purchases = (await db.Purchases.AsNoTracking().Include(p => p.Lines).Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).ToListAsync(ct))
+            .Concat(await JewelleryLotEndpoints.AsPurchasesAsync(db, start, end, ct)).OrderBy(p => p.OccurredAt).ToList();
         var payments = await db.SupplierEntries.AsNoTracking().Where(e => e.Kind == SupplierEntryKind.Payment && e.OccurredAt >= start && e.OccurredAt < end).OrderBy(e => e.OccurredAt).ToListAsync(ct);
         // Supplier credit notes (goods sent back, rate differences): the supplier owes the shop that much less.
         var credits = await db.SupplierEntries.AsNoTracking().Where(e => e.Kind == SupplierEntryKind.CreditNote && e.OccurredAt >= start && e.OccurredAt < end).OrderBy(e => e.OccurredAt).ToListAsync(ct);

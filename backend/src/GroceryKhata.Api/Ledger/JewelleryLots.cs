@@ -73,6 +73,26 @@ public static class JewelleryLotEndpoints
         group.MapPost("/lots", AddAsync).RequireOwnerOrSupervisor();
     }
 
+    /// <summary>Noon in India on the bill's date: when the lot's bill counts on the khata and in GST.</summary>
+    private static DateTimeOffset At(DateOnly billDate) => new DateTimeOffset(billDate.ToDateTime(new TimeOnly(12, 0)), IndiaTime.Offset).ToUniversalTime();
+
+    /// <summary>
+    /// The supplier lots whose bill date falls in [start, end), as purchase bills (not saved): one line of the lot's cost
+    /// before GST and its GST, so the GST month, the Tally export, the purchase register and the GSTR-2B match count them
+    /// with the supplier's other bills. The id is the lot's own, so a re-export updates the same Tally voucher.
+    /// </summary>
+    internal static async Task<List<Purchase>> AsPurchasesAsync(AppDbContext db, DateTimeOffset start, DateTimeOffset end, CancellationToken ct)
+    {
+        var from = DateOnly.FromDateTime(start.ToOffset(IndiaTime.Offset).DateTime);
+        var to = DateOnly.FromDateTime(end.ToOffset(IndiaTime.Offset).DateTime);
+        var lots = await db.JewelleryLots.AsNoTracking().Where(l => l.BillDate >= from && l.BillDate < to).ToListAsync(ct);
+        return lots.Select(l => new Purchase
+        {
+            Id = l.Id, ShopId = l.ShopId, SupplierId = l.SupplierId, BillNo = l.BillNo ?? $"L-{l.Number}", Total = l.Total, OccurredAt = At(l.BillDate), CreatedByUserId = l.CreatedByUserId,
+            Lines = [new PurchaseLine { ShopId = l.ShopId, PurchaseId = l.Id, Quantity = l.Gross, UnitCost = l.Gross == 0 ? 0 : decimal.Round(l.Cost / l.Gross, 2), GstRate = l.GstPercent, Taxable = l.Cost, Gst = l.Gst }],
+        }).ToList();
+    }
+
     private static string Note(int number, string? billNo)
     {
         var note = $"Jewellery L-{number}" + (billNo is null ? "" : $" {billNo}");
@@ -167,7 +187,7 @@ public static class JewelleryLotEndpoints
         {
             SupplierId = supplier.Id, Kind = SupplierEntryKind.Bill, Amount = lot.Total, PurchaseId = lot.Id,
             Note = Note(lot.Number, billNo),
-            OccurredAt = new DateTimeOffset(billDate.ToDateTime(new TimeOnly(12, 0)), TimeSpan.FromHours(5.5)).ToUniversalTime(), CreatedByUserId = userId,
+            OccurredAt = At(billDate), CreatedByUserId = userId,
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

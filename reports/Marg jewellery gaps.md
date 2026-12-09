@@ -61,7 +61,7 @@ B = `backend/src/GroceryKhata.Api`, F = `frontend/src`.
 
 1. **Sale return.** Done. Tested: tag back in stock, credit note and GST, 2% deduction, khata or refund, ₹2 lakh cash block, no second return.
 2. **Supplier lot to tags.** Done. Tested: weights must match, purity must match, HUID not repeated, cost split adds up, supplier owed cost + 3% GST, same bill number refused.
-   - Limit: the lot's input GST is not yet in the GSTR-2/ITC reports. Those read ordinary purchase bills only.
+   - GST: the lot is a supplier bill in the GST reports (built 9 Dec): GST month input credit and GSTR-3B, the purchase register, the Tally export and the GSTR-2B match. Credit only when the supplier has a valid GSTIN.
 3. **Old gold register.** Done. Tested: bill and voucher lots, seller and PAN, cancelled bill left out, totals by metal, other years empty, staff refused.
 4. Next (P3): making on gross weight, and a customer metal account.
 
