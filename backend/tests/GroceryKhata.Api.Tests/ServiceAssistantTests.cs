@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using GroceryKhata.Api.Ledger;
 
 namespace GroceryKhata.Api.Tests;
@@ -43,5 +44,51 @@ public sealed class ServiceAssistantTests(ApiFactory api) : IClassFixture<ApiFac
         var shop = (await api.SignUpAsync()).Client;
         Assert.Empty(await shop.GetJsonAsync<List<ServiceFlag>>("/api/v1/service/flags"));
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/service/job-note", new { note = "x" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Money_spent_on_a_cancelled_job_a_job_billed_below_cost_and_a_costly_trip_are_flagged()
+    {
+        var shop = (await api.SignUpAsync()).Client;
+        async Task<Guid> JobAsync(string title, decimal price)
+        {
+            var job = await (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), title, price })).ReadAsync<JobDetail>();
+            return job.Job.Id;
+        }
+
+        // Rewinding wages paid, then the customer took the motor away unrepaired.
+        var gone = await JobAsync("Motor rewinding", 2_500m);
+        (await shop.PostJsonAsync($"/api/v1/jobs/{gone}/labour", new { id = Guid.CreateVersion7(), description = "Rafiq, rewinding", amount = 900m, mode = "cash" })).EnsureSuccessStatusCode();
+        (await shop.PutAsJsonAsync($"/api/v1/jobs/{gone}/status", new { status = "cancelled" }, ApiFactory.Json)).EnsureSuccessStatusCode();
+
+        // Quoted 1,000, then 1,400 spent on it: billed at a loss. Another at a profit stays quiet.
+        var loss = await JobAsync("Inverter board", 1_000m);
+        (await shop.PostJsonAsync($"/api/v1/jobs/{loss}/other", new { id = Guid.CreateVersion7(), description = "Board from Delhi", amount = 1_400m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/jobs/{loss}/deliver", new { billId = Guid.CreateVersion7(), paidAmount = 1_000m, mode = "cash" })).EnsureSuccessStatusCode();
+        var fine = await JobAsync("Fan capacitor", 600m);
+        (await shop.PostJsonAsync($"/api/v1/jobs/{fine}/other", new { id = Guid.CreateVersion7(), description = "Capacitor", amount = 150m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/jobs/{fine}/deliver", new { billId = Guid.CreateVersion7(), paidAmount = 600m, mode = "cash" })).EnsureSuccessStatusCode();
+
+        // Rampur usually costs 400-500; this time 1,200. The handed-over cash doesn't count as spending.
+        async Task TripAsync(string place, decimal spent)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/trips", new { id, technician = "Suresh", place })).EnsureSuccessStatusCode();
+            (await shop.PostJsonAsync($"/api/v1/trips/{id}/entries", new { id = Guid.CreateVersion7(), kind = "advance", amount = 3_000m })).EnsureSuccessStatusCode();
+            (await shop.PostJsonAsync($"/api/v1/trips/{id}/entries", new { id = Guid.CreateVersion7(), kind = "travel", amount = spent })).EnsureSuccessStatusCode();
+            (await shop.PostJsonAsync($"/api/v1/trips/{id}/settle", new { returned = 3_000m - spent })).EnsureSuccessStatusCode();
+        }
+
+        await TripAsync("Rampur", 400m);
+        await TripAsync("rampur ", 500m);
+        await TripAsync("Bilaspur", 2_000m); // first trip there: nothing to compare with
+        await TripAsync("Rampur", 1_200m);
+
+        var flags = await shop.GetJsonAsync<List<ServiceFlag>>("/api/v1/service/flags");
+        Assert.Equal(900m, flags.Single(f => f.Kind == "job_cancelled_spent").Amount);
+        var below = flags.Single(f => f.Kind == "job_below_cost");
+        Assert.Equal((400m, true), (below.Amount, below.Text.Contains("Inverter board")));
+        var trip = flags.Single(f => f.Kind == "trip_costly");
+        Assert.Equal((750m, true), (trip.Amount, trip.Text.Contains("Rampur")));
     }
 }

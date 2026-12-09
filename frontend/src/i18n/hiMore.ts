@@ -415,7 +415,7 @@ export const hiMore: TextsMore = {
     allClear: 'अभी कुछ बाक़ी नहीं।', days: '{{days}} दिन',
     flag: { job_not_billed: 'तैयार, बिल नहीं', job_stuck: 'जॉब देर से खुला', claim_old: 'क्लेम पुराना हो रहा', claim_part_not_sent: 'ख़राब पार्ट नहीं भेजा',
       trip_not_settled: 'दौरे का हिसाब बाक़ी', warranty_not_registered: 'वारंटी रजिस्टर नहीं', amc_visit_overdue: 'AMC विज़िट बाक़ी',
-      delivery_not_done: 'मशीन की डिलीवरी बाक़ी', free_service_due: 'फ़्री सर्विस का समय', warranty_ending: 'वारंटी ख़त्म होने वाली (AMC बेचें)' },
+      delivery_not_done: 'मशीन की डिलीवरी बाक़ी', free_service_due: 'फ़्री सर्विस का समय', warranty_ending: 'वारंटी ख़त्म होने वाली (AMC बेचें)', job_cancelled_spent: 'ख़र्च के बाद जॉब रद्द', job_below_cost: 'लागत से कम बिल', trip_costly: 'ट्रिप ख़र्च सामान्य से ज़्यादा' },
     priceTitle: 'कंपनी की प्राइस लिस्ट पढ़ें', priceHint: 'प्राइस लिस्ट की फ़ोटो लें। लाइनें आपके सामान से मिलाई जाती हैं; जो रेट बदलने हैं उन पर टिक करें और जाँच लें।',
     pickPhoto: 'फ़ोटो लें या चुनें', nothingRead: 'कुछ पढ़ा नहीं जा सका। साफ़ फ़ोटो लें।', matched: 'आपका सामान: {{name}} (अभी {{price}})', noMatch: 'आपके सामान से नहीं मिला',
     dealer: 'डीलर {{price}}', newPrice: 'नया दाम', saveRates: '{{count}} रेट बदलें', ratesSaved: '{{count}} रेट बदले गए।',

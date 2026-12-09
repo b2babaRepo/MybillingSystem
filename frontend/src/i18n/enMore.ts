@@ -413,7 +413,7 @@ export const enMore = {
     allClear: 'Nothing to chase right now.', days: '{{days}} days',
     flag: { job_not_billed: 'Ready, not billed', job_stuck: 'Job open long', claim_old: 'Claim getting old', claim_part_not_sent: 'Faulty part not sent',
       trip_not_settled: 'Trip cash not settled', warranty_not_registered: 'Warranty not registered', amc_visit_overdue: 'AMC visit overdue',
-      delivery_not_done: 'Machine not handed over', free_service_due: 'Free service due', warranty_ending: 'Warranty ending (offer AMC)' },
+      delivery_not_done: 'Machine not handed over', free_service_due: 'Free service due', warranty_ending: 'Warranty ending (offer AMC)', job_cancelled_spent: 'Cancelled after money spent', job_below_cost: 'Billed below cost', trip_costly: 'Trip cost above usual' },
     priceTitle: 'Read a company price list', priceHint: 'Take a photo of the price list. Rows are matched to your items; tick the rates to update and check each one.',
     pickPhoto: 'Take or choose a photo', nothingRead: 'Nothing could be read. Try a clearer photo.', matched: 'Your item: {{name}} (now {{price}})', noMatch: 'Not matched to your items',
     dealer: 'dealer {{price}}', newPrice: 'New price', saveRates: 'Update {{count}} rates', ratesSaved: '{{count}} rates updated.',

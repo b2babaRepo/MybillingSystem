@@ -53,7 +53,12 @@ On pricing, Indian field-service tools run from about **Rs 3,500 a year** (Fyond
 - **Repeat repairs.** When a delivered unit comes back with the same serial within 30 days, the new job shows a red line naming the earlier job. The service report counts these per technician, leaving out AMC visits.
 - **AMC visits.** The service report shows visits due, done and late. A late visit opens the AMC.
 - **TDS kept back by customers.** The owner notes TDS on the customer's Details tab: the amount, the kind of payment (contract work, goods and so on, with the old section number in brackets), and an optional certificate number. The khata settles, but the cash book and today's cash don't count it. The Tally file posts it as a receipt into "TDS Receivable". Reports → "TDS kept by customers" lists the year customer by customer, to match with AIS (Form 26AS), with a CSV for the CA. Reversing the entry removes it from the list.
-- **Not built yet:** a warning when technician payouts near the contractor-TDS limit (the karigar check covers workshops only), and presumptive income beside actual profit.
+- **Three more leakage flags** on the service checks list, from the last 30 days:
+  - a job cancelled after parts or wages were already spent on it;
+  - a job billed below what it cost (warranty, AMC and free-service jobs left out, since they are paid otherwise);
+  - a trip that spent half as much again as usual for that place (the median of at least two earlier trips there).
+- **Contractor TDS on technician payouts** is already covered for wages written on job cards: the Karigar tab lists each payee's year total against the 194C limits. Payments made only through the kharcha book have no payee, so they aren't counted.
+- **Not built yet:** presumptive income beside actual profit.
 
 ## Conclusion
 

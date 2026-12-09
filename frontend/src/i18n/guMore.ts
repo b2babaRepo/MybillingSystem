@@ -73,7 +73,7 @@ const guMoreB = {
     allClear: 'અત્યારે પાછળ પડવા જેવું કંઈ નથી.', days: '{{days}} દિવસ',
     flag: { job_not_billed: 'તૈયાર, બિલ નથી બન્યું', job_stuck: 'કામ લાંબા સમયથી ચાલુ', claim_old: 'દાવો જૂનો થઈ રહ્યો છે', claim_part_not_sent: 'ખરાબ પાર્ટ મોકલ્યો નથી',
       trip_not_settled: 'ટ્રીપની રોકડ ચૂકતે નથી', warranty_not_registered: 'વોરંટી નોંધાઈ નથી', amc_visit_overdue: 'AMC મુલાકાત મોડી',
-      delivery_not_done: 'મશીન સોંપ્યું નથી', free_service_due: 'ફ્રી સર્વિસ બાકી', warranty_ending: 'વોરંટી પૂરી થાય છે (AMC આપો)' },
+      delivery_not_done: 'મશીન સોંપ્યું નથી', free_service_due: 'ફ્રી સર્વિસ બાકી', warranty_ending: 'વોરંટી પૂરી થાય છે (AMC આપો)', job_cancelled_spent: 'ખર્ચ પછી કામ રદ', job_below_cost: 'ખર્ચથી ઓછું બિલ', trip_costly: 'ટ્રીપ ખર્ચ સામાન્ય કરતાં વધુ' },
     priceTitle: 'કંપનીની ભાવ યાદી વાંચો', priceHint: 'ભાવ યાદીનો ફોટો લો. હરોળ તમારી વસ્તુઓ સાથે જોડાય છે; સુધારવાના ભાવ ટિક કરો અને દરેક તપાસો.',
     pickPhoto: 'ફોટો લો કે પસંદ કરો', nothingRead: 'કંઈ વાંચી ન શકાયું. વધુ સ્પષ્ટ ફોટો અજમાવો.', matched: 'તમારી વસ્તુ: {{name}} (હાલ {{price}})', noMatch: 'તમારી વસ્તુઓ સાથે મેળ નથી',
     dealer: 'ડીલર {{price}}', newPrice: 'નવો ભાવ', saveRates: '{{count}} ભાવ સુધારો', ratesSaved: '{{count}} ભાવ સુધાર્યા.',
