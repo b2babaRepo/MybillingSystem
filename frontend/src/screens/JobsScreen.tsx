@@ -26,6 +26,8 @@ interface Job {
   customerPhone: string | null; serialNo: string | null; complaint: string | null; inWarranty: boolean
   freeServiceNo?: number | null
   assignedToUserId?: string | null; assignedToName?: string | null
+  rewindHp?: number | null; wireGauge?: string | null; copperKg?: number | null
+  backAfterNumber?: number | null; backAfterDays?: number | null
 }
 interface Entry {
   id: string; kind: 'material' | 'labour' | 'other' | 'advance'; description: string; quantity: number | null; amount: number; occurredAt: string
@@ -77,6 +79,7 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">#{j.number} {j.title}{j.serialNo ? ` · S/N ${j.serialNo}` : ''}</span>
                 <span className="block text-xs text-muted">{t(`jobs.status.${j.status}`)}{j.customerName ? ` · ${j.customerName}` : ''}{j.dueOn ? ` · ${t('jobs.due', { date: j.dueOn })}` : ''}{j.inWarranty ? ` · ${t('jobs.inWarranty')}` : ''}{j.freeServiceNo ? ` · ${t('serials.freeJob', { no: j.freeServiceNo })}` : ''}</span>
+                {j.backAfterNumber ? <span className="block text-xs font-semibold text-due">{t('rewind.backAfter', { count: j.backAfterDays ?? 0, number: j.backAfterNumber })}</span> : null}
               </span>
               <span className="text-right">
                 <span className="block font-bold">{formatRupees(j.price)}</span>
@@ -220,6 +223,8 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const detail = useQuery({ queryKey: [shopId, 'job', id], queryFn: () => api<{ job: Job; entries: Entry[]; overhead: number }>(`/v1/jobs/${id}`) })
+  // A shop that repairs machines (pumps, motors): every job can be a rewinding.
+  const service = servesUnits(shopTypes(useShopSettings(shopId).data))
   const { products } = useProducts(shopId)
   const [form, setForm] = useState<'advance' | 'material' | 'labour' | 'other' | 'deliver' | null>(null)
   // Technicians' bags: a part used on the job can come out of one (it then holds that much less).
@@ -271,6 +276,8 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
         )}
         {job.freeServiceNo ? <p className="mt-1 text-sm font-semibold text-brand">{t('serials.freeJob', { no: job.freeServiceNo })} · {t('serials.freeJobHint')}</p> : null}
         {job.complaint && <p className="mt-1 text-sm">{t('jobs.complaint')}: {job.complaint}</p>}
+        {/* Back soon after the shop repaired it: often the labour is free the second time (the shop decides). */}
+        {job.backAfterNumber ? <p className="mt-1 text-sm font-semibold text-due">{t('rewind.backAfter', { count: job.backAfterDays ?? 0, number: job.backAfterNumber })} · {t('rewind.backHint')}</p> : null}
         {job.customerPhone && (
           <a href={whatsAppLink(job.customerPhone, t('jobs.statusMessage', { name: job.customerName ?? '', number: job.number, title: job.title, status: t(`jobs.status.${job.status}`), due: formatRupees(Math.max(0, job.price - job.advance)) }))}
             target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center font-semibold text-brand">💬 {t('jobs.sendStatus')}</a>
@@ -309,6 +316,8 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
       {!embedded && job.status !== 'cancelled' && (job.status === 'ready' || job.status === 'delivered') && (
         <HandoverProof kind="job" id={job.id} phone={job.customerPhone} />
       )}
+      {/* A motor for rewinding: its HP, wire and copper, and what the shop charged for the same HP before. */}
+      {!embedded && (job.serialNo || job.rewindHp != null || service) && job.status !== 'cancelled' && <Rewinding job={job} open={open} onSaved={() => void detail.refetch()} />}
       {/* A machine in for repair: the warranty checks and decision before work starts. */}
       {job.serialNo && !embedded && job.status !== 'cancelled' && <WarrantyIntake jobId={job.id} onDecided={() => void detail.refetch()} />}
 
@@ -380,6 +389,43 @@ export function JobPage({ shopId, id, onBack, embedded = false }: { shopId: stri
 }
 
 /** The technician doing the job; the owner can give it to someone in the shop (a technician sees only their own jobs). */
+function Rewinding({ job, open, onSaved }: { job: Job; open: boolean; onSaved: () => void }) {
+  const { t } = useTranslation()
+  const [d, setD] = useState({ hp: job.rewindHp?.toString() ?? '', gauge: job.wireGauge ?? '', kg: job.copperKg?.toString() ?? '' })
+  const [error, setError] = useState('')
+  const hp = Number(job.rewindHp ?? d.hp) || 0
+  const past = useQuery({ queryKey: ['rewind-rates', hp], queryFn: () => api<{ number: number; title: string; price: number; wireGauge: string | null; copperKg: number | null; on: string }[]>(`/v1/jobs/rewinding-rates?hp=${hp}`), enabled: hp > 0 }).data ?? []
+  const save = () => api(`/v1/jobs/${job.id}/rewinding`, 'PUT', { hp: Number(d.hp) || null, wireGauge: d.gauge.trim() || null, copperKg: Number(d.kg) || null })
+    .then(() => { setError(''); onSaved() }, (e) => setError(shownError(e)))
+  const changed = d.hp !== (job.rewindHp?.toString() ?? '') || d.gauge !== (job.wireGauge ?? '') || d.kg !== (job.copperKg?.toString() ?? '')
+  return (
+    <div className="flex flex-col gap-2 rounded-card bg-white p-3">
+      <h3 className="font-bold">{t('rewind.title')}</h3>
+      {open ? (
+        <div className="grid grid-cols-3 gap-2">
+          <Field label="HP" value={d.hp} onChange={(e) => setD({ ...d, hp: e.target.value })} inputMode="decimal" placeholder="5" />
+          <Field label={t('rewind.gauge')} value={d.gauge} onChange={(e) => setD({ ...d, gauge: e.target.value })} placeholder="22 SWG" maxLength={20} />
+          <Field label={t('rewind.copper')} value={d.kg} onChange={(e) => setD({ ...d, kg: e.target.value })} inputMode="decimal" placeholder="2.4" />
+        </div>
+      ) : (
+        <p className="m-0 text-sm">{t('rewind.done', { hp: job.rewindHp ?? '—', gauge: job.wireGauge ?? '—', kg: job.copperKg ?? '—' })}</p>
+      )}
+      {open && changed && <Button tone="plain" onClick={() => void save()}>{t('rewind.save')}</Button>}
+      {error && <p className="m-0 text-sm text-due">{error}</p>}
+      {hp > 0 && (
+        past.filter((p) => p.number !== job.number).length > 0 ? (
+          <ul className="m-0 flex flex-col gap-1 p-0 text-sm">
+            <li className="list-none text-xs text-muted">{t('rewind.lastFor', { hp })}</li>
+            {past.filter((p) => p.number !== job.number).map((p) => (
+              <li key={p.number} className="list-none">#{p.number} · <b>{formatRupees(p.price)}</b>{p.copperKg ? ` · ${t('rewind.kg', { kg: p.copperKg })}` : ''}{p.wireGauge ? ` · ${p.wireGauge}` : ''} · {p.on}</li>
+            ))}
+          </ul>
+        ) : <p className="m-0 text-xs text-muted">{t('rewind.noPast', { hp })}</p>
+      )}
+    </div>
+  )
+}
+
 function AssignTechnician({ shopId, job, onSaved }: { shopId: string; job: Job; onSaved: () => void }) {
   const { t } = useTranslation()
   const owner = getSession()?.role === 'owner'

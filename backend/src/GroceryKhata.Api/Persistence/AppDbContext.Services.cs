@@ -120,6 +120,9 @@ public sealed partial class AppDbContext
             b.Property(j => j.Note).HasMaxLength(300);
             b.Property(j => j.Price).HasPrecision(12, 2);
             b.Property(j => j.EstimatedCost).HasPrecision(12, 2);
+            b.Property(j => j.RewindHp).HasPrecision(7, 2);
+            b.Property(j => j.WireGauge).HasMaxLength(20);
+            b.Property(j => j.CopperKg).HasPrecision(8, 3);
             b.HasIndex(j => new { j.ShopId, j.Number }).IsUnique();
         });
 

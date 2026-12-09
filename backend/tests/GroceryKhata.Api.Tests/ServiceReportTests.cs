@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using GroceryKhata.Api.Ledger;
 
@@ -81,5 +82,30 @@ public sealed class ServiceReportTests(ApiFactory api)
         report = await shop.GetJsonAsync<ServiceReportDto>("/api/v1/reports/service");
         Assert.Empty(report.Amc!.Overdue);
         Assert.Equal(1, report.Amc.Done);
+    }
+
+    [Fact]
+    public async Task A_rewound_motor_keeps_its_HP_and_copper_and_the_next_one_of_that_HP_sees_the_last_price()
+    {
+        var (shop, _) = await api.SignUpAsync("Shree Motor Winding");
+        var customer = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/customers", new { id = customer, name = "Patel Farm", phone = ApiFactory.NewPhone() })).EnsureSuccessStatusCode();
+
+        var first = await (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), customerId = customer, title = "Submersible motor rewinding", price = 3_200m, serialNo = "SM-5501" })).ReadAsync<JobDetail>();
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/jobs/{first.Job.Id}/rewinding", new { hp = 0m }, ApiFactory.Json)).StatusCode);
+        var wound = await (await shop.PutAsJsonAsync($"/api/v1/jobs/{first.Job.Id}/rewinding", new { hp = 5m, wireGauge = " 22 SWG ", copperKg = 2.4m }, ApiFactory.Json)).ReadAsync<JobDetail>();
+        Assert.Equal((5m, "22 SWG", 2.4m), (wound.Job.RewindHp!.Value, wound.Job.WireGauge, wound.Job.CopperKg!.Value));
+        (await shop.PostJsonAsync($"/api/v1/jobs/{first.Job.Id}/deliver", new { billId = Guid.CreateVersion7(), paidAmount = 0m, mode = "cash" })).EnsureSuccessStatusCode();
+
+        // The next 5 HP motor: the shop's last price for one is there to go by; a 3 HP one has none yet.
+        var rate = Assert.Single(await shop.GetJsonAsync<List<RewindRateDto>>("/api/v1/jobs/rewinding-rates?hp=5"));
+        Assert.Equal((first.Job.Number, 3_200m, 2.4m), (rate.Number, rate.Price, rate.CopperKg!.Value));
+        Assert.Empty(await shop.GetJsonAsync<List<RewindRateDto>>("/api/v1/jobs/rewinding-rates?hp=3"));
+
+        // The same motor back a week later: the new job says which job it came back from.
+        var again = await (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), customerId = customer, title = "Motor trips again", price = 0m, serialNo = "sm-5501" })).ReadAsync<JobDetail>();
+        Assert.Equal((first.Job.Number, 0), (again.Job.BackAfterNumber!.Value, again.Job.BackAfterDays!.Value));
+        var other = await (await shop.PostJsonAsync("/api/v1/jobs", new { id = Guid.CreateVersion7(), customerId = customer, title = "Another motor", price = 500m, serialNo = "SM-9000" })).ReadAsync<JobDetail>();
+        Assert.Null(other.Job.BackAfterNumber);
     }
 }

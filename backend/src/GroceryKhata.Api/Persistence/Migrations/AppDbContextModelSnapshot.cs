@@ -8507,6 +8507,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("complaint");
 
+                    b.Property<decimal?>("CopperKg")
+                        .HasPrecision(8, 3)
+                        .HasColumnType("numeric(8,3)")
+                        .HasColumnName("copper_kg");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -8554,6 +8559,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_serial_id");
 
+                    b.Property<decimal?>("RewindHp")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("rewind_hp");
+
                     b.Property<string>("SerialNo")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
@@ -8582,6 +8592,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("WireGauge")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("wire_gauge");
 
                     b.HasKey("Id");
 
