@@ -440,7 +440,7 @@ public static class TableOrders
         List<(decimal? GstRate, string? HsnCode)>? tax = null;
         if (operatorName is not null)
         {
-            tax = lines.Select(l => ((decimal?)null, (l.ProductId is { } p ? dishes.GetValueOrDefault(p)?.HsnCode : null) ?? RestaurantSac)).ToList();
+            tax = lines.Select(l => ((decimal?)null, (string?)((l.ProductId is { } p ? dishes.GetValueOrDefault(p)?.HsnCode : null) ?? RestaurantSac))).ToList();
         }
         else if (charge > 0)
         {
