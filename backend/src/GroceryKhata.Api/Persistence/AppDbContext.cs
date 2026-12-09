@@ -244,6 +244,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<MetalRate> MetalRates => Set<MetalRate>();
     public DbSet<JewelleryPiece> JewelleryPieces => Set<JewelleryPiece>();
+
+    public DbSet<JewelleryLot> JewelleryLots => Set<JewelleryLot>();
     public DbSet<JewelleryBill> JewelleryBills => Set<JewelleryBill>();
     public DbSet<JewelleryBillLine> JewelleryBillLines => Set<JewelleryBillLine>();
     public DbSet<OldMetalPurchase> OldMetalPurchases => Set<OldMetalPurchase>();

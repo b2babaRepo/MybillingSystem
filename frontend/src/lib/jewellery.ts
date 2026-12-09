@@ -42,6 +42,8 @@ export interface JewelleryLine {
   lineNo: number; pieceId: string | null; tagNo: number | null; name: string; metal: Metal; purity: number; gross: number; stone: number; net: number
   ratePerGram: number; metalValue: number; wastagePercent: number; wastageValue: number; makingType: MakingType; makingValue: number; makingAmount: number
   stoneValue: number; hallmarkCharge: number; huid: string | null; fixedPrice: boolean; taxable: number; gst: number
+  /** On a bill: the piece has come back (a credit note took it). */
+  returned?: boolean
 }
 
 export interface OldMetal { description: string | null; metal: Metal; gross: number; reading: number; fine: number; ratePerGram: number; deductionPercent: number; deduction: number; value: number; lessWeight?: number; testedBy?: string | null; buybackTag?: number | null }

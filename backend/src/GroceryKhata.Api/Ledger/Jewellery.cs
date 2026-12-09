@@ -80,6 +80,12 @@ public sealed class JewelleryPiece : Entity, ITenantOwned
 
     /// <summary>When its tag was last printed. Null: no tag printed yet, so it shows under "Not printed yet".</summary>
     public DateTimeOffset? TagPrintedAt { get; set; }
+
+    /// <summary>The supplier lot it was tagged from (<see cref="JewelleryLot"/>). Null: added on its own.</summary>
+    public Guid? LotId { get; set; }
+
+    /// <summary>What the piece cost the shop before GST: its share of the lot's cost, by weight.</summary>
+    public decimal? Cost { get; set; }
 }
 
 /// <summary>A jewellery bill's own facts beside the ordinary bill: PAN, what was paid in money, and old metal taken.</summary>
@@ -237,7 +243,7 @@ public sealed record JewelleryBillRequest(
 public sealed record JewelleryLineDto(
     int LineNo, Guid? PieceId, int? TagNo, string Name, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal RatePerGram,
     decimal MetalValue, decimal WastagePercent, decimal WastageValue, string MakingType, decimal MakingValue, decimal MakingAmount, decimal StoneValue,
-    decimal HallmarkCharge, string? Huid, bool FixedPrice, decimal Taxable, decimal Gst);
+    decimal HallmarkCharge, string? Huid, bool FixedPrice, decimal Taxable, decimal Gst, bool Returned = false);
 
 public sealed record OldMetalDto(string? Description, string Metal, decimal Gross, decimal Reading, decimal Fine, decimal RatePerGram, decimal DeductionPercent, decimal Deduction, decimal Value,
     decimal LessWeight = 0, string? TestedBy = null, int? BuybackTag = null);
@@ -390,6 +396,8 @@ public static class JewelleryEndpoints
         group.MapGet("/bills/{billId:guid}", BillDetailAsync);
         OldMetalVoucherEndpoints.Map(group);
         JewelleryEstimateEndpoints.Map(group);
+        JewelleryReturnEndpoints.Map(group);
+        JewelleryLotEndpoints.Map(group);
         group.MapGet("/settings", async (AppDbContext db, CancellationToken ct) =>
             TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline, s.JewelleryPriceCode, s.JewelleryBuybackGold, s.JewelleryBuybackSilver, s.JewelleryOutsideOldDeduction)).SingleAsync(ct)));
         group.MapPut("/settings/show-online", async (JewelleryShowOnlineRequest r, AppDbContext db, CancellationToken ct) =>
@@ -563,7 +571,7 @@ public static class JewelleryEndpoints
         return TypedResults.Ok(list.Select(p => ToDto(p) with { OnApproval = out_.Contains(p.Id), Stones = stones[p.Id].Select(JewelleryWorkshopEndpoints.ToDto).ToList() }));
     }
 
-    private static string? CheckPiece(JewelleryPieceRequest r)
+    internal static string? CheckPiece(JewelleryPieceRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Trim().Length > 80) return "Name the piece (up to 80 letters).";
         if (!JewelleryMath.ValidPurity(r.Metal, r.Purity)) return "Choose gold or silver and its purity.";
@@ -577,7 +585,7 @@ public static class JewelleryEndpoints
         return JewelleryWorkshopEndpoints.CheckStones(r.Stones);
     }
 
-    private static void Apply(JewelleryPiece p, JewelleryPieceRequest r)
+    internal static void Apply(JewelleryPiece p, JewelleryPieceRequest r)
     {
         p.Name = r.Name.Trim();
         p.Category = string.IsNullOrWhiteSpace(r.Category) ? null : r.Category.Trim();
@@ -994,9 +1002,11 @@ public static class JewelleryEndpoints
         if (await db.JewelleryBills.AsNoTracking().SingleOrDefaultAsync(b => b.BillId == billId, ct) is not { } jb) return TypedResults.NotFound();
         var lines = await db.JewelleryBillLines.AsNoTracking().Where(l => l.BillId == billId).OrderBy(l => l.LineNo).ToListAsync(ct);
         var olds = await db.OldMetalPurchases.AsNoTracking().Where(o => o.BillId == billId).OrderBy(o => o.CreatedAt).ToListAsync(ct);
+        // Lines taken back by a credit note (a piece returned): shown as returned, the piece is back in stock.
+        var back = (await db.CreditNoteLines.AsNoTracking().Where(l => db.CreditNotes.Any(n => n.Id == l.CreditNoteId && n.BillId == billId)).Select(l => l.BillLineNo).ToListAsync(ct)).ToHashSet();
         return TypedResults.Ok(new JewelleryBillDto(billId, jb.Pan, jb.MoneyPaid, jb.Mode, jb.OldMetalValue,
             lines.Select(l => new JewelleryLineDto(l.LineNo, l.PieceId, l.TagNo, l.Name, l.Metal, l.Purity, l.Gross, l.Stone, l.Net, l.RatePerGram, l.MetalValue, l.WastagePercent,
-                l.WastageValue, l.MakingType, l.MakingValue, l.MakingAmount, l.StoneValue, l.HallmarkCharge, l.Huid, l.FixedPrice, l.Taxable, l.Gst)).ToList(),
+                l.WastageValue, l.MakingType, l.MakingValue, l.MakingAmount, l.StoneValue, l.HallmarkCharge, l.Huid, l.FixedPrice, l.Taxable, l.Gst, back.Contains(l.LineNo))).ToList(),
             olds.Select(o => new OldMetalDto(o.Description, o.Metal, o.Gross, o.Reading, o.Fine, o.RatePerGram, o.DeductionPercent, decimal.Round(o.Fine * o.RatePerGram, 2) - o.Value, o.Value)).ToList()));
     }
 }

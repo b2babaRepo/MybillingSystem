@@ -16,6 +16,8 @@ import { ApprovalsPanel, GirviPanel, OrdersPanel, SchemesPanel, type Member } fr
 import { JewelleryReportsPanel } from './JewelleryReportsPanel'
 import { JewelleryTodayPanel } from './JewelleryTodayPanel'
 import { useDueToday } from '../lib/jewelleryToday'
+import { JewelleryLotPanel } from './JewelleryLotPanel'
+import { JewelleryReturnPanel } from './JewelleryReturnPanel'
 import { OldGoldPanel } from './OldGoldPanel'
 import { StaffCapSetting } from './StaffCapSetting'
 import { StonesEditor, TraysPanel, WeighButton, WorkshopPanel, type StoneDraft } from './JewelleryWorkshopPanels'
@@ -25,7 +27,7 @@ import { DueByPicker } from '../components/DueByPicker'
 import { indiaToday } from '../lib/format'
 import { shownError, shownDone } from '../lib/notify'
 
-type Tab = 'bill' | 'today' | 'buyOld' |'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
+type Tab = 'bill' | 'today' | 'buyOld' | 'takeBack' | 'lots' | 'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
 const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
 const box = 'h-11 min-w-0 rounded-xl border border-line bg-white px-3 outline-none focus:border-brand-line'
 const num = (v: string) => v.replace(/[^\d.]/g, '')
@@ -56,6 +58,8 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
     { key: 'workshop', label: t('jwl3.tabWorkshop'), d: 'M14 7l3-3 3 3-3 3zM4 20l9-9M12 4l8 8M3 13l4 4', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     { key: 'trays', label: t('jwl3.tabTrays'), d: 'M3 7h18v4H3zM5 11v8h14v-8M9 15h6', on: 'bg-[#33423d] text-white shadow-lg shadow-[#33423d]/30', off: 'bg-[#edf2f1] text-[#33423d] hover:bg-[#e2eae8]' },
     { key: 'buyOld', label: t('jwl5.tab'), d: 'M12 3v12M7 10l5 5 5-5M4 19h16', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
+    ...(isOwner ? [{ key: 'lots' as const, label: t('jwl8.lotTab'), d: 'M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4', on: 'bg-[#33423d] text-white shadow-lg shadow-[#33423d]/30', off: 'bg-[#edf2f1] text-[#33423d] hover:bg-[#e2eae8]' }] : []),
+    { key: 'takeBack', label: t('jwl8.tab'), d: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', on: 'bg-[#be123c] text-white shadow-lg shadow-[#be123c]/30', off: 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
     { key: 'reports', label: t('jwl4.tab'), d: 'M4 20V10M10 20V4M16 20v-7M22 20H2', on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe6fc]' },
   ]
   const gold22 = rates.data?.current.find((r) => r.metal === 'gold' && r.purity === 916)
@@ -89,6 +93,8 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
       {shown === 'trays' && <TraysPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'today' && <JewelleryTodayPanel items={due} />}
       {shown === 'buyOld' && <OldGoldPanel shopId={shopId} />}
+      {shown === 'takeBack' && <JewelleryReturnPanel shopId={shopId} />}
+      {shown === 'lots' && isOwner && <JewelleryLotPanel shopId={shopId} />}
       {shown === 'reports' &&<JewelleryReportsPanel shopId={shopId} isOwner={isOwner} />}
     </div>
   )
