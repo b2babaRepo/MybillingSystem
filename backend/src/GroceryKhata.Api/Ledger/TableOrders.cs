@@ -40,6 +40,9 @@ public sealed class TableOrder : Entity, ITenantOwned
 
     public Guid? BillId { get; set; }
 
+    /// <summary>Room service put on a guest's stay instead of a bill: it is billed with the room at checkout.</summary>
+    public Guid? StayId { get; set; }
+
     public string? CancelReason { get; set; }
 
     public List<Kot> Kots { get; set; } = [];
@@ -99,6 +102,7 @@ public enum TableOrderKind
     Swiggy,
     Zomato,
     OtherApp,
+    RoomService,
 }
 
 public enum TableOrderStatus
@@ -118,7 +122,7 @@ public sealed record VoidLineRequest(string? Reason, decimal? Quantity);
 
 public sealed record MoveTableRequest(string? Table, Guid? IntoOrderId);
 
-public sealed record SettleTableRequest(Guid BillId, decimal PaidAmount, PaymentMode? Mode, Guid? CustomerId, IReadOnlyList<BillPaymentRequest>? Payments = null, string? OperatorGstin = null, decimal? ServiceChargePercent = null);
+public sealed record SettleTableRequest(Guid BillId, decimal PaidAmount, PaymentMode? Mode, Guid? CustomerId, IReadOnlyList<BillPaymentRequest>? Payments = null, string? OperatorGstin = null, decimal? ServiceChargePercent = null, Guid? StayId = null);
 
 public sealed record CancelTableRequest(string? Reason);
 
@@ -128,7 +132,7 @@ public sealed record KotDto(Guid Id, int Number, DateTimeOffset SentAt, int Repr
 
 public sealed record TableOrderDto(
     Guid Id, int Number, string Table, TableOrderKind Kind, int Covers, string? Waiter, Guid? CustomerId, string? CustomerName, TableOrderStatus Status,
-    DateTimeOffset OpenedAt, DateTimeOffset? ClosedAt, Guid? BillId, string? CancelReason, decimal Total, IReadOnlyList<KotDto> Kots);
+    DateTimeOffset OpenedAt, DateTimeOffset? ClosedAt, Guid? BillId, string? CancelReason, decimal Total, IReadOnlyList<KotDto> Kots, Guid? StayId = null);
 
 public sealed record VoidedLineDto(int Kot, string Table, string Name, decimal Quantity, decimal Amount, string Reason, DateTimeOffset At, string? By);
 
@@ -139,7 +143,47 @@ public sealed record WaiterSalesDto(string Waiter, int Orders, int Covers, decim
 /// <summary>A day of tables: what was billed by order type and by waiter, and the leaks (struck-off dishes, cancelled tables, KOT reprints).</summary>
 public sealed record TableDaySummaryDto(
     DateOnly Date, int Billed, int Covers, decimal Sales, IReadOnlyList<KindSalesDto> ByKind, IReadOnlyList<WaiterSalesDto> ByWaiter, IReadOnlyList<VoidedLineDto> Voids,
-    decimal VoidAmount, IReadOnlyList<TableOrderDto> Cancelled, int Reprints, int StillOpen);
+    decimal VoidAmount, IReadOnlyList<TableOrderDto> Cancelled, int Reprints, int StillOpen, decimal ServiceCharge = 0, decimal RoomService = 0);
+
+/// <summary>
+/// Money paid out by Swiggy, Zomato or another app for the orders of some dates. The app keeps its commission (with 18%
+/// GST on it) and 0.1% income tax (section 194-O); what came is checked against what should have.
+/// </summary>
+public sealed class AppPayout : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public TableOrderKind App { get; set; }
+
+    /// <summary>The first and last day of orders this payout covers.</summary>
+    public DateOnly From { get; set; }
+
+    public DateOnly To { get; set; }
+
+    public DateOnly PaidOn { get; set; }
+
+    public decimal Received { get; set; }
+
+    /// <summary>The commission in the shop's contract with the app, before GST.</summary>
+    public decimal CommissionPercent { get; set; }
+
+    /// <summary>The bank's reference (UTR) or the app's payout ID.</summary>
+    public string? Reference { get; set; }
+}
+
+public sealed record AppPayoutRequest(Guid Id, TableOrderKind App, DateOnly From, DateOnly To, DateOnly? PaidOn, decimal Received, decimal CommissionPercent, string? Reference);
+
+public sealed record AppPayoutDto(Guid Id, TableOrderKind App, DateOnly From, DateOnly To, DateOnly PaidOn, string? Reference, int Orders, decimal Sales, decimal CommissionPercent,
+    decimal Commission, decimal CommissionGst, decimal Tds, decimal Expected, decimal Received, decimal Short);
+
+/// <summary>App orders after the last payout: money still to come.</summary>
+public sealed record AppPendingDto(TableOrderKind App, DateOnly Since, int Orders, decimal Sales);
+
+public sealed record AppPayoutCsvRequest(TableOrderKind App, string? Text, decimal CommissionPercent, bool Save);
+
+public sealed record AppPayoutCsvResult(IReadOnlyList<AppPayoutDraft> Found, int Added, int Skipped, AppPayoutsDto? Payouts);
+
+public sealed record AppPayoutsDto(IReadOnlyList<AppPayoutDto> Payouts, IReadOnlyList<AppPendingDto> Pending);
 
 public static class TableOrders
 {
@@ -148,6 +192,12 @@ public static class TableOrders
         var group = app.MapGroup("/api/v1/table-orders").WithTags("Tables").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("", OpenListAsync);
         group.MapGet("/day", DayAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapGet("/premises", PremisesAsync);
+        group.MapGet("/app-payouts", PayoutsAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/app-payouts", AddPayoutAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/app-payouts/csv", ImportPayoutsAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/app-payouts/{id:guid}/remove", RemovePayoutAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPut("/premises", SetPremisesAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapGet("/{id:guid}", GetAsync);
         group.MapPost("", OpenAsync);
         group.MapPost("/{id:guid}/kot", KotAsync);
@@ -185,7 +235,7 @@ public static class TableOrders
         o.Id, o.Number, o.Table, o.Kind, o.Covers, o.Waiter, o.CustomerId, customer, o.Status, o.OpenedAt, o.ClosedAt, o.BillId, o.CancelReason, TotalOf(o),
         o.Kots.OrderBy(k => k.Number).Select(k => new KotDto(k.Id, k.Number, k.SentAt, k.Reprints,
             k.Lines.OrderBy(l => l.CreatedAt).ThenBy(l => l.Id).Select(l => new KotLineDto(l.Id, l.ProductId, l.Name, l.Quantity, l.UnitPrice, l.Note, l.VoidQuantity, l.VoidReason,
-                decimal.Round(Live(l) * l.UnitPrice, 2))).ToList())).ToList());
+                decimal.Round(Live(l) * l.UnitPrice, 2))).ToList())).ToList(), o.StayId);
 
     private static async Task<TableOrderDto> DtoAsync(AppDbContext db, TableOrder o, CancellationToken ct) =>
         ToDto(o, o.CustomerId is { } c ? await db.Customers.AsNoTracking().Where(x => x.Id == c).Select(x => x.Name).SingleOrDefaultAsync(ct) : null);
@@ -424,11 +474,15 @@ public static class TableOrders
             return Invalid("Lines", "Nothing to bill: send a KOT, or cancel the table.");
         }
 
+        // A hotel's restaurant in "specified premises" (a room above ₹7,500 a night last year, or the owner's declaration)
+        // charges 18% on food, with input credit, on every order; such premises are outside section 9(5) too.
+        var specified = (await PremisesOfAsync(db, order.ShopId, clock, ct)).Specified;
         // Swiggy, Zomato and other apps pay the GST on food ordered through them (section 9(5)): the bill carries none,
         // keeps the item's HSN, and is marked with the app so the GST file reports it apart.
-        var operatorName = EcoOperatorOf(order.Kind);
+        var operatorName = specified ? null : EcoOperatorOf(order.Kind);
         var operatorGstin = request.OperatorGstin?.Trim().ToUpperInvariant() is { Length: > 0 } g ? g : null;
-        if (operatorName is null && operatorGstin is not null) return Invalid("OperatorGstin", "Only an app order has an app GSTIN.");
+        if (operatorName is null && operatorGstin is not null && !specified) return Invalid("OperatorGstin", "Only an app order has an app GSTIN.");
+        if (specified) operatorGstin = null;
         if (operatorGstin is not null && !GstExport.IsValidGstin(operatorGstin)) return Invalid("OperatorGstin", "Check the app's GSTIN: 15 characters, like 27AAFCB7707D1ZU.");
         // A service charge is the guest's choice (CCPA guidelines, Delhi HC 2025): only when asked for at settling, never
         // on an app order, named "voluntary" on the bill, and taxed like the food it is charged on.
@@ -438,7 +492,21 @@ public static class TableOrders
         var pids = lines.Where(l => l.ProductId != null).Select(l => l.ProductId!.Value).Distinct().ToList();
         var dishes = await db.Products.AsNoTracking().Where(p => pids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => new { p.HsnCode, p.GstRate }, ct);
         List<(decimal? GstRate, string? HsnCode)>? tax = null;
-        if (operatorName is not null)
+        if (request.StayId is { } stayId)
+        {
+            return await ChargeToRoomAsync(order, stayId, lines, dishes.ToDictionary(d => d.Key, d => (d.Value.GstRate, d.Value.HsnCode)), specified, charge, operatorName, db, clock, ct);
+        }
+
+        if (specified)
+        {
+            tax = lines.Select(l => ((decimal?)SpecifiedRate, (string?)((l.ProductId is { } p ? dishes.GetValueOrDefault(p)?.HsnCode : null) ?? RestaurantSac))).ToList();
+            if (charge > 0)
+            {
+                lines.Add(new BillLineRequest(null, $"Service charge {charge:0.##}% (voluntary)", 1, null, decimal.Round(lines.Sum(l => decimal.Round(l.Quantity * l.UnitPrice, 2)) * charge / 100, 2)));
+                tax.Add((SpecifiedRate, RestaurantSac));
+            }
+        }
+        else if (operatorName is not null)
         {
             tax = lines.Select(l => ((decimal?)null, (string?)((l.ProductId is { } p ? dishes.GetValueOrDefault(p)?.HsnCode : null) ?? RestaurantSac))).ToList();
         }
@@ -469,6 +537,79 @@ public static class TableOrders
         (order.Status, order.BillId, order.CustomerId, order.ClosedAt) = (TableOrderStatus.Billed, bill.Id, customer, clock.GetUtcNow());
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await DtoAsync(db, order, ct));
+    }
+
+    /// <summary>
+    /// Room service: the order goes on the guest's stay instead of a bill, one line per dish with its GST, and is billed
+    /// with the room at checkout (the dishes leave stock then). No service charge and no app orders on a room.
+    /// </summary>
+    private static async Task<IResult> ChargeToRoomAsync(TableOrder order, Guid stayId, List<BillLineRequest> lines,
+        Dictionary<Guid, (decimal? GstRate, string? HsnCode)> dishes, bool specified, decimal charge, string? operatorName, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (operatorName is not null) return Invalid("StayId", "An app order can't go on a room.");
+        if (charge > 0) return Invalid("ServiceChargePercent", "No service charge on room service.");
+        var stay = await db.Stays.AsNoTracking().SingleOrDefaultAsync(s => s.Id == stayId && s.Status == StayStatus.CheckedIn, ct);
+        if (stay is null)
+        {
+            return Invalid("StayId", "Choose a guest who is checked in.");
+        }
+
+        foreach (var l in lines)
+        {
+            var (rate, hsn) = l.ProductId is { } p && dishes.TryGetValue(p, out var d) ? d : ((decimal?)null, (string?)null);
+            db.StayCharges.Add(new StayCharge
+            {
+                StayId = stay.Id, TableOrderId = order.Id, ProductId = l.ProductId, Quantity = l.Quantity, Amount = decimal.Round(l.Quantity * l.UnitPrice, 2),
+                Name = $"Room service: {l.Name}" is var label && label.Length > 60 ? label[..60] : label, GstRate = specified ? SpecifiedRate : rate, HsnCode = hsn ?? RestaurantSac,
+            });
+        }
+
+        (order.Status, order.StayId, order.ClosedAt) = (TableOrderStatus.Billed, stay.Id, clock.GetUtcNow());
+        if (order.Kind == TableOrderKind.DineIn) order.Kind = TableOrderKind.RoomService;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(await DtoAsync(db, order, ct));
+    }
+
+    /// <summary>GST on food in specified premises.</summary>
+    public const decimal SpecifiedRate = 18;
+
+    /// <summary>Whether this year's food is at 18% (specified premises) or 5%, and why.</summary>
+    public sealed record PremisesDto(string? Setting, bool Specified, bool AutoSpecified, decimal HighestNightLastYear, string Year);
+
+    public sealed record PremisesRequest(string? Setting);
+
+    /// <summary>
+    /// Specified premises for this financial year: the owner's declaration if made, else worked out from last year's rooms
+    /// (any night above ₹7,500 makes the whole year 18%). A restaurant with no rooms is never specified on its own.
+    /// To be confirmed by the shop's CA.
+    /// </summary>
+    internal static async Task<PremisesDto> PremisesOfAsync(AppDbContext db, Guid shopId, TimeProvider clock, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime);
+        var fyStart = new DateOnly(today.Month >= 4 ? today.Year : today.Year - 1, 4, 1);
+        var lastStart = fyStart.AddYears(-1);
+        var setting = await db.Shops.AsNoTracking().Where(s => s.Id == shopId).Select(s => s.RestaurantPremises).SingleOrDefaultAsync(ct);
+        var highest = await db.Stays.AsNoTracking()
+            .Where(s => s.Status == StayStatus.CheckedOut && s.CheckIn < fyStart && s.CheckOut > lastStart)
+            .Select(s => (decimal?)s.Rate).MaxAsync(ct) ?? 0;
+        var auto = highest > 7500;
+        var specified = setting switch { "specified" => true, "not_specified" => false, _ => auto };
+        return new PremisesDto(setting, specified, auto, highest, $"{fyStart.Year}-{(fyStart.Year + 1) % 100:00}");
+    }
+
+    private static async Task<PremisesDto> PremisesAsync(AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) => await PremisesOfAsync(db, tenant.ShopId, clock, ct);
+
+    private static async Task<IResult> SetPremisesAsync(PremisesRequest request, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
+    {
+        if (request.Setting is not (null or "specified" or "not_specified"))
+        {
+            return Invalid("Setting", "Choose worked out from rooms, 18% (specified premises) or 5%.");
+        }
+
+        var shop = await db.Shops.SingleAsync(s => s.Id == tenant.ShopId, ct);
+        shop.RestaurantPremises = request.Setting;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(await PremisesOfAsync(db, tenant.ShopId, clock, ct));
     }
 
     /// <summary>A table closed without a bill. Once dishes went to the kitchen only the owner may do it, and the reason shows at day end.</summary>
@@ -524,6 +665,115 @@ public static class TableOrders
             billed.GroupBy(o => o.Waiter ?? "—").Select(g => new WaiterSalesDto(g.Key, g.Count(), g.Sum(o => o.Covers), g.Sum(TotalOf))).OrderByDescending(w => w.Amount).ToList(),
             voids, voids.Sum(v => v.Amount), cancelled,
             orders.Where(o => o.OpenedAt >= from && o.OpenedAt < to).SelectMany(o => o.Kots).Sum(k => k.Reprints),
-            orders.Count(o => o.Status == TableOrderStatus.Open));
+            orders.Count(o => o.Status == TableOrderStatus.Open), await ServiceChargeAsync(db, billed, ct), billed.Where(o => o.StayId != null).Sum(TotalOf));
+    }
+
+    /// <summary>The voluntary service charge on the day's table bills: the staff's money, kept apart from food sales.</summary>
+    private static async Task<decimal> ServiceChargeAsync(AppDbContext db, List<TableOrder> billed, CancellationToken ct)
+    {
+        var billIds = billed.Where(o => o.BillId != null).Select(o => o.BillId!.Value).ToList();
+        return billIds.Count == 0 ? 0 : await db.BillLines.AsNoTracking()
+            .Where(l => billIds.Contains(l.BillId) && l.ProductId == null && l.Name.StartsWith("Service charge ")).SumAsync(l => l.Amount, ct);
+    }
+
+    private static readonly TableOrderKind[] Apps = [TableOrderKind.Swiggy, TableOrderKind.Zomato, TableOrderKind.OtherApp];
+
+    /// <summary>Tax kept back by the app on the gross sales (section 194-O, 0.1% from 1 Oct 2024).</summary>
+    public const decimal AppTdsPercent = 0.1m;
+
+    /// <summary>Each payout against what it should have been, and the app orders not paid for yet.</summary>
+    private static async Task<AppPayoutsDto> PayoutsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var payouts = await db.AppPayouts.AsNoTracking().OrderByDescending(p => p.To).ThenByDescending(p => p.CreatedAt).ToListAsync(ct);
+        var orders = await Full(db).AsNoTracking().AsSplitQuery().Where(o => Apps.Contains(o.Kind) && o.Status == TableOrderStatus.Billed && o.ClosedAt != null).ToListAsync(ct);
+        static DateOnly Day(DateTimeOffset at) => DateOnly.FromDateTime(at.ToOffset(IndiaTime.Offset).DateTime);
+        var rows = payouts.Select(p =>
+        {
+            var covered = orders.Where(o => o.Kind == p.App && Day(o.ClosedAt!.Value) >= p.From && Day(o.ClosedAt!.Value) <= p.To).ToList();
+            var sales = covered.Sum(TotalOf);
+            var commission = decimal.Round(sales * p.CommissionPercent / 100, 2);
+            var gst = decimal.Round(commission * 18 / 100, 2);
+            var tds = decimal.Round(sales * AppTdsPercent / 100, 2);
+            var expected = sales - commission - gst - tds;
+            return new AppPayoutDto(p.Id, p.App, p.From, p.To, p.PaidOn, p.Reference, covered.Count, sales, p.CommissionPercent, commission, gst, tds, expected, p.Received, expected - p.Received);
+        }).ToList();
+        var pending = Apps.Select(app =>
+        {
+            var last = payouts.Where(p => p.App == app).Select(p => (DateOnly?)p.To).Max();
+            var open = orders.Where(o => o.Kind == app && (last is null || Day(o.ClosedAt!.Value) > last)).ToList();
+            return new AppPendingDto(app, last?.AddDays(1) ?? (open.Count == 0 ? DateOnly.MinValue : open.Min(o => Day(o.ClosedAt!.Value))), open.Count, open.Sum(TotalOf));
+        }).Where(p => p.Orders > 0).ToList();
+        return new AppPayoutsDto(rows, pending);
+    }
+
+    private static async Task<IResult> AddPayoutAsync(AppPayoutRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (await db.AppPayouts.AnyAsync(p => p.Id == request.Id, ct))
+        {
+            return TypedResults.Ok(await PayoutsAsync(db, ct));
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        if (request.Id == Guid.Empty) errors["Id"] = ["The app must send an ID for every new record."];
+        if (!Apps.Contains(request.App)) errors["App"] = ["Choose Swiggy, Zomato or the other app."];
+        if (request.To < request.From || request.To.DayNumber - request.From.DayNumber > 62) errors["To"] = ["Pick the orders' dates in order, up to two months."];
+        if (request.Received < 0 || !Money.IsValidAmount(request.Received)) errors["Received"] = ["Enter the amount that reached the bank."];
+        if (request.CommissionPercent is < 0 or > 50) errors["CommissionPercent"] = ["The commission is between 0 and 50%."];
+        if (request.Reference?.Trim().Length > 40) errors["Reference"] = ["Keep the reference short."];
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        db.AppPayouts.Add(new AppPayout
+        {
+            Id = request.Id, App = request.App, From = request.From, To = request.To, PaidOn = request.PaidOn ?? DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime),
+            Received = request.Received, CommissionPercent = request.CommissionPercent, Reference = string.IsNullOrWhiteSpace(request.Reference) ? null : request.Reference.Trim(),
+        });
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok(await PayoutsAsync(db, ct));
+    }
+
+    /// <summary>
+    /// The app's payout statement as a CSV (downloaded from the Swiggy or Zomato partner app): read into payouts, one per
+    /// UTR. With Save, each new one is added; a payout already noted (same reference, or same dates and amount) is skipped.
+    /// </summary>
+    private static async Task<IResult> ImportPayoutsAsync(AppPayoutCsvRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!Apps.Contains(request.App)) return Invalid("App", "Choose Swiggy, Zomato or the other app.");
+        if (request.CommissionPercent is < 0 or > 50) return Invalid("CommissionPercent", "The commission is between 0 and 50%.");
+        if (request.Text is not { Length: > 0 } text || text.Length > AppPayoutCsv.MaxChars) return Invalid("Text", "Choose the payout file (CSV, under 500 KB).");
+        var (found, problem) = AppPayoutCsv.Read(text);
+        if (problem is not null) return Invalid("Text", problem);
+        var (added, skipped) = (0, 0);
+        if (request.Save)
+        {
+            var existing = await db.AppPayouts.AsNoTracking().Where(p => p.App == request.App).Select(p => new { p.Reference, p.From, p.To, p.Received }).ToListAsync(ct);
+            foreach (var d in found)
+            {
+                if (existing.Any(e => (d.Reference is not null && e.Reference == d.Reference) || (e.From == d.From && e.To == d.To && e.Received == d.Received)))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                db.AppPayouts.Add(new AppPayout
+                {
+                    App = request.App, From = d.From, To = d.To, PaidOn = d.PaidOn ?? DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime),
+                    Received = d.Received, CommissionPercent = request.CommissionPercent, Reference = d.Reference,
+                });
+                added++;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        return TypedResults.Ok(new AppPayoutCsvResult(found, added, skipped, request.Save ? await PayoutsAsync(db, ct) : null));
+    }
+
+    private static async Task<IResult> RemovePayoutAsync(Guid id, AppDbContext db, CancellationToken ct)
+    {
+        await db.AppPayouts.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
+        return TypedResults.Ok(await PayoutsAsync(db, ct));
     }
 }

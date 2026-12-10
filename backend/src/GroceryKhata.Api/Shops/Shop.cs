@@ -55,6 +55,12 @@ public sealed class Shop : Entity
     /// </summary>
     public string? ScaleLabel { get; set; }
 
+    /// <summary>
+    /// Restaurant GST for a hotel's restaurant: null works it out each year (18% with input credit when any room went
+    /// above ₹7,500 a night last financial year, else 5%), "specified" or "not_specified" is the owner's declaration.
+    /// </summary>
+    public string? RestaurantPremises { get; set; }
+
     /// <summary>Loyalty points: 1 point for each this many rupees on a customer's bill. Null: the shop doesn't run points.</summary>
     public decimal? LoyaltyEarnPer { get; set; }
 

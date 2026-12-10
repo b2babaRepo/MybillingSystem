@@ -8,11 +8,11 @@ import { api } from '../lib/api'
 import { useCustomers, useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { ask, confirmAsk } from '../lib/ask'
-import { shownError } from '../lib/notify'
+import { shownDone, shownError } from '../lib/notify'
 import { navigate } from '../router'
 
-type Kind = 'dine_in' | 'parcel' | 'delivery' | 'swiggy' | 'zomato' | 'other_app'
-const KINDS: Kind[] = ['dine_in', 'parcel', 'delivery', 'swiggy', 'zomato', 'other_app']
+type Kind = 'dine_in' | 'parcel' | 'delivery' | 'swiggy' | 'zomato' | 'other_app' | 'room_service'
+const KINDS: Kind[] = ['dine_in', 'parcel', 'delivery', 'swiggy', 'zomato', 'other_app', 'room_service']
 interface KotLine { id: string; productId: string | null; name: string; quantity: number; unitPrice: number; note: string | null; voidQuantity: number; voidReason: string | null; amount: number }
 interface Kot { id: string; number: number; sentAt: string; reprints: number; lines: KotLine[] }
 interface Order {
@@ -23,8 +23,11 @@ interface DaySummary {
   date: string; billed: number; covers: number; sales: number; byKind: { kind: Kind; orders: number; amount: number }[]
   byWaiter: { waiter: string; orders: number; covers: number; amount: number }[]
   voids: { kot: number; table: string; name: string; quantity: number; amount: number; reason: string; at: string; by: string | null }[]
-  voidAmount: number; cancelled: Order[]; reprints: number; stillOpen: number
+  voidAmount: number; cancelled: Order[]; reprints: number; stillOpen: number; serviceCharge?: number; roomService?: number
 }
+interface KitchenItem { productId: string; name: string; unit: string; books: number; usedToday: number; costPrice: number | null }
+interface Payout { id: string; app: Kind; from: string; to: string; paidOn: string; reference: string | null; orders: number; sales: number; commissionPercent: number; commission: number; commissionGst: number; tds: number; expected: number; received: number; short: number }
+interface Payouts { payouts: Payout[]; pending: { app: Kind; since: string; orders: number; sales: number }[] }
 interface Draft { productId: string | null; name: string; quantity: number; unitPrice: number; note: string }
 
 const APP_KINDS: Kind[] = ['swiggy', 'zomato', 'other_app']
@@ -38,7 +41,7 @@ const minutesSince = (iso: string) => Math.max(0, Math.round((Date.now() - new D
  */
 export function RunningTablesScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const { t } = useTranslation()
-  const [tab, setTab] = useState<'running' | 'day' | 'recipes'>('running')
+  const [tab, setTab] = useState<'running' | 'day' | 'recipes' | 'kitchen' | 'apps'>('running')
   const [openId, setOpenId] = useState<string | null>(null)
   const orders = useQuery({ queryKey: [shopId, 'table-orders'], queryFn: () => api<Order[]>('/v1/table-orders'), refetchInterval: 20000 }).data
   const current = orders?.find((o) => o.id === openId)
@@ -49,13 +52,13 @@ export function RunningTablesScreen({ shopId, isOwner }: { shopId: string; isOwn
     <div className="flex flex-col gap-3 p-4 pb-28 print:hidden">
       <p className="text-sm text-muted">{t('kot.hint')}</p>
       {isOwner && (
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-white p-1" role="tablist">
-          {(['running', 'day', 'recipes'] as const).map((x) => (
-            <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)} className={`h-11 rounded-lg font-semibold ${tab === x ? 'bg-brand text-white' : 'text-muted'}`}>{t(`kot.${x}`)}</button>
+        <div className="grid grid-cols-5 gap-1 rounded-xl bg-white p-1" role="tablist">
+          {(['running', 'day', 'recipes', 'kitchen', 'apps'] as const).map((x) => (
+            <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)} className={`h-11 rounded-lg px-1 text-sm font-semibold leading-tight ${tab === x ? 'bg-brand text-white' : 'text-muted'}`}>{t(`kot.${x}`)}</button>
           ))}
         </div>
       )}
-      {tab === 'recipes' && isOwner ? <Recipes shopId={shopId} /> : tab === 'day' && isOwner ? <DayReport shopId={shopId} /> : (
+      {tab === 'kitchen' && isOwner ? <KitchenCount shopId={shopId} /> : tab === 'apps' && isOwner ? <AppPayouts shopId={shopId} /> : tab === 'recipes' && isOwner ? <Recipes shopId={shopId} /> : tab === 'day' && isOwner ? <DayReport shopId={shopId} /> : (
         <>
           <OpenTable shopId={shopId} onOpened={setOpenId} />
           {orders?.length === 0 && <p className="rounded-card bg-white p-4 text-center text-muted">{t('kot.none')}</p>}
@@ -125,8 +128,9 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
   const [extra, setExtra] = useState({ name: '', price: '' })
   const [printKot, setPrintKot] = useState<Kot | null>(null)
   const isApp = APP_KINDS.includes(order.kind)
-  const [pay, setPay] = useState(() => ({ mode: isApp ? 'upi' : 'cash', customerId: '', paid: '', gstin: isApp ? localStorage.getItem(gstinKey(order.kind)) ?? '' : '', charge: false, chargePct: localStorage.getItem('serviceChargePct') ?? '5' }))
-  const chargePct = !isApp && pay.charge ? Math.min(20, Math.max(0, Number(pay.chargePct) || 0)) : 0
+  const [pay, setPay] = useState(() => ({ mode: isApp ? 'upi' : 'cash', customerId: '', paid: '', gstin: isApp ? localStorage.getItem(gstinKey(order.kind)) ?? '' : '', stayId: '', charge: false, chargePct: localStorage.getItem('serviceChargePct') ?? '5' }))
+  const guests = (useQuery({ queryKey: [shopId, 'stays', 'in'], queryFn: () => api<{ id: string; roomName: string; guestName: string; status: string }[]>('/v1/stays'), enabled: pay.mode === 'room' }).data ?? []).filter((g) => g.status === 'checked_in')
+  const chargePct = !isApp && pay.mode !== 'room' && pay.charge ? Math.min(20, Math.max(0, Number(pay.chargePct) || 0)) : 0
   const charge = Math.round(order.total * chargePct) / 100
   const billTotal = order.total + charge
   const [message, setMessage] = useState('')
@@ -203,6 +207,10 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
 
   async function settle() {
     const billId = crypto.randomUUID()
+    if (pay.mode === 'room') {
+      if (await run<Order>('/settle', { billId, paidAmount: 0, mode: null, customerId: null, stayId: pay.stayId })) onBack()
+      return
+    }
     const khata = pay.mode === 'khata'
     const paid = khata ? Number(pay.paid) || 0 : pay.paid === '' ? billTotal : Number(pay.paid) || 0
     const gstin = pay.gstin.trim().toUpperCase()
@@ -294,11 +302,11 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
             <div className="grid grid-cols-2 gap-2">
               <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('kot.mode')}</span>
                 <select value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })} className="h-12 w-full rounded-xl border border-line bg-white px-2">
-                  <option value="cash">{t('cash')}</option><option value="upi">UPI</option><option value="card">Card</option><option value="khata">{t('kot.onKhata')}</option>
+                  <option value="cash">{t('cash')}</option><option value="upi">UPI</option><option value="card">Card</option><option value="khata">{t('kot.onKhata')}</option>{!isApp && <option value="room">{t('kot.onRoom')}</option>}
                 </select></label>
               <Field label={t('kot.paid')} value={pay.paid} onChange={(e) => setPay({ ...pay, paid: e.target.value })} inputMode="decimal" placeholder={pay.mode === 'khata' ? '0' : String(billTotal)} />
             </div>
-            {!isApp && (
+            {!isApp && pay.mode !== 'room' && (
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={pay.charge} onChange={(e) => setPay({ ...pay, charge: e.target.checked })} className="h-5 w-5" />{t('kot.serviceCharge')}</label>
                 {pay.charge && <input value={pay.chargePct} onChange={(e) => setPay({ ...pay, chargePct: e.target.value.replace(/[^0-9.]/g, '') })} inputMode="decimal" aria-label={t('kot.serviceChargePct')} className="h-11 w-16 rounded-xl border border-line px-2 text-center" />}
@@ -307,13 +315,22 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
               </div>
             )}
             {isApp && <Field label={t('kot.appGstin')} value={pay.gstin} onChange={(e) => setPay({ ...pay, gstin: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15) })} placeholder="27AAFCB7707D1ZU" />}
+            {pay.mode === 'room' && (
+              <>
+                <select value={pay.stayId} onChange={(e) => setPay({ ...pay, stayId: e.target.value })} aria-label={t('kot.chooseGuest')} className="h-12 w-full rounded-xl border border-line bg-white px-2">
+                  <option value="">{t('kot.chooseGuest')}</option>
+                  {guests.map((g) => <option key={g.id} value={g.id}>{g.roomName} · {g.guestName}</option>)}
+                </select>
+                <p className="text-xs text-muted">{guests.length === 0 ? t('kot.noGuests') : t('kot.roomHint')}</p>
+              </>
+            )}
             {pay.mode === 'khata' && (
               <select value={pay.customerId} onChange={(e) => setPay({ ...pay, customerId: e.target.value })} aria-label={t('jobs.customer')} className="h-12 w-full rounded-xl border border-line bg-white px-2">
                 <option value="">{t('jobs.customer')}</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             )}
-            <Button disabled={draft.length > 0 || (pay.mode === 'khata' && !pay.customerId)} onClick={() => void settle()}>{t('kot.settle')} · {formatRupees(billTotal)}</Button>
+            <Button disabled={draft.length > 0 || (pay.mode === 'khata' && !pay.customerId) || (pay.mode === 'room' && !pay.stayId)} onClick={() => void settle()}>{t('kot.settle')} · {formatRupees(billTotal)}</Button>
           </section>
         )}
 
@@ -359,6 +376,9 @@ function DayReport({ shopId }: { shopId: string }) {
             <div className={`rounded-card p-2 ${day.voidAmount > 0 ? 'bg-due-soft text-due' : 'bg-white'}`}><span className="block text-xs">{t('kot.voids')}</span><b>{formatRupees(day.voidAmount)}</b></div>
           </div>
           <p className="text-sm text-muted">{[t('kot.reprints', { count: day.reprints }), t('kot.stillOpen', { count: day.stillOpen })].join(' · ')}</p>
+          {(!!day.serviceCharge || !!day.roomService) && (
+            <p className="rounded-card bg-white p-3 text-sm">{[day.serviceCharge ? t('kot.serviceChargeDay', { amount: formatRupees(day.serviceCharge) }) : '', day.roomService ? t('kot.roomServiceDay', { amount: formatRupees(day.roomService) }) : ''].filter(Boolean).join(' · ')}</p>
+          )}
           {day.byKind.length > 0 && (
             <section className="rounded-card bg-white p-3"><b>{t('kot.byKind')}</b>
               <ul>{day.byKind.map((k) => <li key={k.kind} className="flex justify-between py-1"><span>{t(`kot.kinds.${k.kind}`)} · {k.orders}</span><span>{formatRupees(k.amount)}</span></li>)}</ul>
@@ -465,6 +485,141 @@ function Recipes({ shopId }: { shopId: string }) {
               <span className="flex justify-between"><b>{r.dishName}</b>{r.costPerPortion != null && r.sellingPrice ? <span className="text-sm">{t('kot.foodCost', { cost: formatRupees(r.costPerPortion), pct: Math.round((r.costPerPortion / r.sellingPrice) * 100) })}</span> : null}</span>
               <span className="block text-xs text-muted">{r.parts.map((p) => `${p.name} ${p.perPortion} ${p.unit ? t(`units.${p.unit}`) : ''}`).join(' · ')}</span>
             </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * The kitchen count at day end: each raw material in a recipe with what the books hold after the day's dishes took
+ * theirs. The cook counts what is really left; the gap (at cost) is wastage or theft. Saved as a stocktake.
+ */
+function KitchenCount({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const items = useQuery({ queryKey: [shopId, 'kitchen-count'], queryFn: () => api<KitchenItem[]>('/v1/dish-recipes/kitchen-count') }).data
+  const [counts, setCounts] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState('')
+  if (!items) return null
+  if (items.length === 0) return <p className="rounded-card bg-white p-3 text-center text-muted">{t('kot.kitchenEmpty')}</p>
+  const counted = items.filter((i) => counts[i.productId] !== undefined && counts[i.productId] !== '')
+  const gap = counted.reduce((sum, i) => sum + (Number(counts[i.productId]) - i.books) * (i.costPrice ?? 0), 0)
+  const save = () => api('/v1/stocktakes', 'POST', { id: crypto.randomUUID(), counts: counted.map((i) => ({ productId: i.productId, counted: Number(counts[i.productId]) })) })
+    .then(() => { setCounts({}); setMessage(shownDone(t('kot.kitchenSaved'))); void queryClient.invalidateQueries({ queryKey: [shopId] }) })
+    .catch((e: unknown) => setMessage(shownError(e)))
+  return (
+    <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+      <p className="text-xs text-muted">{t('kot.kitchenHint')}</p>
+      <ul className="flex flex-col gap-1">
+        {items.map((i) => {
+          const diff = counts[i.productId] ? Number(counts[i.productId]) - i.books : 0
+          return (
+            <li key={i.productId} className="grid grid-cols-[1fr_6rem] items-center gap-2 border-t border-line pt-1 text-sm">
+              <span><b>{i.name}</b><span className="block text-xs text-muted">{t('kot.kitchenBooks', { books: `${i.books} ${i.unit}`, used: `${i.usedToday} ${i.unit}` })}{diff !== 0 ? ` · ${diff > 0 ? '+' : ''}${Math.round(diff * 1000) / 1000} ${i.unit}` : ''}</span></span>
+              <input value={counts[i.productId] ?? ''} onChange={(e) => setCounts({ ...counts, [i.productId]: e.target.value.replace(/[^0-9.]/g, '') })} inputMode="decimal" placeholder={String(i.books)} aria-label={t('kot.kitchenCounted', { name: i.name })} className="h-11 rounded-xl border border-line px-2 text-right" />
+            </li>
+          )
+        })}
+      </ul>
+      {counted.length > 0 && <p className={`font-bold ${gap < 0 ? 'text-due' : ''}`}>{t(gap < 0 ? 'kot.kitchenShort' : 'kot.kitchenOver', { amount: formatRupees(Math.abs(Math.round(gap * 100) / 100)) })}</p>}
+      {message && <p className="text-sm text-muted">{message}</p>}
+      <Button disabled={counted.length === 0} onClick={() => void save()}>{t('kot.kitchenSave')}</Button>
+    </section>
+  )
+}
+
+/** Swiggy and Zomato payouts: what came against the orders' sales less commission, GST on it and TDS; and what is still to come. */
+function AppPayouts({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const data = useQuery({ queryKey: [shopId, 'app-payouts'], queryFn: () => api<Payouts>('/v1/table-orders/app-payouts') }).data
+  const [d, setD] = useState(() => ({ app: 'swiggy' as Kind, from: isoDay(new Date()), to: isoDay(new Date()), received: '', commission: localStorage.getItem('appCommission:swiggy') ?? '', reference: '' }))
+  const [message, setMessage] = useState('')
+  const [file, setFile] = useState<{ text: string; found: { from: string; to: string; paidOn: string | null; received: number; reference: string | null; rows: number }[] } | null>(null)
+  const importBody = (text: string, save: boolean) => ({ app: d.app, text, commissionPercent: Number(d.commission) || 0, save })
+  const preview = async (picked: File | undefined) => {
+    if (!picked) return
+    setMessage('')
+    try {
+      const text = await picked.text()
+      const r = await api<{ found: NonNullable<typeof file>['found'] }>('/v1/table-orders/app-payouts/csv', 'POST', importBody(text, false))
+      setFile({ text, found: r.found })
+    } catch (e) {
+      setMessage(shownError(e))
+    }
+  }
+  const importAll = async () => {
+    if (!file) return
+    try {
+      localStorage.setItem(`appCommission:${d.app}`, d.commission)
+      const r = await api<{ added: number; skipped: number; payouts: Payouts }>('/v1/table-orders/app-payouts/csv', 'POST', importBody(file.text, true))
+      queryClient.setQueryData([shopId, 'app-payouts'], r.payouts)
+      setFile(null)
+      setMessage(shownDone(t('kot.importDone', { added: r.added, skipped: r.skipped })))
+    } catch (e) {
+      setMessage(shownError(e))
+    }
+  }
+  const run = (path: string, body: unknown) => api<Payouts>(path, 'POST', body)
+    .then((next) => { queryClient.setQueryData([shopId, 'app-payouts'], next); setMessage('') })
+    .catch((e: unknown) => setMessage(shownError(e)))
+  const add = () => {
+    localStorage.setItem(`appCommission:${d.app}`, d.commission)
+    return run('/v1/table-orders/app-payouts', { id: crypto.randomUUID(), app: d.app, from: d.from, to: d.to, received: Number(d.received), commissionPercent: Number(d.commission) || 0, reference: d.reference.trim() || null })
+      .then(() => setD({ ...d, received: '', reference: '' }))
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted">{t('kot.payoutHint')}</p>
+      {data?.pending.map((p) => (
+        <p key={p.app} className="rounded-card bg-warn-soft p-3 text-sm font-semibold">{t('kot.payoutPending', { app: t(`kot.kinds.${p.app}`), count: p.orders, amount: formatRupees(p.sales), since: p.since })}</p>
+      ))}
+      <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+        <b>{t('kot.payoutAdd')}</b>
+        <div className="grid grid-cols-3 gap-2">
+          <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('kot.payoutApp')}</span>
+            <select value={d.app} onChange={(e) => { const app = e.target.value as Kind; setD({ ...d, app, commission: localStorage.getItem(`appCommission:${app}`) ?? d.commission }) }} className="h-12 w-full rounded-xl border border-line bg-white px-2">
+              {APP_KINDS.map((k) => <option key={k} value={k}>{t(`kot.kinds.${k}`)}</option>)}
+            </select></label>
+          <Field label={t('kot.payoutFrom')} type="date" value={d.from} onChange={(e) => setD({ ...d, from: e.target.value })} />
+          <Field label={t('kot.payoutTo')} type="date" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} />
+          <Field label={t('kot.payoutReceived')} value={d.received} onChange={(e) => setD({ ...d, received: e.target.value })} inputMode="decimal" />
+          <Field label={t('kot.payoutCommission')} value={d.commission} onChange={(e) => setD({ ...d, commission: e.target.value })} inputMode="decimal" placeholder="20" />
+          <Field label={t('kot.payoutRef')} value={d.reference} onChange={(e) => setD({ ...d, reference: e.target.value })} />
+        </div>
+        {message && <p className="text-sm text-due">{message}</p>}
+        <Button disabled={!d.from || !d.to || d.received === ''} onClick={() => void add()}>{t('save')}</Button>
+      </section>
+      <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+        <b>{t('kot.importTitle')}</b>
+        <p className="text-xs text-muted">{t('kot.importHint', { app: t(`kot.kinds.${d.app}`) })}</p>
+        <label className={`flex min-h-11 cursor-pointer items-center justify-center rounded-xl text-sm font-semibold ${btn.add}`}>
+          {t('kot.importPick')}
+          <input type="file" accept=".csv,text/csv,text/plain,.tsv" className="hidden" onChange={(e) => { void preview(e.target.files?.[0]); e.target.value = '' }} />
+        </label>
+        {file && (
+          <>
+            <ul className="flex flex-col gap-1 text-sm">
+              {file.found.map((f, i) => (
+                <li key={i} className="flex justify-between border-t border-line pt-1"><span>{f.from} → {f.to}{f.reference ? ` · ${f.reference}` : ''}<span className="block text-xs text-muted">{t('kot.importRows', { count: f.rows })}{f.paidOn ? ` · ${f.paidOn}` : ''}</span></span><b>{formatRupees(f.received)}</b></li>
+              ))}
+            </ul>
+            <Button onClick={() => void importAll()}>{t('kot.importSave', { count: file.found.length, app: t(`kot.kinds.${d.app}`), pct: Number(d.commission) || 0 })}</Button>
+          </>
+        )}
+      </section>
+      {data && data.payouts.length === 0 && <p className="text-center text-sm text-muted">{t('kot.payoutNone')}</p>}
+      <ul className="flex flex-col gap-2">
+        {data?.payouts.map((p) => (
+          <li key={p.id} className={`rounded-card p-3 text-sm ${p.short > 1 || p.orders === 0 ? 'bg-due-soft' : 'bg-white'}`}>
+            <div className="flex justify-between font-bold"><span>{t(`kot.kinds.${p.app}`)} · {p.from} → {p.to}</span><span>{formatRupees(p.received)}</span></div>
+            <p className="text-xs text-muted">{t('kot.payoutMaths', { count: p.orders, sales: formatRupees(p.sales), pct: p.commissionPercent, commission: formatRupees(p.commission), gst: formatRupees(p.commissionGst), tds: formatRupees(p.tds), expected: formatRupees(p.expected) })}{p.reference ? ` · ${p.reference}` : ''}</p>
+            <div className="flex items-center justify-between">
+              <b className={p.short > 1 || p.orders === 0 ? 'text-due' : 'text-brand'}>{p.orders === 0 ? t('kot.payoutNoOrders') : p.short > 1 ? t('kot.payoutShort', { amount: formatRupees(p.short) }) : p.short < -1 ? t('kot.payoutExtra', { amount: formatRupees(-p.short) }) : t('kot.payoutOk')}</b>
+              <button onClick={() => void run(`/v1/table-orders/app-payouts/${p.id}/remove`, {})} className={`min-h-11 text-xs ${btn.dangerOutline}`}>{t('rooms.remove')}</button>
+            </div>
           </li>
         ))}
       </ul>

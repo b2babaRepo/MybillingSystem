@@ -26,6 +26,19 @@ public sealed class Room : Entity, ITenantOwned
 
     /// <summary>The secret in this room's own calendar link, which booking sites read to block the nights booked here.</summary>
     public string? IcalToken { get; set; }
+
+    /// <summary>Clean and ready, dirty after a guest left, or out of order (no bookings for tonight).</summary>
+    public RoomState Housekeeping { get; set; }
+
+    /// <summary>Why it is out of order ("AC repair"), or a note for the cleaner.</summary>
+    public string? HousekeepingNote { get; set; }
+}
+
+public enum RoomState
+{
+    Clean,
+    Dirty,
+    OutOfOrder,
 }
 
 /// <summary>
@@ -105,14 +118,22 @@ public sealed class Stay : Entity, ITenantOwned
 
     public DateTimeOffset? CheckedInAt { get; set; }
 
+    public DateTimeOffset? CheckedOutAt { get; set; }
+
     public Guid? BillId { get; set; }
 
     public string? Note { get; set; }
 
     public List<StayCharge> Charges { get; set; } = [];
+
+    /// <summary>Everyone else in the room, each with the ID seen (police registers cover every occupant).</summary>
+    public List<StayGuest> Others { get; set; } = [];
 }
 
-/// <summary>An extra on a stay: food sent up, an extra bed, laundry.</summary>
+/// <summary>
+/// An extra on a stay: food sent up, an extra bed, laundry. Room service from the restaurant carries the dish, its
+/// quantity and the GST it was ordered at, so the checkout bill takes the dish off stock and charges its GST.
+/// </summary>
 public sealed class StayCharge : Entity, ITenantOwned
 {
     public Guid ShopId { get; set; }
@@ -122,6 +143,46 @@ public sealed class StayCharge : Entity, ITenantOwned
     public required string Name { get; set; }
 
     public decimal Amount { get; set; }
+
+    public Guid? ProductId { get; set; }
+
+    public decimal Quantity { get; set; } = 1;
+
+    public decimal? GstRate { get; set; }
+
+    public string? HsnCode { get; set; }
+
+    /// <summary>The restaurant order sent to this room.</summary>
+    public Guid? TableOrderId { get; set; }
+}
+
+/// <summary>A guest moved rooms: from this night on they were in <see cref="ToRoomId"/>, before it in <see cref="FromRoomId"/>.</summary>
+public sealed class StayMove : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid StayId { get; set; }
+
+    public Guid FromRoomId { get; set; }
+
+    public Guid ToRoomId { get; set; }
+
+    /// <summary>The first night in the new room.</summary>
+    public DateOnly From { get; set; }
+}
+
+/// <summary>Another guest sharing the room: name and the ID seen (type and last four characters only).</summary>
+public sealed class StayGuest : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid StayId { get; set; }
+
+    public required string Name { get; set; }
+
+    public string? IdType { get; set; }
+
+    public string? IdLast4 { get; set; }
 }
 
 public enum StayStatus
@@ -162,7 +223,29 @@ public sealed record StayRequest(
     Guid Id, Guid RoomId, DateOnly CheckIn, DateOnly CheckOut, Guid? CustomerId, string? GuestName, string? Phone, int Guests, decimal? Rate,
     StaySource? Source, string? SourceRef, decimal Commission, bool Foreigner, string? Note, Guid? BookingId = null);
 
-public sealed record CheckInRequest(string? IdType, string? IdNumber);
+public sealed record OccupantRequest(string? Name, string? IdType, string? IdNumber);
+
+public sealed record CheckInRequest(string? IdType, string? IdNumber, IReadOnlyList<OccupantRequest>? Others = null);
+
+public sealed record HousekeepingRequest(RoomState State, string? Note);
+
+/// <summary>Move a guest to another room: from today for a guest who is in, the whole stay for a booking.</summary>
+public sealed record MoveStayRequest(Guid RoomId, bool KeepRate = true);
+
+public sealed record NightRoomDto(string Room, string State, int? Stay, string? Guest, int Guests, decimal Rate);
+
+/// <summary>One night of the hotel: rooms sold, occupancy, average rate (ADR), revenue per available room, arrivals, departures and no-shows.</summary>
+public sealed record NightAuditDto(DateOnly Date, int Rooms, int OutOfOrder, int Sold, decimal Occupancy, decimal RoomRevenue, decimal AverageRate, decimal RevPar,
+    int Guests, int Arrivals, int Departures, int NoShows, IReadOnlyList<NightRoomDto> RoomList);
+
+public sealed record StayGuestDto(string Name, string? IdType, string? IdLast4);
+
+/// <summary>One line of the guest register the police ask for: every person in every room, with the ID seen.</summary>
+public sealed record RegisterRowDto(int Stay, string Room, string Name, bool MainGuest, string? Phone, string? IdType, string? IdLast4, bool Foreigner,
+    DateOnly CheckIn, DateOnly CheckOut, DateTimeOffset? CheckedInAt, DateTimeOffset? CheckedOutAt, int Guests);
+
+/// <summary>An advance for a room not yet billed in its month: GST is due on it when received (services, section 13).</summary>
+public sealed record AdvanceGstDto(int Stay, string Room, string Guest, DateTimeOffset ReceivedAt, decimal Amount, decimal GstRate, decimal Taxable, decimal Gst, bool BilledLater);
 
 public sealed record StayChargeRequest(Guid Id, string? Name, decimal Amount);
 
@@ -170,15 +253,16 @@ public sealed record StayAdvanceRequest(decimal Amount, PaymentMode? Mode);
 
 public sealed record CheckoutRequest(Guid BillId, decimal PaidAmount, PaymentMode? Mode);
 
-public sealed record StayChargeDto(Guid Id, string Name, decimal Amount);
+public sealed record StayChargeDto(Guid Id, string Name, decimal Amount, decimal? GstRate = null, bool RoomService = false);
 
 public sealed record StayDto(
     Guid Id, int Number, Guid RoomId, string RoomName, DateOnly CheckIn, DateOnly CheckOut, int Nights, StayStatus Status, Guid? CustomerId, string GuestName,
     string? Phone, int Guests, string? IdType, string? IdLast4, bool Foreigner, DateTimeOffset? FormCFiledAt, bool FormCDue, decimal Rate, StaySource Source,
-    string? SourceRef, decimal Commission, decimal RoomTotal, IReadOnlyList<StayChargeDto> Charges, decimal Total, Guid? BillId, string? Note, Guid? BookingId = null);
+    string? SourceRef, decimal Commission, decimal RoomTotal, IReadOnlyList<StayChargeDto> Charges, decimal Total, Guid? BillId, string? Note, Guid? BookingId = null,
+    IReadOnlyList<StayGuestDto>? Others = null, DateTimeOffset? CheckedInAt = null, DateTimeOffset? CheckedOutAt = null);
 
 /// <summary>Today at a glance: each room free, booked for today or with a guest in; and who arrives and leaves.</summary>
-public sealed record RoomBoardRow(RoomDto Room, string State, StayDto? Stay);
+public sealed record RoomBoardRow(RoomDto Room, string State, StayDto? Stay, RoomState Housekeeping = RoomState.Clean, string? HousekeepingNote = null);
 
 public static class Stays
 {
@@ -202,6 +286,11 @@ public static class Stays
         group.MapPost("/rooms/{id:guid}/ical/sync", SyncIcalAsync).RequireAuthorization(AppPolicies.ShopOwner);
         app.MapGet("/api/v1/store/{slug}/rooms/{token}.ics", ExportIcalAsync).WithTags("Rooms").AllowAnonymous().RequireRateLimiting(Planner.StoreEndpoints.StoreRateLimit);
         group.MapGet("/rooms/board", BoardAsync);
+        group.MapPost("/rooms/{id:guid}/housekeeping", HousekeepingAsync);
+        group.MapGet("/stays/register", RegisterAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapGet("/stays/advances", AdvancesAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapGet("/stays/night-audit", NightAuditAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/stays/{id:guid}/move", MoveAsync);
         group.MapGet("/stays", ListAsync);
         group.MapGet("/stays/{id:guid}", GetAsync);
         group.MapPost("/stays", CreateAsync);
@@ -226,15 +315,16 @@ public static class Stays
     private static StayDto ToDto(Stay s, string room)
     {
         var roomTotal = s.RoomCharge > 0 ? s.RoomCharge : Nights(s) * s.Rate;
-        var charges = s.Charges.OrderBy(c => c.CreatedAt).Select(c => new StayChargeDto(c.Id, c.Name, c.Amount)).ToList();
+        var charges = s.Charges.OrderBy(c => c.CreatedAt).Select(c => new StayChargeDto(c.Id, c.Name, c.Amount, c.GstRate, c.TableOrderId != null)).ToList();
         return new StayDto(s.Id, s.Number, s.RoomId, room, s.CheckIn, s.CheckOut, Nights(s), s.Status, s.CustomerId, s.GuestName, s.Phone, s.Guests, s.IdType, s.IdLast4,
             s.Foreigner, s.FormCFiledAt, s.Foreigner && s.Status == StayStatus.CheckedIn && s.FormCFiledAt is null, s.Rate, s.Source, s.SourceRef, s.Commission,
-            roomTotal, charges, roomTotal + charges.Sum(c => c.Amount), s.BillId, s.Note, s.BookingId);
+            roomTotal, charges, roomTotal + charges.Sum(c => c.Amount), s.BillId, s.Note, s.BookingId,
+            s.Others.OrderBy(g => g.CreatedAt).Select(g => new StayGuestDto(g.Name, g.IdType, g.IdLast4)).ToList(), s.CheckedInAt, s.CheckedOutAt);
     }
 
     private static async Task<IReadOnlyList<StayDto>> ToDtosAsync(AppDbContext db, IQueryable<Stay> query, CancellationToken ct)
     {
-        var stays = await query.AsNoTracking().Include(s => s.Charges).ToListAsync(ct);
+        var stays = await query.AsNoTracking().Include(s => s.Charges).Include(s => s.Others).AsSplitQuery().ToListAsync(ct);
         var rooms = await db.Rooms.AsNoTracking().ToDictionaryAsync(r => r.Id, r => r.Name, ct);
         return stays.Select(s => ToDto(s, rooms.GetValueOrDefault(s.RoomId) ?? "")).ToList();
     }
@@ -275,8 +365,94 @@ public static class Stays
         {
             var room = new RoomDto(r.Id, r.Name, r.Kind, r.Rate);
             var stay = live.Where(s => s.RoomId == r.Id).OrderByDescending(s => s.Status == StayStatus.CheckedIn).FirstOrDefault();
-            return new RoomBoardRow(room, stay is null ? "free" : stay.Status == StayStatus.CheckedIn ? (stay.CheckOut <= today ? "leaving" : "occupied") : "arriving", stay);
+            return new RoomBoardRow(room, stay is null ? "free" : stay.Status == StayStatus.CheckedIn ? (stay.CheckOut <= today ? "leaving" : "occupied") : "arriving", stay,
+                r.Housekeeping, r.HousekeepingNote);
         }).ToList();
+    }
+
+    /// <summary>Housekeeping marks a room clean, dirty, or out of order with the reason.</summary>
+    private static async Task<IResult> HousekeepingAsync(Guid id, HousekeepingRequest request, AppDbContext db, CancellationToken ct)
+    {
+        var room = await db.Rooms.SingleOrDefaultAsync(r => r.Id == id && r.IsActive, ct);
+        if (room is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        if (note?.Length > 60) return Invalid("Note", "Keep the note short.");
+        if (request.State == RoomState.OutOfOrder && note is not { Length: >= 3 }) return Invalid("Note", "Say why the room is out of order (AC repair, paint).");
+        if (!Enum.IsDefined(request.State)) return Invalid("State", "Choose clean, dirty or out of order.");
+        (room.Housekeeping, room.HousekeepingNote) = (request.State, request.State == RoomState.Clean ? null : note);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>
+    /// The guest register for the police: every person who checked in between two dates (default: the last 7 days), the
+    /// main guest and each person sharing the room, with the ID seen and the times in and out.
+    /// </summary>
+    private static async Task<IReadOnlyList<RegisterRowDto>> RegisterAsync(DateOnly? from, DateOnly? to, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var last = to ?? Today(clock);
+        var first = from ?? last.AddDays(-6);
+        var start = new DateTimeOffset(first.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime();
+        var end = new DateTimeOffset(last.AddDays(1).ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime();
+        var stays = await ToDtosAsync(db, db.Stays.Where(s => s.CheckedInAt >= start && s.CheckedInAt < end), ct);
+        return stays.OrderBy(s => s.CheckedInAt).ThenBy(s => s.RoomName).SelectMany(s =>
+            new[] { new RegisterRowDto(s.Number, s.RoomName, s.GuestName, true, s.Phone, s.IdType, s.IdLast4, s.Foreigner, s.CheckIn, s.CheckOut, s.CheckedInAt, s.CheckedOutAt, s.Guests) }
+                .Concat((s.Others ?? []).Select(g => new RegisterRowDto(s.Number, s.RoomName, g.Name, false, null, g.IdType, g.IdLast4, s.Foreigner, s.CheckIn, s.CheckOut, s.CheckedInAt,
+                    s.CheckedOutAt, s.Guests)))).ToList();
+    }
+
+    /// <summary>
+    /// Advances for rooms taken in a month (default this month) and not billed by its end. GST on a service is due when
+    /// the advance comes in, at the room's rate, worked back from the amount (₹1,050 at 5% is ₹1,000 + ₹50); it is
+    /// adjusted when the room is billed. For the CA's GSTR-1 Table 11A. To be confirmed by the shop's CA.
+    /// </summary>
+    private static async Task<IResult> AdvancesAsync(string? month, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().ToOffset(IndiaTime.Offset);
+        var (year, mon) = (now.Year, now.Month);
+        if (month is not null && (month.Length != 7 || !int.TryParse(month[..4], out year) || !int.TryParse(month[5..], out mon) || mon is < 1 or > 12))
+        {
+            return Invalid("month", "Use a month like 2026-12.");
+        }
+
+        var (start, end) = IndiaTime.Month(year, mon);
+        const string prefix = "Advance: room stay #";
+        var entries = await db.LedgerEntries.AsNoTracking()
+            .Where(e => e.Kind == LedgerEntryKind.Payment && e.Note != null && e.Note.StartsWith(prefix) && e.OccurredAt >= start && e.OccurredAt < end)
+            .Select(e => new { e.Id, e.Note, e.Amount, e.OccurredAt }).ToListAsync(ct);
+        var reversed = await db.LedgerEntries.AsNoTracking().Where(e => e.ReversesEntryId != null).Select(e => e.ReversesEntryId!.Value).ToListAsync(ct);
+        var numbers = entries.Select(e => int.TryParse(e.Note![prefix.Length..], out var n) ? n : 0).Where(n => n > 0).Distinct().ToList();
+        var stays = await db.Stays.AsNoTracking().Where(s => numbers.Contains(s.Number)).ToDictionaryAsync(s => s.Number, ct);
+        var billIds = stays.Values.Where(s => s.BillId != null).Select(s => s.BillId!.Value).ToList();
+        var billedAt = await db.Bills.AsNoTracking().Where(b => billIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.OccurredAt, ct);
+        var rooms = await db.Rooms.AsNoTracking().ToDictionaryAsync(r => r.Id, r => r.Name, ct);
+        var rows = new List<AdvanceGstDto>();
+        foreach (var e in entries.Where(e => !reversed.Contains(e.Id)).OrderBy(e => e.OccurredAt))
+        {
+            if (!int.TryParse(e.Note![prefix.Length..], out var n) || !stays.TryGetValue(n, out var stay))
+            {
+                continue;
+            }
+
+            // Billed in the same month: the bill itself carries the GST, nothing to pay on the advance.
+            var billed = stay.BillId is { } b && billedAt.TryGetValue(b, out var at) ? at : (DateTimeOffset?)null;
+            if (billed is { } when && when < end)
+            {
+                continue;
+            }
+
+            // Payments are stored as negative amounts on the khata.
+            var amount = Math.Abs(e.Amount);
+            var rate = RoomGstRate(stay.Rate);
+            var taxable = decimal.Round(amount * 100 / (100 + rate), 2);
+            rows.Add(new AdvanceGstDto(stay.Number, rooms.GetValueOrDefault(stay.RoomId) ?? "", stay.GuestName, e.OccurredAt, amount, rate, taxable, amount - taxable, billed is not null));
+        }
+
+        return TypedResults.Ok(rows);
     }
 
     /// <summary>Stays touching the coming days (default: from today, the next 30 days), and any guest still checked in.</summary>
@@ -318,6 +494,7 @@ public static class Stays
         if (request.Id == Guid.Empty) errors["Id"] = ["The app must send an ID for every new record."];
         var room = await db.Rooms.AsNoTracking().SingleOrDefaultAsync(r => r.Id == request.RoomId && r.IsActive, ct);
         if (room is null) errors["RoomId"] = ["Choose the room."];
+        if (room is { Housekeeping: RoomState.OutOfOrder } && request.CheckIn <= Today(clock)) errors["RoomId"] = [$"Room {room.Name} is out of order ({room.HousekeepingNote})."];
         if (request.CheckIn < Today(clock).AddDays(-1)) errors["CheckIn"] = ["Choose a check-in date from today on."];
         if (request.CheckOut <= request.CheckIn) errors["CheckOut"] = ["Check-out is after check-in."];
         if (request.CheckOut.DayNumber - request.CheckIn.DayNumber > 365) errors["CheckOut"] = ["A stay is up to a year."];
@@ -365,7 +542,10 @@ public static class Stays
         return await GetAsync(request.Id, db, ct);
     }
 
-    /// <summary>The guest arrives: the ID seen is noted (type and last four characters only; the full number is not kept).</summary>
+    /// <summary>
+    /// The guest arrives: the ID seen is noted (type and last four characters only; the full number is not kept), and so
+    /// is everyone sharing the room, as police registers now ask for every occupant.
+    /// </summary>
     private static async Task<IResult> CheckInAsync(Guid id, CheckInRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var stay = await db.Stays.SingleOrDefaultAsync(s => s.Id == id, ct);
@@ -380,6 +560,31 @@ public static class Stays
             if (request.IdType?.Trim() is not { Length: >= 2 and <= 30 } || number.Length < 4)
             {
                 return Invalid("IdNumber", "Note the guest's ID (type and number) at check-in.");
+            }
+
+            var others = request.Others ?? [];
+            if (others.Count > Math.Max(stay.Guests - 1, 0))
+            {
+                return Invalid("Others", $"The stay is for {stay.Guests} guest(s): change the number of guests first.");
+            }
+
+            foreach (var other in others)
+            {
+                var digits = new string((other.IdNumber ?? "").Where(char.IsLetterOrDigit).ToArray());
+                if (other.Name?.Trim() is not { Length: >= 2 and <= 80 } || (digits.Length > 0 && (digits.Length < 4 || other.IdType?.Trim() is not { Length: >= 2 and <= 30 })))
+                {
+                    return Invalid("Others", "Give each other guest's name, and their ID type and number if seen.");
+                }
+
+                db.StayGuests.Add(new StayGuest
+                {
+                    StayId = stay.Id, Name = other.Name.Trim(), IdType = digits.Length > 0 ? other.IdType!.Trim() : null, IdLast4 = digits.Length > 0 ? digits[^4..].ToUpperInvariant() : null,
+                });
+            }
+
+            if (await db.Rooms.AsNoTracking().AnyAsync(r => r.Id == stay.RoomId && r.Housekeeping == RoomState.OutOfOrder, ct))
+            {
+                return Invalid("RoomId", "This room is out of order: move the guest to another room.");
             }
 
             (stay.Status, stay.CheckedInAt, stay.IdType, stay.IdLast4) = (StayStatus.CheckedIn, clock.GetUtcNow(), request.IdType.Trim(), number[^4..].ToUpperInvariant());
@@ -484,7 +689,9 @@ public static class Stays
             });
         }
 
-        (stay.Status, stay.BillId) = (StayStatus.CheckedOut, bill.Id);
+        (stay.Status, stay.BillId, stay.CheckedOutAt) = (StayStatus.CheckedOut, bill.Id, clock.GetUtcNow());
+        // The room needs cleaning before the next guest.
+        await db.Rooms.Where(r => r.Id == stay.RoomId && r.Housekeeping == RoomState.Clean).ExecuteUpdateAsync(s => s.SetProperty(r => r.Housekeeping, RoomState.Dirty), ct);
         await db.SaveChangesAsync(ct);
         return await GetAsync(id, db, ct);
     }
@@ -499,8 +706,10 @@ public static class Stays
     public const string RoomSac = "996311";
 
     /// <summary>
-    /// A stay's bill lines: the room (one line, nights at an even rate or the season total), then each extra. The room
-    /// line carries room GST when the shop is GST-registered; extras take none (the shop sets GST on its own items).
+    /// A stay's bill lines: the room, then each extra. Room GST goes by each night's price, so when season rates put some
+    /// nights above ₹7,500 and some at or below, the room is billed on two lines, one at 5% and one at 18%. Room service
+    /// from the restaurant is billed as the dishes (they leave stock now) at the GST they were ordered at; other extras
+    /// take none (the shop sets GST on its own items).
     /// </summary>
     internal static async Task<(List<BillLineRequest> Lines, List<(decimal? GstRate, string? HsnCode)>? Tax)> BillLinesAsync(
         AppDbContext db, Stay stay, string room, CancellationToken ct)
@@ -508,20 +717,43 @@ public static class Stays
         var nights = Nights(stay);
         var total = stay.RoomCharge > 0 ? stay.RoomCharge : nights * stay.Rate;
         var even = total == nights * stay.Rate;
-        var lines = new List<BillLineRequest>
-        {
-            even ? new(null, $"Room {room}: {nights} night(s), {stay.CheckIn:dd MMM} to {stay.CheckOut:dd MMM}", nights, Unit.Piece, stay.Rate)
-                 : new(null, $"Room {room}: {nights} night(s), {stay.CheckIn:dd MMM} to {stay.CheckOut:dd MMM} (season rates)", 1, Unit.Piece, total),
-        };
-        lines.AddRange(stay.Charges.OrderBy(c => c.CreatedAt).Select(c => new BillLineRequest(null, c.Name, 1, Unit.Piece, c.Amount)));
+        var dates = $"{stay.CheckIn:dd MMM} to {stay.CheckOut:dd MMM}";
         var registered = await db.Shops.AsNoTracking().Where(s => s.Id == stay.ShopId).Select(s => s.Gstin != null).SingleAsync(ct);
-        if (!registered)
+        var lines = new List<BillLineRequest>();
+        var tax = new List<(decimal? GstRate, string? HsnCode)>();
+        // Season rates: the nights as booked, when the room's prices still add up to what was quoted.
+        List<decimal>? nightRates = null;
+        if (!even && await db.Rooms.AsNoTracking().SingleOrDefaultAsync(r => r.Id == stay.RoomId, ct) is { } roomRow
+            && await NightRatesAsync(db, roomRow, stay.CheckIn, stay.CheckOut, ct) is { } rates && rates.Sum() == total)
         {
-            return (lines, null);
+            nightRates = rates;
         }
 
-        var tax = lines.Select((_, i) => i == 0 ? ((decimal?)RoomGstRate(decimal.Round(total / Math.Max(nights, 1), 2)), (string?)RoomSac) : ((decimal?)null, (string?)null)).ToList();
-        return (lines, tax);
+        if (nightRates is not null && nightRates.Select(RoomGstRate).Distinct().Count() > 1)
+        {
+            foreach (var slab in nightRates.GroupBy(RoomGstRate).OrderBy(g => g.Key))
+            {
+                lines.Add(new(null, $"Room {room}: {slab.Count()} night(s) at {(slab.Key == 5 ? "₹7,500 or less" : "above ₹7,500")}, {dates}", 1, Unit.Piece, slab.Sum()));
+                tax.Add((slab.Key, RoomSac));
+            }
+        }
+        else
+        {
+            lines.Add(even ? new(null, $"Room {room}: {nights} night(s), {dates}", nights, Unit.Piece, stay.Rate)
+                           : new(null, $"Room {room}: {nights} night(s), {dates} (season rates)", 1, Unit.Piece, total));
+            tax.Add((RoomGstRate(nightRates?.Max() ?? decimal.Round(total / Math.Max(nights, 1), 2)), RoomSac));
+        }
+
+        foreach (var c in stay.Charges.OrderBy(c => c.CreatedAt))
+        {
+            var quantity = c.Quantity > 0 ? c.Quantity : 1;
+            lines.Add(c.ProductId is { } dish
+                ? new BillLineRequest(dish, c.Name, quantity, null, decimal.Round(c.Amount / quantity, 2))
+                : new BillLineRequest(null, c.Name, 1, Unit.Piece, c.Amount));
+            tax.Add((c.GstRate, c.HsnCode));
+        }
+
+        return (lines, registered ? tax : null);
     }
 
     /// <summary>Each night's rate: a season price for this room, else one for all rooms, else the room's own rate.</summary>
@@ -696,6 +928,99 @@ public static class Stays
     }
 
     /// <summary>A booking that won't happen frees its nights. An advance taken stays on the khata, to give back or keep as a charge there.</summary>
+    /// <summary>
+    /// The guest moves to another room (AC broke, an upgrade). A booking moves whole; a guest who is in moves from today,
+    /// the old room waits for cleaning, and the nights left are charged at the new room's prices unless the rate is kept.
+    /// </summary>
+    private static async Task<IResult> MoveAsync(Guid id, MoveStayRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var stay = await db.Stays.SingleOrDefaultAsync(s => s.Id == id, ct);
+        if (stay is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (stay.Status is not (StayStatus.Booked or StayStatus.CheckedIn)) return Invalid("Status", "Only a booking or a guest who is in can move.");
+        if (stay.RoomId == request.RoomId) return Invalid("RoomId", "Choose a different room.");
+        var room = await db.Rooms.AsNoTracking().SingleOrDefaultAsync(r => r.Id == request.RoomId && r.IsActive, ct);
+        if (room is null) return Invalid("RoomId", "Choose the room.");
+        if (room.Housekeeping == RoomState.OutOfOrder) return Invalid("RoomId", $"Room {room.Name} is out of order ({room.HousekeepingNote}).");
+        var today = Today(clock);
+        var from = stay.Status == StayStatus.Booked || stay.CheckIn > today ? stay.CheckIn : today;
+        if (from >= stay.CheckOut) return Invalid("RoomId", "The stay ends today: check the guest out instead.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await ClashAsync(db, stay.Id, room.Id, from, stay.CheckOut, ct) is { } clash)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: clash);
+        }
+
+        var oldRoom = await db.Rooms.SingleAsync(r => r.Id == stay.RoomId, ct);
+        if (!request.KeepRate)
+        {
+            var nights = Nights(stay);
+            var total = stay.RoomCharge > 0 ? stay.RoomCharge : nights * stay.Rate;
+            var kept = decimal.Round(total * (from.DayNumber - stay.CheckIn.DayNumber) / Math.Max(nights, 1), 2);
+            stay.RoomCharge = kept + (await NightRatesAsync(db, room, from, stay.CheckOut, ct)).Sum();
+            stay.Rate = decimal.Round(stay.RoomCharge / Math.Max(nights, 1), 2);
+        }
+
+        if (stay.Status == StayStatus.CheckedIn && oldRoom.Housekeeping == RoomState.Clean)
+        {
+            oldRoom.Housekeeping = RoomState.Dirty;
+        }
+
+        var moved = $"Moved from room {oldRoom.Name} on {from:dd MMM}.";
+        stay.Note = string.IsNullOrEmpty(stay.Note) ? moved : $"{stay.Note} {moved}" is var both && both.Length <= 200 ? both : moved;
+        db.StayMoves.Add(new StayMove { StayId = stay.Id, FromRoomId = oldRoom.Id, ToRoomId = room.Id, From = from });
+        stay.RoomId = room.Id;
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return await GetAsync(id, db, ct);
+    }
+
+    /// <summary>
+    /// The night audit for one night (default tonight): every room with who is in it,
+    /// rooms sold, occupancy of the rooms that can be sold, average rate (room revenue ÷ rooms sold) and revenue per
+    /// available room. A booking for the night that never checked in is a no-show once the night has passed.
+    /// </summary>
+    private static async Task<NightAuditDto> NightAuditAsync(DateOnly? date, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var today = Today(clock);
+        var night = date ?? today;
+        var rooms = await db.Rooms.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.Name).ToListAsync(ct);
+        var stays = await db.Stays.AsNoTracking()
+            .Where(s => s.Status != StayStatus.Cancelled && ((s.CheckIn <= night && night < s.CheckOut) || s.CheckOut == night)).ToListAsync(ct);
+        // A guest who checked out early didn't stay the nights after: go by when they really left (the bill's time for stays
+        // checked out before that was kept).
+        var billIds = stays.Where(s => s.Status == StayStatus.CheckedOut && s.CheckedOutAt == null && s.BillId != null).Select(s => s.BillId!.Value).ToList();
+        var billed = await db.Bills.AsNoTracking().Where(b => billIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.OccurredAt, ct);
+        DateOnly? Left(Stay s) => s.Status != StayStatus.CheckedOut ? null
+            : (s.CheckedOutAt ?? (s.BillId is { } b && billed.TryGetValue(b, out var at) ? at : null)) is { } when ? DateOnly.FromDateTime(when.ToOffset(IndiaTime.Offset).DateTime) : s.CheckOut;
+        // A guest who moved rooms slept that night in the room they were in then.
+        var stayIds = stays.Select(s => s.Id).ToList();
+        var moves = await db.StayMoves.AsNoTracking().Where(m => stayIds.Contains(m.StayId)).ToListAsync(ct);
+        Guid RoomOn(Stay s) => moves.Where(m => m.StayId == s.Id && m.From > night).OrderBy(m => m.From).ThenBy(m => m.CreatedAt).FirstOrDefault()?.FromRoomId ?? s.RoomId;
+        var inHouse = stays.Where(s => s.CheckIn <= night && night < s.CheckOut && (s.Status == StayStatus.CheckedIn || (s.Status == StayStatus.CheckedOut && Left(s) > night)))
+            .GroupBy(RoomOn).Select(g => g.OrderByDescending(s => s.Status == StayStatus.CheckedIn).First()).ToList();
+        decimal NightRate(Stay s) => decimal.Round((s.RoomCharge > 0 ? s.RoomCharge : Nights(s) * s.Rate) / Math.Max(Nights(s), 1), 2);
+        var outOfOrder = night == today ? rooms.Count(r => r.Housekeeping == RoomState.OutOfOrder) : 0;
+        var sellable = Math.Max(rooms.Count - outOfOrder, 0);
+        var revenue = inHouse.Sum(NightRate);
+        var list = rooms.Select(r =>
+        {
+            var s = inHouse.FirstOrDefault(x => RoomOn(x) == r.Id);
+            var booked = s is null ? stays.FirstOrDefault(x => RoomOn(x) == r.Id && x.Status == StayStatus.Booked && x.CheckIn <= night && night < x.CheckOut) : null;
+            var state = s is not null ? "sold" : booked is not null ? (night < today ? "no_show" : "arriving") : night == today && r.Housekeeping == RoomState.OutOfOrder ? "out_of_order" : "empty";
+            var who = s ?? booked;
+            return new NightRoomDto(r.Name, state, who?.Number, who?.GuestName, who?.Guests ?? 0, s is null ? 0 : NightRate(s));
+        }).ToList();
+        return new NightAuditDto(night, rooms.Count, outOfOrder, inHouse.Count, sellable == 0 ? 0 : decimal.Round(inHouse.Count * 100m / sellable, 1), revenue,
+            inHouse.Count == 0 ? 0 : decimal.Round(revenue / inHouse.Count, 2), sellable == 0 ? 0 : decimal.Round(revenue / sellable, 2), inHouse.Sum(s => s.Guests),
+            inHouse.Count(s => s.CheckIn == night), stays.Count(s => (s.Status == StayStatus.CheckedOut && Left(s) == night) || (s.Status == StayStatus.CheckedIn && s.CheckOut == night)),
+            list.Count(r => r.State == "no_show"), list);
+    }
+
     private static async Task<IResult> CancelAsync(Guid id, AppDbContext db, CancellationToken ct)
     {
         var stay = await db.Stays.SingleOrDefaultAsync(s => s.Id == id, ct);
