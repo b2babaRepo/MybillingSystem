@@ -102,6 +102,11 @@ public static class AuthEndpoints
                 statusCode: StatusCodes.Status429TooManyRequests,
                 title: "Account locked for a while.",
                 detail: "Too many wrong passwords or PINs. Sign in with a code by SMS instead, or try again later."),
+            { Error: AuthError.AccountExists } => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "This number already has an account.",
+                detail: "Type that account's password to add the shop to it, or sign in. Forgot the password? Reset it with a code by SMS.",
+                extensions: new Dictionary<string, object?> { ["code"] = "account-exists" }),
             { Error: AuthError.MembershipNotFound } => TypedResults.Problem(
                 statusCode: StatusCodes.Status404NotFound,
                 title: "Shop not found for this account."),
