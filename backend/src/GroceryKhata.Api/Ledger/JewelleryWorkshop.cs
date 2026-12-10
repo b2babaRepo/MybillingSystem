@@ -361,6 +361,10 @@ public static class JewelleryWorkshopEndpoints
         switch (r.Kind)
         {
             case "issue":
+                // Metal handed to a customer comes from the shop's own loose metal: never more than the shop has.
+                if (party!.Kind == "customer"
+                    && (await LooseMetalAsync(db, ct)).Single(l => l.Metal == r.Metal).Fine is var loose && move.Fine > loose + Settled)
+                    return Invalid("Fine", $"The shop has only {Math.Max(0, loose):0.000} g fine loose {r.Metal}: enter the opening loose metal or the scrap bought first.");
                 move.BalanceEffect = move.Fine;
                 move.LooseEffect = -move.Fine;
                 if (party!.Kind == "karigar") move.DueBack = IndiaTime.Today(clock).AddYears(1);

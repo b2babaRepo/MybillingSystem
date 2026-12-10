@@ -453,7 +453,8 @@ public static class ReportEndpoints
         }
 
         var (start, end) = IndiaTime.Month(period.Year, period.Month);
-        var customers = await db.Customers.AsNoTracking().Select(c => new { c.Id, c.Route, c.Balance }).ToListAsync(ct);
+        // Oldest customer first, so a route typed two ways ("Station Road", "station road") is named as it was first written.
+        var customers = await db.Customers.AsNoTracking().OrderBy(c => c.CreatedAt).ThenBy(c => c.Id).Select(c => new { c.Id, c.Route, c.Balance }).ToListAsync(ct);
         var bills = await db.Bills.AsNoTracking()
             .Where(b => b.CustomerId != null && b.OccurredAt >= start && b.OccurredAt < end && b.CancelledAt == null)
             .Select(b => new { CustomerId = b.CustomerId!.Value, b.Total }).ToListAsync(ct);

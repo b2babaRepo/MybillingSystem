@@ -381,7 +381,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   }, [])
   function newBill() {
     setSavedBill(null); setLines([]); setOlds([]); setEditing(null); setEstimate(null); setCustomerId(null)
-    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setWithoutGst(false)
+    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setWithoutGst(false); setDepositFine('')
   }
   const openEstimates = useQuery({ queryKey: [shopId, 'jewellery', 'estimates', 'open'], queryFn: () => api<JewelleryEstimate[]>('/v1/jewellery/estimates?status=open'), enabled: pickEstimate })
   // Paid one way or several (₹1 lakh cash + the rest by UPI): one row per part.
@@ -397,15 +397,21 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   // A finished savings scheme for this customer: its bonus comes off the making charges.
   const members = useQuery({ queryKey: [shopId, 'jewellery', 'members'], queryFn: () => api<Member[]>('/v1/jewellery/schemes/members'), enabled: customerId != null }).data ?? []
   const ready = members.filter((m) => m.customerId === customerId && m.complete && !m.redeemedBillId)
-  // A wholesale customer's gold deposit on their metal account can pay part of the bill, at today's pure (24K) rate.
+  // A wholesale customer's gold or silver deposit on their metal account can pay part of the bill, at today's pure rate.
   const [depositFine, setDepositFine] = useState('')
+  const [depositMetal, setDepositMetal] = useState<Metal>('gold')
   const [schemeFor, setSchemeFor] = useState(customerId)
-  if (schemeFor !== customerId) { setSchemeFor(customerId); setSchemeMemberId(null); setDepositFine('') }
-  const metalParties = useQuery({ queryKey: [shopId, 'jewellery', 'parties'], queryFn: () => api<{ id: string; name: string; kind: string; customerId: string | null; gold: number }[]>('/v1/jewellery/parties'), enabled: customerId != null }).data ?? []
-  const depositParty = metalParties.find((p) => p.kind === 'customer' && p.customerId === customerId && p.gold < -0.0005) ?? null
-  const pureGold = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') }).data?.current.find((r) => r.metal === 'gold' && r.purity === 999)?.sellPerGram ?? 0
-  const depositGrams = depositParty ? Math.min(Number(depositFine) || 0, -depositParty.gold) : 0
-  const depositValue = round2(depositGrams * pureGold)
+  if (schemeFor !== customerId) { setSchemeFor(customerId); setSchemeMemberId(null); setDepositFine(''); setDepositMetal('gold') }
+  const metalParties = useQuery({ queryKey: [shopId, 'jewellery', 'parties'], queryFn: () => api<{ id: string; name: string; kind: string; customerId: string | null; gold: number; silver: number }[]>('/v1/jewellery/parties'), enabled: customerId != null }).data ?? []
+  const account = metalParties.find((p) => p.kind === 'customer' && p.customerId === customerId) ?? null
+  // Fine grams the shop holds for them (a negative balance), per metal.
+  const held = { gold: account ? Math.max(0, -account.gold) : 0, silver: account ? Math.max(0, -account.silver) : 0 }
+  const depositMetals = (['gold', 'silver'] as const).filter((m) => held[m] > 0.0005)
+  const useMetal: Metal = depositMetals.includes(depositMetal) ? depositMetal : depositMetals[0] ?? 'gold'
+  const depositParty = depositMetals.length > 0 ? account : null
+  const pureRate = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') }).data?.current.find((r) => r.metal === useMetal && r.purity === 999)?.sellPerGram ?? 0
+  const depositGrams = depositParty ? Math.min(Number(depositFine) || 0, held[useMetal]) : 0
+  const depositValue = round2(depositGrams * pureRate)
 
   const body = {
     customerId,
@@ -477,10 +483,13 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', {
         ...body, billId, estimateId: estimate?.id ?? null, moneyPaid: paid, mode: parts[0]?.mode ?? pays[0].mode, payments: parts.length > 1 ? parts : null,
         dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null,
-        ...(depositParty && depositGrams > 0 ? { depositPartyId: depositParty.id, depositFine: depositGrams, depositMetal: 'gold' } : {}),
+        ...(depositParty && depositGrams > 0 ? { depositPartyId: depositParty.id, depositFine: depositGrams, depositMetal: useMetal } : {}),
       })
+      const done = { billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null }
+      // Clear the form at once: behind the "Bill saved" box it would otherwise re-price against the deposit and stock just used.
+      newBill()
+      setSavedBill(done)
       await queryClient.invalidateQueries({ queryKey: [shopId] })
-      setSavedBill({ billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null })
     } catch (e) {
       setError(shownError(e))
     } finally {
@@ -680,14 +689,24 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
             </div>
             {depositParty && qd.toPay > 0 && (
               <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3 text-sm">
-                <p className="font-bold text-[#a1460a]">{t('jwl8.depositTitle', { grams: grams(-depositParty.gold) })}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-bold text-[#a1460a]">{t(useMetal === 'gold' ? 'jwl8.depositTitle' : 'jwl8.depositTitleSilver', { grams: grams(held[useMetal]) })}</p>
+                  {depositMetals.length > 1 && (
+                    <div className="ml-auto flex gap-1" role="group" aria-label={t('jwl8.depositWhich')}>
+                      {depositMetals.map((m) => (
+                        <button key={m} type="button" onClick={() => { setDepositMetal(m); setDepositFine('') }}
+                          className={`min-h-8 rounded-full px-3 text-xs font-semibold ${useMetal === m ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{t(m === 'gold' ? 'jwl.gold' : 'jwl.silver')}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <input value={depositFine} onChange={(e) => setDepositFine(num(e.target.value))} inputMode="decimal" placeholder="0.000" aria-label={t('jwl8.depositUse')} className={`${box} w-32 text-right`} />
-                  <span className="text-muted">{t('jwl8.depositAt', { rate: formatRupees(pureGold) })}</span>
-                  <button type="button" onClick={() => setDepositFine(String(Math.min(-depositParty.gold, pureGold > 0 ? Math.floor((qd.toPay / pureGold) * 1000) / 1000 : 0)))} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl8.depositMax')}</button>
+                  <span className="text-muted">{t(useMetal === 'gold' ? 'jwl8.depositAt' : 'jwl8.depositAtSilver', { rate: formatRupees(pureRate) })}</span>
+                  <button type="button" onClick={() => setDepositFine(String(Math.min(held[useMetal], pureRate > 0 ? Math.floor((qd.toPay / pureRate) * 1000) / 1000 : 0)))} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl8.depositMax')}</button>
                 </div>
-                {depositValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t('jwl8.depositLess', { grams: grams(depositGrams) })}</span><span>−{formatRupees(depositValue)}</span></p>}
-                {pureGold === 0 && <p className="text-xs font-semibold text-due">{t('jwl8.depositNoRate')}</p>}
+                {depositValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t(useMetal === 'gold' ? 'jwl8.depositLess' : 'jwl8.depositLessSilver', { grams: grams(depositGrams) })}</span><span>−{formatRupees(depositValue)}</span></p>}
+                {pureRate === 0 && <p className="text-xs font-semibold text-due">{t(useMetal === 'gold' ? 'jwl8.depositNoRate' : 'jwl8.depositNoRateSilver')}</p>}
               </div>
             )}
             {qd.problems.map((p) => <p key={p} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{p}</p>)}

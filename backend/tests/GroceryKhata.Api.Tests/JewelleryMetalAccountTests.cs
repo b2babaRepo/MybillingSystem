@@ -19,6 +19,9 @@ public sealed class JewelleryMetalAccountTests(ApiFactory api)
         var deposit = await (await shop.PostJsonAsync("/api/v1/jewellery/metal-moves", new { partyId = party.Id, kind = "receive", metal = "gold", gross = 20m, reading = 99.5m })).ReadAsync<MetalMoveDto>();
         Assert.Equal((-19.9m, 19.9m, false), (deposit.BalanceAfter, deposit.LooseEffect, deposit.Finished));
 
+        // The shop has 10 g of its own fine gold too.
+        (await shop.PostJsonAsync("/api/v1/jewellery/metal-moves", new { kind = "opening", metal = "gold", gross = 10m, reading = 99.9m })).EnsureSuccessStatusCode();
+
         // Takes 30 g of 22K: 27.480 g fine, so they now owe 7.580 g.
         var taken = await (await shop.PostJsonAsync("/api/v1/jewellery/metal-moves", new { partyId = party.Id, kind = "issue", metal = "gold", gross = 30m, reading = 91.6m })).ReadAsync<MetalMoveDto>();
         Assert.Equal(7.58m, taken.BalanceAfter);
@@ -63,6 +66,10 @@ public sealed class JewelleryMetalAccountTests(ApiFactory api)
     {
         var (shop, _) = await api.SignUpGstAsync("Metal Cash Jewellers");
         var party = await (await shop.PostJsonAsync("/api/v1/jewellery/parties", new { name = "Walk-in bullion buyer", kind = "customer" })).ReadAsync<MetalPartyDto>();
+        // The shop can't hand over silver it doesn't have.
+        var none = await shop.PostJsonAsync("/api/v1/jewellery/metal-moves", new { partyId = party.Id, kind = "issue", metal = "silver", gross = 1_000m, reading = 99.9m });
+        Assert.Equal(HttpStatusCode.BadRequest, none.StatusCode);
+        (await shop.PostJsonAsync("/api/v1/jewellery/metal-moves", new { kind = "opening", metal = "silver", gross = 1_010m, reading = 99.9m })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/jewellery/metal-moves", new { partyId = party.Id, kind = "issue", metal = "silver", gross = 1_000m, reading = 99.9m })).EnsureSuccessStatusCode();
         var drawerBefore = await shop.GetJsonAsync<CashCountDto>("/api/v1/cash-count");
 
