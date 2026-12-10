@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field, Sheet } from './ui'
-import { SHEET_SIZES, measure, sizedQuantity, type LineSize } from '../lib/sheetSize'
+import { SHEET_SIZES, measure, sizedQuantity, type LineSize } from '../lib/format'
 import type { Unit } from '../lib/types'
 
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s))

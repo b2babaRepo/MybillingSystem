@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { api, NetworkError } from './api'
 import { readCache, writeCache } from './db'
 import { uuidv7 } from './ids'
-import { sizeFits, type LineSize } from './sheetSize'
+import type { LineSize } from './format'
 import { mergeCustomers, mergeProducts, mergeStatement, mergeToday, round2, type LocalCustomer } from './local'
 import { cancelPending, enqueue, getSyncState, listOps, setSyncedHandler, subscribeOutbox, type OutboxOp } from './outbox'
 import { getSession, subscribeSession } from './session'
@@ -238,7 +238,7 @@ export async function saveBill(
     kind: 'bill',
     // extras.withoutGst rides along in the body: a bill the shop chose to make without GST.
     path: '/v1/bills',
-    body: { id, customerId: customer?.id ?? null, lines: lines.map(({ batchLabel: _label, size, ...l }) => ({ ...l, size: sizeFits(l.unit, l.quantity, size) ? size : null })), paidAmount, paymentMode, occurredAt: new Date().toISOString(), counter: counterName() || null, terminalId: thisTill(shopId)?.id ?? null, shiftId: currentShift(shopId)?.id ?? null, ...extras, exchangeCredit: undefined, supervisorPin: undefined },
+    body: { id, customerId: customer?.id ?? null, lines: lines.map(({ batchLabel: _label, ...l }) => l), paidAmount, paymentMode, occurredAt: new Date().toISOString(), counter: counterName() || null, terminalId: thisTill(shopId)?.id ?? null, shiftId: currentShift(shopId)?.id ?? null, ...extras, exchangeCredit: undefined, supervisorPin: undefined },
     supervisorPin: extras.supervisorPin || undefined,
     customerId: customer?.id,
     delta: customer ? round2(total - paidAmount - Math.min(extras.exchangeCredit ?? 0, total)) : undefined,
