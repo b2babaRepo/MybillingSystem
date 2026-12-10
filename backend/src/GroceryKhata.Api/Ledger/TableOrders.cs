@@ -179,6 +179,10 @@ public sealed record AppPayoutDto(Guid Id, TableOrderKind App, DateOnly From, Da
 /// <summary>App orders after the last payout: money still to come.</summary>
 public sealed record AppPendingDto(TableOrderKind App, DateOnly Since, int Orders, decimal Sales);
 
+public sealed record AppPayoutCsvRequest(TableOrderKind App, string? Text, decimal CommissionPercent, bool Save);
+
+public sealed record AppPayoutCsvResult(IReadOnlyList<AppPayoutDraft> Found, int Added, int Skipped, AppPayoutsDto? Payouts);
+
 public sealed record AppPayoutsDto(IReadOnlyList<AppPayoutDto> Payouts, IReadOnlyList<AppPendingDto> Pending);
 
 public static class TableOrders
@@ -191,6 +195,7 @@ public static class TableOrders
         group.MapGet("/premises", PremisesAsync);
         group.MapGet("/app-payouts", PayoutsAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPost("/app-payouts", AddPayoutAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        group.MapPost("/app-payouts/csv", ImportPayoutsAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPost("/app-payouts/{id:guid}/remove", RemovePayoutAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapPut("/premises", SetPremisesAsync).RequireAuthorization(AppPolicies.ShopOwner);
         group.MapGet("/{id:guid}", GetAsync);
@@ -727,6 +732,43 @@ public static class TableOrders
         });
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await PayoutsAsync(db, ct));
+    }
+
+    /// <summary>
+    /// The app's payout statement as a CSV (downloaded from the Swiggy or Zomato partner app): read into payouts, one per
+    /// UTR. With Save, each new one is added; a payout already noted (same reference, or same dates and amount) is skipped.
+    /// </summary>
+    private static async Task<IResult> ImportPayoutsAsync(AppPayoutCsvRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!Apps.Contains(request.App)) return Invalid("App", "Choose Swiggy, Zomato or the other app.");
+        if (request.CommissionPercent is < 0 or > 50) return Invalid("CommissionPercent", "The commission is between 0 and 50%.");
+        if (request.Text is not { Length: > 0 } text || text.Length > AppPayoutCsv.MaxChars) return Invalid("Text", "Choose the payout file (CSV, under 500 KB).");
+        var (found, problem) = AppPayoutCsv.Read(text);
+        if (problem is not null) return Invalid("Text", problem);
+        var (added, skipped) = (0, 0);
+        if (request.Save)
+        {
+            var existing = await db.AppPayouts.AsNoTracking().Where(p => p.App == request.App).Select(p => new { p.Reference, p.From, p.To, p.Received }).ToListAsync(ct);
+            foreach (var d in found)
+            {
+                if (existing.Any(e => (d.Reference is not null && e.Reference == d.Reference) || (e.From == d.From && e.To == d.To && e.Received == d.Received)))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                db.AppPayouts.Add(new AppPayout
+                {
+                    App = request.App, From = d.From, To = d.To, PaidOn = d.PaidOn ?? DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime),
+                    Received = d.Received, CommissionPercent = request.CommissionPercent, Reference = d.Reference,
+                });
+                added++;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        return TypedResults.Ok(new AppPayoutCsvResult(found, added, skipped, request.Save ? await PayoutsAsync(db, ct) : null));
     }
 
     private static async Task<IResult> RemovePayoutAsync(Guid id, AppDbContext db, CancellationToken ct)

@@ -246,6 +246,13 @@ public sealed partial class AppDbContext
             b.Property(c => c.HsnCode).HasMaxLength(8);
         });
 
+        modelBuilder.Entity<StayMove>(b =>
+        {
+            b.ToTable("stay_moves");
+            b.HasTenantKey();
+            b.HasIndex(m => m.StayId);
+        });
+
         modelBuilder.Entity<AppPayout>(b =>
         {
             b.ToTable("app_payouts");

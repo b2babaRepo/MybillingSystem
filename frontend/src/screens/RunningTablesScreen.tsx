@@ -537,6 +537,31 @@ function AppPayouts({ shopId }: { shopId: string }) {
   const data = useQuery({ queryKey: [shopId, 'app-payouts'], queryFn: () => api<Payouts>('/v1/table-orders/app-payouts') }).data
   const [d, setD] = useState(() => ({ app: 'swiggy' as Kind, from: isoDay(new Date()), to: isoDay(new Date()), received: '', commission: localStorage.getItem('appCommission:swiggy') ?? '', reference: '' }))
   const [message, setMessage] = useState('')
+  const [file, setFile] = useState<{ text: string; found: { from: string; to: string; paidOn: string | null; received: number; reference: string | null; rows: number }[] } | null>(null)
+  const importBody = (text: string, save: boolean) => ({ app: d.app, text, commissionPercent: Number(d.commission) || 0, save })
+  const preview = async (picked: File | undefined) => {
+    if (!picked) return
+    setMessage('')
+    try {
+      const text = await picked.text()
+      const r = await api<{ found: NonNullable<typeof file>['found'] }>('/v1/table-orders/app-payouts/csv', 'POST', importBody(text, false))
+      setFile({ text, found: r.found })
+    } catch (e) {
+      setMessage(shownError(e))
+    }
+  }
+  const importAll = async () => {
+    if (!file) return
+    try {
+      localStorage.setItem(`appCommission:${d.app}`, d.commission)
+      const r = await api<{ added: number; skipped: number; payouts: Payouts }>('/v1/table-orders/app-payouts/csv', 'POST', importBody(file.text, true))
+      queryClient.setQueryData([shopId, 'app-payouts'], r.payouts)
+      setFile(null)
+      setMessage(shownDone(t('kot.importDone', { added: r.added, skipped: r.skipped })))
+    } catch (e) {
+      setMessage(shownError(e))
+    }
+  }
   const run = (path: string, body: unknown) => api<Payouts>(path, 'POST', body)
     .then((next) => { queryClient.setQueryData([shopId, 'app-payouts'], next); setMessage('') })
     .catch((e: unknown) => setMessage(shownError(e)))
@@ -567,14 +592,32 @@ function AppPayouts({ shopId }: { shopId: string }) {
         {message && <p className="text-sm text-due">{message}</p>}
         <Button disabled={!d.from || !d.to || d.received === ''} onClick={() => void add()}>{t('save')}</Button>
       </section>
+      <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+        <b>{t('kot.importTitle')}</b>
+        <p className="text-xs text-muted">{t('kot.importHint', { app: t(`kot.kinds.${d.app}`) })}</p>
+        <label className={`flex min-h-11 cursor-pointer items-center justify-center rounded-xl text-sm font-semibold ${btn.add}`}>
+          {t('kot.importPick')}
+          <input type="file" accept=".csv,text/csv,text/plain,.tsv" className="hidden" onChange={(e) => { void preview(e.target.files?.[0]); e.target.value = '' }} />
+        </label>
+        {file && (
+          <>
+            <ul className="flex flex-col gap-1 text-sm">
+              {file.found.map((f, i) => (
+                <li key={i} className="flex justify-between border-t border-line pt-1"><span>{f.from} → {f.to}{f.reference ? ` · ${f.reference}` : ''}<span className="block text-xs text-muted">{t('kot.importRows', { count: f.rows })}{f.paidOn ? ` · ${f.paidOn}` : ''}</span></span><b>{formatRupees(f.received)}</b></li>
+              ))}
+            </ul>
+            <Button onClick={() => void importAll()}>{t('kot.importSave', { count: file.found.length, app: t(`kot.kinds.${d.app}`), pct: Number(d.commission) || 0 })}</Button>
+          </>
+        )}
+      </section>
       {data && data.payouts.length === 0 && <p className="text-center text-sm text-muted">{t('kot.payoutNone')}</p>}
       <ul className="flex flex-col gap-2">
         {data?.payouts.map((p) => (
-          <li key={p.id} className={`rounded-card p-3 text-sm ${p.short > 1 ? 'bg-due-soft' : 'bg-white'}`}>
+          <li key={p.id} className={`rounded-card p-3 text-sm ${p.short > 1 || p.orders === 0 ? 'bg-due-soft' : 'bg-white'}`}>
             <div className="flex justify-between font-bold"><span>{t(`kot.kinds.${p.app}`)} · {p.from} → {p.to}</span><span>{formatRupees(p.received)}</span></div>
             <p className="text-xs text-muted">{t('kot.payoutMaths', { count: p.orders, sales: formatRupees(p.sales), pct: p.commissionPercent, commission: formatRupees(p.commission), gst: formatRupees(p.commissionGst), tds: formatRupees(p.tds), expected: formatRupees(p.expected) })}{p.reference ? ` · ${p.reference}` : ''}</p>
             <div className="flex items-center justify-between">
-              <b className={p.short > 1 ? 'text-due' : 'text-brand'}>{p.short > 1 ? t('kot.payoutShort', { amount: formatRupees(p.short) }) : p.short < -1 ? t('kot.payoutExtra', { amount: formatRupees(-p.short) }) : t('kot.payoutOk')}</b>
+              <b className={p.short > 1 || p.orders === 0 ? 'text-due' : 'text-brand'}>{p.orders === 0 ? t('kot.payoutNoOrders') : p.short > 1 ? t('kot.payoutShort', { amount: formatRupees(p.short) }) : p.short < -1 ? t('kot.payoutExtra', { amount: formatRupees(-p.short) }) : t('kot.payoutOk')}</b>
               <button onClick={() => void run(`/v1/table-orders/app-payouts/${p.id}/remove`, {})} className={`min-h-11 text-xs ${btn.dangerOutline}`}>{t('rooms.remove')}</button>
             </div>
           </li>

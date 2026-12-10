@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
+import { shrinkPhoto } from '../lib/images'
 import { useCustomers } from '../lib/data'
 import { formatPhone, formatRupees } from '../lib/format'
 import { navigate } from '../router'
@@ -24,6 +25,7 @@ interface Stay {
 }
 type Housekeeping = 'clean' | 'dirty' | 'out_of_order'
 interface BoardRow { room: Room; state: 'free' | 'arriving' | 'occupied' | 'leaving'; stay: Stay | null; housekeeping?: Housekeeping; housekeepingNote?: string | null }
+interface Passport { surname: string | null; givenNames: string | null; nationality: string | null; passportNumber: string | null; dateOfBirth: string | null; sex: string | null; placeOfIssue: string | null; dateOfIssue: string | null; dateOfExpiry: string | null; visaNumber: string | null; visaType: string | null; visaExpiry: string | null }
 interface NightAudit { date: string; rooms: number; outOfOrder: number; sold: number; occupancy: number; roomRevenue: number; averageRate: number; revPar: number; guests: number; arrivals: number; departures: number; noShows: number; roomList: { room: string; state: 'sold' | 'arriving' | 'no_show' | 'out_of_order' | 'empty'; stay: number | null; guest: string | null; guests: number; rate: number }[] }
 interface RegisterRow { stay: number; room: string; name: string; mainGuest: boolean; phone: string | null; idType: string | null; idLast4: string | null; foreigner: boolean; checkedInAt: string | null; checkedOutAt: string | null }
 interface AdvanceRow { stay: number; room: string; guest: string; receivedAt: string; amount: number; gstRate: number; taxable: number; gst: number; billedLater: boolean }
@@ -201,6 +203,26 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
   const rooms = useQuery({ queryKey: [shopId, 'rooms'], queryFn: () => api<Room[]>('/v1/rooms') }).data ?? []
   const [move, setMove] = useState({ roomId: '', keepRate: true })
   const [copied, setCopied] = useState(false)
+  const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api<{ consentedAt: string | null; canReadPhotos: boolean }>('/v1/me/ai') }).data
+  const [passport, setPassport] = useState<Passport | null>(null)
+  const [reading, setReading] = useState(false)
+  const readPassport = async (file: File | undefined) => {
+    if (!file) return
+    setReading(true)
+    setMessage('')
+    try {
+      if (!ai?.consentedAt) {
+        await api('/v1/me/ai/consent', 'POST', { agree: true })
+        void queryClient.invalidateQueries({ queryKey: ['ai-status'] })
+      }
+      setPassport(await api<Passport>(`/v1/stays/${id}/passport-photo`, 'POST', { imageDataUrl: await shrinkPhoto(file, 1600, 1_200_000, false) }))
+      setCopied(false)
+    } catch (e) {
+      setMessage(shownError(e))
+    } finally {
+      setReading(false)
+    }
+  }
   const [f, setF] = useState({ idType: 'Aadhaar', idNumber: '', name: '', amount: '', mode: 'upi' })
   const [others, setOthers] = useState<{ name: string; idType: string; idNumber: string }[]>([])
   const [message, setMessage] = useState('')
@@ -235,7 +257,16 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
           <div className="mt-2 rounded-xl bg-ground p-3 text-sm">
             <p className="font-semibold">{t('rooms.formCCopyTitle')}</p>
             <p className="text-xs text-muted">{t('rooms.formCCopyHint')}</p>
-            <Button tone="plain" className="mt-2 h-11" onClick={() => void navigator.clipboard?.writeText(formCText(s)).then(() => setCopied(true))}>{copied ? t('rooms.copied') : t('rooms.formCCopy')}</Button>
+            {ai?.canReadPhotos && (
+              <label className={`mt-2 flex min-h-11 cursor-pointer items-center justify-center rounded-xl text-sm font-semibold ${btn.add}`}>
+                {reading ? t('rooms.passportReading') : passport ? t('rooms.passportAgain') : t('rooms.passportRead')}
+                <input type="file" accept="image/*" capture="environment" className="hidden" disabled={reading} onChange={(e) => void readPassport(e.target.files?.[0])} />
+              </label>
+            )}
+            {ai?.canReadPhotos && !ai.consentedAt && <p className="text-xs text-muted">{t('rooms.passportConsent')}</p>}
+            {passport && <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-white p-2 text-xs">{formCText(s, passport)}</pre>}
+            {passport && <p className="text-xs text-muted">{t('rooms.passportCheck')}</p>}
+            <Button tone="plain" className="mt-2 h-11" onClick={() => void navigator.clipboard?.writeText(formCText(s, passport)).then(() => setCopied(true))}>{copied ? t('rooms.copied') : t('rooms.formCCopy')}</Button>
           </div>
         )}
         {s.note && <p className="text-sm text-muted">{s.note}</p>}
@@ -535,11 +566,14 @@ function RestaurantGst({ shopId }: { shopId: string }) {
  * What the FRRO's Form C asks for, filled with what the app knows and blanks for the rest (passport and visa details
  * are not kept here), to paste into indianfrro.gov.in within 24 hours of arrival.
  */
-function formCText(s: Stay) {
+function formCText(s: Stay, p?: Passport | null) {
+  const v = (x: string | null | undefined) => x || '____'
   return [
-    `Name: ${s.guestName}`,
-    `Passport no.: ____ (ending ${s.idType === 'Passport' && s.idLast4 ? s.idLast4 : '____'})`,
-    'Nationality: ____', 'Date of birth: ____', 'Visa no. and type: ____', 'Date of arrival in India: ____', 'Arrived from (city, country): ____',
+    p?.surname || p?.givenNames ? `Surname: ${v(p?.surname)}  Given names: ${v(p?.givenNames)}` : `Name: ${s.guestName}`,
+    p?.passportNumber ? `Passport no.: ${p.passportNumber}` : `Passport no.: ____ (ending ${s.idType === 'Passport' && s.idLast4 ? s.idLast4 : '____'})`,
+    `Place of issue: ${v(p?.placeOfIssue)}  Date of issue: ${v(p?.dateOfIssue)}  Valid till: ${v(p?.dateOfExpiry)}`,
+    `Nationality: ${v(p?.nationality)}`, `Date of birth: ${v(p?.dateOfBirth)}  Sex: ${v(p?.sex)}`,
+    `Visa no.: ${v(p?.visaNumber)}  Type: ${v(p?.visaType)}  Valid till: ${v(p?.visaExpiry)}`, 'Date of arrival in India: ____', 'Arrived from (city, country): ____',
     `Arrival at this hotel: ${s.checkIn}`, `Expected departure: ${s.checkOut}`, `Room: ${s.roomName}`, `Guests: ${s.guests}`,
     s.phone ? `Phone in India: ${s.phone}` : 'Phone in India: ____', 'Next destination: ____', 'Purpose of visit: ____',
     ...(s.others ?? []).map((o) => `Also staying: ${o.name}${o.idLast4 ? ` (${o.idType} …${o.idLast4})` : ''}`),

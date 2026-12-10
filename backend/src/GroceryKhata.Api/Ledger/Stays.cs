@@ -156,6 +156,21 @@ public sealed class StayCharge : Entity, ITenantOwned
     public Guid? TableOrderId { get; set; }
 }
 
+/// <summary>A guest moved rooms: from this night on they were in <see cref="ToRoomId"/>, before it in <see cref="FromRoomId"/>.</summary>
+public sealed class StayMove : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid StayId { get; set; }
+
+    public Guid FromRoomId { get; set; }
+
+    public Guid ToRoomId { get; set; }
+
+    /// <summary>The first night in the new room.</summary>
+    public DateOnly From { get; set; }
+}
+
 /// <summary>Another guest sharing the room: name and the ID seen (type and last four characters only).</summary>
 public sealed class StayGuest : Entity, ITenantOwned
 {
@@ -957,6 +972,7 @@ public static class Stays
 
         var moved = $"Moved from room {oldRoom.Name} on {from:dd MMM}.";
         stay.Note = string.IsNullOrEmpty(stay.Note) ? moved : $"{stay.Note} {moved}" is var both && both.Length <= 200 ? both : moved;
+        db.StayMoves.Add(new StayMove { StayId = stay.Id, FromRoomId = oldRoom.Id, ToRoomId = room.Id, From = from });
         stay.RoomId = room.Id;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -981,16 +997,20 @@ public static class Stays
         var billed = await db.Bills.AsNoTracking().Where(b => billIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.OccurredAt, ct);
         DateOnly? Left(Stay s) => s.Status != StayStatus.CheckedOut ? null
             : (s.CheckedOutAt ?? (s.BillId is { } b && billed.TryGetValue(b, out var at) ? at : null)) is { } when ? DateOnly.FromDateTime(when.ToOffset(IndiaTime.Offset).DateTime) : s.CheckOut;
+        // A guest who moved rooms slept that night in the room they were in then.
+        var stayIds = stays.Select(s => s.Id).ToList();
+        var moves = await db.StayMoves.AsNoTracking().Where(m => stayIds.Contains(m.StayId)).ToListAsync(ct);
+        Guid RoomOn(Stay s) => moves.Where(m => m.StayId == s.Id && m.From > night).OrderBy(m => m.From).ThenBy(m => m.CreatedAt).FirstOrDefault()?.FromRoomId ?? s.RoomId;
         var inHouse = stays.Where(s => s.CheckIn <= night && night < s.CheckOut && (s.Status == StayStatus.CheckedIn || (s.Status == StayStatus.CheckedOut && Left(s) > night)))
-            .GroupBy(s => s.RoomId).Select(g => g.OrderByDescending(s => s.Status == StayStatus.CheckedIn).First()).ToList();
+            .GroupBy(RoomOn).Select(g => g.OrderByDescending(s => s.Status == StayStatus.CheckedIn).First()).ToList();
         decimal NightRate(Stay s) => decimal.Round((s.RoomCharge > 0 ? s.RoomCharge : Nights(s) * s.Rate) / Math.Max(Nights(s), 1), 2);
         var outOfOrder = night == today ? rooms.Count(r => r.Housekeeping == RoomState.OutOfOrder) : 0;
         var sellable = Math.Max(rooms.Count - outOfOrder, 0);
         var revenue = inHouse.Sum(NightRate);
         var list = rooms.Select(r =>
         {
-            var s = inHouse.FirstOrDefault(x => x.RoomId == r.Id);
-            var booked = s is null ? stays.FirstOrDefault(x => x.RoomId == r.Id && x.Status == StayStatus.Booked && x.CheckIn <= night && night < x.CheckOut) : null;
+            var s = inHouse.FirstOrDefault(x => RoomOn(x) == r.Id);
+            var booked = s is null ? stays.FirstOrDefault(x => RoomOn(x) == r.Id && x.Status == StayStatus.Booked && x.CheckIn <= night && night < x.CheckOut) : null;
             var state = s is not null ? "sold" : booked is not null ? (night < today ? "no_show" : "arriving") : night == today && r.Housekeeping == RoomState.OutOfOrder ? "out_of_order" : "empty";
             var who = s ?? booked;
             return new NightRoomDto(r.Name, state, who?.Number, who?.GuestName, who?.Guests ?? 0, s is null ? 0 : NightRate(s));

@@ -285,6 +285,7 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<StayCharge> StayCharges => Set<StayCharge>();
     public DbSet<StayGuest> StayGuests => Set<StayGuest>();
     public DbSet<AppPayout> AppPayouts => Set<AppPayout>();
+    public DbSet<StayMove> StayMoves => Set<StayMove>();
 
     public DbSet<TableOrder> TableOrders => Set<TableOrder>();
 

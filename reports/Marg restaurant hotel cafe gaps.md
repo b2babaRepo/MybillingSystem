@@ -65,6 +65,9 @@ Marg ERP 9+ (AI+ Silver, trial) was used hands-on on 9 Dec 2026. A company calle
 | 22 | **Swiggy/Zomato payout matching** | – | – | **Built**: Running tables → App payouts. Each payout entered (app, order dates, amount in bank, contract commission %, UTR) is checked against those orders' sales less the commission, 18% GST on it and 0.1% TDS (194-O). A short payment shows in red. App orders not yet covered by a payout show as money still to come. |
 | 23 | **Kitchen stock count** | – | – | **Built**: Running tables → Kitchen count lists each recipe raw material with the books' stock and what today's dishes used. The cook enters what is really left, and the gap shows at cost as wastage or theft. It is saved as a stocktake. |
 | 24 | **Service charge kept apart** | – | Counted as "1 pc" in the bill's quantity total | **Built**: the day report shows the service charge (and room service put on rooms) apart from food sales; the printed bill leaves it out of the quantity total. |
+| 25 | **Payout file import** | – | – | **Built**: App payouts → Import payout file. The payout statement CSV from the Swiggy or Zomato partner app is read by its column names: per-order files (order date, net payout, UTR) and per-payout files (period, amount credited). Rows are grouped by UTR and shown before saving. A payout already noted is skipped, and a payout with no app orders on its dates is flagged. |
+| 26 | **Room move history** | – | – | **Built**: each move is kept (`stay_moves`), so the night audit for a past night shows the room the guest slept in then. |
+| 27 | **Form C from a passport photo** | – | – | **Built**: "Read passport photo" on a foreign guest's stay. Claude reads the passport (and an Indian visa in the photo) into Form C's fields, and they fill the Form C text to copy. Nothing is stored: not the photo, not the details. It needs the user's AI consent and photo reading switched on. |
 
 Already in Apna Kaarobar and better than Marg for lodges: the room board, double-booking guard, season rates, iCal sync with OTAs, guest ID, the Form C flag for foreign guests, advances, OTA commission booked as an expense, and one checkout bill with SAC 996311.
 
@@ -139,8 +142,8 @@ The second round added the migrations `BillEcoOperator` (`eco_operator` and `eco
   - A kitchen count of 4.6 kg paneer against 4.76 kg on the books showed ₹57.60 short and was saved.
   - The 9 Dec day report showed the ₹56 service charge apart from ₹2,750 of sales.
 
+**Last round:** the migration `StayMoves` (the table `stay_moves`, with row-level security), and the endpoints `POST /table-orders/app-payouts/csv` and `POST /stays/{id}/passport-photo`. Five more tests in `HotelTests.cs` (13 in all) cover the past night after a move, reading both statement styles, preview then save once, the passport parse bounds, and the passport endpoint's foreigner and consent checks. In the browser, a test Swiggy statement with 2 order rows imported as one ₹1,280.50 payout under its UTR. Its dates had no orders, which showed the new "No app orders billed on these dates" flag, and it was then removed. Reading a passport needs the AI key, which is off on localhost, so the live read wasn't tried.
+
 ## Next to build
 
-1. **Payout file import:** read Swiggy and Zomato's weekly payout statements (CSV) instead of typing each payout.
-2. **Room move history:** keep each night's room for a guest who moved, so the night audit of a past night shows the room they slept in then.
-3. **Form C from passport scans:** fill nationality and passport details from a photo, if the shop chooses to keep them.
+Nothing left from the Marg comparison. Possible later work: a channel manager link for OTA rates (beyond iCal), and banquet halls with packages.

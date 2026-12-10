@@ -206,6 +206,93 @@ public sealed class HotelTests(ApiFactory api)
         Assert.Equal((600m, 60m), (day.Sales, day.ServiceCharge));
     }
 
+    [Fact]
+    public async Task A_past_night_in_the_audit_shows_the_room_a_moved_guest_slept_in_then()
+    {
+        var shop = await LodgeAsync();
+        var (first, second) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await shop.PostJsonAsync("/api/v1/rooms", new { id = first, name = "101", rate = 1000m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/rooms", new { id = second, name = "301", rate = 2000m })).EnsureSuccessStatusCode();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/stays", new { id, roomId = first, checkIn = today.AddDays(-1), checkOut = today.AddDays(2), guestName = "Late Arrival", guests = 1 })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/stays/{id}/check-in", new { idType = "PAN", idNumber = "ABCDE1234F" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/stays/{id}/move", new { roomId = second })).EnsureSuccessStatusCode();
+
+        var yesterday = await shop.GetJsonAsync<NightAuditDto>($"/api/v1/stays/night-audit?date={today.AddDays(-1):yyyy-MM-dd}");
+        Assert.Equal(("sold", "empty"), (yesterday.RoomList.Single(r => r.Room == "101").State, yesterday.RoomList.Single(r => r.Room == "301").State));
+        var tonight = await shop.GetJsonAsync<NightAuditDto>($"/api/v1/stays/night-audit?date={today:yyyy-MM-dd}");
+        Assert.Equal(("empty", "sold"), (tonight.RoomList.Single(r => r.Room == "101").State, tonight.RoomList.Single(r => r.Room == "301").State));
+    }
+
+    [Fact]
+    public void A_payout_statement_is_read_by_its_column_names_with_order_rows_grouped_by_UTR()
+    {
+        // Swiggy-style: a row per order, the order's net payout and the UTR it was paid under.
+        var (orders, problem) = AppPayoutCsv.Read("""
+            Swiggy payout statement,,,,
+            Order ID,Order Date,Item Total,Net Payout (Rs),UTR No,Payout Date
+            1001,02-12-2026 20:15,"1,200.00",900.50,UTR111,09-12-2026
+            1002,05-12-2026 13:02,500.00,380.00,UTR111,09-12-2026
+            1003,08-12-2026,300.00,220.00,UTR222,16-12-2026
+            Total,,,"1,500.50",,
+            """);
+        Assert.Null(problem);
+        Assert.Equal(2, orders.Count);
+        Assert.Equal((new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 5), (DateOnly?)new DateOnly(2026, 12, 9), 1280.50m, "UTR111", 2),
+            (orders[0].From, orders[0].To, orders[0].PaidOn, orders[0].Received, orders[0].Reference, orders[0].Rows));
+
+        // Zomato-style: a row per payout with its period.
+        var (payouts, _) = AppPayoutCsv.Read("Payout Period Start\tPayout Period End\tSettlement Date\tAmount Credited\tUTR\n2026-11-24\t2026-11-30\t2026-12-03\t₹4,512.20\tZOM9\n");
+        Assert.Equal((new DateOnly(2026, 11, 24), new DateOnly(2026, 11, 30), 4512.20m), (payouts.Single().From, payouts.Single().To, payouts.Single().Received));
+
+        Assert.NotNull(AppPayoutCsv.Read("name,phone\nRam,98765").Problem);
+    }
+
+    [Fact]
+    public async Task Importing_a_payout_file_previews_then_saves_each_payout_once()
+    {
+        var shop = await LodgeAsync();
+        var csv = "Order Date,Net Payout,UTR\n01-12-2026,400,U1\n02-12-2026,350,U1\n03-12-2026,500,U2\n";
+        var preview = await (await shop.PostJsonAsync("/api/v1/table-orders/app-payouts/csv", new { app = "swiggy", text = csv, commissionPercent = 22m, save = false })).ReadAsync<AppPayoutCsvResult>();
+        Assert.Equal((2, 0, (AppPayoutsDto?)null), (preview.Found.Count, preview.Added, preview.Payouts));
+        Assert.Empty((await shop.GetJsonAsync<AppPayoutsDto>("/api/v1/table-orders/app-payouts")).Payouts);
+
+        var saved = await (await shop.PostJsonAsync("/api/v1/table-orders/app-payouts/csv", new { app = "swiggy", text = csv, commissionPercent = 22m, save = true })).ReadAsync<AppPayoutCsvResult>();
+        Assert.Equal((2, 0), (saved.Added, saved.Skipped));
+        Assert.Equal([500m, 750m], saved.Payouts!.Payouts.Select(p => p.Received));
+        var again = await (await shop.PostJsonAsync("/api/v1/table-orders/app-payouts/csv", new { app = "swiggy", text = csv, commissionPercent = 22m, save = true })).ReadAsync<AppPayoutCsvResult>();
+        Assert.Equal((0, 2), (again.Added, again.Skipped));
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/table-orders/app-payouts/csv", new { app = "swiggy", text = "a,b\n1,2", commissionPercent = 22m, save = true })).StatusCode);
+    }
+
+    [Fact]
+    public void A_passport_reading_keeps_only_sane_values()
+    {
+        var guess = ClaudePassportReader.Parse("""
+            { "surname": "CLARKE", "givenNames": "EMMA JANE", "nationality": "United Kingdom", "passportNumber": "12 345-678", "dateOfBirth": "1990-02-30",
+              "sex": "f", "placeOfIssue": "HMPO", "dateOfIssue": "2020-05-01", "dateOfExpiry": "2030-05-01", "visaNumber": null, "visaType": "e-Tourist Visa", "visaExpiry": "soon" }
+            """);
+        Assert.Equal(("CLARKE", "12345678", (string?)null, "F", "2030-05-01", (string?)null), (guess.Surname, guess.PassportNumber, guess.DateOfBirth, guess.Sex, guess.DateOfExpiry, guess.VisaExpiry));
+    }
+
+    [Fact]
+    public async Task Reading_a_passport_is_only_for_a_foreign_guest_with_AI_consent()
+    {
+        var shop = await LodgeAsync();
+        var room = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "401", rate = 3000m })).EnsureSuccessStatusCode();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var (local, foreign) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        (await shop.PostJsonAsync("/api/v1/stays", new { id = local, roomId = room, checkIn = today, checkOut = today.AddDays(1), guestName = "Local", guests = 1 })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/stays", new { id = foreign, roomId = room, checkIn = today.AddDays(1), checkOut = today.AddDays(2), guestName = "Visitor", guests = 1, foreigner = true })).EnsureSuccessStatusCode();
+        var photo = new { imageDataUrl = "data:image/png;base64,iVBORw0KGgo=" };
+        Assert.Equal(HttpStatusCode.NotFound, (await shop.PostJsonAsync($"/api/v1/stays/{local}/passport-photo", photo)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await shop.PostJsonAsync($"/api/v1/stays/{foreign}/passport-photo", photo)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await shop.PostJsonAsync("/api/v1/me/ai/consent", new { agree = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await shop.PostJsonAsync($"/api/v1/stays/{foreign}/passport-photo", photo)).StatusCode);
+    }
+
     private async Task<HttpClient> LodgeAsync()
     {
         var client = api.CreateClient();
