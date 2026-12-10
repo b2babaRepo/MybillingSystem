@@ -122,7 +122,7 @@ public sealed record NoteRequest(string? Note);
 public sealed record CreateShopRequest(
     string? ShopName, string? OwnerName, string? Phone, string? Area, ShopType? Type, string? Language, IReadOnlyList<AddPersonRequest>? People = null,
     Guid? MarketId = null, double? Latitude = null, double? Longitude = null, string? PhotoDataUrl = null, string? Gstin = null, string? ShopNo = null,
-    string? State = null, string? District = null, string? City = null, string? Village = null, bool AddTradeItems = false);
+    string? State = null, string? District = null, string? City = null, string? Village = null, bool AddTradeItems = false, string? Email = null);
 
 /// <summary>The new shop. A new owner account gets a one-time password to pass on; an existing one keeps theirs.</summary>
 public sealed record CreatedShop(Guid ShopId, string Slug, bool NewAccount, string? TempPassword, string? ShopCode = null);
@@ -175,8 +175,14 @@ public static class PlatformEndpoints
     /// </summary>
     private static async Task<IResult> CreateShopAsync(
         CreateShopRequest request, AppDbContext db, IPasswordHasher<User> hasher, TimeProvider clock, ClaimsPrincipal admin,
-        Billing.Entitlements entitlements, ILogger<PlatformAdmin> logger, IServiceScopeFactory scopes, CancellationToken ct)
+        Billing.Entitlements entitlements, ILogger<PlatformAdmin> logger, IServiceScopeFactory scopes, IServiceProvider services,
+        Microsoft.Extensions.Options.IOptions<EmailOptions> emailOptions, ILogger<EmailCode> emailLogger, CancellationToken ct)
     {
+        if (!EmailCodes.LooksValid(request.Email))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Email"] = ["Enter a valid email, or leave it empty."] });
+        }
+
         var phone = PhoneNumber.Normalize(request.Phone);
         var shopName = request.ShopName?.Trim();
         var ownerName = request.OwnerName?.Trim();
@@ -207,6 +213,7 @@ public static class PlatformEndpoints
         {
             tempPassword = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(5)).ToLowerInvariant();
             user = new User { Phone = phone!, FullName = ownerName!, PreferredLanguage = request.Language ?? "hi" };
+            user.Email = string.IsNullOrWhiteSpace(request.Email) ? null : EmailCodes.Normalize(request.Email);
             user.PasswordHash = hasher.HashPassword(user, tempPassword);
             db.Users.Add(user);
         }
@@ -255,6 +262,12 @@ public static class PlatformEndpoints
             await Catalogue.MasterItems.AddTradeListAsync(scopes, shop.Id, user.Id, ct);
         }
         var number = await db.Shops.AsNoTracking().Where(s => s.Id == shop.Id).Select(s => s.Number).SingleAsync(ct);
+        if (tempPassword is not null)
+        {
+            // A new owner with an email: the confirm code goes to them now, so a reset by email works from day one.
+            await EmailCodes.SendConfirmQuietlyAsync(db, services, emailOptions.Value, clock, emailLogger, user, ct);
+        }
+
         return TypedResults.Ok(new CreatedShop(shop.Id, shop.Slug, tempPassword is not null, tempPassword, Shop.FormatCode(number)));
     }
 

@@ -36,6 +36,8 @@ public sealed class AuthService(
         if (user is null)
         {
             user = new User { Phone = phone, FullName = request.FullName!.Trim(), PreferredLanguage = request.Language ?? "hi" };
+            // An email given at sign-up is kept unconfirmed until they type the code it gets.
+            user.Email = string.IsNullOrWhiteSpace(request.Email) ? null : EmailCodes.Normalize(request.Email);
             user.PasswordHash = passwordHasher.HashPassword(user, request.Password!);
             db.Users.Add(user);
         }

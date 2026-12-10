@@ -42,7 +42,7 @@ export function NewShop({ canBill }: { canBill: boolean }) {
   const chosenMarket = placeMarkets.some((m) => m.id === marketId) ? marketId : ''
   const [paid, setPaid] = useState({ planCode: '', term: 'year1', method: 'cash', reference: '' })
   const queryClient = useQueryClient()
-  const empty = { shopName: '', ownerName: '', phone: '', area: '', type: 'kirana', language: 'hi' }
+  const empty = { shopName: '', ownerName: '', phone: '', area: '', type: 'kirana', language: 'hi', email: '' }
   const [people, setPeople] = useState<PersonDraft[]>([])
   const [form, setForm] = useState(empty)
   const [open, setOpen] = useState(false)
@@ -57,7 +57,7 @@ export function NewShop({ canBill }: { canBill: boolean }) {
     setCreated(null)
     try {
       const result = await api<{ shopId: string; newAccount: boolean; tempPassword: string | null; shopCode: string | null }>('/v1/platform/shops', 'POST', {
-        ...form, shopName: form.shopName.trim(), ownerName: form.ownerName.trim(), phone: form.phone.trim(), area: form.area.trim() || null,
+        ...form, shopName: form.shopName.trim(), ownerName: form.ownerName.trim(), phone: form.phone.trim(), area: form.area.trim() || null, email: form.email.trim() || null,
         people: people.filter((p) => p.name.trim() && p.phone.trim()).map(toPerson),
         gstin: ids.gstin.trim() || null, shopNo: ids.shopNo.trim() || null, addTradeItems: addItems,
         state: ids.state.trim() || null, district: ids.district.trim() || null, city: ids.city.trim() || null, village: ids.village.trim() || null,
@@ -114,6 +114,9 @@ export function NewShop({ canBill }: { canBill: boolean }) {
           <input value={form.ownerName} onChange={set('ownerName')} className={input} /></label>
         <label className="flex flex-col gap-1"><span className="text-sm font-medium text-muted">{t('openShop.phone')}</span>
           <input value={form.phone} onChange={set('phone')} inputMode="tel" className={input} /></label>
+        <label className="flex flex-col gap-1"><span className="text-sm font-medium text-muted">{t('signupEmail.label')}</span>
+          <input value={form.email} onChange={set('email')} type="email" inputMode="email" autoComplete="off" placeholder="name@gmail.com" className={input} />
+          <span className="text-xs text-muted">{t('signupEmail.adminHint')}</span></label>
         <label className="flex flex-col gap-1"><span className="text-sm font-medium text-muted">{t('openShop.area')}</span>
           <input value={form.area} onChange={set('area')} className={input} /></label>
         <div className="grid grid-cols-2 gap-2">

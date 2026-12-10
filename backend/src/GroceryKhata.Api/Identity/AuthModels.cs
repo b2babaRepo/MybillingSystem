@@ -4,7 +4,7 @@ namespace GroceryKhata.Api.Identity;
 /// Opens a new shop. A new phone number creates the owner's account; a phone that already has an
 /// account adds the shop to it (one person, many shops) after checking the existing password.
 /// </summary>
-public sealed record SignUpRequest(string? ShopName, string? FullName, string? Phone, string? Password, string? Language, string? Area = null, Shops.ShopType? Type = null, string? ReferralCode = null)
+public sealed record SignUpRequest(string? ShopName, string? FullName, string? Phone, string? Password, string? Language, string? Area = null, Shops.ShopType? Type = null, string? ReferralCode = null, string? Email = null)
 {
     public const int MinPasswordLength = 6;
 
@@ -24,6 +24,11 @@ public sealed record SignUpRequest(string? ShopName, string? FullName, string? P
         if (Common.PhoneNumber.Normalize(Phone) is null)
         {
             errors[nameof(Phone)] = ["Enter a valid mobile number."];
+        }
+
+        if (!EmailCodes.LooksValid(Email))
+        {
+            errors[nameof(Email)] = ["Enter a valid email, or leave it empty."];
         }
 
         if (Password is null || Password.Length < MinPasswordLength || Password.Length > 128)

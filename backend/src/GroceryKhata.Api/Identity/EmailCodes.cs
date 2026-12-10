@@ -148,6 +148,31 @@ public static class EmailCodes
 
     public static string Normalize(string? email) => (email ?? string.Empty).Trim().ToLowerInvariant();
 
+    /// <summary>Empty (no email given) or a plausible address: one @, no spaces, at most 160 characters.</summary>
+    public static bool LooksValid(string? email) =>
+        string.IsNullOrWhiteSpace(email) || (Normalize(email) is var e && e.Length <= 160 && e.Count(c => c == '@') == 1 && !e.Contains(' ') && e.IndexOf('@') > 0 && e.IndexOf('@') < e.Length - 3 && e[(e.IndexOf('@') + 1)..].Contains('.'));
+
+    /// <summary>
+    /// A new account's email given at sign-up (or by the admin opening the shop): emails the confirm code. Never fails the
+    /// sign-up: no email service, or the provider refusing, only means they confirm it later from Profile.
+    /// </summary>
+    internal static async Task SendConfirmQuietlyAsync(AppDbContext db, IServiceProvider services, EmailOptions o, TimeProvider clock, ILogger logger, User user, CancellationToken ct)
+    {
+        if (user.Email is not { Length: > 0 } email || user.EmailVerifiedAt is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            await SendCodeAsync(db, services, o, clock, logger, user, email, Verify, ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning(exception, "Couldn't email the confirm code to new user {UserId}", user.Id);
+        }
+    }
+
     /// <summary>Sends a code to the email saved in the profile, to prove it.</summary>
     private static async Task<IResult> SendVerifyAsync(
         ClaimsPrincipal principal, AppDbContext db, IServiceProvider services, IOptions<EmailOptions> options, TimeProvider clock, ILogger<EmailCode> logger, CancellationToken ct)

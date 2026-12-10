@@ -17,8 +17,10 @@ export function AuthScreen() {
   // Opened from a shop's invite link: straight to a new shop's sign-up, with the code filled in.
   const [referral] = useState(referralFromLink)
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>(preset || referral ? 'sign-up' : 'sign-in')
-  const [role, setRole] = useState<'home' | 'shop'>(preset || referral ? 'shop' : 'home')
-  const [form, setForm] = useState({ shopName: '', area: '', fullName: '', phone: '', password: '', type: preset ?? 'kirana', referralCode: referral })
+  const [roleChoice, setRole] = useState<'home' | 'shop'>(preset || referral ? 'shop' : 'home')
+  // A trade's own sign-up link (/start/salon, /start/service…) is always a shop, even if the page was already open on another path.
+  const role = preset ? 'shop' : roleChoice
+  const [form, setForm] = useState({ shopName: '', area: '', fullName: '', phone: '', password: '', type: preset ?? 'kirana', referralCode: referral, email: '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Signing in: a code by SMS (default; no password to remember) or a password / counter PIN.
@@ -49,7 +51,7 @@ export function AuthScreen() {
       else if (useOtp) await otp()
       else if (mode === 'sign-in') await authenticate('/v1/auth/sign-in', { phone: form.phone, password: form.password })
       else if (role === 'shop') {
-        await authenticate('/v1/auth/sign-up', { ...form, referralCode: form.referralCode.trim() || null, language: i18n.language })
+        await authenticate('/v1/auth/sign-up', { ...form, referralCode: form.referralCode.trim() || null, email: form.email.trim() || null, type: preset ?? form.type, language: i18n.language })
         forgetReferral()
         navigate('/choose-plan')
       }
@@ -130,6 +132,8 @@ export function AuthScreen() {
             </label>
           )}
           <Field label={t('yourName')} value={form.fullName} onChange={set('fullName')} required autoComplete="name" />
+          {role === 'shop' && <Field label={t('signupEmail.label')} type="email" inputMode="email" value={form.email} onChange={set('email')} autoComplete="email" placeholder="name@gmail.com" />}
+          {role === 'shop' && <p className="-mt-2 text-xs text-muted">{t('signupEmail.hint')}</p>}
         </>
       )}
       {mode === 'sign-in' && !resetting && <p className="rounded-lg bg-brand-soft p-3 text-sm text-brand-deep">{t('mode.signInHint')}</p>}
