@@ -781,7 +781,9 @@ public static class ReportEndpoints
         return new ProfitLossReport(
             year.FinancialYear, year.Total.Sales, year.Total.Turnover, year.Total.Gst, profit + returns + loss, returns, loss, expenses, profit - expenses - wear + months.Sum(m => m.BagsSold - m.BagsBought),
             months.Sum(m => m.TakenHome),
-            await db.Purchases.AsNoTracking().Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).SumAsync(p => (decimal?)p.Total, ct) ?? 0m,
+            // Supplier bills, jewellery supplier lots among them.
+            (await db.Purchases.AsNoTracking().Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).SumAsync(p => (decimal?)p.Total, ct) ?? 0m)
+                + (await JewelleryLotEndpoints.AsPurchasesAsync(db, start, end, ct)).Sum(p => p.Total),
             opening, closing, DateOnly.FromDateTime(closeAt.AddTicks(-1).ToOffset(IndiaTime.Offset).DateTime),
             await db.SupplierEntries.AsNoTracking().SumAsync(e => (decimal?)e.Amount, ct) ?? 0m,
             await db.Customers.AsNoTracking().Where(c => c.Balance > 0).SumAsync(c => (decimal?)c.Balance, ct) ?? 0m,
@@ -793,7 +795,8 @@ public static class ReportEndpoints
 
     /// <summary>
     /// Stock at cost just before a moment: each item's count from its movements, at its weighted average purchase cost
-    /// by then (the same rule supplier bills keep), else its cost today. Items held with no cost are counted, not valued.
+    /// by then (the same rule supplier bills keep), else its cost today, and the jewellery tags in the shop then at their
+    /// cost. Items held with no cost are counted, not valued.
     /// </summary>
     private static async Task<(decimal Value, int Missing)> StockValueAtAsync(AppDbContext db, DateTimeOffset at, CancellationToken ct)
     {
@@ -820,8 +823,31 @@ public static class ReportEndpoints
             }
         }
 
+        // Jewellery tags in the shop then, at what each cost: a lot's tags carry their share of the supplier's bill, a tag
+        // added by hand the cost the owner gave it (none: counted, not valued). In the shop means made before then and
+        // taken back as often as sold by then, from its bills and credit notes, so a piece sold and later taken back is
+        // out of stock between the two.
+        var pieces = await db.JewelleryPieces.AsNoTracking().Where(p => p.CreatedAt < at).Select(p => new { p.Id, p.Cost, p.CreatedAt }).ToListAsync(ct);
+        var sales = (await (from l in db.JewelleryBillLines.AsNoTracking()
+                            join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
+                            where l.PieceId != null && b.CancelledAt == null && b.OccurredAt < at
+                            select new { PieceId = l.PieceId!.Value, b.OccurredAt }).ToListAsync(ct)).ToLookup(x => x.PieceId, x => x.OccurredAt);
+        var returns = (await (from c in db.CreditNotes.AsNoTracking()
+                              join cl in db.CreditNoteLines.AsNoTracking() on c.Id equals cl.CreditNoteId
+                              join l in db.JewelleryBillLines.AsNoTracking() on new { c.BillId, LineNo = cl.BillLineNo } equals new { l.BillId, l.LineNo }
+                              where l.PieceId != null && c.OccurredAt < at
+                              select new { PieceId = l.PieceId!.Value, c.OccurredAt }).ToListAsync(ct)).ToLookup(x => x.PieceId, x => x.OccurredAt);
+        foreach (var p in pieces.Where(p => TagInStockAt(p.CreatedAt, sales[p.Id], returns[p.Id], at)))
+        {
+            if (p.Cost is { } c) value += c; else missing++;
+        }
+
         return (value, missing);
     }
+
+    /// <summary>A jewellery tag is in the shop at <paramref name="at"/> if it was made before then and every sale before then was taken back before then.</summary>
+    public static bool TagInStockAt(DateTimeOffset createdAt, IEnumerable<DateTimeOffset> soldAt, IEnumerable<DateTimeOffset> returnedAt, DateTimeOffset at) =>
+        createdAt < at && soldAt.Count(s => s < at) <= returnedAt.Count(r => r < at);
 
     private static async Task<IResult> YearAsync(int? fy, AppDbContext db, TimeProvider clock, CancellationToken ct) =>
         TypedResults.Ok(await BuildYearAsync(db, fy ?? ThisFinancialYear(clock), ct));
