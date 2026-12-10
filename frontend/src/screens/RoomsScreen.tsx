@@ -8,7 +8,7 @@ import { api } from '../lib/api'
 import { useCustomers } from '../lib/data'
 import { formatPhone, formatRupees } from '../lib/format'
 import { navigate } from '../router'
-import { confirmAsk } from '../lib/ask'
+import { ask, confirmAsk } from '../lib/ask'
 import { useNow } from '../lib/useNow'
 import { shownError, shownDone } from '../lib/notify'
 
@@ -19,11 +19,18 @@ interface RatePeriod { id: string; name: string; from: string; to: string; roomI
 interface Stay {
   id: string; number: number; roomId: string; roomName: string; checkIn: string; checkOut: string; nights: number; status: Status; customerId: string | null
   guestName: string; phone: string | null; guests: number; idType: string | null; idLast4: string | null; foreigner: boolean; formCFiledAt: string | null; formCDue: boolean
-  rate: number; source: Source; sourceRef: string | null; commission: number; roomTotal: number; charges: { id: string; name: string; amount: number }[]; total: number
-  billId: string | null; note: string | null; bookingId?: string | null
+  rate: number; source: Source; sourceRef: string | null; commission: number; roomTotal: number; charges: { id: string; name: string; amount: number; gstRate?: number | null; roomService?: boolean }[]; total: number
+  billId: string | null; note: string | null; bookingId?: string | null; others?: { name: string; idType: string | null; idLast4: string | null }[]
 }
-interface BoardRow { room: Room; state: 'free' | 'arriving' | 'occupied' | 'leaving'; stay: Stay | null }
+type Housekeeping = 'clean' | 'dirty' | 'out_of_order'
+interface BoardRow { room: Room; state: 'free' | 'arriving' | 'occupied' | 'leaving'; stay: Stay | null; housekeeping?: Housekeeping; housekeepingNote?: string | null }
+interface NightAudit { date: string; rooms: number; outOfOrder: number; sold: number; occupancy: number; roomRevenue: number; averageRate: number; revPar: number; guests: number; arrivals: number; departures: number; noShows: number; roomList: { room: string; state: 'sold' | 'arriving' | 'no_show' | 'out_of_order' | 'empty'; stay: number | null; guest: string | null; guests: number; rate: number }[] }
+interface RegisterRow { stay: number; room: string; name: string; mainGuest: boolean; phone: string | null; idType: string | null; idLast4: string | null; foreigner: boolean; checkedInAt: string | null; checkedOutAt: string | null }
+interface AdvanceRow { stay: number; room: string; guest: string; receivedAt: string; amount: number; gstRate: number; taxable: number; gst: number; billedLater: boolean }
+interface Premises { setting: 'specified' | 'not_specified' | null; specified: boolean; autoSpecified: boolean; highestNightLastYear: number; year: string }
+const HK_TONE: Record<Housekeeping, string> = { clean: 'bg-brand-soft text-brand', dirty: 'bg-warn-soft', out_of_order: 'bg-due-soft text-due' }
 
+const ID_TYPES = ['Aadhaar', 'Passport', 'Driving licence', 'Voter ID', 'PAN']
 const SOURCES: Source[] = ['direct', 'walk_in', 'make_my_trip', 'goibibo', 'booking_com', 'oyo', 'airbnb', 'other']
 const STATE_TONE: Record<BoardRow['state'], string> = { free: 'bg-white', arriving: 'bg-warn-soft', occupied: 'bg-brand-soft', leaving: 'bg-due-soft' }
 const day = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
@@ -57,11 +64,14 @@ export function RoomsScreen({ shopId, isOwner }: { shopId: string; isOwner: bool
           <h3 className="font-bold">{t('rooms.today')}</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {board.map((r) => (
-              <button key={r.room.id} onClick={() => (r.stay ? setOpenId(r.stay.id) : setAdding(r.room.id))} className={`flex min-h-20 flex-col rounded-card border border-line p-3 text-left ${STATE_TONE[r.state]}`}>
-                <span className="font-bold">{r.room.name}{r.room.kind ? ` · ${r.room.kind}` : ''}</span>
-                <span className="text-xs font-semibold">{t(`rooms.state.${r.state}`)}</span>
-                <span className="truncate text-xs text-muted">{r.stay ? `${r.stay.guestName} · ${t('rooms.until', { date: day(r.stay.checkOut) })}` : formatRupees(r.room.rate)}</span>
-              </button>
+              <div key={r.room.id} className={`flex flex-col rounded-card border border-line ${STATE_TONE[r.state]}`}>
+                <button onClick={() => (r.stay ? setOpenId(r.stay.id) : setAdding(r.room.id))} className="flex min-h-20 flex-col p-3 text-left">
+                  <span className="font-bold">{r.room.name}{r.room.kind ? ` · ${r.room.kind}` : ''}</span>
+                  <span className="text-xs font-semibold">{t(`rooms.state.${r.state}`)}</span>
+                  <span className="truncate text-xs text-muted">{r.stay ? `${r.stay.guestName} · ${t('rooms.until', { date: day(r.stay.checkOut) })}` : formatRupees(r.room.rate)}</span>
+                </button>
+                <Housekeeper shopId={shopId} row={r} />
+              </div>
             ))}
           </div>
           {adding !== false ? <NewStay shopId={shopId} rooms={rooms} roomId={adding} onDone={(id) => { setAdding(false); if (id) setOpenId(id) }} /> : <Button onClick={() => setAdding(null)}>{t('rooms.newStay')}</Button>}
@@ -78,6 +88,10 @@ export function RoomsScreen({ shopId, isOwner }: { shopId: string; isOwner: bool
             ))}
           </ul>
           {isOwner && <AddRoom shopId={shopId} />}
+          {isOwner && <NightAudit shopId={shopId} />}
+          {isOwner && <Register shopId={shopId} />}
+          {isOwner && <Advances shopId={shopId} />}
+          {isOwner && <RestaurantGst shopId={shopId} />}
           {isOwner && <SeasonPrices shopId={shopId} rooms={rooms} />}
           {isOwner && <Calendars shopId={shopId} />}
         </>
@@ -183,8 +197,12 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const stay = useQuery({ queryKey: [shopId, 'stay', id], queryFn: () => api<Stay>(`/v1/stays/${id}`) }).data
-  const [form, setForm] = useState<'checkin' | 'charge' | 'advance' | 'checkout' | null>(null)
+  const [form, setForm] = useState<'checkin' | 'charge' | 'advance' | 'checkout' | 'move' | null>(null)
+  const rooms = useQuery({ queryKey: [shopId, 'rooms'], queryFn: () => api<Room[]>('/v1/rooms') }).data ?? []
+  const [move, setMove] = useState({ roomId: '', keepRate: true })
+  const [copied, setCopied] = useState(false)
   const [f, setF] = useState({ idType: 'Aadhaar', idNumber: '', name: '', amount: '', mode: 'upi' })
+  const [others, setOthers] = useState<{ name: string; idType: string; idNumber: string }[]>([])
   const [message, setMessage] = useState('')
   if (!stay) return <p className="p-4 text-muted">…</p>
   const s = stay
@@ -212,6 +230,15 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
         <p className="text-sm text-muted">{day(s.checkIn)} → {day(s.checkOut)} · {t('rooms.nights', { count: s.nights })} · {t('rooms.guestsCount', { count: s.guests })} · {t(`rooms.source.${s.source}`)}{s.sourceRef ? ` (${s.sourceRef})` : ''}</p>
         {s.phone && <p className="text-sm text-muted">{formatPhone(s.phone)}</p>}
         {s.idLast4 && <p className="text-sm text-muted">{t('rooms.idSeen', { type: s.idType, last4: s.idLast4 })}</p>}
+        {!!s.others?.length && <p className="text-sm text-muted">{t('rooms.othersLine', { names: s.others.map((o) => (o.idLast4 ? `${o.name} (${o.idType} …${o.idLast4})` : o.name)).join(', ') })}</p>}
+        {s.foreigner && s.status !== 'booked' && s.status !== 'cancelled' && (
+          <div className="mt-2 rounded-xl bg-ground p-3 text-sm">
+            <p className="font-semibold">{t('rooms.formCCopyTitle')}</p>
+            <p className="text-xs text-muted">{t('rooms.formCCopyHint')}</p>
+            <Button tone="plain" className="mt-2 h-11" onClick={() => void navigator.clipboard?.writeText(formCText(s)).then(() => setCopied(true))}>{copied ? t('rooms.copied') : t('rooms.formCCopy')}</Button>
+          </div>
+        )}
+        {s.note && <p className="text-sm text-muted">{s.note}</p>}
         {s.formCDue && (
           <div className="mt-2 rounded-xl bg-due-soft p-3 text-sm">
             <p className="font-semibold text-due">{t('rooms.formCText')}</p>
@@ -220,7 +247,7 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
         )}
         <div className="mt-3 flex flex-col gap-1 text-sm">
           {line(t('rooms.roomLine', { count: s.nights, rate: formatRupees(s.rate) }), formatRupees(s.roomTotal))}
-          {s.charges.map((c) => line(c.name, formatRupees(c.amount)))}
+          {s.charges.map((c) => <div key={c.id}>{line(c.gstRate != null ? `${c.name} · ${t('rooms.gstAt', { rate: c.gstRate })}` : c.name, formatRupees(c.amount))}</div>)}
           {line(t('total'), formatRupees(s.total), true)}
           {s.commission > 0 && line(t('rooms.commissionLine'), formatRupees(s.commission))}
         </div>
@@ -231,6 +258,7 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
           {s.status === 'booked' && <Button onClick={() => setForm('checkin')}>{t('rooms.checkInButton')}</Button>}
           <Button tone="plain" onClick={() => setForm('charge')}>{t('rooms.addCharge')}</Button>
           {s.customerId && <Button tone="plain" onClick={() => setForm('advance')}>{t('rooms.takeAdvance')}</Button>}
+          <Button tone="plain" onClick={() => { setForm('move'); setMove({ roomId: rooms.find((r) => r.id !== s.roomId)?.id ?? '', keepRate: true }) }}>{t('rooms.moveButton')}</Button>
           {s.status === 'checked_in' && <Button onClick={() => { setForm('checkout'); setF({ ...f, amount: s.customerId ? '' : String(s.total) }) }}>{t('rooms.checkoutButton')}</Button>}
         </div>
       )}
@@ -244,12 +272,41 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
               <div className="grid grid-cols-[1fr_2fr] gap-2">
                 <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('rooms.idType')}</span>
                   <select value={f.idType} onChange={(e) => setF({ ...f, idType: e.target.value })} className="h-12 w-full rounded-xl border border-line bg-white px-3">
-                    {['Aadhaar', 'Passport', 'Driving licence', 'Voter ID', 'PAN'].map((x) => <option key={x}>{x}</option>)}
+                    {ID_TYPES.map((x) => <option key={x}>{x}</option>)}
                   </select>
                 </label>
                 <Field label={t('rooms.idNumber')} value={f.idNumber} onChange={(e) => setF({ ...f, idNumber: e.target.value })} autoComplete="off" />
               </div>
               <p className="text-xs text-muted">{t('rooms.idHint')}</p>
+              {s.guests > 1 && (
+                <div className="flex flex-col gap-2 border-t border-line pt-2">
+                  <p className="font-semibold">{t('rooms.otherGuests')}</p>
+                  {others.map((o, i) => (
+                    <div key={i} className="grid grid-cols-3 gap-2">
+                      <Field label={t('rooms.otherName')} value={o.name} onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                      <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('rooms.idType')}</span>
+                        <select value={o.idType} onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, idType: e.target.value } : x)))} className="h-12 w-full rounded-xl border border-line bg-white px-2">
+                          {ID_TYPES.map((x) => <option key={x}>{x}</option>)}
+                        </select>
+                      </label>
+                      <Field label={t('rooms.idNumber')} value={o.idNumber} onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, idNumber: e.target.value } : x)))} autoComplete="off" />
+                    </div>
+                  ))}
+                  {others.length < s.guests - 1 && <button onClick={() => setOthers([...others, { name: '', idType: 'Aadhaar', idNumber: '' }])} className={`min-h-11 self-start text-sm ${btn.add}`}>{t('rooms.addOther')}</button>}
+                  <p className="text-xs text-muted">{t('rooms.otherHint')}</p>
+                </div>
+              )}
+            </>
+          )}
+          {form === 'move' && (
+            <>
+              <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('rooms.moveTo')}</span>
+                <select value={move.roomId} onChange={(e) => setMove({ ...move, roomId: e.target.value })} className="h-12 w-full rounded-xl border border-line bg-white px-3">
+                  {rooms.filter((r) => r.id !== s.roomId).map((r) => <option key={r.id} value={r.id}>{r.name}{r.kind ? ` · ${r.kind}` : ''} · {formatRupees(r.rate)}</option>)}
+                </select>
+              </label>
+              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={move.keepRate} onChange={(e) => setMove({ ...move, keepRate: e.target.checked })} className="h-5 w-5" />{t('rooms.keepRate', { rate: formatRupees(s.rate) })}</label>
+              <p className="text-xs text-muted">{t(s.status === 'checked_in' ? 'rooms.moveHintIn' : 'rooms.moveHintBooked')}</p>
             </>
           )}
           {form === 'charge' && <Field label={t('rooms.chargeName')} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={t('rooms.chargeHint')} />}
@@ -267,7 +324,7 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
           {message && <p className="text-sm text-due">{message}</p>}
           <div className="grid grid-cols-[1fr_2fr] gap-2">
             <Button tone="plain" onClick={() => setForm(null)}>{t('cancel')}</Button>
-            <Button onClick={() => void (form === 'checkin' ? run('check-in', { idType: f.idType, idNumber: f.idNumber })
+            <Button disabled={form === 'move' && !move.roomId} onClick={() => void (form === 'move' ? run('move', move) : form === 'checkin' ? run('check-in', { idType: f.idType, idNumber: f.idNumber, others: others.filter((o) => o.name.trim()).map((o) => ({ name: o.name.trim(), idType: o.idNumber.trim() ? o.idType : null, idNumber: o.idNumber.trim() || null })) })
               : form === 'charge' ? run('charges', { id: crypto.randomUUID(), name: f.name.trim(), amount: Number(f.amount) })
               : form === 'advance' ? run('advance', { amount: Number(f.amount), mode: f.mode })
               : run('checkout', { billId: crypto.randomUUID(), paidAmount: Number(f.amount) || 0, mode: f.mode }))}>{t('save')}</Button>
@@ -369,6 +426,159 @@ function Calendars({ shopId }: { shopId: string }) {
           </li>
         ))}
       </ul>
+    </details>
+  )
+}
+
+/** Housekeeping under each room: dirty after checkout, cleaned, or out of order with the reason. */
+function Housekeeper({ shopId, row }: { shopId: string; row: BoardRow }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const state = row.housekeeping ?? 'clean'
+  const set = async (next: Housekeeping) => {
+    const note = next === 'out_of_order' ? await ask(t('rooms.outAsk')) : null
+    if (next === 'out_of_order' && !note?.trim()) return
+    try {
+      await api(`/v1/rooms/${row.room.id}/housekeeping`, 'POST', { state: next, note: note?.trim() || null })
+      void queryClient.invalidateQueries({ queryKey: [shopId, 'rooms'] })
+    } catch (e) {
+      shownError(e)
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1 border-t border-line px-2 py-1">
+      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${HK_TONE[state]}`}>{t(`rooms.hk.${state}`)}{row.housekeepingNote ? ` · ${row.housekeepingNote}` : ''}</span>
+      {state !== 'clean' && <button onClick={() => void set('clean')} className="min-h-11 px-1 text-xs font-semibold text-brand">{t('rooms.markClean')}</button>}
+      {state === 'clean' && !row.stay && <button onClick={() => void set('dirty')} className="min-h-11 px-1 text-xs font-semibold text-muted">{t('rooms.markDirty')}</button>}
+      {state !== 'out_of_order' && row.state === 'free' && <button onClick={() => void set('out_of_order')} className="min-h-11 px-1 text-xs font-semibold text-due">{t('rooms.markOut')}</button>}
+    </div>
+  )
+}
+
+const stamp = (iso: string | null) => (iso ? new Date(iso).toLocaleString(shownLocale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—')
+
+/** The police register: every person checked in over the dates, with the ID seen. */
+function Register({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [back] = useState(() => { const d = new Date(); d.setDate(d.getDate() - 6); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
+  const [range, setRange] = useState({ from: back, to: todayIso() })
+  const rows = useQuery({ queryKey: [shopId, 'stays', 'register', range], queryFn: () => api<RegisterRow[]>(`/v1/stays/register?from=${range.from}&to=${range.to}`), enabled: open }).data
+  return (
+    <details className="rounded-card bg-white p-3" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="min-h-11 cursor-pointer font-bold">{t('rooms.registerTitle')}</summary>
+      <p className="text-xs text-muted">{t('rooms.registerHint')}</p>
+      <div className="my-2 grid grid-cols-2 gap-2">
+        <Field label={t('rooms.checkIn')} type="date" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+        <Field label={t('rooms.checkOut')} type="date" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+      </div>
+      {rows && rows.length === 0 && <p className="text-sm text-muted">{t('rooms.registerEmpty')}</p>}
+      <ul className="flex flex-col gap-1">
+        {rows?.map((r, i) => (
+          <li key={i} className={`text-sm ${r.mainGuest ? 'border-t border-line pt-1' : 'pl-4'}`}>
+            <span className="font-semibold">#{r.stay} · {t('rooms.roomLabel', { room: r.room })} · {r.name}</span>{r.mainGuest && <span className="text-xs text-muted"> ({t('rooms.mainGuest')})</span>}
+            <span className="block text-xs text-muted">{r.idLast4 ? `${r.idType} …${r.idLast4}` : '—'}{r.phone ? ` · ${formatPhone(r.phone)}` : ''}{r.foreigner ? ' · Form C' : ''} · {t('rooms.inOut')}: {stamp(r.checkedInAt)} / {stamp(r.checkedOutAt)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+/** Advances for rooms not yet billed this month, with the GST due on each. */
+function Advances({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const rows = useQuery({ queryKey: [shopId, 'stays', 'advances'], queryFn: () => api<AdvanceRow[]>('/v1/stays/advances'), enabled: open }).data
+  return (
+    <details className="rounded-card bg-white p-3" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="min-h-11 cursor-pointer font-bold">{t('rooms.advancesTitle')}</summary>
+      <p className="text-xs text-muted">{t('rooms.advancesHint')}</p>
+      {rows && rows.length === 0 && <p className="mt-2 text-sm text-muted">{t('rooms.advancesEmpty')}</p>}
+      <ul className="mt-2 flex flex-col gap-1 text-sm">
+        {rows?.map((r, i) => (
+          <li key={i} className="flex justify-between gap-2 border-t border-line pt-1">
+            <span>#{r.stay} · {r.room} · {r.guest}<span className="block text-xs text-muted">{stamp(r.receivedAt)} · {formatRupees(r.amount)}{r.billedLater ? ` · ${t('rooms.billedLater')}` : ''}</span></span>
+            <span className="text-right">{t('rooms.taxable')} {formatRupees(r.taxable)}<span className="block font-bold">{t('rooms.gst')} {r.gstRate}% {formatRupees(r.gst)}</span></span>
+          </li>
+        ))}
+      </ul>
+      {rows && rows.length > 0 && <p className="mt-2 text-right font-bold">{t('rooms.gst')} {formatRupees(rows.reduce((a, r) => a + r.gst, 0))}</p>}
+    </details>
+  )
+}
+
+/** Restaurant GST for a hotel: worked out from last year's room prices, or declared by the owner. */
+function RestaurantGst({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const premises = useQuery({ queryKey: [shopId, 'premises'], queryFn: () => api<Premises>('/v1/table-orders/premises') }).data
+  if (!premises) return null
+  const save = (setting: string) => api('/v1/table-orders/premises', 'PUT', { setting: setting || null })
+    .then(() => queryClient.invalidateQueries({ queryKey: [shopId, 'premises'] })).catch((e: unknown) => shownError(e))
+  return (
+    <details className="rounded-card bg-white p-3">
+      <summary className="min-h-11 cursor-pointer font-bold">{t('rooms.premisesTitle')} · {premises.specified ? '18%' : '5%'}</summary>
+      <p className="text-xs text-muted">{t('rooms.premisesHint')}</p>
+      <p className="mt-2 text-sm font-semibold">{t('rooms.premisesNow', { year: premises.year, rate: premises.specified ? 18 : 5 })}</p>
+      <p className="text-xs text-muted">{t('rooms.premisesHighest', { amount: formatRupees(premises.highestNightLastYear) })}</p>
+      <select value={premises.setting ?? ''} onChange={(e) => void save(e.target.value)} aria-label={t('rooms.premisesTitle')} className="mt-2 h-12 w-full rounded-xl border border-line bg-white px-3">
+        <option value="">{t('rooms.premises.auto')}</option>
+        <option value="specified">{t('rooms.premises.specified')}</option>
+        <option value="not_specified">{t('rooms.premises.not_specified')}</option>
+      </select>
+    </details>
+  )
+}
+
+/**
+ * What the FRRO's Form C asks for, filled with what the app knows and blanks for the rest (passport and visa details
+ * are not kept here), to paste into indianfrro.gov.in within 24 hours of arrival.
+ */
+function formCText(s: Stay) {
+  return [
+    `Name: ${s.guestName}`,
+    `Passport no.: ____ (ending ${s.idType === 'Passport' && s.idLast4 ? s.idLast4 : '____'})`,
+    'Nationality: ____', 'Date of birth: ____', 'Visa no. and type: ____', 'Date of arrival in India: ____', 'Arrived from (city, country): ____',
+    `Arrival at this hotel: ${s.checkIn}`, `Expected departure: ${s.checkOut}`, `Room: ${s.roomName}`, `Guests: ${s.guests}`,
+    s.phone ? `Phone in India: ${s.phone}` : 'Phone in India: ____', 'Next destination: ____', 'Purpose of visit: ____',
+    ...(s.others ?? []).map((o) => `Also staying: ${o.name}${o.idLast4 ? ` (${o.idType} …${o.idLast4})` : ''}`),
+  ].join('\n')
+}
+
+/** The night audit: every room tonight (or a past night), rooms sold, occupancy, average rate and no-shows. */
+function NightAudit({ shopId }: { shopId: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [date, setDate] = useState(todayIso)
+  const a = useQuery({ queryKey: [shopId, 'stays', 'night-audit', date], queryFn: () => api<NightAudit>(`/v1/stays/night-audit?date=${date}`), enabled: open }).data
+  const tile = (label: string, value: string) => <div className="rounded-xl bg-ground p-2 text-center"><span className="block text-xs text-muted">{label}</span><b>{value}</b></div>
+  return (
+    <details className="rounded-card bg-white p-3" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="min-h-11 cursor-pointer font-bold">{t('rooms.auditTitle')}</summary>
+      <p className="text-xs text-muted">{t('rooms.auditHint')}</p>
+      <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label={t('tables.date')} className="my-2 h-11 rounded-xl border border-line bg-white px-2 font-bold" />
+      {a && (
+        <>
+          <div className="grid grid-cols-3 gap-2">
+            {tile(t('rooms.auditSold'), `${a.sold} / ${a.rooms - a.outOfOrder}`)}
+            {tile(t('rooms.auditOccupancy'), `${a.occupancy}%`)}
+            {tile(t('rooms.auditRevenue'), formatRupees(a.roomRevenue))}
+            {tile(t('rooms.auditAdr'), formatRupees(a.averageRate))}
+            {tile(t('rooms.auditRevPar'), formatRupees(a.revPar))}
+            {tile(t('rooms.auditGuests'), String(a.guests))}
+          </div>
+          <p className="mt-2 text-sm text-muted">{t('rooms.auditMoves', { arrivals: a.arrivals, departures: a.departures, noShows: a.noShows, outOfOrder: a.outOfOrder })}</p>
+          <ul className="mt-2 flex flex-col gap-1 text-sm">
+            {a.roomList.map((r) => (
+              <li key={r.room} className={`flex justify-between gap-2 border-t border-line pt-1 ${r.state === 'no_show' || r.state === 'out_of_order' ? 'text-due' : ''}`}>
+                <span><b>{r.room}</b> · {t(`rooms.audit.${r.state}`)}{r.guest ? ` · #${r.stay} ${r.guest}` : ''}</span>
+                <span>{r.rate > 0 ? formatRupees(r.rate) : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </details>
   )
 }

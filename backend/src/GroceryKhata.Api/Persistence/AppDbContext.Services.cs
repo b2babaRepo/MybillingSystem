@@ -203,6 +203,7 @@ public sealed partial class AppDbContext
             b.Property(r => r.Rate).HasPrecision(12, 2);
             b.Property(r => r.IcalImportUrl).HasMaxLength(500);
             b.Property(r => r.IcalToken).HasMaxLength(40);
+            b.Property(r => r.HousekeepingNote).HasMaxLength(60);
             b.HasIndex(r => r.IcalToken).IsUnique();
         });
 
@@ -229,6 +230,7 @@ public sealed partial class AppDbContext
             b.Property(s => s.RoomCharge).HasPrecision(12, 2);
             b.HasIndex(s => s.BookingId);
             b.HasMany(s => s.Charges).WithOne().HasForeignKey(c => c.StayId);
+            b.HasMany(s => s.Others).WithOne().HasForeignKey(g => g.StayId);
             b.HasIndex(s => new { s.ShopId, s.Number }).IsUnique();
             b.HasIndex(s => new { s.ShopId, s.RoomId, s.CheckIn });
         });
@@ -239,6 +241,29 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(c => c.Name).HasMaxLength(60);
             b.Property(c => c.Amount).HasPrecision(12, 2);
+            b.Property(c => c.Quantity).HasPrecision(12, 3).HasDefaultValue(1m);
+            b.Property(c => c.GstRate).HasPrecision(5, 2);
+            b.Property(c => c.HsnCode).HasMaxLength(8);
+        });
+
+        modelBuilder.Entity<AppPayout>(b =>
+        {
+            b.ToTable("app_payouts");
+            b.HasTenantKey();
+            b.Property(p => p.Received).HasPrecision(12, 2);
+            b.Property(p => p.CommissionPercent).HasPrecision(5, 2);
+            b.Property(p => p.Reference).HasMaxLength(40);
+            b.HasIndex(p => new { p.ShopId, p.App, p.To });
+        });
+
+        modelBuilder.Entity<StayGuest>(b =>
+        {
+            b.ToTable("stay_guests");
+            b.HasTenantKey();
+            b.Property(g => g.Name).HasMaxLength(80);
+            b.Property(g => g.IdType).HasMaxLength(30);
+            b.Property(g => g.IdLast4).HasMaxLength(4);
+            b.HasIndex(g => g.StayId);
         });
 
         modelBuilder.Entity<Appointment>(b =>

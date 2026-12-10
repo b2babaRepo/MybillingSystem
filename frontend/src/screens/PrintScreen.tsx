@@ -669,8 +669,10 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
         // GST on each line: stored when billed, else worked out from the rate (prices include GST).
         const lineGst = (l: BillView['bill']['lines'][number]) => (l.cgst ?? 0) + (l.sgst ?? 0) + (l.igst ?? 0) || (l.gstRate ? Math.round((l.amount - l.amount / (1 + l.gstRate / 100)) * 100) / 100 : 0)
         const showTax = gst.length > 0
-        const sameUnit = bill.lines.every((l) => l.unit === bill.lines[0]?.unit)
-        const totalQty = Math.round(bill.lines.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
+        // A voluntary service charge is money, not goods: it stays out of the quantity total.
+        const goods = bill.lines.filter((l) => !(l.productId == null && l.name.startsWith('Service charge ')))
+        const sameUnit = goods.every((l) => l.unit === goods[0]?.unit)
+        const totalQty = Math.round(goods.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
         const totalGst = Math.round(bill.lines.reduce((s, l) => s + lineGst(l), 0) * 100) / 100
         return (
           <table className="bill-lines w-full border-collapse text-[15px]">
@@ -702,7 +704,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
               <tr className="border-b-2 border-black font-bold">
                 <td className="a4-only" />
                 <td className="cell-item py-1.5">{t('print.total')}</td>
-                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && bill.lines.length > 0 ? `${totalQty} ${t(`units.${bill.lines[0].unit}`, { count: totalQty })}` : ''}</td>
+                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && goods.length > 0 ? `${totalQty} ${t(`units.${goods[0].unit}`, { count: totalQty })}` : ''}</td>
                 <td className="cell-rate" />
                 {showTax && <td className="a4-only" />}
                 {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{formatRupees(totalGst)}</td>}

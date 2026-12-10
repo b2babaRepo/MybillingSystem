@@ -35,7 +35,7 @@ Marg ERP 9+ (AI+ Silver, trial) was used hands-on on 9 Dec 2026. A company calle
   - Transactions has no booking, check-in or check-out.
   - The sale bill is the plain item bill (product, qty, M.R.P.), with no stay dates, room number or guest ID.
 
-  So in this edition a hotel bills a room as an ordinary item.
+  So in this edition a hotel bills a room as an ordinary item. A second pass through every menu of the same company (10 Dec) found only two hotel touches: a "Room Number" field that can be shown on the sale bill (to put restaurant food on a room), and a "GST Advance Statement" under GST reports for tax on advances. Neither knows about stays, guests, housekeeping or the police register.
 
 ## Gaps, ranked
 
@@ -51,9 +51,20 @@ Marg ERP 9+ (AI+ Silver, trial) was used hands-on on 9 Dec 2026. A company calle
 | 8 | **Swiggy/Zomato GST under section 9(5)** | Not seen | – | **Built**: an app order's bill carries no GST (lines keep HSN/SAC 996331) and prints "GST on this order is paid by Swiggy under section 9(5)". The app's GSTIN is optional and remembered per app. The GST month screen lists app sales by app, and the GSTR-1 file puts them in Table 14(b) (`supeco.paytx`), out of B2CS. |
 | 9 | **Recipe stock (dish takes raw materials off stock)** | Not in this edition | Only paint tints use recipes | **Built**: a Recipes tab (owner only) on Running tables lists each dish's raw materials per plate. The list shows the food cost per plate and as a % of the price. Billing a dish takes its materials off stock, and cancelling the bill puts them back. Recipes are one level deep. |
 | 10 | **Voluntary service charge** | Not seen | – | **Built**: off by default. The owner ticks it while settling a table: 0–20%, with the last rate remembered. It prints as "Service charge 10% (voluntary)" and is taxed at the food's rate. It is never allowed on an app order. |
-| 11 | **Specified-premises flag (restaurant at 18% with ITC)** | Not seen | – | Not built. Needed only by hotels whose rooms went above ₹7,500 a night last year. |
+| 11 | **Specified-premises flag (restaurant at 18% with ITC)** | Not seen | – | **Built**: Rooms → Restaurant GST. By default it is worked out from last financial year's rooms (any night above ₹7,500 makes this year 18%); the owner can declare 18% or 5%. At 18% every food line, and any service charge, is billed at 18%, and app orders are no longer treated as section 9(5). |
 | 12 | **Separate KOT per kitchen station (bar, tandoor)** | Not seen | – | **Built**: when a KOT has dishes from several menu categories, it prints one slip per category (Tandoor, Bar…), each on its own page with "For: Tandoor" on top |
 | 13 | **Second strike-off on a line lost the first reason** | – | – | **Fixed**: the reasons are kept together, joined with "; " |
+| 14 | **Room service put on the guest's room** | "Room Number" on the sale bill | Extras on a stay were free text with no GST | **Built**: a "Room service" order type and a "Put on a room" choice when settling, listing the guests who are checked in. Each dish goes on the stay with its quantity, GST rate and HSN. At checkout the dishes are billed as items, so they leave stock and carry their own GST. No service charge or app orders on a room. |
+| 15 | **GST on room advances** | GST Advance Statement | Advances went on the khata with no tax view | **Built**: Rooms → GST on room advances. It lists this month's advances for rooms not billed by month end, with the GST worked back from the amount at the room's rate (₹1,050 at 5% = ₹1,000 + ₹50), for GSTR-1 table 11A. |
+| 16 | **Room GST by each night's price** | – | One rate from the stay's average night | **Built**: when season rates put some nights above ₹7,500 and some at or below, the room is billed on two lines, one at 5% and one at 18%. Example: ₹7,000 + ₹9,000 + ₹7,000 bills ₹14,000 at 5% and ₹9,000 at 18%, where the average (₹7,667) used to put all three nights at 18%. |
+| 17 | **Housekeeping: dirty, clean, out of order** | – | – | **Built**: every room shows Clean, To clean or Out of order (with the reason). Checkout marks the room To clean. An out-of-order room can't be booked from today or checked into. Bookings for later dates are still allowed. |
+| 18 | **Every occupant with ID, and the police register** | – | Only the main guest's ID | **Built**: check-in takes everyone else in the room (up to the guest count), with name, ID type and the last 4 characters of the ID. Rooms → Guest register (police) lists every person checked in between two dates, with check-in and check-out times. |
+| 19 | **Move a guest to another room** | – | – | **Built**: "Move room" on a stay. A booking moves whole. A guest who is in moves from today, and the old room is marked to clean. The rate is kept, or the nights left are charged at the new room's prices. A clash or an out-of-order room is refused, and the stay notes "Moved from room 101 on 10 Dec." |
+| 20 | **Night audit** | – | – | **Built**: Rooms → Night audit for any night. It shows rooms sold out of the rooms that can be sold, occupancy, room revenue, average rate (ADR), revenue per available room, guests in, arrivals, departures, no-shows, and each room's state. A guest who checked out early counts by when they really left. |
+| 21 | **Form C for foreign guests** | – | Only a 24-hour reminder | **Built**: a "Copy Form C details" button on a foreign guest's stay. It copies what the app knows, with blanks for passport, visa and travel details (not kept here), to paste into indianfrro.gov.in. |
+| 22 | **Swiggy/Zomato payout matching** | – | – | **Built**: Running tables → App payouts. Each payout entered (app, order dates, amount in bank, contract commission %, UTR) is checked against those orders' sales less the commission, 18% GST on it and 0.1% TDS (194-O). A short payment shows in red. App orders not yet covered by a payout show as money still to come. |
+| 23 | **Kitchen stock count** | – | – | **Built**: Running tables → Kitchen count lists each recipe raw material with the books' stock and what today's dishes used. The cook enters what is really left, and the gap shows at cost as wastage or theft. It is saved as a stocktake. |
+| 24 | **Service charge kept apart** | – | Counted as "1 pc" in the bill's quantity total | **Built**: the day report shows the service charge (and room service put on rooms) apart from food sales; the printed bill leaves it out of the quantity total. |
 
 Already in Apna Kaarobar and better than Marg for lodges: the room board, double-booking guard, season rates, iCal sync with OTAs, guest ID, the Form C flag for foreign guests, advances, OTA commission booked as an expense, and one checkout bill with SAC 996311.
 
@@ -83,6 +94,26 @@ The migrations are `TableOrdersAndKots` (with row-level security) and `PrintFssa
 
 The frontend has a new screen `RunningTablesScreen.tsx` at `#/running-tables`, with a Home tile for restaurant shops ("Running tables and KOT"). The FSSAI field is in the bill print look settings and prints on simple, bill-book and Tally formats. Text is in English, Hindi and Gujarati.
 
+**Hotel round (10 Dec):** the migration `HotelRooms` adds:
+- room housekeeping state and note;
+- the stay's check-out time;
+- the dish, quantity, GST and HSN on stay extras, and the restaurant order each came from;
+- the table `stay_guests`, with row-level security;
+- the shop's `restaurant_premises` setting.
+
+New endpoints:
+- `POST /rooms/{id}/housekeeping`;
+- `GET /stays/register` and `GET /stays/advances`;
+- `GET/PUT /table-orders/premises`;
+- `stayId` on `/table-orders/{id}/settle`.
+
+The final round added:
+- the migration `AppPayouts` (the table `app_payouts`, with row-level security);
+- the endpoints `POST /stays/{id}/move`, `GET /stays/night-audit`, `GET/POST /table-orders/app-payouts` (and `/{id}/remove`) and `GET /dish-recipes/kitchen-count`;
+- `serviceCharge` and `roomService` on the day report.
+
+`HotelTests.cs` now has 8 tests: three more cover the room move with the night audit (an early leaver is not counted), payout matching, and the kitchen count with service charge in the day report. Earlier, `HotelTests.cs` had 5 tests. They cover room service on the room with the register, out of order and clean, the 5%/18% night split, GST on an advance, and food at 18% in specified premises. The hotel, table and shop-day tests passed: 73/73. Frontend: tsc clean, vitest 316/316, no new lint warnings.
+
 **Tests:** 6 backend tests in `TableOrderTests.cs`. They cover the table flow, joins, strike-offs, app orders under 9(5) with Table 14(b), recipe stock out and back on cancel, and the service-charge limits. The room GST test was updated to expect ₹900 → 5%. The full backend suite passed: 805/805, before the recipe and service-charge work. Frontend: tsc clean, vitest 316/316, no new lint warnings.
 
 The second round added the migrations `BillEcoOperator` (`eco_operator` and `eco_gstin` on bills) and `DishRecipes` (the table `dish_recipe_lines`, with row-level security), and the endpoint `GET/PUT /api/v1/dish-recipes`.
@@ -95,10 +126,21 @@ The second round added the migrations `BillEcoOperator` (`eco_operator` and `eco
   - A Swiggy order for Paneer Butter Masala was billed at ₹280 with no GST and the 9(5) line printed.
   - A recipe was saved for Paneer Butter Masala: 0.12 kg paneer and 0.025 kg butter, cost ₹56.20 (20% of the price).
   - T7 was billed for 2 plates with a 10% service charge: ₹560 + ₹56 = ₹616. Stock then showed paneer 5 → 4.76 kg and butter 2 → 1.95 kg.
+- **Hotel round, Test Shanti Lodge:**
+  - Room 201 was marked out of order ("AC repair") from the board.
+  - Room 102 was booked for 2 guests and checked in with a second occupant (Voter ID …4567).
+  - A room-service order for Masala Chai, ₹60, was put on room 102; the stay showed "Room service: Masala Chai" and a total of ₹1,860.
+  - Checkout billed ₹1,860, and room 102 turned to "To clean".
+  - The guest register listed both people with check-in and check-out times.
+- **Final round:**
+  - Test Shanti Lodge: a foreign guest in room 101 copied the Form C details, then moved to 102 with the new rate (₹3,600, "Moved from room 101 on 10 Dec.").
+  - The night audit then showed 1 of 2 sellable rooms sold (50%), with 201 out of order. Before the fix it showed 3 of 2 sold (150%), because guests who checked out early were still counted; the fix was made and checked here.
+  - Test Spice Garden: a Swiggy payout of ₹500 for 2 orders (₹680) at 20% showed ₹518.84 due and ₹18.84 short.
+  - A kitchen count of 4.6 kg paneer against 4.76 kg on the books showed ₹57.60 short and was saved.
+  - The 9 Dec day report showed the ₹56 service charge apart from ₹2,750 of sales.
 
 ## Next to build
 
-1. **Swiggy/Zomato payout matching:** commission (16–30%) and TCS taken by the app, against what reached the bank.
-2. **Kitchen stock count at day end:** expected stock (from recipes) against counted stock, to show wastage and theft.
-3. **The specified-premises setting** for hotels with a restaurant.
-4. **Service charge on the bill:** count it apart in the day report and leave it out of the item quantity total. Today the bill's quantity total counts it as "1 pc".
+1. **Payout file import:** read Swiggy and Zomato's weekly payout statements (CSV) instead of typing each payout.
+2. **Room move history:** keep each night's room for a guest who moved, so the night audit of a past night shows the room they slept in then.
+3. **Form C from passport scans:** fill nationality and passport details from a photo, if the shop chooses to keep them.

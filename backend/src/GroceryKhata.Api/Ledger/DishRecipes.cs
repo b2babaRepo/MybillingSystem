@@ -26,12 +26,19 @@ public sealed record DishRecipePart(Guid IngredientId, decimal PerPortion, strin
 /// <summary>A dish's recipe and what its raw materials cost per portion (from each material's cost price).</summary>
 public sealed record DishRecipeDto(Guid DishId, IReadOnlyList<DishRecipePart> Parts, string? DishName = null, decimal? SellingPrice = null, decimal? CostPerPortion = null);
 
+/// <summary>
+/// A raw material for the kitchen count: what the books say is left, and how much the day's dishes used by their
+/// recipes. The count itself is saved as a stocktake, so the difference is wastage or theft.
+/// </summary>
+public sealed record KitchenItemDto(Guid ProductId, string Name, Unit Unit, decimal Books, decimal UsedToday, decimal? CostPrice);
+
 public static class DishRecipes
 {
     public static IEndpointRouteBuilder MapDishRecipes(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/v1/dish-recipes").WithTags("Trade").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("", ListAsync);
+        group.MapGet("/kitchen-count", KitchenAsync);
         // Recipes move stock on every sale of the dish: the owner's to set.
         group.MapPut("", SetAsync).RequireAuthorization(AppPolicies.ShopOwner);
         return app;
@@ -99,5 +106,19 @@ public static class DishRecipes
         }
 
         return used.Where(u => u.Value != 0).ToDictionary(u => u.Key, u => decimal.Round(u.Value, 3, MidpointRounding.AwayFromZero));
+    }
+
+    /// <summary>Every raw material in a recipe, with what the books hold and what the day's dishes took (IST day).</summary>
+    private static async Task<IReadOnlyList<KitchenItemDto>> KitchenAsync(DateOnly? date, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var day = date ?? DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime);
+        var from = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime();
+        var to = from.AddDays(1);
+        var ids = await db.DishRecipeLines.AsNoTracking().Select(l => l.IngredientId).Distinct().ToListAsync(ct);
+        var used = await db.StockMovements.AsNoTracking()
+            .Where(m => ids.Contains(m.ProductId) && m.Kind == StockMovementKind.Sale && m.OccurredAt >= from && m.OccurredAt < to)
+            .GroupBy(m => m.ProductId).Select(g => new { g.Key, Used = -g.Sum(m => m.Quantity) }).ToDictionaryAsync(g => g.Key, g => g.Used, ct);
+        return (await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).OrderBy(p => p.Name).ToListAsync(ct))
+            .Select(p => new KitchenItemDto(p.Id, p.Name, p.Unit, p.Stock, used.GetValueOrDefault(p.Id), p.CostPrice)).ToList();
     }
 }
