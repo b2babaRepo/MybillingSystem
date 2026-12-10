@@ -549,7 +549,8 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     if (bill.shopAddress && shows('address')) rows.push({ text: bill.shopAddress, align: 'center' })
     if (gstin) rows.push({ text: `GSTIN ${gstin}`, align: 'center' })
     if (bill.drugLicence) rows.push({ text: bill.drugLicence, align: 'center' })
-    if ((look?.pan || look?.bisNo) && shows('ids')) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`].filter(Boolean).join(' · '), align: 'center' })
+    if (bill.ecoOperator) rows.push({ text: t('kot.ecoNote', { app: bill.ecoOperator }), align: 'center' })
+    if ((look?.pan || look?.bisNo || look?.fssaiNo) && shows('ids')) rows.push({ text: [look.pan && `PAN ${look.pan}`, look.bisNo && `BIS ${look.bisNo}`, look.fssaiNo && `FSSAI ${look.fssaiNo}`].filter(Boolean).join(' · '), align: 'center' })
     rows.push({ rule: true }, { text: bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill'), align: 'center', bold: true })
     if (copy !== 'none') rows.push({ text: t(`print.copy.${copy}`), align: 'center' })
     rows.push({ rule: true })
@@ -631,10 +632,11 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       <I18nextProvider i18n={scoped}>
       <div className="relative" data-hide={[...hidden].join(' ')}>
       {look?.stamp !== false && (bill.cancelledAt ? <BillStamp text={t('upiDue.cancelled')} red /> : bill.onKhata <= 0 && bill.total > 0 ? <BillStamp text={t('upiDue.paid')} red={false} /> : null)}
-      {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} accent={accent} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} accent={accent} /> : <>
+      {tally && format !== 'tally' ? <DesignedInvoice design={format as 'billbook'} shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} jewel={jewel} paid={paidParts} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} fssaiNo={look?.fssaiNo ?? null} accent={accent} /> : tally ? <TallyInvoice shopName={shopName} bill={bill} customerName={customerName} phone={phone} title={title} copy={copy !== 'none' ? t(`print.copy.${copy}`) : null} gst={gst} igst={igst} logo={shows('logo') ? look?.logo ?? null : null} signature={look?.signature ?? null} terms={shows('terms') ? look?.terms ?? null : null} when={when} pan={look?.pan ?? null} bisNo={look?.bisNo ?? null} fssaiNo={look?.fssaiNo ?? null} accent={accent} /> : <>
       {bill.billOfSupply && <p className="mb-2 text-sm font-semibold">{t('print.compositionNote')}</p>}
-      {(bill.shopAddress || gstin || look?.pan || look?.bisNo) && <p className="mb-3 text-sm">{bill.shopAddress && <span data-part="address">{bill.shopAddress} </span>}{[gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`].map((x, i) => x && <span key={i} data-part={i ? 'ids' : undefined}>· {x} </span>)}</p>}
+      {(bill.shopAddress || gstin || look?.pan || look?.bisNo || look?.fssaiNo) && <p className="mb-3 text-sm">{bill.shopAddress && <span data-part="address">{bill.shopAddress} </span>}{[gstin && `GSTIN ${gstin}`, look?.pan && `PAN ${look.pan}`, look?.bisNo && `BIS ${look.bisNo}`, look?.fssaiNo && `FSSAI ${look.fssaiNo}`].map((x, i) => x && <span key={i} data-part={i ? 'ids' : undefined}>· {x} </span>)}</p>}
       {bill.drugLicence && <p className="-mt-2 mb-3 text-sm">{bill.drugLicence}</p>}
+      {bill.ecoOperator && <p className="mb-3 text-sm font-semibold">{t('kot.ecoNote', { app: bill.ecoOperator })}{bill.ecoGstin && ` (GSTIN ${bill.ecoGstin})`}</p>}
       {gstin && !bill.shopAddress && <p className="mb-2 text-sm font-semibold text-due print:hidden">{t('print.shopAddressMissing')}</p>}
       {bill.cancelledAt && <p className="mb-3 border-2 border-black p-2 text-center font-extrabold">{t('print.cancelled')}{bill.cancelReason && ` · ${bill.cancelReason}`}</p>}
       {bill.prescription && <PrescriptionPhoto billId={bill.id} />}
@@ -667,8 +669,10 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
         // GST on each line: stored when billed, else worked out from the rate (prices include GST).
         const lineGst = (l: BillView['bill']['lines'][number]) => (l.cgst ?? 0) + (l.sgst ?? 0) + (l.igst ?? 0) || (l.gstRate ? Math.round((l.amount - l.amount / (1 + l.gstRate / 100)) * 100) / 100 : 0)
         const showTax = gst.length > 0
-        const sameUnit = bill.lines.every((l) => l.unit === bill.lines[0]?.unit)
-        const totalQty = Math.round(bill.lines.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
+        // A voluntary service charge is money, not goods: it stays out of the quantity total.
+        const goods = bill.lines.filter((l) => !(l.productId == null && l.name.startsWith('Service charge ')))
+        const sameUnit = goods.every((l) => l.unit === goods[0]?.unit)
+        const totalQty = Math.round(goods.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
         const totalGst = Math.round(bill.lines.reduce((s, l) => s + lineGst(l), 0) * 100) / 100
         return (
           <table className="bill-lines w-full border-collapse text-[15px]">
@@ -700,7 +704,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
               <tr className="border-b-2 border-black font-bold">
                 <td className="a4-only" />
                 <td className="cell-item py-1.5">{t('print.total')}</td>
-                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && bill.lines.length > 0 ? `${totalQty} ${t(`units.${bill.lines[0].unit}`, { count: totalQty })}` : ''}</td>
+                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && goods.length > 0 ? `${totalQty} ${t(`units.${goods[0].unit}`, { count: totalQty })}` : ''}</td>
                 <td className="cell-rate" />
                 {showTax && <td className="a4-only" />}
                 {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{formatRupees(totalGst)}</td>}

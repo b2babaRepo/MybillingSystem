@@ -151,7 +151,10 @@ public sealed record BillDto(
     decimal OldMetalValue = 0,
     PaymentMode? OldMetalMode = null,
     // A medical shop's drug licence numbers and pharmacist, printed under the GSTIN (Drugs Rules: on every retail memo).
-    string? DrugLicence = null);
+    string? DrugLicence = null,
+    // Swiggy, Zomato or another app that pays this bill's GST under section 9(5), and its GSTIN.
+    string? EcoOperator = null,
+    string? EcoGstin = null);
 
 public sealed record CancelBillRequest(string? Reason);
 

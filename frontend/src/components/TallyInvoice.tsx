@@ -23,10 +23,10 @@ function split(l: Line, gstin: boolean, igst: boolean) {
  * state, the invoice details box, items with HSN and rate before tax, CGST/SGST (or IGST) inside the table, an HSN-wise
  * tax summary, amount and tax in words, declaration, and the signatory and customer seal boxes.
  */
-export function TallyInvoice({ shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, when, pan, bisNo, accent }: {
+export function TallyInvoice({ shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, when, pan, bisNo, fssaiNo, accent }: {
   shopName: string; bill: Bill; customerName: string | null; phone: string | null; title: string; copy: string | null
   gst: { rate: number; taxable: number; cgst: number; sgst: number; igst: number }[]; igst: boolean
-  logo: string | null; signature: string | null; terms: string | null; when: string; pan: string | null; bisNo: string | null; accent?: string | null
+  logo: string | null; signature: string | null; terms: string | null; when: string; pan: string | null; bisNo: string | null; fssaiNo?: string | null; accent?: string | null
 }) {
   const { t } = useTranslation()
   const gstin = !!bill.gstin && !bill.billOfSupply
@@ -82,6 +82,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
               {bill.drugLicence && <p>{bill.drugLicence}</p>}
               {pan && <p data-part="ids">PAN: {pan}</p>}
               {bisNo && <p data-part="ids">BIS: {bisNo}</p>}
+              {fssaiNo && <p data-part="ids">FSSAI: {fssaiNo}</p>}
               {bill.gstin && <p>{t('billFormat.stateCode')}: {stateLabel(bill.gstin.slice(0, 2)) ?? bill.gstin.slice(0, 2)}, Code: {bill.gstin.slice(0, 2)}</p>}
             </div>
           </div>

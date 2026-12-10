@@ -40,6 +40,9 @@ public sealed class PrintLook : Entity, ITenantOwned
     /// <summary>A jeweller's BIS registration number (hallmarking), printed under its name.</summary>
     public string? BisNo { get; set; }
 
+    /// <summary>A food business's 14-digit FSSAI licence or registration number: the law wants it on every bill and cash memo.</summary>
+    public string? FssaiNo { get; set; }
+
     /// <summary>The language bills print in (en, hi, gu), whatever the app's. Null: the app's language.</summary>
     public string? BillLanguage { get; set; }
 
@@ -52,11 +55,11 @@ public sealed class PrintLook : Entity, ITenantOwned
 
 /// <summary>On a bill: what to print it with.</summary>
 public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null,
-    IReadOnlyList<string>? Hide = null, string? Accent = null);
+    IReadOnlyList<string>? Hide = null, string? Accent = null, string? FssaiNo = null);
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
 public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null,
-    IReadOnlyList<string>? Hide = null, string? Accent = null);
+    IReadOnlyList<string>? Hide = null, string? Accent = null, string? FssaiNo = null);
 
 public static class PrintLooks
 {
@@ -82,7 +85,7 @@ public static class PrintLooks
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
         var upi = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.UpiId).SingleOrDefaultAsync(ct);
         return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi, look?.Pan, look?.BisNo, look?.BillLanguage,
-            look?.HiddenParts?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], look?.Accent);
+            look?.HiddenParts?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], look?.Accent, look?.FssaiNo);
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
@@ -115,6 +118,8 @@ public static class PrintLooks
         var accent = request.Accent?.Trim().ToLowerInvariant();
         if (!string.IsNullOrEmpty(accent) && !System.Text.RegularExpressions.Regex.IsMatch(accent, "^#[0-9a-f]{6}$")) errors["Accent"] = ["Give the colour as #RRGGBB."];
         if (bis?.Length > 40) errors["BisNo"] = ["Keep the BIS number under 40 characters."];
+        var fssai = request.FssaiNo is null ? null : new string(request.FssaiNo.Where(char.IsDigit).ToArray());
+        if (!string.IsNullOrWhiteSpace(request.FssaiNo) && fssai!.Length != 14) errors["FssaiNo"] = ["An FSSAI licence or registration number has 14 digits."];
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -137,6 +142,7 @@ public static class PrintLooks
         if (hide is not null) look.HiddenParts = hide.Length == 0 ? null : string.Join(' ', hide);
         if (accent is not null) look.Accent = accent.Length == 0 ? null : accent;
         if (bis is not null) look.BisNo = bis.Length == 0 ? null : bis;
+        if (fssai is not null) look.FssaiNo = fssai.Length == 0 ? null : fssai;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ForBillAsync(db, ct));
     }
