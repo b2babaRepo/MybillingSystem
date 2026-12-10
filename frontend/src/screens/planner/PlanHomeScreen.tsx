@@ -4,7 +4,8 @@ import { useReorder } from '../../lib/reorder'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { CustIcon } from '../../components/CustIcons'
-import { shopTint } from '../../lib/shopTint'
+import { lookOf, SHOP_KINDS } from '../../lib/tradeLook'
+import { ICONS, nameIn } from '../../lib/categoryTree'
 import { useSavedShops } from '../../lib/customer'
 import { HomeShelves } from '../../components/HomeShelves'
 import { RefillsCard } from '../../components/RefillsCard'
@@ -24,7 +25,7 @@ const LIST_TRADES = new Set(['kirana', 'dairy'])
 
 /** The customer's home: both lists with a picture and rough cost, a quick way to add, and the shops nearby. */
 export function PlanHomeScreen({ userId, userName = '' }: { userId: string; userName?: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { lists } = useLists(userId)
   const catalogue = useCatalogue(userId).data ?? []
   const monthly = lists.find((l) => l.kind === 'monthly')!
@@ -52,13 +53,18 @@ export function PlanHomeScreen({ userId, userName = '' }: { userId: string; user
   const near = here ?? homePoint
   const [locating, setLocating] = useState(false)
   const [nearError, setNearError] = useState('')
-  const shops = useShopSearch('', '', near)
+  // The kind of shop the customer is looking for (Home's picker): narrows their shops and the shops nearby.
+  const [kind, setKind] = useState('')
+  const kindName = kind ? nameIn(lookOf(kind).names!, i18n.language) : ''
+  const mine = kind ? saved.filter((s) => s.type === kind) : saved
+  const shops = useShopSearch('', kind, near)
   const findNear = async () => {
     setLocating(true)
     setNearError('')
     try { setHere(await currentPoint()) } catch (e) { setNearError(t(`cust12.loc_${e instanceof Error ? e.message : 'unavailable'}`)) } finally { setLocating(false) }
   }
-  const nearShops = near ? (shops.data ?? []) : []
+  // With a kind picked, its shops show even before the customer shares where they are.
+  const nearShops = near || kind ? (shops.data ?? []) : []
 
   return (
     <div className="flex flex-col gap-4 pb-6">
@@ -82,6 +88,8 @@ export function PlanHomeScreen({ userId, userName = '' }: { userId: string; user
           </button>
         </div>
       </div>
+
+      <ShopKindPicker value={kind} onChange={setKind} />
 
       <section className="flex flex-col gap-3 px-4">
         {owed && (
@@ -113,9 +121,10 @@ export function PlanHomeScreen({ userId, userName = '' }: { userId: string; user
           <button onClick={() => navigate('/shops')} className="min-h-11 text-sm font-bold text-brand">{t('cust.seeAll')}</button>
         </div>
         <div className="-mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1">
-          {saved.map((s) => (
+          {kind && mine.length === 0 && <p className="flex w-48 shrink-0 items-center rounded-card bg-white p-3 text-sm text-muted">{t('browse.noKindSaved', { kind: kindName })}</p>}
+          {mine.map((s) => (
             <button key={s.id} onClick={() => navigate(`/s/${s.slug}`)} className="flex w-32 shrink-0 flex-col items-start gap-1.5 rounded-card bg-white p-3 text-left shadow-[0_1px_4px_rgba(16,32,29,0.06)]">
-              <span className="flex h-11 w-11 items-center justify-center rounded-[14px] text-lg font-extrabold" style={shopTint(s.id)}>{s.name.charAt(0)}</span>
+              <ShopBadge name={s.name} type={s.type} />
               <span className="line-clamp-2 text-sm font-bold leading-tight">{s.name}</span>
               <span className="truncate text-xs text-muted">{s.area ?? ''}</span>
             </button>
@@ -127,10 +136,10 @@ export function PlanHomeScreen({ userId, userName = '' }: { userId: string; user
         </div>
         <section className="flex flex-col gap-2" aria-label={t('home2.shopsNear')}>
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="truncate text-[17px] font-extrabold">{here || !homePoint ? t('home2.shopsNear') : t('cust12.nearLabel', { label: home!.label })}</h2>
+            <h2 className="truncate text-[17px] font-extrabold">{kind && !near ? t('browse.kindShops', { kind: kindName }) : here || !homePoint ? t('home2.shopsNear') : t('cust12.nearLabel', { label: home!.label })}</h2>
             {near && <button onClick={() => void findNear()} disabled={locating} className="min-h-11 shrink-0 text-sm font-bold text-brand">{locating ? t('home2.locating') : t('cust12.useHere')}</button>}
           </div>
-          {!near ? (
+          {!near && !kind ? (
             <div className="flex flex-col gap-2 rounded-card bg-white p-3.5 shadow-[0_1px_4px_rgba(16,32,29,0.06)]">
               <p className="text-sm text-muted">{t('cust12.nearIntro')}</p>
               <div className="grid grid-cols-2 gap-2">
@@ -140,13 +149,13 @@ export function PlanHomeScreen({ userId, userName = '' }: { userId: string; user
             </div>
           ) : shops.isLoading ? <p className="text-sm text-muted">…</p> : nearShops.length === 0 ? (
             <div className="rounded-card bg-white p-3.5 text-sm text-muted shadow-[0_1px_4px_rgba(16,32,29,0.06)]">
-              {t('cust12.noneNear')} <button onClick={() => navigate('/search')} className="font-bold text-brand">{t('cust12.connectInstead')}</button>
+              {kind ? t('browse.noKindShops', { kind: kindName }) : t('cust12.noneNear')} <button onClick={() => navigate('/search')} className="font-bold text-brand">{t('cust12.connectInstead')}</button>
             </div>
           ) : (
             <div className="flex flex-col divide-y divide-[#edf2f1] rounded-card bg-white shadow-[0_1px_4px_rgba(16,32,29,0.06)]">
-              {nearShops.slice(0, 5).map((s) => (
+              {nearShops.slice(0, kind ? 12 : 5).map((s) => (
                 <button key={s.id} onClick={() => { setChosenShop(userId, s); navigate(s.slug ? `/s/${s.slug}` : '/list/monthly') }} className="flex min-h-16 items-center gap-3 px-3 py-2.5 text-left">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] text-lg font-extrabold" style={shopTint(s.id)}>{s.name.charAt(0)}</span>
+                  <ShopBadge name={s.name} type={s.type} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate font-bold">{s.name}</span>
                     <span className="truncate text-[13px] text-muted">{[s.distanceKm != null ? t('plan.km', { km: s.distanceKm }) : null, s.area].filter(Boolean).join(' · ')}</span>
@@ -209,5 +218,58 @@ function ListCard({ list, title, catalogue }: { list: ShoppingList; title: strin
       <span className="text-[13px] text-muted">{count === 0 ? t('home2.empty') : estimate > 0 ? t('home2.countAbout', { count, amount: formatRupees(estimate) }) : t('plan.itemsCount', { count })}</span>
       <span className="text-[13px] font-bold text-brand">{count === 0 ? t('home2.start') : t('home2.order')} ›</span>
     </button>
+  )
+}
+
+const Sign = ({ name, size = 22, stroke }: { name: string; size?: number; stroke: string }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={ICONS[name as keyof typeof ICONS] ?? ICONS.box} />
+  </svg>
+)
+
+/** A shop's letter on its trade's signboard colour, with the trade's sign in the corner. */
+function ShopBadge({ name, type }: { name: string; type?: string | null }) {
+  const look = lookOf(type)
+  return (
+    <span data-light className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] text-lg font-extrabold" style={{ background: look.soft, color: look.ink }}>
+      {name.charAt(0)}
+      <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-white ring-2 ring-white"><Sign name={look.icon} size={13} stroke={look.ink} /></span>
+    </span>
+  )
+}
+
+/**
+ * "What are you shopping for?": one painted board per kind of shop, like a bazaar street. Picking one narrows the
+ * customer's shops and the shops nearby to that kind; picking it again (or All shops) shows every kind.
+ */
+function ShopKindPicker({ value, onChange }: { value: string; onChange: (kind: string) => void }) {
+  const { t, i18n } = useTranslation()
+  return (
+    <section className="flex flex-col gap-2" aria-label={t('browse.shopKind')}>
+      <h2 className="px-4 text-[17px] font-extrabold">{t('browse.shopKind')}</h2>
+      <div className="flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="radiogroup" aria-label={t('browse.shopKind')}>
+        <button role="radio" aria-checked={value === ''} onClick={() => onChange('')}
+          className={`flex w-[76px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 pb-2 pt-2.5 ${value === '' ? 'bg-brand text-white' : 'bg-white text-ink'}`}>
+          <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${value === '' ? 'bg-white/20' : 'bg-brand-soft'}`}>
+            <Sign name="home" stroke={value === '' ? '#ffffff' : '#0f6b5c'} />
+          </span>
+          <span className="text-center text-[12px] font-bold leading-tight">{t('browse.allKinds')}</span>
+        </button>
+        {SHOP_KINDS.map((k) => {
+          const look = lookOf(k)
+          const on = value === k
+          return (
+            <button key={k} role="radio" aria-checked={on} onClick={() => onChange(on ? '' : k)} data-light
+              style={on ? { background: look.ink, color: '#ffffff' } : { background: look.soft, color: look.ink }}
+              className="flex w-[76px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 pb-2 pt-2.5 transition-transform active:scale-95">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ background: on ? 'rgba(255,255,255,0.18)' : '#ffffff' }}>
+                <Sign name={look.icon} stroke={on ? '#ffffff' : look.ink} />
+              </span>
+              <span className="line-clamp-2 text-center text-[12px] font-bold leading-tight">{nameIn(look.names!, i18n.language)}</span>
+            </button>
+          )
+        })}
+      </div>
+    </section>
   )
 }

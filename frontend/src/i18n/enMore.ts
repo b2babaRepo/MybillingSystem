@@ -1517,6 +1517,12 @@ export const enMore = {
     restored: 'Restored: {{customers}} customers, {{suppliers}} suppliers, {{items}} items.', itemsFailed: 'Items {{from}} to {{to}} were not added:',
     homeNever: 'No backup yet. Take one now: it takes a second.', homeOld_one: 'Last backup was {{count}} day ago. Take a fresh one.', homeOld_other: 'Last backup was {{count}} days ago. Take a fresh one.',
   },
+  browse: {
+    clear: 'Clear search', results_one: '{{count}} item for "{{text}}"', results_other: '{{count}} items for "{{text}}"',
+    items_one: '{{count}} item', items_other: '{{count}} items', inCart_one: '{{count}} in your cart', inCart_other: '{{count}} in your cart',
+    allCategories: 'All categories', shopKind: 'What are you shopping for?', allKinds: 'All shops',
+    kindShops: '{{kind}} shops', noKindShops: 'No {{kind}} shops on the app here yet.', noKindSaved: 'None of your shops is a {{kind}} shop.',
+  },
 }
 
 export type TextsMore = typeof enMore

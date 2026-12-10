@@ -14,11 +14,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAisles } from '../../lib/aisles'
+import { lookOf } from '../../lib/tradeLook'
 import { ItemCard } from '../../components/ItemCard'
 import { allPhotos, imageUrl } from '../../lib/images'
 import { PhotoGallery } from '../../components/PhotoGallery'
 import { aisleOf } from '../../lib/itemArt'
-import { categoryOf, ICONS, nameIn, shownTree, type Category } from '../../lib/categoryTree'
+import { categoryOf, ICONS, kindOf, nameIn, shownTree, subName, type Category, type Department } from '../../lib/categoryTree'
 import { TRADE_MENUS } from '../../lib/tradeMenus'
 import { applyShopPrefs, useMenuTree, type ShopMenuPref } from '../../lib/menuConfig'
 import { nextLanguage, setLanguage } from '../../i18n'
@@ -212,6 +213,13 @@ function SignedInAs({ shopId }: { shopId: string }) {
   )
 }
 
+/** A drawn category icon, for a tile or department without a picture. */
+const StoreIcon = ({ name, size = 24, stroke = 'currentColor' }: { name: string; size?: number; stroke?: string }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={ICONS[name as keyof typeof ICONS] ?? ICONS.box} />
+  </svg>
+)
+
 function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?: boolean }) {
   const nowMs = useNow()
   const { t, i18n } = useTranslation()
@@ -272,6 +280,11 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const [bookAgain] = useState(() => takeBookAgain(slug))
   const [booking, setBooking] = useState(!!bookAgain)
   const [planning, setPlanning] = useState(false)
+  // The category browser (a rail of departments, their category tiles, then a tile's items): which department is
+  // chosen, and which kind chip inside an open tile.
+  const [dept, setDept] = useState('')
+  const [kind, setKind] = useState('all')
+  const browseTop = useRef<HTMLDivElement>(null)
 
   if (store.isError) return <NotFound />
   const data = store.data
@@ -361,8 +374,12 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const treeWords = (i: StoreItem) => { const c = categoryOf({ name: i.name, category: i.category }, tree); return c.key === 'other' ? '' : `${c.hi} ${c.en} ${c.gu}` }
   const found = q ? rank(visibleItems, q, (i) => `${i.name} ${i.category ?? ''} ${treeWords(i)}`) : visibleItems
   const max = Number(filters.max) || Infinity
+  // With the category browser, a search looks through the whole shop, not just the open tile.
+  const inCategory = (i: StoreItem) => category === 'all' || (byTree && q) || aisleOfItem(i) === category
+  const openTile = byTree && category.startsWith('tree:') ? tree.flatMap((d) => d.categories).find((c) => `tree:${c.key}` === category) ?? null : null
+  const inKind = (i: StoreItem) => kind === 'all' || !openTile || q !== '' || kindOf(i, openTile) === kind
   const shown = found
-    .filter((i) => (category === 'all' || aisleOfItem(i) === category) && (!filters.inStock || i.available > 0) && i.price <= max)
+    .filter((i) => inCategory(i) && inKind(i) && (!filters.inStock || i.available > 0) && i.price <= max)
     .sort((a, b) => Number(b.available > 0) - Number(a.available > 0) || (filters.sort === 'low' ? a.price - b.price : filters.sort === 'high' ? b.price - a.price : 0))
   // Shelves on the shop's front page: your usual items, today's offers, new arrivals.
   const counts = new Map<string, number>()
@@ -372,6 +389,28 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const fresh = visibleItems.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0)
     .sort((a, b) => Date.parse(b.addedAt!) - Date.parse(a.addedAt!)).slice(0, 12)
   const front = category === 'all' && !q
+  // The category browser, like the shop's own bill menu: departments of this shop's trade on the left (hardware gets
+  // pipes, tools, locks; clothes gets men, women, kids), the chosen one's category tiles on the right.
+  const browse = byTree && !q
+  const deptMenu = byTree ? shownTree(tree).map((d) => ({
+    department: d,
+    categories: d.categories.map((c) => ({ category: c, items: visibleItems.filter((i) => aisleOfItem(i) === `tree:${c.key}`) })).filter((e) => e.items.length > 0),
+  })).filter((d) => d.categories.length > 0) : []
+  const otherItems = byTree ? visibleItems.filter((i) => aisleOfItem(i) === 'other') : []
+  const activeDept = deptMenu.find((d) => d.department.key === dept) ?? deptMenu.find((d) => d.categories.some((e) => `tree:${e.category.key}` === category)) ?? deptMenu[0]
+  const deptPicture = (d: Department, items: StoreItem[]) => {
+    const own = shopPictures.find((p) => p.key === d.key)
+    if (own) return `/api/v1/pictures/${data.shopId}/${d.key}?v=${Date.parse(own.updatedAt)}`
+    if (d.picture) return d.picture
+    const withPhoto = items.find((i) => i.imageAt)
+    return withPhoto ? imageUrl(data.shopId, withPhoto.id, withPhoto.imageAt, 'thumb') : undefined
+  }
+  const inCartOf = (items: StoreItem[]) => items.reduce((n, i) => n + (cart[i.id] > 0 ? 1 : 0), 0)
+  /** Back to the top of the browser when the customer picks another department or tile, if it has scrolled away. */
+  const toBrowseTop = () => window.requestAnimationFrame(() => { const top = browseTop.current?.getBoundingClientRect().top; if (top != null && top < 0) browseTop.current!.scrollIntoView({ block: 'start' }) })
+  const pickDept = (key: string) => { setDept(key); setCategory('all'); setKind('all'); toBrowseTop() }
+  const openCategory = (code: string) => { setCategory(code); setKind('all'); toBrowseTop() }
+  const kinds = openTile?.kinds?.filter((kd) => visibleItems.some((i) => aisleOfItem(i) === category && kindOf(i, openTile) === kd.key)) ?? []
   const rail = (title: string, items: StoreItem[]) => items.length > 0 && (
     <section className="mx-4 mt-3" aria-label={title}>
       <h2 className="mb-2 font-bold">{title}</h2>
@@ -391,6 +430,52 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
       </div>
     </section>
   )
+  /** One item as a photo card with its price and Add / − + stepper. */
+  const card = (item: StoreItem) => {
+    const inCart = cart[item.id] ?? 0
+    const out = item.available <= 0
+    return (
+      <li key={item.id} className="item-card">
+        <ItemCard item={item} square imageUrl={imageUrl(data.shopId, item.id, item.imageAt, 'thumb')} title={item.name} badge={inCart > 0 ? inCart : undefined} selected={inCart > 0}
+          photos={allPhotos(data.shopId, item).map((p) => p.thumb)} onPhotoClick={() => setOpen(item)}>
+        <div className="mt-0.5 text-[11px] text-muted">{item.packSize && item.packUnit ? `${item.packSize} ${t(`units.${item.packUnit}`, { count: item.packSize })}` : `/${t(`units.${item.unit}`)}`}</div>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+          <span className="text-[15px] font-bold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
+          {signedIn && <button onClick={() => toggleHeart(item.id)} aria-pressed={hearted(item.id)} aria-label={t(hearted(item.id) ? 'cust4.unheart' : 'cust4.heart')} className={`ml-auto h-8 w-8 rounded-full text-lg ${hearted(item.id) ? 'text-due' : 'text-muted'}`}>{hearted(item.id) ? '♥' : '♡'}</button>}
+          {item.regularPrice != null && item.regularPrice > item.price ? (
+            <>
+              <span className="text-[11px] text-muted line-through">{formatRupees(item.regularPrice)}</span>
+              <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-warn-ink">🏷 {item.offerName} · {Math.round((1 - item.price / item.regularPrice) * 100)}%</span>
+            </>
+          ) : item.mrp != null && item.mrp > item.price && (
+            <>
+              <span className="text-[11px] text-muted line-through">{formatRupees(item.mrp)}</span>
+              <span className="text-[11px] font-semibold text-green-700">{t('store.off', { percent: Math.round((1 - item.price / item.mrp) * 100) })}</span>
+            </>
+          )}
+        </div>
+        <div className="mt-auto pt-2">
+        {item.priceOnRequest ? (
+          <span className="flex flex-col gap-1">
+            <button onClick={() => setEnquiring(item)} aria-label={`${askLabel(item)} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.solid}`}>{askLabel(item)}</button>
+            {agri && <button onClick={() => setEnquiring(item, true)} aria-label={`${t('enquiry.bookDemo')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
+          </span>
+        ) : out ? (
+          <span className="text-sm font-semibold text-due">{t('store.out')}</span>
+        ) : inCart === 0 ? (
+          <button onClick={() => change(item, 1)} aria-label={`${t('store.add')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('store.add')}</button>
+        ) : (
+          <span className="flex items-center gap-1">
+            <button aria-label={t('a11y.less')} onClick={() => change(item, -1)} className="h-11 w-11 rounded-xl bg-[#edf2f1] text-xl">−</button>
+            <span className={`min-w-14 text-center font-bold transition-transform ${popped === item.id ? 'scale-125 text-brand' : ''}`}>{inCart} {t(`units.${item.unit}`, { count: inCart })}</span>
+            <button aria-label={t('a11y.more')} onClick={() => change(item, 1)} disabled={inCart >= item.available} className="h-11 w-11 rounded-xl bg-[#edf2f1] text-xl disabled:opacity-30">+</button>
+          </span>
+        )}
+        </div>
+        </ItemCard>
+      </li>
+    )
+  }
   const lines = visibleItems.filter((i) => cart[i.id] > 0).map((i) => ({ item: i, quantity: cart[i.id] }))
   const total = round2(lines.reduce((sum, l) => sum + round2(l.quantity * l.item.price), 0))
   const settings = data.settings ?? noSettings
@@ -403,6 +488,35 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
       <Header title={data.name} subtitle={[data.area, data.address].filter(Boolean).join(' · ') || t('store.title')} shopId={data.shopId} theme={settings.theme} />
       <SignedInAs shopId={data.shopId} />
       {festive(settings.theme) && <p className={`mx-4 mt-3 rounded-2xl p-3 text-center font-bold text-white ${festive(settings.theme)!.header}`}>{festive(settings.theme)!.emoji} {t(`cust4.festive.${settings.theme}`)}</p>}
+
+      {/* Search comes first: any item in this shop, by name in any script (doodh finds milk). */}
+      <div className="sticky top-[60px] z-[5] flex flex-col gap-2 bg-ground px-3 pt-3 pb-2 lg:top-[64px]">
+        <div className="flex gap-2">
+          <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-line bg-white pl-3.5 pr-1 shadow-sm focus-within:border-brand-line focus-within:ring-4 focus-within:ring-brand-line/10">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-muted" aria-hidden><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" /></svg>
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} onBlur={() => rememberSearch(search)} placeholder={t('store.search', { name: data.name })} aria-label={t('store.search', { name: data.name })}
+              className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none [&::-webkit-search-cancel-button]:hidden" />
+            {search && <button type="button" onClick={() => setSearch('')} aria-label={t('browse.clear')} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-ground">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>}
+          </label>
+          <button onClick={() => setFilters({ ...filters, open: true })} aria-label={t('cust4.filters')} className="flex h-12 shrink-0 items-center gap-1.5 rounded-2xl border border-line bg-white px-3 font-semibold shadow-sm">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4" /></svg>
+            <span className="hidden sm:inline">{t('cust4.filters')}</span>
+          </button>
+        </div>
+        {byTree && q && <p className="px-1 text-sm text-muted" aria-live="polite">{t('browse.results', { count: shown.length, text: q })}</p>}
+        {!byTree && (
+          <div className={`-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 ${kirana ? 'lg:hidden' : ''}`} role="tablist">
+            {chips.map((c) => (
+              <button key={c.code} role="tab" aria-selected={category === c.code} onClick={() => setCategory(c.code)}
+                className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ${category === c.code ? 'bg-brand text-white' : 'border border-line bg-white text-ink'}`}>
+                {c.name}<span className={category === c.code ? 'opacity-80' : 'text-muted'}>{c.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {data.rates && <MetalRates rates={data.rates} />}
       {data.pieces && <StorePieces pieces={data.pieces} phone={data.phone} />}
@@ -427,23 +541,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         </div>
       )}
 
-      <div className="sticky top-[60px] z-[5] flex flex-col gap-2 bg-ground px-4 pt-3 pb-2 lg:top-[64px]">
-        <div className="flex gap-2">
-          <input value={search} onChange={(e) => setSearch(e.target.value)} onBlur={() => rememberSearch(search)} placeholder={t('store.search', { name: data.name })} aria-label={t('store.search', { name: data.name })}
-            className="h-12 min-w-0 flex-1 rounded-xl border border-line bg-white px-4 shadow-sm outline-none focus:border-brand-line" />
-          <button onClick={() => setFilters({ ...filters, open: true })} className="h-12 shrink-0 rounded-xl border border-line bg-white px-3 font-semibold">⚙ {t('cust4.filters')}</button>
-        </div>
-        <div className={`-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 ${kirana ? 'lg:hidden' : ''}`} role="tablist">
-          {chips.map((c) => (
-            <button key={c.code} role="tab" aria-selected={category === c.code} onClick={() => setCategory(c.code)}
-              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold ${category === c.code ? 'bg-brand text-white' : 'border border-line bg-white text-ink'}`}>
-              {c.name}<span className={category === c.code ? 'opacity-80' : 'text-muted'}>{c.count}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {front && tiles.length > 1 && (
+      {!byTree && front && tiles.length > 1 && (
         <section className="mx-4 mt-3" aria-label={t('cust4.shopByCategory')}>
           <h2 className="mb-2 font-bold">{t('cust4.shopByCategory')}</h2>
           <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
@@ -462,6 +560,112 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           </div>
         </section>
       )}
+
+      {/* The category browser: departments of this shop's trade on a rail, the chosen one's tiles, then a tile's items. */}
+      {browse && activeDept && (() => {
+        const lang = i18n.language
+        const look = lookOf(data.type ?? 'kirana')
+        const tileOpen = category !== 'all'
+        const siblings = category === 'other' ? [] : activeDept.categories
+        const openEntry = siblings.find((e) => `tree:${e.category.key}` === category)
+        return (
+          <div ref={browseTop} className={`mx-3 mt-2 grid scroll-mt-[136px] gap-2 ${tileOpen ? 'grid-cols-1 sm:grid-cols-[104px_1fr]' : 'grid-cols-[86px_1fr] sm:grid-cols-[104px_1fr]'} lg:grid-cols-[128px_1fr]`}>
+            <nav aria-label={t('cust4.aisles')} className={`sticky top-[136px] max-h-[calc(100dvh-150px)] flex-col self-start overflow-y-auto overscroll-contain rounded-[20px] bg-white py-1 [scrollbar-width:thin] lg:top-[140px] ${tileOpen ? 'hidden sm:flex' : 'flex'}`}>
+              {deptMenu.map(({ department: d, categories }) => {
+                const on = d.key === activeDept.department.key && category !== 'other'
+                const items = categories.flatMap((e) => e.items)
+                const picture = deptPicture(d, items)
+                const picked = inCartOf(items)
+                return (
+                  <button key={d.key} onClick={() => pickDept(d.key)} aria-current={on || undefined} data-light={on || undefined}
+                    style={on ? { borderColor: look.ink, background: look.soft, color: look.ink } : undefined}
+                    className={`relative flex flex-col items-center gap-1 border-l-4 px-1 py-2.5 transition-colors ${on ? '' : 'border-transparent hover:bg-ground'}`}>
+                    <span style={on ? { boxShadow: `0 0 0 2px ${look.ink}` } : undefined} className={`flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl lg:h-14 lg:w-14 ${on ? 'bg-white' : 'bg-ground'}`}>
+                      {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" /> : <StoreIcon name={d.icon} />}
+                    </span>
+                    {picked > 0 && <span className="absolute right-1.5 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[11px] font-bold text-white" aria-label={t('browse.inCart', { count: picked })}>{picked}</span>}
+                    <span className="text-center text-[12.5px] font-semibold leading-[1.15]">{nameIn(d, lang)}</span>
+                    <span className={`text-center text-[10.5px] leading-[1.1] ${on ? 'opacity-80' : 'text-muted'}`}>{subName(d, lang)}</span>
+                  </button>
+                )
+              })}
+              {otherItems.length > 0 && (
+                <button onClick={() => { setDept(''); openCategory('other') }} aria-current={category === 'other' || undefined}
+                  className={`flex flex-col items-center gap-1 border-l-4 px-1 py-2.5 ${category === 'other' ? 'border-brand bg-brand-soft text-brand-strong' : 'border-transparent hover:bg-ground'}`}>
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ground lg:h-14 lg:w-14"><StoreIcon name="box" /></span>
+                  <span className="text-center text-[12.5px] font-semibold leading-[1.15]">{t('store.otherItems')}</span>
+                </button>
+              )}
+            </nav>
+
+            <section className="min-w-0 rounded-[20px] bg-white p-3" aria-label={tileOpen && openEntry ? nameIn(openEntry.category, lang) : nameIn(activeDept.department, lang)}>
+              {!tileOpen ? <>
+                <h2 className="m-0 flex flex-wrap items-baseline gap-x-1.5">
+                  <span className="text-[17px] font-extrabold" style={{ color: look.ink }}>{nameIn(activeDept.department, lang)}</span>
+                  <span className="text-[12.5px] text-muted">{subName(activeDept.department, lang)}</span>
+                </h2>
+                <div className="mt-3 grid grid-cols-2 gap-x-2.5 gap-y-3 min-[400px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  {activeDept.categories.map(({ category: c, items }) => {
+                    const picture = tilePicture(c)
+                    const picked = inCartOf(items)
+                    return (
+                      <button key={c.key} onClick={() => openCategory(`tree:${c.key}`)} className="group flex flex-col items-center gap-1 text-ink">
+                        <span className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl ring-1 ring-black/5 transition-transform group-active:scale-95" style={{ background: c.tint }}>
+                          {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" />
+                            : <StoreIcon name={c.icon} stroke={c.ink} size={34} />}
+                          <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 px-1.5 text-[11px] font-bold text-ink shadow-sm" aria-label={t('browse.items', { count: items.length })}>{items.length}</span>
+                          {picked > 0 && <span className="absolute left-1.5 top-1.5 rounded-full bg-brand px-1.5 text-[11px] font-bold text-white" aria-label={t('browse.inCart', { count: picked })}>✓ {picked}</span>}
+                        </span>
+                        <span className="line-clamp-2 text-center text-[13px] font-bold leading-[1.15]">{nameIn(c, lang)}</span>
+                        <span className="line-clamp-1 text-center text-[11px] leading-tight text-muted">{subName(c, lang)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </> : <>
+                <button onClick={() => { setCategory('all'); setKind('all') }} className="-ml-1 flex min-h-10 items-center gap-1 rounded-lg px-1 text-sm font-bold text-brand">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
+                  {category === 'other' ? t('browse.allCategories') : nameIn(activeDept.department, lang)}
+                </button>
+                {/* The department's other tiles, to hop across without going back (the rail is folded away on phones). */}
+                {siblings.length > 1 && (
+                  <div className="-mx-3 mt-1 flex gap-2 overflow-x-auto px-3 pb-2 [scrollbar-width:none]">
+                    {siblings.map(({ category: c }) => {
+                      const on = `tree:${c.key}` === category
+                      const picture = tilePicture(c)
+                      return (
+                        <button key={c.key} onClick={() => openCategory(`tree:${c.key}`)} aria-pressed={on} className="flex w-[68px] shrink-0 flex-col items-center gap-1">
+                          <span className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl" style={{ background: c.tint, boxShadow: on ? `0 0 0 2px #ffffff, 0 0 0 4px ${look.ink}` : '0 0 0 1px rgba(0,0,0,0.05)' }}>
+                            {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" /> : <StoreIcon name={c.icon} stroke={c.ink} />}
+                          </span>
+                          <span className={`line-clamp-2 text-center text-[11px] leading-tight ${on ? 'font-bold' : 'font-semibold'}`} style={on ? { color: look.ink } : undefined}>{nameIn(c, lang)}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+                <h2 className="m-0 mt-1 flex flex-wrap items-baseline gap-x-1.5">
+                  <span className="text-[17px] font-extrabold">{openEntry ? nameIn(openEntry.category, lang) : t('store.otherItems')}</span>
+                  {openEntry && <span className="text-[12.5px] text-muted">{subName(openEntry.category, lang)}</span>}
+                </h2>
+                <p className="text-[12.5px] text-muted">{t('browse.items', { count: shown.length })}</p>
+                {kinds.length > 0 && (
+                  <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-1" role="tablist">
+                    {[{ key: 'all', name: t('store.all') }, ...kinds.map((kd) => ({ key: kd.key, name: nameIn(kd, lang) }))].map((kd) => (
+                      <button key={kd.key} role="tab" aria-selected={kind === kd.key} onClick={() => setKind(kd.key)}
+                        className={`h-9 shrink-0 rounded-full px-3.5 text-sm font-semibold ${kind === kd.key ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{kd.name}</button>
+                    ))}
+                  </div>
+                )}
+                <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4">
+                  {shown.map(card)}
+                </ul>
+              </>}
+            </section>
+          </div>
+        )
+      })()}
+
       {front && rail(t('cust4.usual'), usual)}
       {front && rail(t('cust4.offers'), offers)}
       {front && rail(t('cust4.newArrivals'), fresh)}
@@ -478,9 +682,10 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           <button onClick={() => setEnquiring(null)} className={`h-12 rounded-xl px-6 text-lg ${btn.solid}`}>{t('enquiry.send')}</button>
         </div>
       )}
-      <div className={kirana ? 'lg:grid lg:grid-cols-[180px_1fr] lg:gap-2' : ''}>
-      {/* Kirana: a left rail of aisles on wide screens (many aisles, few items each); chips on phones. */}
-      {kirana && (
+      {!browse && (
+      <div className={kirana && !byTree ? 'lg:grid lg:grid-cols-[180px_1fr] lg:gap-2' : ''}>
+      {/* A kirana store that can't use the category browser: a left rail of aisles on wide screens; chips on phones. */}
+      {kirana && !byTree && (
         <nav aria-label={t('cust4.aisles')} className="sticky top-[140px] hidden max-h-[calc(100dvh-160px)] flex-col gap-1 self-start overflow-y-auto pl-3 lg:flex">
           {chips.map((c) => (
             <button key={c.code} onClick={() => setCategory(c.code)} aria-current={category === c.code ? 'true' : undefined}
@@ -490,54 +695,11 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           ))}
         </nav>
       )}
-      <ul className={`mx-3 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 ${kirana ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
-        {shown.map((item) => {
-          const inCart = cart[item.id] ?? 0
-          const out = item.available <= 0
-          return (
-            <li key={item.id} className="item-card">
-              <ItemCard item={item} square imageUrl={imageUrl(data.shopId, item.id, item.imageAt, 'thumb')} title={item.name} badge={inCart > 0 ? inCart : undefined} selected={inCart > 0}
-                photos={allPhotos(data.shopId, item).map((p) => p.thumb)} onPhotoClick={() => setOpen(item)}>
-              <div className="mt-0.5 text-[11px] text-muted">{item.packSize && item.packUnit ? `${item.packSize} ${t(`units.${item.packUnit}`, { count: item.packSize })}` : `/${t(`units.${item.unit}`)}`}</div>
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-                <span className="text-[15px] font-bold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
-                {signedIn && <button onClick={() => toggleHeart(item.id)} aria-pressed={hearted(item.id)} aria-label={t(hearted(item.id) ? 'cust4.unheart' : 'cust4.heart')} className={`ml-auto h-8 w-8 rounded-full text-lg ${hearted(item.id) ? 'text-due' : 'text-muted'}`}>{hearted(item.id) ? '♥' : '♡'}</button>}
-                {item.regularPrice != null && item.regularPrice > item.price ? (
-                  <>
-                    <span className="text-[11px] text-muted line-through">{formatRupees(item.regularPrice)}</span>
-                    <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-warn-ink">🏷 {item.offerName} · {Math.round((1 - item.price / item.regularPrice) * 100)}%</span>
-                  </>
-                ) : item.mrp != null && item.mrp > item.price && (
-                  <>
-                    <span className="text-[11px] text-muted line-through">{formatRupees(item.mrp)}</span>
-                    <span className="text-[11px] font-semibold text-green-700">{t('store.off', { percent: Math.round((1 - item.price / item.mrp) * 100) })}</span>
-                  </>
-                )}
-              </div>
-              <div className="mt-auto pt-2">
-              {item.priceOnRequest ? (
-                <span className="flex flex-col gap-1">
-                  <button onClick={() => setEnquiring(item)} aria-label={`${askLabel(item)} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.solid}`}>{askLabel(item)}</button>
-                  {agri && <button onClick={() => setEnquiring(item, true)} aria-label={`${t('enquiry.bookDemo')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
-                </span>
-              ) : out ? (
-                <span className="text-sm font-semibold text-due">{t('store.out')}</span>
-              ) : inCart === 0 ? (
-                <button onClick={() => change(item, 1)} aria-label={`${t('store.add')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('store.add')}</button>
-              ) : (
-                <span className="flex items-center gap-1">
-                  <button aria-label={t('a11y.less')} onClick={() => change(item, -1)} className="h-11 w-11 rounded-xl bg-[#edf2f1] text-xl">−</button>
-                  <span className={`min-w-14 text-center font-bold transition-transform ${popped === item.id ? 'scale-125 text-brand' : ''}`}>{inCart} {t(`units.${item.unit}`, { count: inCart })}</span>
-                  <button aria-label={t('a11y.more')} onClick={() => change(item, 1)} disabled={inCart >= item.available} className="h-11 w-11 rounded-xl bg-[#edf2f1] text-xl disabled:opacity-30">+</button>
-                </span>
-              )}
-              </div>
-              </ItemCard>
-            </li>
-          )
-        })}
+      <ul className={`mx-3 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 ${kirana && !byTree ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
+        {shown.map(card)}
       </ul>
       </div>
+      )}
 
       {open && (
         <ProductSheet shopId={data.shopId} shopName={data.name} shopPhone={data.phone} item={open} all={data.items} inCart={(id) => cart[id] ?? 0} full={full}
