@@ -1519,4 +1519,10 @@ export const hiMore: TextsMore = {
     restored: 'रिस्टोर हुआ: {{customers}} ग्राहक, {{suppliers}} सप्लायर, {{items}} सामान।', itemsFailed: 'सामान {{from}} से {{to}} तक नहीं जुड़े:',
     homeNever: 'अभी तक बैकअप नहीं। अभी लें: एक सेकंड लगता है।', homeOld_one: 'आखिरी बैकअप {{count}} दिन पहले लिया था। नया लें।', homeOld_other: 'आखिरी बैकअप {{count}} दिन पहले लिया था। नया लें।',
   },
+  browse: {
+    clear: 'खोज हटाएँ', results_one: '"{{text}}" के लिए {{count}} सामान', results_other: '"{{text}}" के लिए {{count}} सामान',
+    items_one: '{{count}} सामान', items_other: '{{count}} सामान', inCart_one: 'कार्ट में {{count}}', inCart_other: 'कार्ट में {{count}}',
+    allCategories: 'सभी श्रेणियाँ', shopKind: 'आज क्या ख़रीदना है?', allKinds: 'सभी दुकानें',
+    kindShops: '{{kind}} की दुकानें', noKindShops: 'यहाँ अभी ऐप पर {{kind}} की कोई दुकान नहीं है।', noKindSaved: 'आपकी दुकानों में {{kind}} की कोई दुकान नहीं है।',
+  },
 }

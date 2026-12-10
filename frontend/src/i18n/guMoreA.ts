@@ -565,4 +565,10 @@ export const guMoreA = {
     thanks: 'અપના કારોબાર વાપરવા બદલ આભાર.',
     print: 'છાપો / PDF તરીકે સેવ કરો',
   },
+  browse: {
+    clear: 'શોધ હટાવો', results_one: '"{{text}}" માટે {{count}} વસ્તુ', results_other: '"{{text}}" માટે {{count}} વસ્તુઓ',
+    items_one: '{{count}} વસ્તુ', items_other: '{{count}} વસ્તુઓ', inCart_one: 'કાર્ટમાં {{count}}', inCart_other: 'કાર્ટમાં {{count}}',
+    allCategories: 'બધી શ્રેણીઓ', shopKind: 'આજે શું ખરીદવું છે?', allKinds: 'બધી દુકાનો',
+    kindShops: '{{kind}}ની દુકાનો', noKindShops: 'અહીં હજુ ઍપ પર {{kind}}ની કોઈ દુકાન નથી.', noKindSaved: 'તમારી દુકાનોમાં {{kind}}ની કોઈ દુકાન નથી.',
+  },
 }
