@@ -155,6 +155,7 @@ app.MapPortalRuns();
 app.MapPortalOrders();
 app.MapStockHolds();
 app.MapGodowns();
+app.MapSheetSizes();
 app.MapBardana();
 app.MapFestivals();
 app.MapBooks();

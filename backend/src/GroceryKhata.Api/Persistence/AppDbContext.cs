@@ -289,6 +289,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<AppPayout> AppPayouts => Set<AppPayout>();
     public DbSet<StayMove> StayMoves => Set<StayMove>();
 
+    public DbSet<SheetMove> SheetMoves => Set<SheetMove>();
+
     public DbSet<TableOrder> TableOrders => Set<TableOrder>();
 
     public DbSet<Kot> Kots => Set<Kot>();

@@ -468,6 +468,8 @@ public sealed partial class AppDbContext
             b.Property(l => l.GstRate).HasPrecision(5, 2);
             b.Property(l => l.HsnCode).HasMaxLength(8);
             b.Property(l => l.Batch).HasMaxLength(200);
+            b.Property(l => l.Size).HasMaxLength(30);
+            b.Property(l => l.Pieces).HasPrecision(12, 3);
             b.Property(l => l.UnitCost).HasPrecision(12, 2);
             b.Property(l => l.TaxableValue).HasPrecision(12, 2);
             b.Property(l => l.Cgst).HasPrecision(12, 2);
