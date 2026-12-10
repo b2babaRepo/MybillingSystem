@@ -4,7 +4,8 @@ import { useReorder } from '../../lib/reorder'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../../lib/api'
 import { CustIcon } from '../../components/CustIcons'
-import { lookOf, SHOP_KINDS } from '../../lib/tradeLook'
+import { KINDS_MENU, kindPicture, lookOf, SHOP_KINDS } from '../../lib/tradeLook'
+import { menuNodesQuery } from '../../lib/menuConfig'
 import { ICONS, nameIn } from '../../lib/categoryTree'
 import { useSavedShops } from '../../lib/customer'
 import { HomeShelves } from '../../components/HomeShelves'
@@ -244,27 +245,32 @@ function ShopBadge({ name, type }: { name: string; type?: string | null }) {
  */
 function ShopKindPicker({ value, onChange }: { value: string; onChange: (kind: string) => void }) {
   const { t, i18n } = useTranslation()
+  // The platform admin's picture for each board (Flipkart-style); the drawn sign until one is set.
+  const nodes = useQuery({ ...menuNodesQuery(KINDS_MENU), staleTime: 60 * 60_000 }).data
   return (
     <section className="flex flex-col gap-2" aria-label={t('browse.shopKind')}>
       <h2 className="px-4 text-[17px] font-extrabold">{t('browse.shopKind')}</h2>
       <div className="flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]" role="radiogroup" aria-label={t('browse.shopKind')}>
         <button role="radio" aria-checked={value === ''} onClick={() => onChange('')}
-          className={`flex w-[76px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 pb-2 pt-2.5 ${value === '' ? 'bg-brand text-white' : 'bg-white text-ink'}`}>
-          <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${value === '' ? 'bg-white/20' : 'bg-brand-soft'}`}>
-            <Sign name="home" stroke={value === '' ? '#ffffff' : '#0f6b5c'} />
+          className={`flex w-[84px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 pb-2 pt-2.5 ${value === '' ? 'bg-brand text-white' : 'bg-white text-ink'}`}>
+          <span className={`flex h-14 w-14 items-center justify-center rounded-xl ${value === '' ? 'bg-white/20' : 'bg-brand-soft'}`}>
+            <Sign name="home" size={26} stroke={value === '' ? '#ffffff' : '#0f6b5c'} />
           </span>
           <span className="text-center text-[12px] font-bold leading-tight">{t('browse.allKinds')}</span>
         </button>
         {SHOP_KINDS.map((k) => {
           const look = lookOf(k)
           const on = value === k
+          const picture = kindPicture(nodes, k)
           return (
             <button key={k} role="radio" aria-checked={on} onClick={() => onChange(on ? '' : k)} data-light
               style={on ? { background: look.ink, color: '#ffffff' } : { background: look.soft, color: look.ink }}
-              className="flex w-[76px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 pb-2 pt-2.5 transition-transform active:scale-95">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl" style={{ background: on ? 'rgba(255,255,255,0.18)' : '#ffffff' }}>
-                <Sign name={look.icon} stroke={on ? '#ffffff' : look.ink} />
-              </span>
+              className="flex w-[84px] shrink-0 flex-col items-center gap-1.5 rounded-2xl px-1 pb-2 pt-2.5 transition-transform active:scale-95">
+              {picture
+                ? <img src={picture} alt="" loading="lazy" className="h-14 w-14 rounded-xl bg-white object-cover" style={on ? { boxShadow: '0 0 0 2px #ffffff' } : undefined} />
+                : <span className="flex h-14 w-14 items-center justify-center rounded-xl" style={{ background: on ? 'rgba(255,255,255,0.18)' : '#ffffff' }}>
+                  <Sign name={look.icon} size={26} stroke={on ? '#ffffff' : look.ink} />
+                </span>}
               <span className="line-clamp-2 text-center text-[12px] font-bold leading-tight">{nameIn(look.names!, i18n.language)}</span>
             </button>
           )

@@ -1,11 +1,12 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui'
 import { api, request } from '../lib/api'
 import { ICONS, nameIn, type Category, type Department } from '../lib/categoryTree'
 import { shrinkPhoto } from '../lib/images'
-import { applyMenu, baseTree, menuPicture, menuTradeOf, useMenuNodes, type MenuNode } from '../lib/menuConfig'
+import { applyMenu, baseTree, menuNodesQuery, menuPicture, menuTradeOf, useMenuNodes, type MenuNode } from '../lib/menuConfig'
+import { KINDS_MENU, kindPicture, lookOf, SHOP_KINDS } from '../lib/tradeLook'
 import { SHOP_TYPES, type ShopType } from '../lib/reports'
 import { TRADE_MENUS } from '../lib/tradeMenus'
 import { shownError } from '../lib/notify'
@@ -47,6 +48,8 @@ export function PlatformMenuPanel() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['menu', trade] })
 
   return (
+    <>
+    <ShopKindPictures />
     <section className="flex flex-col gap-3">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
@@ -99,6 +102,61 @@ export function PlatformMenuPanel() {
             ? <Editor key={`new-${trade}-${creating}`} trade={trade} kind={creating} departments={tree} onSaved={(key) => { setCreating(null); setSelected(key); void refresh() }} onCancel={() => setCreating(null)} />
             : current && <Editor key={`${trade}-${current.key}`} trade={trade} row={current} kind={current.kind} departments={tree} onSaved={() => void refresh()} />}
         </div>
+      </div>
+    </section>
+    </>
+  )
+}
+
+/** The pictures on the customer Home's shop-type boards: one upload per kind of shop. */
+function ShopKindPictures() {
+  const { t, i18n } = useTranslation()
+  const queryClient = useQueryClient()
+  const nodes = useQuery(menuNodesQuery(KINDS_MENU)).data
+  const [busy, setBusy] = useState('')
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  async function run(kind: string, action: () => Promise<unknown>, done: string) {
+    setBusy(kind)
+    setMessage(null)
+    try {
+      await action()
+      await queryClient.invalidateQueries({ queryKey: ['menu', KINDS_MENU] })
+      setMessage({ ok: true, text: done })
+    } catch (e) {
+      setMessage({ ok: false, text: shownError(e) })
+    } finally {
+      setBusy('')
+    }
+  }
+  const upload = (kind: string, file: File | undefined) => file && void run(kind, async () => {
+    const dataUrl = await shrinkPhoto(file, 800, 900_000, false)
+    await api(`/v1/platform/menu/${KINDS_MENU}/${kind}/picture`, 'PUT', { dataUrl, kind: 'dept' })
+  }, t('menuAdmin.pictureSaved'))
+  return (
+    <section className="flex flex-col gap-3">
+      <header>
+        <h2 className="text-xl font-bold">{t('menuAdmin.kindsTitle')}</h2>
+        <p className="text-sm text-muted">{t('menuAdmin.kindsHint')}</p>
+      </header>
+      {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-xl p-2 text-sm ${message.ok ? 'bg-brand-soft text-brand-strong' : 'bg-due-soft text-due'}`}>{message.text}</p>}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2">
+        {SHOP_KINDS.map((kind) => {
+          const look = lookOf(kind)
+          const picture = kindPicture(nodes, kind)
+          return (
+            <div key={kind} className="flex flex-col items-center gap-1.5 rounded-xl border border-line bg-white p-2 text-center">
+              <span data-light className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-2xl" style={{ background: look.soft }}>
+                {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Glyph name={look.icon} stroke={look.ink} />}
+              </span>
+              <span className="text-sm font-semibold leading-tight">{nameIn(look.names!, i18n.language)}</span>
+              <label className={`flex min-h-9 cursor-pointer items-center rounded-lg border border-brand-line/60 px-2 text-xs font-bold text-brand ${busy === kind ? 'opacity-50' : ''}`}>
+                {t('menuAdmin.upload')}
+                <input type="file" accept="image/*" hidden disabled={busy === kind} onChange={(e) => { upload(kind, e.target.files?.[0]); e.target.value = '' }} />
+              </label>
+              {picture && <button disabled={busy === kind} onClick={() => void run(kind, () => request(`/v1/platform/menu/${KINDS_MENU}/${kind}/picture`, 'DELETE'), t('menuAdmin.pictureRemoved'))} className="text-xs text-muted underline">{t('menuAdmin.removePicture')}</button>}
+            </div>
+          )
+        })}
       </div>
     </section>
   )

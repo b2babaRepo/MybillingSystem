@@ -37,6 +37,18 @@ const LOOKS: Record<string, TradeLook> = {
   hygiene: { ink: '#1f6b5e', soft: '#dff2ee', icon: 'spray', names: { hi: 'सफ़ाई केमिकल', en: 'Cleaning', gu: 'સફાઈ કેમિકલ' } },
 }
 
+/**
+ * The platform admin's picture for each kind of shop on Home lives in the menu-picture store under this name, one
+ * node per kind ("shopkinds" / "kirana"), so it needs no table of its own.
+ */
+export const KINDS_MENU = 'shopkinds'
+
+/** The admin's picture of a kind of shop, from the menu nodes of KINDS_MENU. */
+export const kindPicture = (nodes: { key: string; pictureAt: string | null }[] | undefined, kind: string) => {
+  const node = nodes?.find((n) => n.key === kind && n.pictureAt)
+  return node ? `/api/v1/menu-pictures/${KINDS_MENU}/${kind}?v=${Date.parse(node.pictureAt!)}` : undefined
+}
+
 const PLAIN: TradeLook = { ink: '#0f6b5c', soft: '#e3f3ef', icon: 'box' }
 
 export const lookOf = (type: string | null | undefined): TradeLook => (type && LOOKS[type]) || PLAIN

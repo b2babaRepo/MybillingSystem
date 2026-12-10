@@ -348,14 +348,20 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const ownCategories = [...stocked].filter((a) => a.startsWith('cat:')).sort().map((a) => ({ code: a, name: a.slice(4), count: visibleItems.filter((i) => aisleOfItem(i) === a).length }))
   // Like the big shopping apps: every item shows at once as a photo card; chips narrow it, search finds by name.
   const treeChips = shownTree(tree).flatMap((d) => d.categories).map((c) => ({ code: `tree:${c.key}`, name: nameIn(c, i18n.language), count: visibleItems.filter((i) => aisleOfItem(i) === `tree:${c.key}`).length })).filter((c) => c.count > 0)
-  // "Shop by category" tiles on the front page: the shop's own picture, else the admin's, else a photo of one of its
-  // items in that category, else the drawn icon.
+  /** The shop's own photo of one of these items: an in-stock one if it can, else any. */
+  const itemPhoto = (items: StoreItem[]) => {
+    const withPhoto = items.find((i) => i.imageAt && i.available > 0) ?? items.find((i) => i.imageAt)
+    return withPhoto ? imageUrl(data.shopId, withPhoto.id, withPhoto.imageAt, 'thumb') : undefined
+  }
+  // A category tile's picture: the shop's own tile picture, else the shop's photo of one of its items in that
+  // category, else the platform admin's, else the drawn icon.
   const tilePicture = (c: Category) => {
     const own = shopPictures.find((p) => p.key === `cat:${c.key}`)
     if (own) return `/api/v1/pictures/${data.shopId}/cat:${c.key}?v=${Date.parse(own.updatedAt)}`
-    if (c.picture) return c.picture
-    const withPhoto = visibleItems.find((i) => i.imageAt && aisleOfItem(i) === `tree:${c.key}`)
-    return withPhoto ? imageUrl(data.shopId, withPhoto.id, withPhoto.imageAt, 'thumb') : undefined
+    // Then the shop's own photo of one of its items here (in stock first), so the tile shows what this shop sells;
+    // the platform admin's picture only when the shop has none.
+    const photo = itemPhoto(visibleItems.filter((i) => aisleOfItem(i) === `tree:${c.key}`))
+    return photo ?? c.picture
   }
   const tiles = byTree ? shownTree(tree).flatMap((d) => d.categories).filter((c) => visibleItems.some((i) => aisleOfItem(i) === `tree:${c.key}`)) : []
   const chips = byTree ? [
@@ -401,9 +407,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const deptPicture = (d: Department, items: StoreItem[]) => {
     const own = shopPictures.find((p) => p.key === d.key)
     if (own) return `/api/v1/pictures/${data.shopId}/${d.key}?v=${Date.parse(own.updatedAt)}`
-    if (d.picture) return d.picture
-    const withPhoto = items.find((i) => i.imageAt)
-    return withPhoto ? imageUrl(data.shopId, withPhoto.id, withPhoto.imageAt, 'thumb') : undefined
+    return itemPhoto(items) ?? d.picture
   }
   const inCartOf = (items: StoreItem[]) => items.reduce((n, i) => n + (cart[i.id] > 0 ? 1 : 0), 0)
   /** Back to the top of the browser when the customer picks another department or tile, if it has scrolled away. */
