@@ -37,7 +37,7 @@ import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownDone, shownError } from '../lib/notify'
 import { SizeSheet } from '../components/SizeSheet'
-import { measure, sizedUnits, sizeFits, type LineSize } from '../lib/sheetSize'
+import { measure, sizedUnits, sizeFits, type LineSize } from '../lib/format'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled' | 'cash_discount'

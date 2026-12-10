@@ -37,7 +37,7 @@ import { ask, askSecret, tell } from '../lib/ask'
 import { shownError } from '../lib/notify'
 import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
-import { measure, sizeFits } from '../lib/sheetSize'
+import { measure, sizeFits } from '../lib/format'
 
 
 /**

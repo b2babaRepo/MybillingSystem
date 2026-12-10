@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { getSession } from '../lib/session'
 import { shownError } from '../lib/notify'
-import { SHEET_SIZES } from '../lib/sheetSize'
+import { SHEET_SIZES } from '../lib/format'
 import type { Product } from '../lib/types'
 import { Button, Field } from './ui'
 

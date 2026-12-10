@@ -39,7 +39,7 @@ import { ItemCard } from '../components/ItemCard'
 import { imageUrl } from '../lib/images'
 import { Button, Field, Input, Sheet } from '../components/ui'
 import { SizeSheet } from '../components/SizeSheet'
-import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/sheetSize'
+import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/format'
 import { btn } from '../lib/buttonStyles'
 import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type CartLine } from '../lib/data'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
@@ -658,7 +658,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     // The owner may bill past the customer's credit rules, but says why: it goes in the log.
     const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(due - paidAmount), t) : undefined
     if (creditReason === null) return
-    const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
+    // A size goes with the line only while it still fits the quantity (the server refuses one that doesn't).
+    const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, size: sizeFits(l.unit, l.quantity, l.size) ? l.size : null, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
       billOfferId: billed.billOfferId, creditReason,
       loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval, discountReason: billOff?.reason ?? null,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null, painterId: extras.painterId || null,

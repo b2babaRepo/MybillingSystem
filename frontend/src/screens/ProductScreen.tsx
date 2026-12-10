@@ -25,7 +25,7 @@ import { StockBadge } from './ItemsScreen'
 import { ItemCard } from '../components/ItemCard'
 import { SizeGrid } from '../components/SizeGrid'
 import { SheetStock } from '../components/SheetStock'
-import { sheetSized } from '../lib/sheetSize'
+import { sheetSized } from '../lib/format'
 import { imageUrl, itemPhotos, allPhotos, extraPhotoUrl } from '../lib/images'
 
 /** Photos an item may have besides its main one (the server checks the same). */

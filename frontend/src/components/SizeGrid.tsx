@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field } from './ui'
 import { addProduct } from '../lib/data'
 import { compareSizes } from '../lib/styles'
-import { PLY_GRADES } from '../lib/sheetSize'
+import { PLY_GRADES } from '../lib/format'
 import { shownError } from '../lib/notify'
 import type { Product } from '../lib/types'
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { measure, sizedQuantity, sizeFits } from './sheetSize'
+import { measure, sizedQuantity, sizeFits } from './format'
 
 describe('sheet sizes', () => {
   it('works out sheets in sq ft', () => {
