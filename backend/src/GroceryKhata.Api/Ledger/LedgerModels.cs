@@ -44,7 +44,9 @@ public sealed record ReverseRequest(Guid Id, string? Note);
 
 /// <summary><see cref="OfferId"/>: the planned offer the counter applied to this line, if any.</summary>
 /// <summary><see cref="BatchId"/>: the batch the counter picked (medicines); it is taken first, then the batch expiring first. None: expiring first only.</summary>
-public sealed record BillLineRequest(Guid? ProductId, string? Name, decimal Quantity, Unit? Unit, decimal UnitPrice, Guid? SalespersonId = null, Guid? OfferId = null, decimal? Bags = null, Guid? BatchId = null, decimal FreeQuantity = 0);
+public sealed record BillLineRequest(Guid? ProductId, string? Name, decimal Quantity, Unit? Unit, decimal UnitPrice, Guid? SalespersonId = null, Guid? OfferId = null, decimal? Bags = null, Guid? BatchId = null, decimal FreeQuantity = 0,
+    // Sold by measure in pieces of a size (3 sheets of 8×4 = 96 sq ft): Quantity must be the pieces times one piece.
+    Catalogue.LineSize? Size = null);
 
 public sealed record BillRequest(
     Guid Id,
@@ -112,7 +114,8 @@ public sealed record LedgerEntryDto(
 public sealed record KhataEntryResponse(LedgerEntryDto Entry, decimal CustomerBalance);
 
 public sealed record BillLineDto(Guid? ProductId, string Name, decimal Quantity, Unit Unit, decimal UnitPrice, decimal Amount, decimal? GstRate = null, string? HsnCode = null,
-    decimal? TaxableValue = null, decimal? Cgst = null, decimal? Sgst = null, decimal? Igst = null, string? Batch = null, decimal? ListPrice = null, string? PrintName = null, decimal? Bags = null, decimal FreeQuantity = 0);
+    decimal? TaxableValue = null, decimal? Cgst = null, decimal? Sgst = null, decimal? Igst = null, string? Batch = null, decimal? ListPrice = null, string? PrintName = null, decimal? Bags = null, decimal FreeQuantity = 0,
+    string? Size = null, decimal? Pieces = null);
 
 public sealed record BillDto(
     Guid Id,

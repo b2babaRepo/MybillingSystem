@@ -401,6 +401,11 @@ public sealed class BillLine : Entity, ITenantOwned
     /// <summary>Sealed bags sold on this line (a 50 kg bag sold whole), beside the weight.</summary>
     public decimal? Bags { get; set; }
 
+    /// <summary>Sold by size: each piece's size as printed ("8×4", "12′×6″×2″") and how many pieces made the quantity.</summary>
+    public string? Size { get; set; }
+
+    public decimal? Pieces { get; set; }
+
     /// <summary>The batches it came from, for medicines: "B123 exp 05/27". Printed on the bill, as the drug rules ask.</summary>
     public string? Batch { get; set; }
 

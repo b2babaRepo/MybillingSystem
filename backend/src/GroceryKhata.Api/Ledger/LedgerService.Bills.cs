@@ -142,9 +142,25 @@ public sealed partial class LedgerService
                         : paidPart + loyaltyValue < (free.MinBill ?? 0) ? $"{name} is free only on a bill of ₹{free.MinBill:0.##} or more. This bill is ₹{paidPart:0.##}: take the free item off."
                         : null
                         : null;
+                    // Sold by size: the pieces times one piece must make the quantity (3 × 8×4 = 96 sq ft).
+                    (decimal PerPiece, string Label)? measured = null;
+                    string? sizeProblem = null;
+                    if (line.Size is { } sized)
+                    {
+                        measured = Catalogue.SheetSizes.Measure(line.Unit ?? product?.Unit ?? Catalogue.Unit.Piece, sized, out sizeProblem);
+                        if (measured is { } m && Math.Abs(Catalogue.SheetSizes.Quantity(sized.Pieces, m.PerPiece) - line.Quantity) > 0.01m)
+                        {
+                            sizeProblem = $"{sized.Pieces:0.###} × {m.Label} comes to {Catalogue.SheetSizes.Quantity(sized.Pieces, m.PerPiece):0.###}, not {line.Quantity:0.###}.";
+                        }
+                    }
+
                     if (string.IsNullOrEmpty(name) || name.Length > 120)
                     {
                         errors[field] = ["Each item needs a name."];
+                    }
+                    else if (sizeProblem is not null)
+                    {
+                        errors[field] = [$"{name}: {sizeProblem}"];
                     }
                     else if (freeProblem is not null)
                     {
@@ -210,6 +226,8 @@ public sealed partial class LedgerService
                             SalespersonId = line.SalespersonId is { } seller && sellers.Contains(seller) ? seller : userId,
                             UnitCost = product?.CostPrice is { } cost && line.FreeQuantity > 0 ? decimal.Round(cost * (line.Quantity + line.FreeQuantity) / line.Quantity, 2) : product?.CostPrice,
                             Bags = line.Bags is > 0 and <= 100_000 && product?.BagSize != null ? line.Bags : null,
+                            Size = measured?.Label,
+                            Pieces = measured is null ? null : line.Size!.Pieces,
                             Amount = Money.LineAmount(line.Quantity, line.UnitPrice),
                             // Clothes: 5% or 18% by the piece price (GarmentGst); a bill re-made from a snapshot keeps its rates.
                             GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice, line.Quantity, line.FreeQuantity) : taxSnapshot[i].GstRate,
@@ -516,6 +534,17 @@ public sealed partial class LedgerService
                     });
                 }
 
+                // Pieces sold by size leave that size's count (sheets of 8×4), beside the stock in sq ft.
+                if (!stockAlreadyOut)
+                {
+                    db.SheetMoves.AddRange(lines.Where(l => l is { ProductId: not null, Size: not null, Pieces: > 0 } && !services.Contains(l.ProductId.Value))
+                        .Select(l => new Catalogue.SheetMove
+                        {
+                            ProductId = l.ProductId!.Value, Size = l.Size!, Pieces = -l.Pieces!.Value, RefType = "bill", RefId = bill.Id,
+                            OccurredAt = occurredAt, CreatedByUserId = userId,
+                        }));
+                }
+
                 // Loyalty: points spent leave, points earned on what is paid for arrive.
                 if (bill.CustomerId is { } pointsOwner)
                 {
@@ -629,7 +658,7 @@ public sealed partial class LedgerService
                 await transaction.CommitAsync(cancellationToken);
                 return LedgerResult<BillDto>.Created(new BillDto(
                     bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
-                    lines.Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity)).ToList(),
+                    lines.Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity, l.Size, l.Pieces)).ToList(),
                     balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, BuyerGstin: bill.BuyerGstin, BillOfSupply: bill.BillOfSupply,
                     Prescription: prescription is null ? null : new PrescriptionRequest(prescription.DoctorName, prescription.DoctorAddress, prescription.DoctorRegNo, prescription.PatientName, prescription.PatientAddress, prescription.PrescribedOn),
                     ExchangeCredit: bill.ExchangeCredit, ExchangeNoteNo: exchange?.NoteNo, PlaceOfSupply: bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter,
@@ -740,6 +769,11 @@ public sealed partial class LedgerService
         db.LoyaltyEntries.AddRange((await db.LoyaltyEntries.AsNoTracking().Where(e => e.BillId == id).ToListAsync(cancellationToken))
             .Select(e => new LoyaltyEntry { CustomerId = e.CustomerId, BillId = id, Kind = LoyaltyKind.Reverse, Points = -e.Points, OccurredAt = now }));
 
+        // Sheets sold by size go back to their size.
+        db.SheetMoves.AddRange((await db.SheetMoves.AsNoTracking().Where(m => m.RefType == "bill" && m.RefId == id).ToListAsync(cancellationToken))
+            .GroupBy(m => new { m.ProductId, m.Size }).Where(g => g.Sum(m => m.Pieces) != 0)
+            .Select(g => new Catalogue.SheetMove { ProductId = g.Key.ProductId, Size = g.Key.Size, Pieces = -g.Sum(m => m.Pieces), RefType = "bill", RefId = id, OccurredAt = now, CreatedByUserId = userId }));
+
         var sold = (await db.StockMovements.AsNoTracking().Where(m => m.BillId == id && m.Kind == StockMovementKind.Sale).ToListAsync(cancellationToken))
             .GroupBy(m => m.ProductId).Select(g => (ProductId: g.Key, Quantity: -g.Sum(m => m.Quantity), Bags: -g.Sum(m => m.Bags ?? 0))).OrderBy(x => x.ProductId).ToList();
         foreach (var (productId, quantity, bagsBack) in sold)
@@ -848,7 +882,7 @@ public sealed partial class LedgerService
         return new BillDto(
             bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
             bill.Lines.OrderBy(l => l.LineNo)
-                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity)).ToList(),
+                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity, l.Size, l.Pieces)).ToList(),
             balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, bill.CancelledAt, bill.CancelReason, bill.BuyerGstin, bill.BillOfSupply,
             await db.BillPrescriptions.AsNoTracking().Where(r => r.BillId == id)
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),

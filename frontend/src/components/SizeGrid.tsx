@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field } from './ui'
 import { addProduct } from '../lib/data'
 import { compareSizes } from '../lib/styles'
+import { PLY_GRADES } from '../lib/sheetSize'
 import { shownError } from '../lib/notify'
 import type { Product } from '../lib/types'
 
@@ -12,6 +13,7 @@ export const SIZE_SETS: Record<string, string> = {
   waist: '28, 30, 32, 34, 36',
   shirt: '38, 40, 42, 44',
   kids: '2-3Y, 4-5Y, 6-7Y, 8-9Y',
+  ply: '4 mm, 6 mm, 9 mm, 12 mm, 16 mm, 18 mm, 19 mm, 25 mm',
 }
 
 /** Splits "S, M,L" into a clean list, without repeats. */
@@ -87,6 +89,9 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
           ))}
         </div>
         <Field label={t('sizeGrid.colours')} value={coloursText} onChange={(e) => setColoursText(e.target.value)} placeholder={t('sizeGrid.coloursHint')} />
+        <button type="button" className="min-h-9 self-start rounded-xl border border-line bg-white px-3 text-sm" onClick={() => setColoursText(PLY_GRADES)}>
+          {t('ply.grades')}: {PLY_GRADES}
+        </button>
         {sizes.length > 0 && (
           <div className="overflow-x-auto">
             <table className="text-sm">

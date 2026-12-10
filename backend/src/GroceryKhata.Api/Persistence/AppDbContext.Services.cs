@@ -253,6 +253,17 @@ public sealed partial class AppDbContext
             b.HasIndex(m => m.StayId);
         });
 
+        modelBuilder.Entity<SheetMove>(b =>
+        {
+            b.ToTable("sheet_moves");
+            b.HasTenantKey();
+            b.Property(m => m.Size).HasMaxLength(30);
+            b.Property(m => m.Pieces).HasPrecision(12, 3);
+            b.Property(m => m.RefType).HasMaxLength(20);
+            b.HasIndex(m => new { m.ShopId, m.ProductId, m.Size });
+            b.HasIndex(m => m.RefId);
+        });
+
         modelBuilder.Entity<AppPayout>(b =>
         {
             b.ToTable("app_payouts");
