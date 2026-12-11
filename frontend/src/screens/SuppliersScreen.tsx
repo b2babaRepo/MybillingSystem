@@ -148,7 +148,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
           { to: '/purchase-uploads', label: t('upload.link'), d: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
           { to: '/reorder', label: t('reorder.link'), d: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
           { to: '/orders-placed', label: t('po.link'), d: 'M9 3h6v3H9zM6 5h3M15 5h3v16H6V5M9 13l2 2 4-4', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
-          { to: '/goods-to-come', label: t('gtc.link'), d: 'M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+          { to: '/goods-to-come', label: t('gtc.link'), d: 'M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
         ].map((x) => (
           <button key={x.to} onClick={() => navigate(x.to)} className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl px-3 text-left text-sm font-bold transition active:scale-[0.98] ${x.tone}`}>
             <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon(x.d)}</span>
@@ -581,7 +581,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Each job keeps its own colour; the one in use is filled, the rest a soft tint with the icon on a white dot.
   const ACTIONS = {
-    pay: { on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    pay: { on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     bill: { on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     upload: { on: 'bg-[#6d28d9] text-white shadow-lg shadow-[#6d28d9]/30', off: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
     order: { on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },

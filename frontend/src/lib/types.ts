@@ -34,6 +34,10 @@ export interface AuthResponse {
 
 export interface Customer {
   id: string
+  /** Khata register totals from the list: all udhaar given, all jama received, and when the last entry was made. */
+  totalCredit?: number | null
+  totalPaid?: number | null
+  lastEntryAt?: string | null
   name: string
   phone: string | null
   balance: number

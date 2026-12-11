@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./looks.css";
 
 /* Style A "Clean Teal" from the design canvas: teal header, white rounded cards on a soft green-grey ground. */
 @theme {

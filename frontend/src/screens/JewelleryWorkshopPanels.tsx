@@ -316,7 +316,7 @@ export function TraysPanel({ shopId, isOwner }: { shopId: string; isOwner: boole
           <section key={x.tray} className="flex flex-col gap-1 rounded-[18px] bg-white p-4 shadow-sm">
             <b className="text-lg">{x.tray || t('jwl3.noTray')}</b>
             <span className="text-sm">{t('jwl3.trayLine', { count: x.pieces, gross: grams(x.gross) })}</span>
-            <span className={`text-xs font-semibold ${x.lastCountAt == null ? 'text-muted' : x.lastCountClean ? 'text-[#0b5e4f]' : 'text-due'}`}>
+            <span className={`text-xs font-semibold ${x.lastCountAt == null ? 'text-muted' : x.lastCountClean ? 'text-brand-strong' : 'text-due'}`}>
               {x.lastCountAt == null ? t('jwl3.neverCounted') : t(x.lastCountClean ? 'jwl3.lastClean' : 'jwl3.lastDiff', { when: when(x.lastCountAt), kind: t(`jwl3.countKind.${x.lastCountKind}`) })}</span>
             <button onClick={() => { setResult(null); setCounting({ tray: x.tray, kind: hour < 14 ? 'opening' : 'closing', tags: [], text: '', gross: '' }) }} className={`mt-1 min-h-10 self-start rounded-xl px-4 text-sm ${btn.solid}`}>{t('jwl3.countTray')}</button>
           </section>
@@ -328,7 +328,7 @@ export function TraysPanel({ shopId, isOwner }: { shopId: string; isOwner: boole
           {counts.slice(0, 12).map((c) => (
             <p key={c.id} className="flex flex-wrap gap-2 border-t border-line pt-1 text-sm">
               <span className="w-32 text-muted">{when(c.at)}</span><b>{c.tray || t('jwl3.noTray')}</b><span className="text-muted">{t(`jwl3.countKind.${c.kind}`)}</span>
-              <span className={`ml-auto font-semibold ${c.clean ? 'text-[#0b5e4f]' : 'text-due'}`}>{c.clean ? t('jwl3.allThere', { count: c.countedPieces }) : t('jwl3.diffShort', { missing: c.missing.length, extra: c.extra.length })}</span>
+              <span className={`ml-auto font-semibold ${c.clean ? 'text-brand-strong' : 'text-due'}`}>{c.clean ? t('jwl3.allThere', { count: c.countedPieces }) : t('jwl3.diffShort', { missing: c.missing.length, extra: c.extra.length })}</span>
             </p>
           ))}
         </section>
@@ -341,7 +341,7 @@ export function TraysPanel({ shopId, isOwner }: { shopId: string; isOwner: boole
         {scales.map((s) => (
           <p key={s.id} className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-sm">
             <b>{s.name}</b><span className="text-muted">{t('jwl3.readsTo', { value: s.readsTo })}</span>
-            {s.stampedUntil ? <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${s.daysLeft < 0 ? 'bg-due-soft text-due' : s.daysLeft <= 30 ? 'bg-warn-soft text-warn-ink' : 'bg-[#e3f2ee] text-[#0b5e4f]'}`}>
+            {s.stampedUntil ? <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${s.daysLeft < 0 ? 'bg-due-soft text-due' : s.daysLeft <= 30 ? 'bg-warn-soft text-warn-ink' : 'bg-[#e3f2ee] text-brand-strong'}`}>
               {s.daysLeft < 0 ? t('jwl3.stampExpired', { date: date(s.stampedUntil) }) : t('jwl3.stampedTill', { date: date(s.stampedUntil) })}</span> : <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-xs font-bold text-warn-ink">{t('jwl3.noStampDate')}</span>}
             {!s.isActive && <span className="text-xs text-muted">{t('jwl3.notInUse')}</span>}
             {isOwner && <button onClick={() => setScale({ id: s.id, name: s.name, readsTo: String(s.readsTo), until: s.stampedUntil ?? '', baud: String(s.baud), active: s.isActive })} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl.edit')}</button>}
@@ -354,7 +354,7 @@ export function TraysPanel({ shopId, isOwner }: { shopId: string; isOwner: boole
         <Drawer title={t('jwl3.countingTray', { tray: counting.tray || t('jwl3.noTray') })} onClose={() => setCounting(null)}>
           {result ? (
             <>
-              <p className={`rounded-xl p-3 text-sm font-semibold ${result.clean ? 'bg-[#e3f2ee] text-[#0b5e4f]' : 'bg-due-soft text-due'}`}>{result.clean ? t('jwl3.allThere', { count: result.countedPieces }) : t('jwl3.notClean')}</p>
+              <p className={`rounded-xl p-3 text-sm font-semibold ${result.clean ? 'bg-[#e3f2ee] text-brand-strong' : 'bg-due-soft text-due'}`}>{result.clean ? t('jwl3.allThere', { count: result.countedPieces }) : t('jwl3.notClean')}</p>
               <p className="text-sm">{t('jwl3.expected', { count: result.expectedPieces, gross: grams(result.expectedGross) })}</p>
               {result.countedGross != null && <p className="text-sm">{t('jwl3.weighed', { gross: grams(result.countedGross), diff: `${(result.grossDifference ?? 0) > 0 ? '+' : ''}${(result.grossDifference ?? 0).toFixed(3)} g` })}</p>}
               {result.missing.length > 0 && <p className="text-sm"><b className="text-due">{t('jwl3.missing')}</b> {result.missing.join(', ')}</p>}

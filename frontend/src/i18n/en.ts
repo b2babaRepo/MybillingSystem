@@ -270,6 +270,12 @@ export const en = {
     link: 'Monthly report',
   },
   settings: {
+    lookTitle: 'App look',
+    lookHint: 'Pick colours and fonts for this phone or computer.',
+    look_now: 'Classic teal',
+    look_pro: 'Fresh green',
+    look_midnight: 'Midnight',
+    look_unslop: 'Bahi-khata',
     link: 'Shop settings',
   },
   myStore: {

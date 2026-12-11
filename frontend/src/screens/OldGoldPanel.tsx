@@ -96,7 +96,7 @@ export function OldGoldPanel({ shopId }: { shopId: string }) {
         </div>
         {mode === 'cash' && total > 10_000 && <p className="rounded-xl bg-due-soft p-2 text-sm text-due">{t('jwl5.cashWarn')}</p>}
         <button onClick={() => void save()} disabled={!ready || busy} className={`h-12 rounded-xl ${btn.solid}`}>{t('jwl5.pay', { amount: formatRupees(total) })}</button>
-        {message && <p role="status" className="rounded-xl bg-[#e3f2ee] p-2 text-sm font-semibold text-[#0b5e4f]">{message}</p>}
+        {message && <p role="status" className="rounded-xl bg-[#e3f2ee] p-2 text-sm font-semibold text-brand-strong">{message}</p>}
       </section>
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <h2 className="font-extrabold">{t('jwl5.recent')}</h2>

@@ -725,7 +725,7 @@ export const hiMore: TextsMore = {
   },
   khataTable: { title: 'लेन-देन', type: 'प्रकार', number: 'बिल नं.', date: 'तारीख', mode: 'तरीका', udhaar: 'उधार (+)', jama: 'जमा (−)', balance: 'बाकी', status: 'स्थिति', note: 'नोट', sale: 'बिक्री बिल', filter: { all: 'सब', udhaar: 'उधार', jama: 'जमा', other: 'वापसी और हटाए' } },
   custDetails: { title: 'ग्राहक की जानकारी', hint: 'उधार सीमा, GSTIN, पता, भुगतान के दिन', limit: 'सीमा {{amount}}', days_one: '{{count}} दिन में भुगतान', days_other: '{{count}} दिन में भुगतान', open: 'बदलें', close: 'बंद करें' },
-  custTable: { party: 'ग्राहक', amount: 'रकम', sortName: 'नाम से क्रम', sortAmount: 'बाकी रकम से क्रम', owes: 'बाकी', advance: 'एडवांस', total_one: '{{count}} ग्राहक · कुल बाकी', total_other: '{{count}} ग्राहक · कुल बाकी' },
+  custTable: { udhaar: 'उधार ₹', jama: 'जमा ₹', lastEntry: 'आखिरी एंट्री', phone: 'फ़ोन', route: 'रूट', limit: 'उधार सीमा', status: 'स्थिति', settled: 'हिसाब बराबर', balance: 'बाकी ₹', call: 'कॉल करें', party: 'ग्राहक', amount: 'रकम', sortName: 'नाम से क्रम', sortAmount: 'बाकी रकम से क्रम', owes: 'बाकी', advance: 'एडवांस', total_one: '{{count}} ग्राहक · कुल बाकी', total_other: '{{count}} ग्राहक · कुल बाकी' },
   posters: {
     link: 'WhatsApp पोस्टर', title: 'WhatsApp पोस्टर', hint: 'शुभकामना, त्योहार, दुकान की खबर और ऑफ़र, आपकी दुकान के नाम और UPI QR के साथ। WhatsApp स्टेटस और ग्रुप में भेजें।',
     kind: 'पोस्टर का प्रकार', groups: { greeting: 'शुभकामना', festival: 'त्योहार', shop: 'दुकान की खबर', offer: 'मेरे ऑफ़र' },

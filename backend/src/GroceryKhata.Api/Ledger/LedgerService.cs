@@ -22,9 +22,28 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
             query = query.Where(c => EF.Functions.ILike(c.Name, pattern) || (c.Phone != null && c.Phone.Contains(search.Trim())));
         }
 
-        return await query.OrderBy(c => c.Name).Take(500)
+        var customers = await query.OrderBy(c => c.Name).Take(500)
             .Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route, c.CreditLimitBills, c.CreditLimitDays, c.Birthday, c.Anniversary))
             .ToListAsync(cancellationToken);
+
+        // For the khata register: all udhaar given, all jama received (entries later reversed left out) and the last entry.
+        var ids = customers.Select(c => c.Id).ToList();
+        var reversed = db.LedgerEntries.Where(e => e.ReversesEntryId != null).Select(e => e.ReversesEntryId!.Value);
+        var totals = await db.LedgerEntries.AsNoTracking()
+            .Where(e => ids.Contains(e.CustomerId))
+            .GroupBy(e => e.CustomerId)
+            .Select(g => new
+            {
+                CustomerId = g.Key,
+                Credit = g.Where(e => e.Kind == LedgerEntryKind.Credit && !reversed.Contains(e.Id)).Sum(e => (decimal?)e.Amount) ?? 0,
+                Paid = g.Where(e => e.Kind == LedgerEntryKind.Payment && !reversed.Contains(e.Id)).Sum(e => (decimal?)e.Amount) ?? 0,
+                Last = g.Max(e => (DateTimeOffset?)e.CreatedAt),
+            })
+            .ToDictionaryAsync(x => x.CustomerId, cancellationToken);
+
+        return customers.Select(c => totals.TryGetValue(c.Id, out var x)
+            ? c with { TotalCredit = x.Credit, TotalPaid = x.Paid, LastEntryAt = x.Last }
+            : c with { TotalCredit = 0, TotalPaid = 0 }).ToList();
     }
 
     public Task<LedgerResult<CustomerDto>> CreateCustomerAsync(CustomerRequest request, CancellationToken cancellationToken) =>

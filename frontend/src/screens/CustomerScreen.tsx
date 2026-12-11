@@ -223,7 +223,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
   const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Each job keeps its own colour, as on the supplier page; the one in use is filled, the rest a soft tint.
   const ACTIONS = {
-    pay: { on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    pay: { on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     credit: { on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     remind: { on: 'bg-[#0f6a3d] text-white shadow-lg shadow-[#0f6a3d]/30', off: 'bg-[#e7f8ee] text-[#0f6a3d] hover:bg-[#d3f2e0]' },
     statement: { on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
@@ -274,7 +274,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
         </div>
         {customer.phone && !customer.isNew && (
           <div className="flex gap-2">
-            <a href={`tel:${customer.phone}`} aria-label={t('quick.call')} title={t('quick.call')} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]">{icon('M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2')}</a>
+            <a href={`tel:${customer.phone}`} aria-label={t('quick.call')} title={t('quick.call')} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]">{icon('M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2')}</a>
             <a href={`sms:${customer.phone}?body=${encodeURIComponent(owes ? reminder : t('quick.hello', { name: customer.name, shop: shopName }))}`} onClick={markReminded} aria-label={owes ? t('quick.smsRemind') : t('quick.sms')} title={owes ? t('quick.smsRemind') : t('quick.sms')}
               className="flex h-11 w-11 items-center justify-center rounded-full bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]">{icon('M4 4h16v12H8l-4 4zM8 9h8M8 12h5')}</a>
           </div>

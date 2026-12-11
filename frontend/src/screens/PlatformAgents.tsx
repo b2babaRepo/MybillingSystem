@@ -35,7 +35,7 @@ export function AgentsSummary({ showMoney }: { showMoney: boolean }) {
     <div className={`grid grid-cols-2 gap-2 ${showMoney ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
       <div className={`${card} ${applied ? 'bg-[#b45309] text-white shadow-lg shadow-[#b45309]/30' : 'bg-[#fdf1e3] text-[#a1460a]'}`}><span className="text-[13px] font-bold">{t('plat6.agentsToCheck')}</span><b className="text-[28px] leading-none">{applied ?? '–'}</b></div>
       <div className={`${card} bg-[#e8effd] text-[#1d4ed8]`}><span className="text-[13px] font-bold">{t('plat6.shopsToCheck')}</span><b className="text-[28px] leading-none">{shops ?? '–'}</b></div>
-      <div className={`${card} bg-[#e3f2ee] text-[#0b5e4f]`}><span className="text-[13px] font-bold">{t('plat6.approvedAgents')}</span><b className="text-[28px] leading-none">{approved ?? '–'}</b></div>
+      <div className={`${card} bg-[#e3f2ee] text-brand-strong`}><span className="text-[13px] font-bold">{t('plat6.approvedAgents')}</span><b className="text-[28px] leading-none">{approved ?? '–'}</b></div>
       {showMoney && <div className={`${card} bg-[#f1eafd] text-[#6d28d9]`}><span className="text-[13px] font-bold">{t('plat6.commissionDue')}</span><b className="text-2xl leading-none">{due == null ? '–' : formatRupees(due)}</b></div>}
     </div>
   )

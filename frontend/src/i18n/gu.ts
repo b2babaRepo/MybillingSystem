@@ -272,6 +272,12 @@ export const gu: Texts = {
     link: 'માસિક રિપોર્ટ',
   },
   settings: {
+    lookTitle: 'ઍપનો દેખાવ',
+    lookHint: 'આ ફોન કે કમ્પ્યુટર માટે રંગ અને અક્ષર પસંદ કરો.',
+    look_now: 'ક્લાસિક ટીલ',
+    look_pro: 'તાજો લીલો',
+    look_midnight: 'મિડનાઇટ (ઘેરો)',
+    look_unslop: 'બહી-ખાતું',
     link: 'દુકાનનાં સેટિંગ્સ',
   },
   myStore: {

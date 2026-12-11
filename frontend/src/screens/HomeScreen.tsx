@@ -101,9 +101,9 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
       </section>
 
       <section className="mx-4 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Action label={t('newBill')} to="/bill" tone="bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30 hover:bg-[#084a3e]" dot="bg-white/20" icon={<BillIcon size={26} />} />
+        <Action label={t('newBill')} to="/bill" tone="bg-brand-strong text-white shadow-lg shadow-brand-strong/30 hover:bg-brand-deep" dot="bg-white/20" icon={<BillIcon size={26} />} />
         <Action label={t('addUdhaar')} to="/khata" tone="bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]" icon={<PlusIcon size={26} />} />
-        <Action label={t('receivePayment')} to="/khata" tone="bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]" icon={<PaymentIcon size={26} />} />
+        <Action label={t('receivePayment')} to="/khata" tone="bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]" icon={<PaymentIcon size={26} />} />
         <Action label={t('customers')} to="/khata" tone="bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]" icon={<CustomersIcon size={26} />} />
       </section>
 
