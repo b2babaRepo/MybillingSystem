@@ -26,6 +26,8 @@ import { UnitSelect } from './BillScreen'
 import { StockBadge } from './ItemsScreen'
 import { ItemCard } from '../components/ItemCard'
 import { SizeGrid } from '../components/SizeGrid'
+import { SheetStock } from '../components/SheetStock'
+import { sheetSized } from '../lib/format'
 import { imageUrl, itemPhotos, allPhotos, extraPhotoUrl } from '../lib/images'
 
 /** Photos an item may have besides its main one (the server checks the same). */
@@ -115,6 +117,7 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
       </section>
 
       {product.bagSize ? <BagCard shopId={shopId} product={product} /> : null}
+      {sheetSized(product) && !product.pending ? <SheetStock product={product} /> : null}
 
       <div role="tablist" aria-label={itemName(product)} className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]">
         {tabs.map((x) => (

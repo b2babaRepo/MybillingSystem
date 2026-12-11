@@ -12,6 +12,7 @@ import { useSubscription } from '../lib/billing'
 import type { ShopType } from '../lib/reports'
 import type { Customer, Product } from '../lib/types'
 import { shownError } from '../lib/notify'
+import { getSession } from '../lib/session'
 
 /** What other trades add to a bill: where it went, which vehicle took it, which painter brought the customer. */
 export interface TradeExtras {
@@ -95,8 +96,10 @@ export function TradeDelivery({ shopId, customer, total, cart, extras, onExtras,
 }
 
 /** The rest of the bill's extras for trades: the credit-limit warning, and the painter with a tinted line (base tin + shade + tinting charge). */
-export function TradeBillPanel({ shopId, shopType, customer, onKhata, products, extras, onExtras, onAddLine }: {
+export function TradeBillPanel({ shopId, shopType, customer, onKhata, products, extras, onExtras, onAddLine, total = 0 }: {
   shopId: string
+  /** The bill's total, for the fitter's commission shown to the owner. */
+  total?: number
   shopType: ShopType
   customer: Customer | null
   onKhata: number
@@ -131,6 +134,13 @@ export function TradeBillPanel({ shopId, shopType, customer, onKhata, products, 
               {painters?.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.commissionPercent}%)</option>)}
             </select>
           </label>
+          {/* What this bill earns the fitter, for the owner's eyes only: it is never printed or sent to the customer. */}
+          {getSession()?.role === 'owner' && (() => {
+            const fitter = painters?.find((p) => p.id === extras.painterId)
+            return fitter && fitter.commissionPercent > 0 && total > 0
+              ? <p className="rounded-xl bg-warn-soft px-3 py-2 text-sm font-semibold text-warn">{t('ply.commission', { name: fitter.name, amount: formatRupees(round2((total * fitter.commissionPercent) / 100)), percent: fitter.commissionPercent })}</p>
+              : null
+          })()}
           {paint && <button onClick={() => setTinting(true)} className="min-h-12 rounded-2xl border-2 border-dashed border-udhaar font-bold text-udhaar">
             🎨 {t('trade.addTinted')}
           </button>}

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Midnight command sale bill</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.mono{font-family:'JetBrains Mono',monospace}
+.kbd{font-family:'JetBrains Mono',monospace;font-size:11px;color:#8FA3BF;border:1px solid #2A3850;border-radius:5px;padding:1px 6px}
+td{padding:14px 12px;border-bottom:1px solid #1C2638;font-size:14px}
+th{padding:10px 12px;font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:#6F829E;text-align:left;border-bottom:1px solid #1C2638}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#090D15;color:#E6EDF7;font-family:Inter,sans-serif;display:flex">
+<nav aria-label="Main" style="width:72px;border-right:1px solid #1C2638;display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px 0">
+<div style="width:36px;height:36px;border-radius:10px;background:{{accent}};color:#04221D;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:600">G</div>
+<div style="height:16px"></div>
+<button aria-label="Sale" style="width:44px;height:44px;border-radius:12px;border:1px solid #2A3850;background:#121A29;color:{{accent}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg></button>
+<button aria-label="Purchase" style="width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:#6F829E"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 4h2l2 12h11l2-8H7"/><circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/></svg></button>
+<button aria-label="Returns" style="width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:#6F829E"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+<button aria-label="Stock" style="width:44px;height:44px;border-radius:12px;border:0;background:transparent;color:#6F829E"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/></svg></button>
+</nav>
+<main style="flex:1;display:flex;flex-direction:column;min-width:0">
+<header style="height:64px;border-bottom:1px solid #1C2638;display:flex;align-items:center;gap:16px;padding:0 28px">
+<span style="font-family:'Space Grotesk';font-size:20px;font-weight:500">New sale</span>
+<div style="display:flex;background:#111827;border:1px solid #1C2638;border-radius:10px;padding:3px">
+<button style="border:0;background:transparent;color:#8FA3BF;font-size:13px;padding:6px 14px;border-radius:7px">Retail</button>
+<button style="border:0;background:#1B2A40;color:#E6EDF7;font-size:13px;padding:6px 14px;border-radius:7px">Wholesale</button>
+</div>
+<span class="mono" style="font-size:13px;color:#6F829E">A000005 · 06 Dec 2026 · 19:52</span>
+<div style="flex:1"></div>
+<span style="display:flex;align-items:center;gap:8px;font-size:12px;color:#6F829E"><span style="width:7px;height:7px;border-radius:50%;background:{{accent}}"></span>Draft autosaved</span>
+<span class="kbd">Ctrl K</span>
+</header>
+<div style="flex:1;display:flex;gap:20px;padding:20px 28px;min-height:0">
+<section style="flex:1;display:flex;flex-direction:column;gap:16px;min-width:0">
+<div style="display:flex;align-items:center;gap:16px;background:#0F1522;border:1px solid #1C2638;border-radius:16px;padding:16px 20px">
+<div style="width:44px;height:44px;border-radius:12px;background:#17233A;display:flex;align-items:center;justify-content:center;font-family:'Space Grotesk';font-weight:500;color:#9CC3FF">UP</div>
+<div style="flex:1"><div style="font-size:16px;font-weight:500">UP Pharma</div><div style="font-size:13px;color:#8FA3BF;margin-top:2px">Lucknow, Uttar Pradesh · Unregistered · Credit 30 days</div></div>
+<span style="font-size:12px;font-weight:500;color:#FFC46B;background:#2A1F0C;border:1px solid #5C4313;border-radius:999px;padding:6px 12px">Inter-state · IGST</span>
+<span style="font-size:12px;color:#8FA3BF;background:#121A29;border:1px solid #23314A;border-radius:999px;padding:6px 12px">GST added to rate</span>
+<div style="text-align:right;padding-left:12px;border-left:1px solid #1C2638"><div style="font-size:11px;color:#6F829E;letter-spacing:.08em;text-transform:uppercase">Due</div><div class="mono" style="font-size:16px;color:#FF8A8A">₹46.36</div></div>
+</div>
+<div style="background:#0F1522;border:1px solid {{accent}};border-radius:16px;padding:6px">
+<label style="display:flex;align-items:center;gap:12px;padding:10px 14px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8FA3BF" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input aria-label="Find item" value="para" style="flex:1;background:transparent;border:0;outline:0;color:#E6EDF7;font-size:15px;font-family:inherit">
+<span style="font-size:12px;color:#6F829E">Scan barcode or type</span><span class="kbd">F3</span>
+</label>
+<div style="border-top:1px solid #1C2638;padding:8px">
+<div style="font-size:11px;color:#6F829E;letter-spacing:.08em;text-transform:uppercase;padding:4px 10px 8px">Paracip 500 · batches, nearest expiry first</div>
+<div style="display:flex;align-items:center;gap:14px;padding:10px;border-radius:10px;background:#152238">
+<span class="mono" style="font-size:13px;width:52px">PC01</span><span style="font-size:13px;color:#8FA3BF;width:90px">Mar 2027</span>
+<span style="font-size:11px;color:#FFC46B;background:#2A1F0C;border-radius:6px;padding:3px 8px">Near expiry</span>
+<div style="flex:1"></div><span class="mono" style="font-size:13px;color:#8FA3BF">5:5 strips</span><span class="mono" style="font-size:13px;width:70px;text-align:right">₹35.00</span><span class="kbd">Enter</span>
+</div>
+<div style="display:flex;align-items:center;gap:14px;padding:10px;border-radius:10px">
+<span class="mono" style="font-size:13px;width:52px">PC02</span><span style="font-size:13px;color:#8FA3BF;width:90px">Dec 2028</span>
+<div style="flex:1"></div><span class="mono" style="font-size:13px;color:#8FA3BF">4:3 strips</span><span class="mono" style="font-size:13px;width:70px;text-align:right">₹38.00</span><span style="width:46px"></span>
+</div>
+</div>
+</div>
+<div style="flex:1;background:#0F1522;border:1px solid #1C2638;border-radius:16px;overflow:hidden">
+<table style="width:100%;border-collapse:collapse">
+<thead><tr><th style="width:36px">#</th><th>Item</th><th>Batch</th><th>Qty</th><th>Rate</th><th>GST</th><th style="text-align:right">Amount</th></tr></thead>
+<tbody>
+<tr><td class="mono" style="color:#6F829E">01</td><td>Paracip 500<div style="font-size:12px;color:#6F829E;margin-top:2px">10's · HSN 3004</div></td><td class="mono">PC02<div style="font-size:12px;color:#6F829E;margin-top:2px">12/28</div></td><td class="mono">2 str</td><td class="mono">₹38.00</td><td class="mono">12%</td><td class="mono" style="text-align:right">₹85.12</td></tr>
+<tr><td class="mono" style="color:#6F829E">02</td><td>Tata Salt 1kg<div style="font-size:12px;color:#6F829E;margin-top:2px">HSN 2501</div></td><td style="color:#6F829E">—</td><td class="mono">5 pcs</td><td class="mono">₹28.00</td><td class="mono">0%</td><td class="mono" style="text-align:right">₹140.00</td></tr>
+<tr><td colspan="7" style="color:#6F829E;border-bottom:0">+ Type or scan next item</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<aside style="width:340px;display:flex;flex-direction:column;gap:16px">
+<div style="background:#0F1522;border:1px solid #1C2638;border-radius:16px;padding:22px">
+<div style="font-size:11px;color:#6F829E;letter-spacing:.08em;text-transform:uppercase">Total payable</div>
+<div class="mono" style="font-size:44px;font-weight:500;margin-top:6px;letter-spacing:-.02em">₹225.12</div>
+<div style="display:flex;gap:6px;margin-top:14px;height:6px"><div style="flex:76;background:#9CC3FF;border-radius:3px"></div><div style="flex:140;background:#3A4C6B;border-radius:3px"></div><div style="flex:9;background:#FFC46B;border-radius:3px"></div></div>
+<div style="display:flex;flex-direction:column;gap:10px;margin-top:18px;font-size:13px">
+<div style="display:flex;justify-content:space-between;color:#8FA3BF"><span>Items value</span><span class="mono" style="color:#E6EDF7">₹216.00</span></div>
+<div style="display:flex;justify-content:space-between;color:#8FA3BF"><span>Discount</span><span class="mono" style="color:#E6EDF7">₹0.00</span></div>
+<div style="display:flex;justify-content:space-between;color:#8FA3BF"><span>IGST 12%</span><span class="mono" style="color:#FFC46B">₹9.12</span></div>
+<div style="display:flex;justify-content:space-between;color:#8FA3BF;padding-top:10px;border-top:1px solid #1C2638"><span>Margin</span><span class="mono" style="color:{{accent}}">₹41 · 18%</span></div>
+</div>
+</div>
+<div style="background:#0F1522;border:1px solid #1C2638;border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px">
+<div style="font-size:11px;color:#6F829E;letter-spacing:.08em;text-transform:uppercase">Payment</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<button style="height:48px;border-radius:12px;border:1px solid #23314A;background:#121A29;color:#C9D6E8;font-size:14px">Cash</button>
+<button style="height:48px;border-radius:12px;border:1px solid #23314A;background:#121A29;color:#C9D6E8;font-size:14px">UPI</button>
+<button style="height:48px;border-radius:12px;border:1px solid {{accent}};background:#0E2A27;color:{{accent}};font-size:14px;font-weight:500">Credit</button>
+</div>
+<button style="height:56px;border-radius:14px;border:0;background:{{accent}};color:#04221D;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:10px">Save bill <span class="mono" style="font-size:11px;opacity:.7">F10</span></button>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<button style="height:44px;border-radius:12px;border:1px solid #23314A;background:transparent;color:#8FA3BF;font-size:13px">Hold</button>
+<button style="height:44px;border-radius:12px;border:1px solid #23314A;background:transparent;color:#8FA3BF;font-size:13px">Print</button>
+<button style="height:44px;border-radius:12px;border:1px solid #23314A;background:transparent;color:#8FA3BF;font-size:13px">WhatsApp</button>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:10px 14px;font-size:12px;color:#6F829E;padding:0 4px">
+<span><span class="kbd">F2</span> New party</span><span><span class="kbd">F6</span> Return</span><span><span class="kbd">F8</span> Hold</span><span><span class="kbd">Esc</span> Asks first</span>
+</div>
+</aside>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#3DD9C1","options":["#3DD9C1","#9CC3FF","#B69CFF","#FFB86B"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#3DD9C1' };
+}
+}
+</script>
+</body>
+</html>

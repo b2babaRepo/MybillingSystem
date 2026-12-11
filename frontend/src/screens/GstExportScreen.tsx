@@ -24,6 +24,7 @@ interface GstMonth {
   payable?: { outputCgst: number; outputSgst: number; outputIgst: number; inputCgst: number; inputSgst: number; inputIgst: number; payCgst: number; paySgst: number; payIgst: number
     carryCgst: number; carrySgst: number; carryIgst: number; compositionTurnover: number | null; compositionTax: number | null
     rcmCgst?: number; rcmSgst?: number; rcmIgst?: number }
+  appSales?: { operator: string; gstin: string | null; bills: number; value: number }[]
 }
 
 const FIX: Record<string, string> = { noRate: '/items', noHsn: '/items', badBuyerGstin: '/khata', noGstin: '/plan' }
@@ -174,6 +175,13 @@ export function GstExportScreen() {
           {!!data.receipts && row(t('gstExport.receipts', { count: data.receipts }), formatRupees(data.receiptValue ?? 0))}
           {!!data.creditNotes && row(t('gstExport.creditNotes', { count: data.creditNotes }), `−${formatRupees(data.creditNoteValue ?? 0)} (${t('gstExport.tax')} ${formatRupees(data.creditNoteTax ?? 0)})`)}
         </section>
+        {!!data.appSales?.length && (
+          <section className="flex flex-col gap-1 rounded-card bg-white p-4 shadow-sm print:shadow-none" aria-label={t('kot.appSales')}>
+            <h2 className="font-bold">{t('kot.appSales')}</h2>
+            {data.appSales.map((a) => row(`${t('kot.appSalesRow', { app: a.operator, count: a.bills })} · ${a.gstin ?? t('kot.noAppGstin')}`, formatRupees(a.value)))}
+            <p className="text-xs text-muted">{t('kot.appSalesHint')}</p>
+          </section>
+        )}
         {data.payable && registered && (
           <section className="flex flex-col gap-1 rounded-card bg-white p-4 shadow-sm print:shadow-none">
             <h2 className="font-bold">{t(data.composition ? 'gstExport.cmp08' : 'gstExport.gstr3b')}</h2>

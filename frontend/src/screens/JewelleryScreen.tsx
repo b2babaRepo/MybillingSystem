@@ -16,6 +16,8 @@ import { ApprovalsPanel, GirviPanel, OrdersPanel, SchemesPanel, type Member } fr
 import { JewelleryReportsPanel } from './JewelleryReportsPanel'
 import { JewelleryTodayPanel } from './JewelleryTodayPanel'
 import { useDueToday } from '../lib/jewelleryToday'
+import { JewelleryLotPanel } from './JewelleryLotPanel'
+import { JewelleryReturnPanel } from './JewelleryReturnPanel'
 import { OldGoldPanel } from './OldGoldPanel'
 import { StaffCapSetting } from './StaffCapSetting'
 import { StonesEditor, TraysPanel, WeighButton, WorkshopPanel, type StoneDraft } from './JewelleryWorkshopPanels'
@@ -25,7 +27,7 @@ import { DueByPicker } from '../components/DueByPicker'
 import { indiaToday } from '../lib/format'
 import { shownError, shownDone } from '../lib/notify'
 
-type Tab = 'bill' | 'today' | 'buyOld' |'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
+type Tab = 'bill' | 'today' | 'buyOld' | 'takeBack' | 'lots' | 'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
 const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
 const box = 'h-11 min-w-0 rounded-xl border border-line bg-white px-3 outline-none focus:border-brand-line'
 const num = (v: string) => v.replace(/[^\d.]/g, '')
@@ -56,6 +58,8 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
     { key: 'workshop', label: t('jwl3.tabWorkshop'), d: 'M14 7l3-3 3 3-3 3zM4 20l9-9M12 4l8 8M3 13l4 4', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     { key: 'trays', label: t('jwl3.tabTrays'), d: 'M3 7h18v4H3zM5 11v8h14v-8M9 15h6', on: 'bg-[#33423d] text-white shadow-lg shadow-[#33423d]/30', off: 'bg-[#edf2f1] text-[#33423d] hover:bg-[#e2eae8]' },
     { key: 'buyOld', label: t('jwl5.tab'), d: 'M12 3v12M7 10l5 5 5-5M4 19h16', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
+    ...(isOwner ? [{ key: 'lots' as const, label: t('jwl8.lotTab'), d: 'M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4', on: 'bg-[#33423d] text-white shadow-lg shadow-[#33423d]/30', off: 'bg-[#edf2f1] text-[#33423d] hover:bg-[#e2eae8]' }] : []),
+    { key: 'takeBack', label: t('jwl8.tab'), d: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', on: 'bg-[#be123c] text-white shadow-lg shadow-[#be123c]/30', off: 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
     { key: 'reports', label: t('jwl4.tab'), d: 'M4 20V10M10 20V4M16 20v-7M22 20H2', on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe6fc]' },
   ]
   const gold22 = rates.data?.current.find((r) => r.metal === 'gold' && r.purity === 916)
@@ -89,6 +93,8 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
       {shown === 'trays' && <TraysPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'today' && <JewelleryTodayPanel items={due} />}
       {shown === 'buyOld' && <OldGoldPanel shopId={shopId} />}
+      {shown === 'takeBack' && <JewelleryReturnPanel shopId={shopId} />}
+      {shown === 'lots' && isOwner && <JewelleryLotPanel shopId={shopId} />}
       {shown === 'reports' &&<JewelleryReportsPanel shopId={shopId} isOwner={isOwner} />}
     </div>
   )
@@ -192,8 +198,8 @@ function RatesPanel({ shopId, shopName, isOwner, rates }: { shopId: string; shop
 
 /* ---------------- stock ---------------- */
 
-interface PieceDraft { name: string; category: string; metal: Metal; purity: number; gross: string; stone: string; wastage: string; makingType: MakingType; making: string; stoneValue: string; hallmark: string; huid: string; fixed: string; tray: string; stones: StoneDraft[] }
-const blankPiece: PieceDraft = { name: '', category: '', metal: 'gold', purity: 916, gross: '', stone: '', wastage: '', makingType: 'per_gram', making: '', stoneValue: '', hallmark: '', huid: '', fixed: '', tray: '', stones: [] }
+interface PieceDraft { name: string; category: string; metal: Metal; purity: number; gross: string; stone: string; wastage: string; makingType: MakingType; making: string; stoneValue: string; hallmark: string; huid: string; fixed: string; tray: string; stones: StoneDraft[]; cost: string; fromLot?: boolean }
+const blankPiece: PieceDraft = { name: '', category: '', metal: 'gold', purity: 916, gross: '', stone: '', wastage: '', makingType: 'per_gram', making: '', stoneValue: '', hallmark: '', huid: '', fixed: '', tray: '', stones: [], cost: '' }
 
 function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const { t } = useTranslation()
@@ -215,12 +221,13 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     setError('')
     try {
       const body = { name: d.name, category: d.category || null, metal: d.metal, purity: d.purity, gross: Number(d.gross), stone: Number(d.stone) || 0, wastagePercent: Number(d.wastage) || 0,
-        makingType: d.makingType, makingValue: Number(d.making) || 0, stoneValue: Number(d.stoneValue) || 0, hallmarkCharge: Number(d.hallmark) || 0, huid: d.huid || null, fixedPrice: Number(d.fixed) || null, tray: d.tray || null, stones: d.stones.map(stoneBody) }
+        makingType: d.makingType, makingValue: Number(d.making) || 0, stoneValue: Number(d.stoneValue) || 0, hallmarkCharge: Number(d.hallmark) || 0, huid: d.huid || null, fixedPrice: Number(d.fixed) || null, tray: d.tray || null, stones: d.stones.map(stoneBody),
+        ...(isOwner && !d.fromLot && d.cost !== '' ? { cost: Number(d.cost) } : {}) }
       if (editing.id) await api(`/v1/jewellery/pieces/${editing.id}`, 'PUT', body)
       else await api('/v1/jewellery/pieces', 'POST', body)
       await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery', 'pieces'] })
       // A new piece: keep the form for the next one, same metal, purity and making.
-      setEditing(editing.id ? null : { id: null, draft: { ...d, name: '', gross: '', stone: '', huid: '', stoneValue: '', stones: [] } })
+      setEditing(editing.id ? null : { id: null, draft: { ...d, name: '', gross: '', stone: '', huid: '', stoneValue: '', stones: [], cost: '' } })
     } catch (e) {
       setError(shownError(e))
     } finally {
@@ -228,7 +235,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     }
   }
   const toDraft = (p: JewelleryPiece): PieceDraft => ({ name: p.name, category: p.category ?? '', metal: p.metal, purity: p.purity, gross: String(p.gross), stone: p.stone ? String(p.stone) : '', wastage: p.wastagePercent ? String(p.wastagePercent) : '',
-    makingType: p.makingType, making: p.makingValue ? String(p.makingValue) : '', stoneValue: p.stoneValue ? String(p.stoneValue) : '', hallmark: p.hallmarkCharge ? String(p.hallmarkCharge) : '', huid: p.huid ?? '', fixed: p.fixedPrice ? String(p.fixedPrice) : '', tray: p.tray ?? '', stones: (p.stones ?? []).map(stoneToDraft) })
+    makingType: p.makingType, making: p.makingValue ? String(p.makingValue) : '', stoneValue: p.stoneValue ? String(p.stoneValue) : '', hallmark: p.hallmarkCharge ? String(p.hallmarkCharge) : '', huid: p.huid ?? '', fixed: p.fixedPrice ? String(p.fixedPrice) : '', tray: p.tray ?? '', stones: (p.stones ?? []).map(stoneToDraft), cost: p.cost != null ? String(p.cost) : '', fromLot: p.fromLot })
   const set = (k: keyof PieceDraft, v: string | number | StoneDraft[]) => editing && setEditing({ ...editing, draft: { ...editing.draft, [k]: v } })
   const d = editing?.draft
   const net = d ? Math.max(0, (Number(d.gross) || 0) - (Number(d.stone) || 0)) : 0
@@ -303,7 +310,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.wastagePct')}<input value={d.wastage} onChange={(e) => set('wastage', num(e.target.value))} inputMode="decimal" placeholder="0" className={box} /></label>
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.makingType')}
               <select value={d.makingType} onChange={(e) => set('makingType', e.target.value)} className={box}>
-                {(['per_gram', 'percent', 'per_piece'] as const).map((m) => <option key={m} value={m}>{t(`jwl.makingKind.${m}`)}</option>)}
+                {(['per_gram', 'per_gram_gross', 'percent', 'per_piece'] as const).map((m) => <option key={m} value={m}>{t(`jwl.makingKind.${m}`)}</option>)}
               </select></label>
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.makingValue')}<input value={d.making} onChange={(e) => set('making', num(e.target.value))} inputMode="decimal" placeholder="0" className={box} /></label>
             <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.stoneValue')}<input value={d.stoneValue} onChange={(e) => set('stoneValue', num(e.target.value))} inputMode="decimal" placeholder="0" className={box} /></label>
@@ -314,6 +321,11 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
           <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl3.tray')}<input value={d.tray} onChange={(e) => set('tray', e.target.value)} maxLength={30} placeholder={t('jwl3.trayPlaceholder')} className={box} /></label>
           <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.fixedPrice')}<input value={d.fixed} onChange={(e) => set('fixed', num(e.target.value))} inputMode="decimal" placeholder={t('jwl.fixedPlaceholder')} className={box} />
             <span className="text-xs font-normal text-muted">{t('jwl.fixedHint')}</span></label>
+          {isOwner && (
+            <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl8.costPrice')}
+              <input value={d.cost} onChange={(e) => set('cost', num(e.target.value))} disabled={d.fromLot} inputMode="decimal" placeholder="₹" className={box} />
+              <span className="text-xs font-normal text-muted">{d.fromLot ? t('jwl8.costFromLot') : t('jwl8.costHint')}</span></label>
+          )}
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
           <Button busy={busy} disabled={d.name.trim().length < 1 || !(Number(d.gross) > 0)} onClick={() => void save()}>{editing.id ? t('save') : t('jwl.savePiece')}</Button>
           {editing.id && isOwner && (
@@ -328,7 +340,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makingLabel(t: (k: string, o?: any) => string, type: MakingType, value: number) {
   if (!value) return '—'
-  return type === 'per_gram' ? t('jwl.makingPerG', { value: formatRupees(value) }) : type === 'percent' ? `${value}%` : t('jwl.makingPerPiece', { value: formatRupees(value) })
+  return type === 'per_gram' ? t('jwl.makingPerG', { value: formatRupees(value) }) : type === 'per_gram_gross' ? t('jwl8.makingPerGGross', { value: formatRupees(value) }) : type === 'percent' ? `${value}%` : t('jwl.makingPerPiece', { value: formatRupees(value) })
 }
 
 /* ---------------- bill ---------------- */
@@ -369,7 +381,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   }, [])
   function newBill() {
     setSavedBill(null); setLines([]); setOlds([]); setEditing(null); setEstimate(null); setCustomerId(null)
-    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setWithoutGst(false)
+    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setWithoutGst(false); setDepositFine('')
   }
   const openEstimates = useQuery({ queryKey: [shopId, 'jewellery', 'estimates', 'open'], queryFn: () => api<JewelleryEstimate[]>('/v1/jewellery/estimates?status=open'), enabled: pickEstimate })
   // Paid one way or several (₹1 lakh cash + the rest by UPI): one row per part.
@@ -385,8 +397,21 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   // A finished savings scheme for this customer: its bonus comes off the making charges.
   const members = useQuery({ queryKey: [shopId, 'jewellery', 'members'], queryFn: () => api<Member[]>('/v1/jewellery/schemes/members'), enabled: customerId != null }).data ?? []
   const ready = members.filter((m) => m.customerId === customerId && m.complete && !m.redeemedBillId)
+  // A wholesale customer's gold or silver deposit on their metal account can pay part of the bill, at today's pure rate.
+  const [depositFine, setDepositFine] = useState('')
+  const [depositMetal, setDepositMetal] = useState<Metal>('gold')
   const [schemeFor, setSchemeFor] = useState(customerId)
-  if (schemeFor !== customerId) { setSchemeFor(customerId); setSchemeMemberId(null) }
+  if (schemeFor !== customerId) { setSchemeFor(customerId); setSchemeMemberId(null); setDepositFine(''); setDepositMetal('gold') }
+  const metalParties = useQuery({ queryKey: [shopId, 'jewellery', 'parties'], queryFn: () => api<{ id: string; name: string; kind: string; customerId: string | null; gold: number; silver: number }[]>('/v1/jewellery/parties'), enabled: customerId != null }).data ?? []
+  const account = metalParties.find((p) => p.kind === 'customer' && p.customerId === customerId) ?? null
+  // Fine grams the shop holds for them (a negative balance), per metal.
+  const held = { gold: account ? Math.max(0, -account.gold) : 0, silver: account ? Math.max(0, -account.silver) : 0 }
+  const depositMetals = (['gold', 'silver'] as const).filter((m) => held[m] > 0.0005)
+  const useMetal: Metal = depositMetals.includes(depositMetal) ? depositMetal : depositMetals[0] ?? 'gold'
+  const depositParty = depositMetals.length > 0 ? account : null
+  const pureRate = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') }).data?.current.find((r) => r.metal === useMetal && r.purity === 999)?.sellPerGram ?? 0
+  const depositGrams = depositParty ? Math.min(Number(depositFine) || 0, held[useMetal]) : 0
+  const depositValue = round2(depositGrams * pureRate)
 
   const body = {
     customerId,
@@ -404,9 +429,9 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const qd = quote.data
   const toPay = qd ? Math.max(0, qd.toPay) : 0
   // Money received defaults to what is left to pay; in cash, never more than the day's limit allows.
-  const paidFor = qd ? `${qd.toPay}|${qd.khataAdvance ?? 0}` : null
+  const paidFor = qd ? `${qd.toPay}|${qd.khataAdvance ?? 0}|${depositValue}` : null
   const [paidSetFor, setPaidSetFor] = useState<string | null | undefined>(undefined)
-  const owed = qd ? Math.max(0, qd.toPay - (qd.khataAdvance ?? 0)) : 0
+  const owed = qd ? Math.max(0, qd.toPay - (qd.khataAdvance ?? 0) - depositValue) : 0
   if (paidSetFor !== paidFor) {
     setPaidSetFor(paidFor)
     setPays([{ mode: pays[0]?.mode ?? 'cash', amount: qd ? String(owed) : '' }])
@@ -458,9 +483,13 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', {
         ...body, billId, estimateId: estimate?.id ?? null, moneyPaid: paid, mode: parts[0]?.mode ?? pays[0].mode, payments: parts.length > 1 ? parts : null,
         dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null,
+        ...(depositParty && depositGrams > 0 ? { depositPartyId: depositParty.id, depositFine: depositGrams, depositMetal: useMetal } : {}),
       })
+      const done = { billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null }
+      // Clear the form at once: behind the "Bill saved" box it would otherwise re-price against the deposit and stock just used.
+      newBill()
+      setSavedBill(done)
       await queryClient.invalidateQueries({ queryKey: [shopId] })
-      setSavedBill({ billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null })
     } catch (e) {
       setError(shownError(e))
     } finally {
@@ -658,6 +687,28 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
               <p className={`flex justify-between rounded-xl px-3 py-2 text-lg font-extrabold ${qd.toPay < 0 ? 'bg-due-soft text-due' : 'bg-brand-soft text-brand-deep'}`}><span>{qd.toPay < 0 ? t('jwl.shopPays') : t('jwl.toPay')}</span><span>{formatRupees(Math.abs(qd.toPay))}</span></p>
               {qd.khataAdvance > 0 && qd.toPay > 0 && <p className="text-xs text-muted">{t('jwl2.advanceUsed', { amount: formatRupees(Math.min(qd.khataAdvance, qd.toPay)) })}</p>}
             </div>
+            {depositParty && qd.toPay > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-bold text-[#a1460a]">{t(useMetal === 'gold' ? 'jwl8.depositTitle' : 'jwl8.depositTitleSilver', { grams: grams(held[useMetal]) })}</p>
+                  {depositMetals.length > 1 && (
+                    <div className="ml-auto flex gap-1" role="group" aria-label={t('jwl8.depositWhich')}>
+                      {depositMetals.map((m) => (
+                        <button key={m} type="button" onClick={() => { setDepositMetal(m); setDepositFine('') }}
+                          className={`min-h-8 rounded-full px-3 text-xs font-semibold ${useMetal === m ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{t(m === 'gold' ? 'jwl.gold' : 'jwl.silver')}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input value={depositFine} onChange={(e) => setDepositFine(num(e.target.value))} inputMode="decimal" placeholder="0.000" aria-label={t('jwl8.depositUse')} className={`${box} w-32 text-right`} />
+                  <span className="text-muted">{t(useMetal === 'gold' ? 'jwl8.depositAt' : 'jwl8.depositAtSilver', { rate: formatRupees(pureRate) })}</span>
+                  <button type="button" onClick={() => setDepositFine(String(Math.min(held[useMetal], pureRate > 0 ? Math.floor((qd.toPay / pureRate) * 1000) / 1000 : 0)))} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl8.depositMax')}</button>
+                </div>
+                {depositValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t(useMetal === 'gold' ? 'jwl8.depositLess' : 'jwl8.depositLessSilver', { grams: grams(depositGrams) })}</span><span>−{formatRupees(depositValue)}</span></p>}
+                {pureRate === 0 && <p className="text-xs font-semibold text-due">{t(useMetal === 'gold' ? 'jwl8.depositNoRate' : 'jwl8.depositNoRateSilver')}</p>}
+              </div>
+            )}
             {qd.problems.map((p) => <p key={p} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{p}</p>)}
             {qd.toPay > 0 && <>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('jwl.payAllBy')}>

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Platform admin</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#00695c}a:hover{color:#004d40}
+</style>
+</helmet>
+<div style="font-family: Mukta, system-ui, sans-serif; color: #12211f; background: #f0f4f3; min-height: 56rem; display: flex; flex-wrap: wrap">
+  <nav aria-label="Admin sections" style="flex: 1 1 220px; max-width: 100%; background: #12312d; color: #fff; padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="font-size: 20px; font-weight: 800; padding: 4px 12px 16px">Grocery Khata admin</div>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: #00796b; color: #fff; font-weight: 700; text-decoration: none">Shops</a>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #d7e6e3; text-decoration: none">Needs attention · 125</a>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #d7e6e3; text-decoration: none">Plans and billing</a>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #d7e6e3; text-decoration: none">Markets</a>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #d7e6e3; text-decoration: none">Field agents</a>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #d7e6e3; text-decoration: none">AI suggestions</a>
+    <a href="#" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; color: #d7e6e3; text-decoration: none">Admins and activity</a>
+  </nav>
+  <main style="flex: 999 1 560px; min-width: 0; padding: 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px">
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <h1 style="margin: 0; font-size: 30px; font-weight: 800">Shops</h1>
+      <button style="min-height: 44px; padding: 0 20px; border: 0; border-radius: 12px; background: #00695c; color: #fff; font: inherit; font-weight: 700">Open a shop</button>
+    </div>
+    <section aria-label="Shops by status" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+      <a href="#" style="background: #fff3e0; border-radius: 16px; padding: 16px; text-decoration: none; color: #7a3e00"><div style="font-size: 32px; font-weight: 800">125</div><div>Awaiting approval</div></a>
+      <a href="#" style="background: #fff; border-radius: 16px; padding: 16px; text-decoration: none; color: #12211f"><div style="font-size: 32px; font-weight: 800">246</div><div>Active</div></a>
+      <a href="#" style="background: #fff; border-radius: 16px; padding: 16px; text-decoration: none; color: #12211f"><div style="font-size: 32px; font-weight: 800">246</div><div>New this week</div></a>
+      <a href="#" style="background: #fff; border-radius: 16px; padding: 16px; text-decoration: none; color: #12211f"><div style="font-size: 32px; font-weight: 800">0</div><div>Blocked</div></a>
+    </section>
+    <section aria-label="Filters" style="background: #fff; border-radius: 16px; padding: 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+      <label style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #4a5c58">Search name, area or shop ID<input value="" style="height: 44px; border: 1px solid #cfdcd9; border-radius: 10px; padding: 0 12px; font: inherit"></label>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <button style="min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: #00695c; color: #fff; font: inherit; font-weight: 700">All · 246</button>
+        <button style="min-height: 44px; padding: 0 14px; border: 1px solid #cfdcd9; border-radius: 22px; background: #fff; font: inherit">Trial · 242</button>
+        <button style="min-height: 44px; padding: 0 14px; border: 1px solid #cfdcd9; border-radius: 22px; background: #fff; font: inherit">Basic · 1</button>
+        <button style="min-height: 44px; padding: 0 14px; border: 1px solid #cfdcd9; border-radius: 22px; background: #fff; font: inherit">Silver · 2</button>
+        <button style="min-height: 44px; padding: 0 14px; border: 1px solid #cfdcd9; border-radius: 22px; background: #fff; font: inherit">Gold · 1</button>
+      </div>
+    </section>
+    <section style="background: #fff; border-radius: 16px; overflow-x: auto">
+      <table style="width: 100%; min-width: 640px; border-collapse: collapse; text-align: left">
+        <thead><tr style="color: #4a5c58; font-size: 13px"><th style="padding: 12px 16px">Shop</th><th style="padding: 12px">Owner</th><th style="padding: 12px">Plan</th><th style="padding: 12px">Status</th><th style="padding: 12px"><span style="position: absolute; left: -999px">Action</span></th></tr></thead>
+        <tbody>
+          <tr style="border-top: 1px solid #e4ecea"><td style="padding: 12px 16px"><b>Mishra Building Materials</b><br><span style="font-size: 13px; color: #4a5c58">GKS-000246 · Raja Park bazaar</span></td><td style="padding: 12px">Ramesh Sharma</td><td style="padding: 12px">Gold, paid</td><td style="padding: 12px">Active</td><td style="padding: 12px"><a href="#">Open</a></td></tr>
+          <tr style="border-top: 1px solid #e4ecea"><td style="padding: 12px 16px"><b>Sharma General Store</b><br><span style="font-size: 13px; color: #4a5c58">Raja Park bazaar</span></td><td style="padding: 12px">Ramesh Sharma</td><td style="padding: 12px">[PLAN]</td><td style="padding: 12px">Active</td><td style="padding: 12px"><a href="#">Open</a></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

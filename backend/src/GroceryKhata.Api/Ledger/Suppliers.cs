@@ -231,7 +231,7 @@ public sealed record SupplierDetail(SupplierDto Supplier, IReadOnlyList<Supplier
 public sealed record PurchaseLineRequest(
     Guid ProductId, decimal Quantity, decimal UnitCost, decimal FreeQuantity = 0, decimal DiscountPercent = 0, string? BatchNo = null, string? ExpiryMonth = null, decimal? Mrp = null,
     decimal? GstRate = null, decimal? Bags = null, IReadOnlyList<string>? Serials = null, decimal Discount2Percent = 0, decimal? SaleRate = null, decimal? RateB = null, decimal? RateC = null, string? Barcode = null,
-    int? PassOnBuy = null, int? PassOnGet = null)
+    int? PassOnBuy = null, int? PassOnGet = null, Catalogue.LineSize? Size = null)
 {
     /// <summary>Both trade discounts as one: 10% then 5% is 14.5% off, not 15%.</summary>
     public decimal TotalDiscount => Discount2Percent <= 0 ? DiscountPercent : decimal.Round(100 - ((100 - DiscountPercent) * (100 - Discount2Percent) / 100), 2);
@@ -862,8 +862,8 @@ public static class SupplierEndpoints
         var lines = request.Lines ?? [];
         var products = await db.Products.Where(p => lines.Select(l => l.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         var total = lines.Sum(LineTotal) + request.Extra;
-        // A product can come in two batches on one bill, but not the same batch twice.
-        if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchNo?.Trim().ToUpperInvariant())).Distinct().Count() != lines.Count
+        // A product can come in two batches or two sheet sizes on one bill, but not the same batch or size twice.
+        if (request.Id == Guid.Empty || lines.Count is 0 or > 200 || lines.Select(l => (l.ProductId, l.BatchNo?.Trim().ToUpperInvariant(), l.Size?.Length, l.Size?.Width, l.Size?.Thickness, l.Size?.Girth)).Distinct().Count() != lines.Count
             || lines.Any(l => !products.ContainsKey(l.ProductId) || !Money.IsValidQuantity(l.Quantity) || l.UnitCost < 0 || l.UnitCost > Money.MaxAmount || decimal.Round(l.UnitCost, 2) != l.UnitCost
                 || l.FreeQuantity < 0 || (l.FreeQuantity > 0 && !Money.IsValidQuantity(l.FreeQuantity)) || l.DiscountPercent is < 0 or >= 100 || l.Discount2Percent is < 0 or >= 100 || l.SaleRate is < 0 or > Money.MaxAmount || l.RateB is < 0 or > Money.MaxAmount || l.RateC is < 0 or > Money.MaxAmount
                 || (l.Mrp is { } lineMrp && (l.RateB > lineMrp || l.RateC > lineMrp)) || l.GstRate is < 0 or > 40
@@ -882,6 +882,27 @@ public static class SupplierEndpoints
         if (lines.FirstOrDefault(l => string.IsNullOrWhiteSpace(l.BatchNo) && (batchKept.Contains(l.ProductId) || products[l.ProductId].Schedule is not null)) is { } loose)
         {
             return Invalid("Lines", $"{products[loose.ProductId].Name} is kept by batch: enter its batch number, expiry month and MRP.");
+        }
+
+        // Sheets or planks bought by size: pieces × one piece must make the quantity, as on a sale bill.
+        foreach (var l in lines.Where(l => l.Size is not null))
+        {
+            var measured = Catalogue.SheetSizes.Measure(products[l.ProductId].Unit, l.Size!, out var problem);
+            if (measured is { } m && Math.Abs(Catalogue.SheetSizes.Quantity(l.Size!.Pieces, m.PerPiece) - l.Quantity) > 0.01m)
+            {
+                problem = $"{l.Size.Pieces:0.###} × {m.Label} comes to {Catalogue.SheetSizes.Quantity(l.Size.Pieces, m.PerPiece):0.###}, not {l.Quantity:0.###}.";
+            }
+
+            if (problem is not null)
+            {
+                return Invalid("Lines", $"{products[l.ProductId].Name}: {problem}");
+            }
+
+            db.SheetMoves.Add(new Catalogue.SheetMove
+            {
+                ProductId = l.ProductId, Size = measured!.Value.Label, Pieces = l.Size!.Pieces, RefType = "purchase", RefId = request.Id,
+                OccurredAt = clock.GetUtcNow(), CreatedByUserId = user.UserId()!.Value,
+            });
         }
 
         foreach (var l in lines.Where(l => !string.IsNullOrWhiteSpace(l.BatchNo)))
@@ -1306,6 +1327,11 @@ await db.GoodsReceipts.Where(r => r.PurchaseId == id).ExecuteUpdateAsync(s => s.
                 product.CostPrice = left;
             }
         }
+
+        // Sheets it brought in by size go out again.
+        db.SheetMoves.AddRange((await db.SheetMoves.AsNoTracking().Where(m => m.RefType == "purchase" && m.RefId == id).ToListAsync(ct))
+            .GroupBy(m => new { m.ProductId, m.Size }).Where(g => g.Sum(m => m.Pieces) != 0)
+            .Select(g => new Catalogue.SheetMove { ProductId = g.Key.ProductId, Size = g.Key.Size, Pieces = -g.Sum(m => m.Pieces), RefType = "purchase", RefId = id, OccurredAt = now, CreatedByUserId = userId }));
 
         foreach (var line in purchase.Lines)
         {

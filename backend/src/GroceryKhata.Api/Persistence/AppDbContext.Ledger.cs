@@ -472,6 +472,8 @@ public sealed partial class AppDbContext
             b.Property(l => l.GstRate).HasPrecision(5, 2);
             b.Property(l => l.HsnCode).HasMaxLength(8);
             b.Property(l => l.Batch).HasMaxLength(200);
+            b.Property(l => l.Size).HasMaxLength(30);
+            b.Property(l => l.Pieces).HasPrecision(12, 3);
             b.Property(l => l.UnitCost).HasPrecision(12, 2);
             b.Property(l => l.TaxableValue).HasPrecision(12, 2);
             b.Property(l => l.Cgst).HasPrecision(12, 2);
@@ -522,6 +524,14 @@ public sealed partial class AppDbContext
             b.Property(r => r.Shade).HasMaxLength(20);
             b.Property(r => r.PerLitre).HasPrecision(10, 3);
             b.HasIndex(r => new { r.ShopId, r.Shade, r.ColourantId }).IsUnique();
+        });
+
+        modelBuilder.Entity<Ledger.DishRecipeLine>(b =>
+        {
+            b.ToTable("dish_recipe_lines");
+            b.HasTenantKey();
+            b.Property(r => r.PerPortion).HasPrecision(12, 3);
+            b.HasIndex(r => new { r.ShopId, r.DishId, r.IngredientId }).IsUnique();
         });
 
         modelBuilder.Entity<Ledger.CustomerBrandDiscount>(b =>

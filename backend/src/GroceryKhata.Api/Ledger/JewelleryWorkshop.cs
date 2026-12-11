@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using GroceryKhata.Api.Catalogue;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Persistence;
@@ -11,7 +12,10 @@ namespace GroceryKhata.Api.Ledger;
 // kept the same way. Stones are written on each tagged piece, trays are counted against what the stock says should be
 // in them, and the shop's scales are listed with their stamping date.
 
-/// <summary>A karigar (job worker) or a bullion trader the shop gives metal to and gets metal from.</summary>
+/// <summary>
+/// A karigar (job worker), a bullion trader, or a customer with a metal account (a wholesale buyer who deposits fine gold
+/// and buys against it): someone the shop gives metal to and gets metal from.
+/// </summary>
 public sealed class MetalParty : Entity, ITenantOwned
 {
     public Guid ShopId { get; set; }
@@ -20,8 +24,11 @@ public sealed class MetalParty : Entity, ITenantOwned
 
     public string? Phone { get; set; }
 
-    /// <summary>karigar or trader.</summary>
+    /// <summary>karigar, trader or customer.</summary>
     public required string Kind { get; set; }
+
+    /// <summary>A customer's khata, when the metal account belongs to one: a rate cut can then go on their khata.</summary>
+    public Guid? CustomerId { get; set; }
 
     /// <summary>Wastage allowed to a karigar on finished work, in percent.</summary>
     public decimal AllowancePercent { get; set; }
@@ -76,6 +83,15 @@ public sealed class MetalMove : Entity, ITenantOwned
     public decimal CashEffect { get; set; }
 
     public PaymentMode? Mode { get; set; }
+
+    /// <summary>A customer's rate cut put on their khata (udhaar) instead of paid: no money moved.</summary>
+    public bool OnKhata { get; set; }
+
+    /// <summary>
+    /// The GST bill a customer's metal was sold on: their rate cut, or the deposit they paid a jewellery bill with. The
+    /// bill carries the money, so the move itself moves none.
+    /// </summary>
+    public Guid? BillId { get; set; }
 
     public decimal BalanceEffect { get; set; }
 
@@ -165,17 +181,17 @@ public sealed class WeighingScale : Entity, ITenantOwned
     public bool IsActive { get; set; } = true;
 }
 
-public sealed record MetalPartyRequest(string Name, string? Phone, string Kind, decimal? AllowancePercent, bool? AllowanceOnFine, decimal? LabourPerGram, bool? GstRegistered, bool? IsActive);
+public sealed record MetalPartyRequest(string Name, string? Phone, string Kind, decimal? AllowancePercent, bool? AllowanceOnFine, decimal? LabourPerGram, bool? GstRegistered, bool? IsActive, Guid? CustomerId = null);
 public sealed record MetalPartyDto(
     Guid Id, string Name, string? Phone, string Kind, decimal AllowancePercent, bool AllowanceOnFine, decimal LabourPerGram, bool GstRegistered, bool IsActive,
-    decimal Gold, decimal Silver, decimal LabourDue, decimal ReverseChargeGst, bool YearPassed, DateOnly? OldestDue);
+    decimal Gold, decimal Silver, decimal LabourDue, decimal ReverseChargeGst, bool YearPassed, DateOnly? OldestDue, Guid? CustomerId = null);
 public sealed record MetalMoveRequest(
     Guid? PartyId, string Kind, string Metal, decimal? Gross, decimal? Reading, bool? Finished, decimal? Fine, decimal? RatePerGram, bool? TheyPay,
-    decimal? Amount, PaymentMode? Mode, string? Note);
+    decimal? Amount, PaymentMode? Mode, string? Note, bool? OnKhata = null);
 public sealed record MetalMoveDto(
     Guid Id, int Number, Guid? PartyId, string? Party, string Kind, string Metal, decimal Gross, decimal Reading, decimal Fine, bool Finished, decimal Allowance,
     decimal Labour, decimal? RatePerGram, decimal CashEffect, PaymentMode? Mode, decimal BalanceEffect, decimal LooseEffect, decimal BalanceAfter, string? Note,
-    DateOnly? DueBack, DateTimeOffset At);
+    DateOnly? DueBack, DateTimeOffset At, bool OnKhata = false, Guid? BillId = null);
 public sealed record LooseMetalDto(string Metal, decimal Opening, decimal OldBought, decimal FromParties, decimal ToParties, decimal Fine);
 public sealed record StoneRequest(string Kind, bool? LabGrown, int? Count, decimal? Carat, string? Shape, string? Colour, string? Clarity, string? CertLab, string? CertNo, decimal? RatePerCarat, decimal? Value);
 public sealed record StoneDto(string Kind, bool LabGrown, int Count, decimal Carat, string? Shape, string? Colour, string? Clarity, string? CertLab, string? CertNo, decimal RatePerCarat, decimal Value);
@@ -247,7 +263,7 @@ public static class JewelleryWorkshopEndpoints
             }
 
             return new MetalPartyDto(p.Id, p.Name, p.Phone, p.Kind, p.AllowancePercent, p.AllowanceOnFine, p.LabourPerGram, p.GstRegistered, p.IsActive,
-                JewelleryMath.Grams(gold), JewelleryMath.Grams(silver), decimal.Round(labour, 2), rcm, oldest is { } o && o < today, oldest);
+                JewelleryMath.Grams(gold), JewelleryMath.Grams(silver), decimal.Round(labour, 2), rcm, oldest is { } o && o < today, oldest, p.CustomerId);
         }).ToList();
     }
 
@@ -256,7 +272,7 @@ public static class JewelleryWorkshopEndpoints
     private static string? CheckParty(MetalPartyRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Trim().Length > 80) return "Write the name.";
-        if (r.Kind is not ("karigar" or "trader")) return "Choose karigar or trader.";
+        if (r.Kind is not ("karigar" or "trader" or "customer")) return "Choose karigar, trader or customer.";
         if (r.AllowancePercent is < 0 or > 30) return "Wastage allowed is a percent from 0 to 30.";
         if (r.LabourPerGram is < 0 or > 100_000) return "Labour per gram must be zero or more.";
         return null;
@@ -272,12 +288,17 @@ public static class JewelleryWorkshopEndpoints
         p.LabourPerGram = decimal.Round(r.LabourPerGram ?? 0, 2);
         p.GstRegistered = r.GstRegistered ?? false;
         p.IsActive = r.IsActive ?? true;
+        p.CustomerId = r.Kind == "customer" ? r.CustomerId : null;
+        if (r.Kind == "customer") (p.AllowancePercent, p.LabourPerGram, p.GstRegistered) = (0, 0, false);
     }
+
+    private static async Task<string?> CheckCustomerAsync(MetalPartyRequest r, AppDbContext db, CancellationToken ct) =>
+        r.Kind == "customer" && r.CustomerId is { } id && !await db.Customers.AnyAsync(c => c.Id == id, ct) ? "That khata customer was not found." : null;
 
     private static async Task<IResult> AddPartyAsync(MetalPartyRequest r, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         if (!LedgerEndpoints.IsOwner(user)) return OwnerOnly("adds a karigar or trader");
-        if (CheckParty(r) is { } problem) return Invalid("Party", problem);
+        if ((CheckParty(r) ?? await CheckCustomerAsync(r, db, ct)) is { } problem) return Invalid("Party", problem);
         var party = new MetalParty { Name = "", Kind = r.Kind };
         Apply(party, r);
         db.MetalParties.Add(party);
@@ -289,7 +310,7 @@ public static class JewelleryWorkshopEndpoints
     {
         if (!LedgerEndpoints.IsOwner(user)) return OwnerOnly("changes a karigar or trader");
         if (await db.MetalParties.SingleOrDefaultAsync(p => p.Id == id, ct) is not { } party) return TypedResults.NotFound();
-        if (CheckParty(r) is { } problem) return Invalid("Party", problem);
+        if ((CheckParty(r) ?? await CheckCustomerAsync(r, db, ct)) is { } problem) return Invalid("Party", problem);
         Apply(party, r);
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok((await PartyViewsAsync(db, clock, q => q.Where(p => p.Id == id), ct)).Single());
@@ -302,7 +323,7 @@ public static class JewelleryWorkshopEndpoints
         {
             running[m.Metal] = running.GetValueOrDefault(m.Metal) + effect(m);
             return new MetalMoveDto(m.Id, m.Number, m.PartyId, m.PartyId is { } pid ? names.GetValueOrDefault(pid) : null, m.Kind, m.Metal, m.Gross, m.Reading, m.Fine,
-                m.Finished, m.Allowance, m.Labour, m.RatePerGram, m.CashEffect, m.Mode, m.BalanceEffect, m.LooseEffect, JewelleryMath.Grams(running[m.Metal]), m.Note, m.DueBack, m.At);
+                m.Finished, m.Allowance, m.Labour, m.RatePerGram, m.CashEffect, m.Mode, m.BalanceEffect, m.LooseEffect, JewelleryMath.Grams(running[m.Metal]), m.Note, m.DueBack, m.At, m.OnKhata, m.BillId);
         }).ToList();
     }
 
@@ -315,7 +336,7 @@ public static class JewelleryWorkshopEndpoints
         return TypedResults.Ok(list);
     }
 
-    private static async Task<IResult> AddMoveAsync(MetalMoveRequest r, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> AddMoveAsync(MetalMoveRequest r, ClaimsPrincipal user, AppDbContext db, LedgerService ledger, TimeProvider clock, CancellationToken ct)
     {
         if (r.Kind is not ("issue" or "receive" or "rate_cut" or "labour_paid" or "opening")) return Invalid("Kind", "Choose what this entry is.");
         if (r.Metal is not ("gold" or "silver")) return Invalid("Metal", "Choose gold or silver.");
@@ -340,6 +361,10 @@ public static class JewelleryWorkshopEndpoints
         switch (r.Kind)
         {
             case "issue":
+                // Metal handed to a customer comes from the shop's own loose metal: never more than the shop has.
+                if (party!.Kind == "customer"
+                    && (await LooseMetalAsync(db, ct)).Single(l => l.Metal == r.Metal).Fine is var loose && move.Fine > loose + Settled)
+                    return Invalid("Fine", $"The shop has only {Math.Max(0, loose):0.000} g fine loose {r.Metal}: enter the opening loose metal or the scrap bought first.");
                 move.BalanceEffect = move.Fine;
                 move.LooseEffect = -move.Fine;
                 if (party!.Kind == "karigar") move.DueBack = IndiaTime.Today(clock).AddYears(1);
@@ -364,8 +389,23 @@ public static class JewelleryWorkshopEndpoints
                 move.Fine = fine;
                 move.RatePerGram = decimal.Round(r.RatePerGram.Value, 2);
                 var money = decimal.Round(fine * move.RatePerGram.Value, 0);
-                move.CashEffect = theyPay ? money : -money;
                 move.BalanceEffect = theyPay ? -fine : fine;
+                if (r.OnKhata == true)
+                {
+                    // A customer who holds the shop's metal pays for it later: the money goes on their khata as udhaar.
+                    if (party!.Kind != "customer" || party.CustomerId is null) return Invalid("OnKhata", "Only a customer linked to a khata can take a rate cut on khata.");
+                    if (!theyPay) return Invalid("OnKhata", "On khata is for metal the customer pays for. To pay them for their metal, pay by cash, UPI or bank.");
+                    move.OnKhata = true;
+                }
+
+                if (theyPay && party!.Kind == "customer")
+                {
+                    // A customer buying the shop's metal is a sale: it goes on a GST bill (below), which carries the money.
+                    move.Mode = move.OnKhata ? null : r.Mode ?? PaymentMode.Cash;
+                    break;
+                }
+
+                move.CashEffect = theyPay ? money : -money;
                 move.Mode = r.Mode ?? PaymentMode.Cash;
                 break;
             case "labour_paid":
@@ -379,12 +419,72 @@ public static class JewelleryWorkshopEndpoints
         }
 
         if (move.Mode is { } mode && mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Bank)) return Invalid("Mode", "Pay by cash, UPI or bank.");
-        move.Number = await db.NextNumberAsync<MetalMove>(ct);
-        db.MetalMoves.Add(move);
-        await db.SaveChangesAsync(ct);
+        if (move.Kind == "rate_cut" && move.BalanceEffect < 0 && party!.Kind == "customer")
+        {
+            var sold = await SellMetalAsync(db, ledger, user, party, move, ct);
+            if (sold is not null) return sold;
+        }
+        else
+        {
+            move.Number = await db.NextNumberAsync<MetalMove>(ct);
+            db.MetalMoves.Add(move);
+            await db.SaveChangesAsync(ct);
+        }
+
         var names = party is null ? new Dictionary<Guid, string>() : new Dictionary<Guid, string> { [party.Id] = party.Name };
         var all = await db.MetalMoves.AsNoTracking().Where(m => party == null ? m.PartyId == null : m.PartyId == party.Id).ToListAsync(ct);
         return TypedResults.Ok(WithBalances(all, m => party is null ? m.LooseEffect : m.BalanceEffect, names).Single(m => m.Id == move.Id));
+    }
+
+    /// <summary>
+    /// A customer's rate cut where they pay for metal they hold: a sale of gold (HSN 7108) or silver (7106), so a GST bill
+    /// at 3% on the agreed value from a registered shop. Paid in money, or left on their khata. The bill and the move are
+    /// saved together, in the bill's transaction. Null when saved; otherwise the problem.
+    /// </summary>
+    private static async Task<IResult?> SellMetalAsync(AppDbContext db, LedgerService ledger, ClaimsPrincipal user, MetalParty party, MetalMove move, CancellationToken ct)
+    {
+        if (party.CustomerId is null && move.OnKhata) return Invalid("OnKhata", "Link this customer's khata first.");
+        var shop = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new { s.Gstin, s.GstComposition }).SingleAsync(ct);
+        var gstCharged = !string.IsNullOrWhiteSpace(shop.Gstin) && !shop.GstComposition;
+        var value = decimal.Round(move.Fine * move.RatePerGram!.Value, 0);
+        var total = decimal.Round(value + (gstCharged ? value * JewelleryMath.GstPercent / 100m : 0), 0, MidpointRounding.AwayFromZero);
+        move.Number = await db.NextNumberAsync<MetalMove>(ct);
+        var name = $"Fine {move.Metal} {move.Fine:0.000} g @ ₹{move.RatePerGram:0.##}/g (rate cut M-{move.Number})";
+        var billId = Guid.CreateVersion7();
+        var result = await ledger.CreateBillAsync(
+            new BillRequest(billId, party.CustomerId, [new BillLineRequest(null, name, 1, Unit.Piece, total)], move.OnKhata ? 0 : total, move.OnKhata ? null : move.Mode, null, WithoutGst: !gstCharged),
+            user.UserId()!.Value, ct, isOwner: true, taxSnapshot: [(gstCharged ? JewelleryMath.GstPercent : 0m, move.Metal == "gold" ? "7108" : "7106")],
+            beforeCommit: async () =>
+            {
+                move.BillId = billId;
+                db.MetalMoves.Add(move);
+                await db.SaveChangesAsync(ct);
+                return null;
+            });
+        return result.Value is null ? result.ToHttp("") : null;
+    }
+
+    internal sealed record DepositUse(MetalParty Party, string Metal, decimal Fine, decimal Rate, decimal Value);
+
+    /// <summary>
+    /// Fine metal from a customer's metal account to pay a jewellery bill with: a customer (kind) whose account the shop
+    /// owes at least that much, linked to the bill's customer if linked at all, valued at today's pure (999) selling rate.
+    /// </summary>
+    internal static async Task<(DepositUse? Use, string? Problem)> DepositAsync(JewelleryBillRequest r, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (r.DepositPartyId is not { } partyId || r.DepositFine is not { } asked || asked == 0) return (null, null);
+        var metal = r.DepositMetal ?? "gold";
+        if (metal is not ("gold" or "silver")) return (null, "Choose gold or silver.");
+        if (asked is < 0 or > 100_000) return (null, "Enter the fine grams to use from the deposit.");
+        var party = await db.MetalParties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == partyId, ct);
+        if (party is not { Kind: "customer" }) return (null, "Choose the customer's metal account.");
+        if (party.CustomerId is { } linked && linked != r.CustomerId) return (null, $"{party.Name}'s metal account belongs to another khata: bill it to that customer.");
+        var fine = JewelleryMath.Grams(asked);
+        var balance = await db.MetalMoves.Where(m => m.PartyId == partyId && m.Metal == metal).SumAsync(m => (decimal?)m.BalanceEffect, ct) ?? 0;
+        if (fine > -balance + Settled) return (null, $"{party.Name} has only {Math.Max(0, -balance):0.000} g fine {metal} on deposit.");
+        var rates = (await JewelleryEndpoints.CurrentRatesAsync(db, clock, ct)).Current;
+        if (rates.FirstOrDefault(x => x.Metal == metal && x.Purity == 999) is not { } pure) return (null, $"Set today's pure {metal} rate first.");
+        return (new DepositUse(party, metal, fine, pure.SellPerGram, decimal.Round(fine * pure.SellPerGram, 2)), null);
     }
 
     /// <summary>The shop's own loose metal in fine grams: opening stock, old metal bought over the counter, and what went to and came from parties.</summary>
