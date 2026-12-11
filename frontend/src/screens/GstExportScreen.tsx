@@ -153,6 +153,11 @@ export function GstExportScreen() {
             ))}
           </section>
         )}
+        {data.checks.length === 0 && (
+          <p role="status" className="rounded-card bg-brand-soft p-3 text-sm font-semibold text-brand-deep">
+            {data.bills > 0 ? t('gstExport.allClear', { count: data.bills }) : t('gstExport.noBills')}
+          </p>
+        )}
         <section className="flex flex-col gap-1 rounded-card bg-white p-4 shadow-sm print:shadow-none">
           {data.composition && <p className="mb-2 text-sm font-semibold">{t('gstExport.composition')}</p>}
           {row(t('gstExport.bills'), `${data.bills}${data.cancelled ? ` · ${t('gstExport.cancelled', { count: data.cancelled })}` : ''}`)}

@@ -453,6 +453,14 @@ public sealed class TradeTests(ApiFactory api)
         Assert.Equal(9m, Assert.Single(await shop.GetJsonAsync<List<GroceryKhata.Api.Catalogue.BatchDto>>($"/api/v1/products/{med}/batches")).Quantity);
         Assert.Equal(9m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{med}")).Stock);
 
+        // Back come 2 paid and the free one: ₹76 credit, 3 strips on the shelf; a second free strip was never given.
+        object Back(decimal paid, decimal free) => new { id = Guid.CreateVersion7(), reason = "Not needed", restock = true, lines = new[] { new { lineNo = 1, quantity = paid, freeQuantity = free } } };
+        var note = await (await shop.PostJsonAsync($"/api/v1/bills/{bill.Id}/credit-notes", Back(2m, 1m))).ReadAsync<CreditNoteDto>();
+        Assert.Equal(76m, note.Total);
+        Assert.Equal(12m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{med}")).Stock);
+        Assert.Equal(12m, Assert.Single(await shop.GetJsonAsync<List<GroceryKhata.Api.Catalogue.BatchDto>>($"/api/v1/products/{med}/batches")).Quantity);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/bills/{bill.Id}/credit-notes", Back(0m, 1m))).StatusCode);
+
         // A typed (loose) item can't carry free units.
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Loose", quantity = 1m, unitPrice = 10m, freeQuantity = 1m } }, paidAmount = 10m, paymentMode = "cash" })).StatusCode);
     }

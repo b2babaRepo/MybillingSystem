@@ -51,6 +51,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Ledger.ReceiptAllocation> ReceiptAllocations => Set<Ledger.ReceiptAllocation>();
 
+    public DbSet<Ledger.PaymentAllocation> PaymentAllocations => Set<Ledger.PaymentAllocation>();
+
     public DbSet<Market> Markets => Set<Market>();
 
     public DbSet<MasterItem> MasterItems => Set<MasterItem>();

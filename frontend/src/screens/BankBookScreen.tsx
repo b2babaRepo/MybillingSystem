@@ -8,6 +8,7 @@ import { formatRupees, indiaToday } from '../lib/format'
 import { navigate } from '../router'
 import { DataTable } from '../components/DataTable'
 import { shownError } from '../lib/notify'
+import { BankReconcilePanel } from '../components/BankReconcilePanel'
 
 type Source = 'bill' | 'bill_cancelled' | 'khata_payment' | 'reversal' | 'expense' | 'deposit'
 interface Line { at: string; source: Source; who: string; mode: 'cash' | 'upi' | 'card' | 'cheque' | 'bank'; amount: number; reference: string | null; balance: number; billId: string | null }
@@ -154,6 +155,7 @@ export function BankBookScreen({ shopId }: { shopId: string }) {
               ))}
             </ul>
           )}
+          <BankReconcilePanel from={`${month}-01`} to={to} account={data.account} />
         </>
       )}
     </div>

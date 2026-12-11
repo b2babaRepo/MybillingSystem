@@ -218,6 +218,29 @@ public sealed partial class LedgerService
                     }
                 }
 
+                // Charges (freight, packing, loading): a supply that goes with the goods takes the main item's GST rate and HSN
+                // (a composite supply), so each is a line with no item, taxed as the goods, and on the bill, khata and GSTR-1.
+                var charges = (request.Charges ?? []).Where(c => c.Amount != 0).ToList();
+                if (charges.Count > 5 || charges.Any(c => c.Amount < 0 || !Money.IsValidAmount(c.Amount) || !Enum.IsDefined(c.Kind)
+                    || (c.Kind == BillChargeKind.Other && c.Name?.Trim() is not { Length: >= 2 and <= 40 })))
+                {
+                    errors[nameof(request.Charges)] = ["Add up to 5 charges, each above ₹0; name an \"other\" charge (2 to 40 letters)."];
+                }
+                else if (charges.Count > 0)
+                {
+                    var main = lines.Where(l => l.GstRate is > 0).OrderByDescending(l => l.Amount).FirstOrDefault();
+                    var rate = taxSnapshot is null && !request.WithoutGst ? main?.GstRate : null;
+                    foreach (var charge in charges)
+                    {
+                        var amount = request.TaxExclusive && rate is { } r ? decimal.Round(charge.Amount * (1 + (r / 100)), 2, MidpointRounding.AwayFromZero) : charge.Amount;
+                        lines.Add(new BillLine
+                        {
+                            LineNo = lines.Count + 1, Name = charge.Kind == BillChargeKind.Other ? charge.Name!.Trim() : charge.Kind.ToString(), Quantity = 1, Unit = Catalogue.Unit.Piece,
+                            UnitPrice = amount, Amount = amount, SalespersonId = userId, GstRate = rate, HsnCode = rate is null ? null : main?.HsnCode,
+                        });
+                    }
+                }
+
                 var total = lines.Sum(l => l.Amount);
                 if (errors.Count == 0 && (total <= 0 || total > Money.MaxAmount))
                 {

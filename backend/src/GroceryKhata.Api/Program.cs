@@ -130,6 +130,8 @@ app.MapTintRecipes();
 app.MapDashboard();
 app.MapCashBook();
 app.MapBankBook();
+app.MapBankReconcile();
+app.MapKhataInterest();
 app.MapCashLimits();
 app.MapCustomerMove();
 app.MapStockLedger();

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
 import { rupeesInWords } from '../lib/inWords'
-import { stateLabel } from '../lib/states'
+import { panFromGstin, stateLabel } from '../lib/states'
 import type { BillView } from '../lib/types'
 
 type Bill = BillView['bill']
@@ -80,7 +80,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
               {bill.shopAddress && <p data-part="address" className="whitespace-pre-line">{bill.shopAddress}</p>}
               {bill.gstin && <p>GSTIN/UIN: {bill.gstin}</p>}
               {bill.drugLicence && <p>{bill.drugLicence}</p>}
-              {pan && <p data-part="ids">PAN: {pan}</p>}
+              {(pan ?? panFromGstin(bill.gstin)) && <p data-part="ids">PAN: {pan ?? panFromGstin(bill.gstin)}</p>}
               {bisNo && <p data-part="ids">BIS: {bisNo}</p>}
               {bill.gstin && <p>{t('billFormat.stateCode')}: {stateLabel(bill.gstin.slice(0, 2)) ?? bill.gstin.slice(0, 2)}, Code: {bill.gstin.slice(0, 2)}</p>}
             </div>

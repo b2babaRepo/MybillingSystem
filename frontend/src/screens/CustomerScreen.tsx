@@ -8,6 +8,8 @@ import { KhataTable } from '../components/KhataTable'
 import { Balance, Button, Drawer } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { TdsKeptBack } from '../components/TdsKeptBack'
+import { PayBills } from '../components/PayBills'
+import { KhataInterestCard } from '../components/KhataInterestCard'
 import { addKhataEntry, reverseEntry, undoEntry, useCustomers, useStatement } from '../lib/data'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -142,6 +144,15 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
   // Part payment: any amount up to the due (a quick 25-90% or typed); the rest stays on the khata.
   const partValue = Number(part)
   const partValid = partValue > 0 && partValue <= customer.balance && Math.abs(Math.round(partValue * 100) - partValue * 100) < 1e-6
+
+  /** Money for the bills the customer chose: those bills show paid, not the oldest udhaar. */
+  async function payBills(bills: { billId: string; amount: number }[]) {
+    if (!customer || !chequeOk) return
+    const total = round2(bills.reduce((s, b) => s + b.amount, 0))
+    const id = await addKhataEntry(shopId, customer, 'payment', total, mode, '', upiRef, cheque, bills)
+    saved(id, -total)
+    void queryClient.invalidateQueries({ queryKey: ['unpaid-bills', customer.id] })
+  }
 
   async function payPart() {
     if (!customer || !partValid) return
@@ -338,6 +349,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
           )}
           {isOwner && !customer.isNew && <TdsKeptBack shopId={shopId} customer={customer} />}
           {!customer.isNew && <CreditDays shopId={shopId} customerId={customer.id} days={customer.creditDays} isOwner={isOwner} />}
+          {!customer.isNew && isOwner && <KhataInterestCard shopId={shopId} customerId={customer.id} />}
           {!customer.isNew && <CreditRules shopId={shopId} customer={customer} isOwner={isOwner} withRupees={!settings.data?.type || settings.data.type === 'kirana'} />}
           {!customer.isNew && <CustomerOccasions shopId={shopId} customer={customer} />}
           {!customer.isNew && customer.phone && <OnlineKhataToggle customerId={customer.id} isOwner={isOwner} />}
@@ -374,6 +386,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
               </p>
             )}
           </div>
+          <PayBills customerId={customer.id} disabled={!chequeOk} onPay={(bills) => payBills(bills).then(closeAfterSave)} />
           <button onClick={() => setPanel('entry-pay')} className={`min-h-11 self-start ${btn.link}`}>{t('cust3.otherAmount')}</button>
         </Drawer>
       )}

@@ -10,3 +10,7 @@ export const GST_STATES: Record<string, string> = {
 }
 
 export const stateLabel = (code: string | null | undefined) => (code && GST_STATES[code] ? `${GST_STATES[code]} (${code})` : null)
+
+/** A GSTIN carries its holder's PAN in letters 3 to 12 (27AAACS1234F1Z5 → AAACS1234F). */
+export const panFromGstin = (gstin: string | null | undefined) =>
+  gstin && /^\d{2}[A-Z]{5}\d{4}[A-Z]/.test(gstin) ? gstin.slice(2, 12) : null

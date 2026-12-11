@@ -469,7 +469,7 @@ export const guMoreA = {
   },
   trade: {
     detailsTitle: 'બિલની વિગત', notAdded: 'ઉમેર્યું નથી',
-    stateSet: 'ગ્રાહકનું રાજ્ય', stateSaved: 'રાજ્ય સેવ થયું. નવાં બિલ તે વાપરશે.',
+    stateSet: 'ગ્રાહકનું રાજ્ય', stateSaved: 'રાજ્ય સેવ થયું. નવાં બિલ તે વાપરશે.', stateMismatch: 'GSTIN {{gstinState}} નો છે પણ રાજ્ય {{state}} લખ્યું છે. GST બિલ GSTIN પ્રમાણે બને છે: રાજ્ય કે GSTIN સુધારો.',
     addressSet: 'ગ્રાહકનું સરનામું', addressAsk: 'બિલ માટે ગ્રાહકનું સરનામું (કાઢવા ખાલી રાખો)', addressSaved: 'સરનામું સેવ થયું. બિલ પર દેખાશે.',
     gstinSet: 'ખરીદનારનો GSTIN', gstinAsk: 'ગ્રાહકનો GSTIN (કાઢવા ખાલી રાખો)', gstinSaved: 'GSTIN સેવ થયો. નવાં બિલ પર દેખાશે.',
     site: 'સાઇટ',

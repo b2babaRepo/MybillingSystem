@@ -8,6 +8,9 @@ namespace GroceryKhata.Api.Ledger;
 public sealed record FoundBill(Guid Id, string BillNo, DateTimeOffset OccurredAt, decimal Total, string? CustomerName, string? CustomerPhone,
     int Lines, string Items, bool Cancelled, decimal Due = 0, string Status = "paid");
 
+/// <summary>A bill with money still due on it, for a payment against chosen bills.</summary>
+public sealed record UnpaidBill(Guid Id, string BillNo, DateTimeOffset OccurredAt, decimal Total, decimal Due);
+
 /// <summary>
 /// The bills of a period with what came in and what is still due on them: <see cref="Received"/> + <see cref="Due"/> =
 /// <see cref="Total"/> (cancelled bills left out). <see cref="Bills"/> is newest first, at most 200.
@@ -26,7 +29,18 @@ public static class BillFinder
     {
         app.MapGet("/api/v1/bills/find", FindAsync).WithTags("Khata").RequireAuthorization(AppPolicies.ShopMember);
         app.MapGet("/api/v1/bills/list", ListAsync).WithTags("Khata").RequireAuthorization(AppPolicies.ShopMember);
+        app.MapGet("/api/v1/customers/{id:guid}/unpaid-bills", UnpaidAsync).WithTags("Khata").RequireAuthorization(AppPolicies.ShopMember);
         return app;
+    }
+
+    /// <summary>A customer's bills with money still due today, oldest first: what a payment can be set against.</summary>
+    private static async Task<IReadOnlyList<UnpaidBill>> UnpaidAsync(Guid id, AppDbContext db, CancellationToken ct)
+    {
+        var due = await DueNowAsync(db, [id], ct);
+        var ids = due.Where(d => d.Value > 0).Select(d => d.Key).ToList();
+        return (await db.Bills.AsNoTracking().Where(b => ids.Contains(b.Id)).OrderBy(b => b.OccurredAt)
+                .Select(b => new { b.Id, b.Prefix, b.FinancialYear, b.Number, b.OccurredAt, b.Total }).ToListAsync(ct))
+            .Select(b => new UnpaidBill(b.Id, Bill.No(b.Prefix, b.FinancialYear, b.Number), b.OccurredAt, b.Total, due[b.Id])).ToList();
     }
 
     /// <summary>
@@ -65,9 +79,10 @@ public static class BillFinder
 
     /// <summary>
     /// What is still unpaid today of each bill's khata part, for these customers: their khata worked through oldest first,
-    /// payments clearing the oldest udhaar. A cancelled bill's entries cancel each other and are left out.
+    /// payments clearing the oldest udhaar, except the parts a customer set against bills they chose, which pay those
+    /// bills first (<see cref="Ageing"/>). A cancelled bill's entries cancel each other and are left out.
     /// </summary>
-    private static async Task<Dictionary<Guid, decimal>> DueNowAsync(AppDbContext db, List<Guid> customerIds, CancellationToken ct)
+    internal static async Task<Dictionary<Guid, decimal>> DueNowAsync(AppDbContext db, List<Guid> customerIds, CancellationToken ct)
     {
         var due = new Dictionary<Guid, decimal>();
         if (customerIds.Count == 0)
@@ -75,41 +90,11 @@ public static class BillFinder
             return due;
         }
 
-        var cancelled = (await db.Bills.AsNoTracking().Where(b => b.CancelledAt != null && b.CustomerId != null && customerIds.Contains(b.CustomerId.Value))
-            .Select(b => b.Id).ToListAsync(ct)).ToHashSet();
-        var entries = await db.LedgerEntries.AsNoTracking().Where(e => customerIds.Contains(e.CustomerId))
-            .OrderBy(e => e.OccurredAt).ThenBy(e => e.CreatedAt)
-            .Select(e => new { e.CustomerId, e.BillId, e.Amount }).ToListAsync(ct);
-
-        foreach (var customer in entries.Where(e => e.BillId is null || !cancelled.Contains(e.BillId.Value)).GroupBy(e => e.CustomerId))
+        foreach (var (_, entries) in await Ageing.EntriesAsync(db, customerIds, ct))
         {
-            var open = new LinkedList<(Guid? Bill, decimal Left)>();
-            var advance = 0m;
-            foreach (var e in customer)
+            foreach (var piece in Ageing.Unpaid(entries).Where(p => p.Bill is not null))
             {
-                if (e.Amount > 0)
-                {
-                    var left = e.Amount - Math.Min(advance, e.Amount);
-                    advance -= e.Amount - left;
-                    if (left > 0) open.AddLast((e.BillId, left));
-                    continue;
-                }
-
-                var paying = -e.Amount;
-                while (paying > 0 && open.First is { } oldest)
-                {
-                    var used = Math.Min(paying, oldest.Value.Left);
-                    paying -= used;
-                    if (used == oldest.Value.Left) open.RemoveFirst();
-                    else oldest.Value = (oldest.Value.Bill, oldest.Value.Left - used);
-                }
-
-                advance += paying;
-            }
-
-            foreach (var (bill, left) in open.Where(o => o.Bill is not null))
-            {
-                due[bill!.Value] = due.GetValueOrDefault(bill.Value) + left;
+                due[piece.Bill!.Value] = due.GetValueOrDefault(piece.Bill.Value) + piece.Amount;
             }
         }
 

@@ -426,6 +426,7 @@ public sealed partial class AppDbContext
             b.Property(c => c.CreditLimitMode).HasMaxLength(5).HasDefaultValue("staff");
             b.Property(c => c.Name).HasMaxLength(120);
             b.Property(c => c.State).HasMaxLength(2);
+            b.Property(c => c.InterestRate).HasPrecision(5, 2);
             b.Property(c => c.Phone).HasMaxLength(16);
             b.HasIndex(c => new { c.ShopId, c.Name });
             b.HasIndex(c => new { c.ShopId, c.Phone });
@@ -556,6 +557,17 @@ public sealed partial class AppDbContext
             b.HasIndex(r => new { r.ShopId, r.ReceivedAt });
             b.HasTenantForeignKey<Ledger.IncomingReceipt, Customer>(nameof(Ledger.IncomingReceipt.ClaimedByCustomerId));
             b.HasOne<Shop>().WithMany().HasForeignKey(r => r.ShopId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Ledger.PaymentAllocation>(b =>
+        {
+            b.ToTable("payment_allocations");
+            b.HasTenantKey();
+            b.Property(a => a.Amount).HasPrecision(14, 2);
+            b.HasIndex(a => new { a.ShopId, a.LedgerEntryId, a.BillId }).IsUnique();
+            b.HasIndex(a => new { a.ShopId, a.BillId });
+            b.HasTenantForeignKey<Ledger.PaymentAllocation, LedgerEntry>(nameof(Ledger.PaymentAllocation.LedgerEntryId));
+            b.HasTenantForeignKey<Ledger.PaymentAllocation, Bill>(nameof(Ledger.PaymentAllocation.BillId));
         });
 
         modelBuilder.Entity<Ledger.ReceiptAllocation>(b =>

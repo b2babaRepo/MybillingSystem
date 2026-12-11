@@ -175,6 +175,11 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
           {stateCode === null && row('🗺️', t('trade.stateSet'), details?.state ? GST_STATES[details.state] ?? details.state : null, () => void openState())}
         </div>
       </div>
+      {details?.gstin && details.state && details.gstin.slice(0, 2) !== details.state && (
+        <p role="alert" className="rounded-xl bg-warn-soft p-3 text-sm text-warn-ink">
+          {t('trade.stateMismatch', { gstinState: GST_STATES[details.gstin.slice(0, 2)] ?? details.gstin.slice(0, 2), state: GST_STATES[details.state] ?? details.state })}
+        </p>
+      )}
       {stateCode !== null && (
         <select aria-label={t('trade.stateSet')} value={stateCode} disabled={busy} onChange={(e) => void saveState(e.target.value)} className="h-12 rounded-xl border border-line bg-white px-2">
           <option value="">{t('trade.noPainter')}</option>

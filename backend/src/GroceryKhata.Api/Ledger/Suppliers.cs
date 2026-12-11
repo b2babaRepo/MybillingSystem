@@ -25,6 +25,9 @@ public sealed class Supplier : Entity, ITenantOwned
     /// <summary>Days the supplier gives to pay a bill. Null: no terms agreed.</summary>
     public int? PaymentDays { get; set; }
 
+    /// <summary>How much the supplier lets the shop owe them at a time. A credit purchase past it is saved, with a warning.</summary>
+    public decimal? CreditLimit { get; set; }
+
     /// <summary>A supplier with history is never deleted: it is put away, and its khata stays.</summary>
     public bool IsActive { get; set; } = true;
 
@@ -190,7 +193,7 @@ public sealed class SupplierEntry : Entity, ITenantOwned
 /// <summary>On a change, null keeps a detail and an empty value clears it.</summary>
 public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null,
     bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null,
-    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, bool LicenceChecked = false);
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, bool LicenceChecked = false, decimal? CreditLimit = null);
 
 /// <summary>
 /// A supplier and what the shop owes them, split by how old the unpaid bills are: payments clear the oldest bills
@@ -200,7 +203,7 @@ public sealed record SupplierDto(Guid Id, string Name, string? Phone, decimal Du
     decimal Days0To15 = 0, decimal Days16To30 = 0, decimal Over30 = 0, int OldestDays = 0,
     string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true,
     bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null,
-    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, DateOnly? DrugLicenceCheckedOn = null);
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, DateOnly? DrugLicenceCheckedOn = null, decimal? CreditLimit = null);
 
 /// <summary><see cref="Balance"/>: what was owed after this line, oldest line first.</summary>
 public sealed record SupplierEntryDto(
@@ -358,7 +361,7 @@ public static class SupplierEndpoints
 
     public static async Task<IReadOnlyList<SupplierDto>> SupplierDuesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn }).ToListAsync(ct);
+        var suppliers = await db.Suppliers.AsNoTracking().OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.Phone, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn, x.CreditLimit }).ToListAsync(ct);
         // A cancelled bill isn't owed, so it can't be the old bill that makes a supplier look overdue.
         var cancelled = (await db.Purchases.AsNoTracking().Where(p => p.CancelledAt != null).Select(p => p.Id).ToListAsync(ct)).ToHashSet();
         var entries = await db.SupplierEntries.AsNoTracking().Select(e => new { e.SupplierId, e.Amount, e.OccurredAt, e.PurchaseId }).ToListAsync(ct);
@@ -382,7 +385,7 @@ public static class SupplierEndpoints
                 if (days <= 15) d0 += part; else if (days <= 30) d16 += part; else d30 += part;
             }
 
-            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn);
+            return new SupplierDto(x.Id, x.Name, x.Phone, due, d0, d16, d30, oldest, x.Gstin, x.Address, x.PaymentDays, x.IsActive, x.GivesClaims, x.ClaimSteps, x.ClaimPeriod, x.DefaultMarginPercent, x.DrugLicence, x.DrugLicenceExpiry, x.DrugLicenceCheckedOn, x.CreditLimit);
         }).ToList();
     }
 
@@ -430,7 +433,7 @@ public static class SupplierEndpoints
                 ? DateOnly.FromDateTime(e.OccurredAt.ToOffset(IndiaTime.Offset).DateTime).AddDays(days) : (DateOnly?)null;
             return new SupplierEntryDto(e.Id, e.Amount, e.PurchaseId, e.Note, e.OccurredAt, r.Cancelled, e.Kind, e.Mode, e.Reference, running, due);
         }).Reverse().ToList();
-        return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, IsActive: supplier.IsActive,
+        return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, CreditLimit: supplier.CreditLimit, IsActive: supplier.IsActive,
             GivesClaims: supplier.GivesClaims, ClaimSteps: supplier.ClaimSteps, ClaimPeriod: supplier.ClaimPeriod,
             DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry, DrugLicenceCheckedOn: supplier.DrugLicenceCheckedOn), entries));
     }
@@ -816,6 +819,11 @@ public static class SupplierEndpoints
             return Invalid("DrugLicence", "Keep the drug licence number under 60 letters.");
         }
 
+        if (request.CreditLimit is { } limit && (limit < 0 || (limit > 0 && !Money.IsValidAmount(limit))))
+        {
+            return Invalid("CreditLimit", "Enter the supplier's credit limit in rupees, or 0 for none.");
+        }
+
         return request.PaymentDays is < 0 or > 365 ? Invalid("PaymentDays", "Enter the days to pay, from 0 to 365.") : null;
     }
 
@@ -829,6 +837,7 @@ public static class SupplierEndpoints
         supplier.Gstin = request.Gstin is null ? supplier.Gstin : Clean(request.Gstin)?.ToUpperInvariant();
         supplier.Address = request.Address is null ? supplier.Address : Clean(request.Address);
         supplier.PaymentDays = request.PaymentDays is null ? supplier.PaymentDays : request.PaymentDays == 0 ? null : request.PaymentDays;
+        supplier.CreditLimit = request.CreditLimit is null ? supplier.CreditLimit : request.CreditLimit == 0 ? null : request.CreditLimit;
         supplier.IsActive = request.IsActive ?? supplier.IsActive;
         supplier.GivesClaims = request.GivesClaims ?? supplier.GivesClaims;
         supplier.ClaimSteps = request.ClaimSteps is null ? supplier.ClaimSteps : CleanSteps(request.ClaimSteps);
@@ -1147,7 +1156,10 @@ public static class SupplierEndpoints
         var quantities = ids.Select(i => added[i]).ToArray();
         await db.Database.ExecuteSqlAsync($"UPDATE products AS p SET stock = p.stock + v.q FROM unnest({ids}, {quantities}) AS v(id, q) WHERE p.id = v.id", ct);
         await transaction.CommitAsync(ct);
-        return TypedResults.Ok(new { request.Id });
+        // Past the supplier's credit limit: saved (the goods came), but the owner should know before the next order.
+        var limit = await db.Suppliers.AsNoTracking().Where(s => s.Id == request.SupplierId).Select(s => s.CreditLimit).SingleAsync(ct);
+        var owed = limit is null ? 0 : await db.SupplierEntries.AsNoTracking().Where(e => e.SupplierId == request.SupplierId).SumAsync(e => (decimal?)e.Amount, ct) ?? 0;
+        return TypedResults.Ok(new { request.Id, OverCreditLimit = limit is { } cap && owed > cap ? new { Limit = cap, Owed = owed } : null });
     }
 
     /// <summary>The line's value before GST: paid units at the rate, less the trade discount. Free units cost nothing.</summary>

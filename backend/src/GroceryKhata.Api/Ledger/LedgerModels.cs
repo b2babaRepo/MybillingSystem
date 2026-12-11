@@ -26,7 +26,11 @@ public sealed record KhataEntryRequest(
     string? UpiRef = null,
     string? ChequeNo = null,
     string? ChequeBank = null,
-    DateOnly? ChequeDate = null);
+    DateOnly? ChequeDate = null,
+    // A payment for bills the customer chose: each part pays that bill first (the rest clears the oldest udhaar).
+    IReadOnlyList<BillShareRequest>? Bills = null);
+
+public sealed record BillShareRequest(Guid BillId, decimal Amount);
 
 public enum KhataEntryType
 {
@@ -88,7 +92,20 @@ public sealed record BillRequest(
     // Why the price was cut (old stock, a regular customer…): kept on the bill when it carries a discount.
     string? DiscountReason = null,
     // The owner's reason for billing on credit past the customer's limit (rupees, bills or days): kept in the audit log.
-    string? CreditReason = null);
+    string? CreditReason = null,
+    // Freight, packing, loading and the like added to the bill: each becomes a line (no item, no stock) taxed as the goods.
+    IReadOnlyList<BillChargeRequest>? Charges = null);
+
+/// <summary>A charge on a sale bill: its kind names it ("Freight"), or <see cref="Name"/> for "other". GST-inclusive, or before GST on a "rate + GST" bill.</summary>
+public sealed record BillChargeRequest(BillChargeKind Kind, decimal Amount, string? Name = null);
+
+public enum BillChargeKind
+{
+    Freight,
+    Packing,
+    Loading,
+    Other,
+}
 
 /// <summary>For Schedule H, H1 and X medicines: who prescribed them and for whom, as the drug rules ask.</summary>
 public sealed record PrescriptionRequest(string? DoctorName, string? DoctorAddress, string? DoctorRegNo, string? PatientName, string? PatientAddress, DateOnly? PrescribedOn);

@@ -6284,6 +6284,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("credit_note_id");
 
+                    b.Property<decimal>("FreeQuantity")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("free_quantity");
+
                     b.Property<decimal?>("GstRate")
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")
@@ -6413,6 +6418,15 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasMaxLength(15)
                         .HasColumnType("character varying(15)")
                         .HasColumnName("gstin");
+
+                    b.Property<DateOnly?>("InterestPostedTo")
+                        .HasColumnType("date")
+                        .HasColumnName("interest_posted_to");
+
+                    b.Property<decimal?>("InterestRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("interest_rate");
 
                     b.Property<string>("KhataToken")
                         .HasMaxLength(64)
@@ -10371,6 +10385,50 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("painter_payouts", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.PaymentAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("BillId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bill_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("LedgerEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_entry_id");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "BillId");
+
+                    b.HasIndex("ShopId", "LedgerEntryId", "BillId")
+                        .IsUnique();
+
+                    b.ToTable("payment_allocations", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Ledger.PieceStone", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12487,6 +12545,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<decimal?>("CreditLimit")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("credit_limit");
 
                     b.Property<decimal?>("DefaultMarginPercent")
                         .HasPrecision(5, 2)
@@ -16202,6 +16265,23 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasForeignKey("ShopId", "ReversesEntryId")
                         .HasPrincipalKey("ShopId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("GroceryKhata.Api.Ledger.PaymentAllocation", b =>
+                {
+                    b.HasOne("GroceryKhata.Api.Ledger.Bill", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId", "BillId")
+                        .HasPrincipalKey("ShopId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GroceryKhata.Api.Ledger.LedgerEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ShopId", "LedgerEntryId")
+                        .HasPrincipalKey("ShopId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GroceryKhata.Api.Ledger.PortalRunItem", b =>

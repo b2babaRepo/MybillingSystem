@@ -39,7 +39,7 @@ import { ItemCard } from '../components/ItemCard'
 import { imageUrl } from '../lib/images'
 import { Button, Field, Input, Sheet } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
-import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type CartLine } from '../lib/data'
+import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
 import { round2 } from '../lib/local'
@@ -421,11 +421,15 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   })
   const [spend, setSpend] = useState<{ customerId: string; points: number; code: string } | null>(null)
   const [pointsForm, setPointsForm] = useState<{ points: string; code: string } | null>(null)
+  // Freight, packing, loading or another charge on the bill: taxed as the goods by the server, and in the total here.
+  const [charges, setCharges] = useState<{ kind: BillCharge['kind']; amount: string; name: string }[]>([])
+  const billCharges: BillCharge[] = charges.map((c) => ({ kind: c.kind, amount: round2(Number(c.amount) || 0), name: c.kind === 'other' ? c.name.trim() : null })).filter((c) => c.amount > 0)
+  const chargesTotal = round2(billCharges.reduce((sum, c) => sum + c.amount, 0))
   const promoTotal = round2(billed.lines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
   // Only for the customer they belong to, and never the whole bill.
   const pointsOff = spend && spend.customerId === customerId ? Math.min(round2(spend.points * (loyalty.data?.pointValue ?? settings?.loyaltyPointValue ?? 1)), round2(promoTotal - 0.01)) : 0
   const billedLines = useMemo(() => spreadOff(billed.lines, pointsOff), [billed, pointsOff])
-  const total = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0)), [billedLines])
+  const total = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0) + chargesTotal), [billedLines, chargesTotal])
   async function askCustomerCode() {
     try {
       await api(`/v1/customers/${customerId}/loyalty/code`, 'POST')
@@ -655,7 +659,9 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       fields: billFieldLabels.map((label) => ({ label, value: (fieldValues[label] ?? '').trim() })).filter((f) => f.value),
       dueOn: customer && round2(due - paidAmount) > 0 && dueOn ? dueOn : null,
+      charges: billCharges.length > 0 ? billCharges : undefined,
     })
+    setCharges([])
     setFieldValues({})
     setDueOn('')
     setLoanRef('')
@@ -1388,6 +1394,20 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm"><span className="text-muted">{t('slip.customer')}: </span><b>{customer.name}</b>{customer.phone ? ` · ${customer.phone}` : ''} <span className="text-muted">({t('slip.fromSlip', { note: exchange.noteNo })})</span></p>
           ) : (
           <CustomerFinder customers={customers} selected={customer} onKhata={customer ? round2(due - paidAmount) : 0} onPick={pickCustomer} onNameLater={() => addCustomer(shopId, '', '', true)} onCreate={(name, phone) => addCustomer(shopId, name, phone)} />
+          )}
+          {/* Freight, packing, loading: added to the bill and taxed at the main item's GST rate. */}
+          {charges.map((c, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <select aria-label={t('charges.kind')} value={c.kind} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, kind: e.target.value as BillCharge['kind'] } : x)))} className="h-11 rounded-xl border border-line bg-white px-2">
+                {(['freight', 'packing', 'loading', 'other'] as const).map((k) => <option key={k} value={k}>{t(`charges.${k}`)}</option>)}
+              </select>
+              {c.kind === 'other' && <input aria-label={t('charges.name')} placeholder={t('charges.name')} value={c.name} maxLength={40} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="h-11 min-w-0 flex-1 rounded-xl border border-line px-3" />}
+              <input aria-label={t('charges.amount')} placeholder="₹" inputMode="decimal" value={c.amount} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} className="h-11 w-24 rounded-xl border border-line px-3" />
+              <button type="button" aria-label={t('charges.remove')} onClick={() => setCharges(charges.filter((_, j) => j !== i))} className="h-11 w-11 shrink-0 rounded-xl border border-line">✕</button>
+            </div>
+          ))}
+          {cart.length > 0 && charges.length < 5 && (
+            <button type="button" onClick={() => setCharges([...charges, { kind: 'freight', amount: '', name: '' }])} className={`min-h-9 self-start text-sm ${btn.link}`}>+ {t('charges.add')}</button>
           )}
           {/* The shop's own bill fields (Settings): PO no., doctor, delivery date… printed on the bill. */}
           {billFieldLabels.length > 0 && (

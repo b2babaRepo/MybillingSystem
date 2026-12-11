@@ -34,6 +34,7 @@ public sealed partial class AppDbContext
             b.Property(s => s.Name).HasMaxLength(120);
             b.Property(s => s.Phone).HasMaxLength(20);
             b.Property(s => s.Gstin).HasMaxLength(15);
+            b.Property(s => s.CreditLimit).HasPrecision(14, 2);
             b.Property(s => s.Address).HasMaxLength(200);
             b.Property(s => s.ClaimPeriod).HasMaxLength(10).HasDefaultValue("month");
             b.Property(s => s.DefaultMarginPercent).HasPrecision(5, 2);

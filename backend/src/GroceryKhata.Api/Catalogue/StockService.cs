@@ -171,7 +171,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.BagPrice = product.BagSize is not null && request.BagPrice is > 0 and var bp && Money.IsValidAmount(bp) ? bp : null;
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);
-        if (request.OpeningStock is > 0)
+        if (request.OpeningStock is > 0 && !request.IsService)
         {
             await RecordAsync(Guid.CreateVersion7(), request.Id, StockMovementKind.Opening, request.OpeningStock.Value, null, null, null, userId, ct);
         }
@@ -574,7 +574,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             (product.TracksSerials, product.WarrantyMonths) = product.IsService ? (false, null) : (row.TracksSerials, row.WarrantyMonths);
             (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, row.FreeServices, row.FreeServiceEveryDays);
             db.Products.Add(product);
-            if (row.OpeningStock is > 0 and var opening)
+            if (!product.IsService && row.OpeningStock is > 0 and var opening)
             {
                 // The opening movement and the stock it gives, saved with the item in one go: a save per row re-checked every
                 // item added so far, and 2,000 rows took over a minute.

@@ -97,14 +97,15 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
     setBusy(true)
     try {
       let queued = false
+      let over: { limit: number; owed: number } | null | undefined
       try {
-        await api(path, 'POST', body)
+        over = (await api<{ overCreditLimit?: { limit: number; owed: number } | null } | null>(path, 'POST', body))?.overCreditLimit
       } catch (e) {
         if (!(e instanceof NetworkError)) throw e
         await enqueue({ id: crypto.randomUUID(), shopId, kind: 'supplier', path, body, label: `${detail.data?.supplier.name ?? ''} · ${formatRupees(total)}` })
         queued = true
       }
-      setMessage(queued ? t('suppliers.queued') : t('purchaseCounter.saved', { amount: formatRupees(total), count: ready.length }))
+      setMessage(queued ? t('suppliers.queued') : over ? t('supplierLimit.over', { owed: formatRupees(over.owed), limit: formatRupees(over.limit) }) : t('purchaseCounter.saved', { amount: formatRupees(total), count: ready.length }))
       clear()
       void queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })

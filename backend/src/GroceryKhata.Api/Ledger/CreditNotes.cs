@@ -86,6 +86,9 @@ public sealed class CreditNoteLine : Entity, ITenantOwned
 
     public decimal Quantity { get; set; }
 
+    /// <summary>Free units (10 + 1) coming back: they go back on the shelf but carry no money.</summary>
+    public decimal FreeQuantity { get; set; }
+
     public decimal Amount { get; set; }
 
     public decimal? GstRate { get; set; }
@@ -101,7 +104,11 @@ public sealed class CreditNoteLine : Entity, ITenantOwned
     public decimal Igst { get; set; }
 }
 
-public sealed record CreditNoteLineRequest(int LineNo, decimal Quantity);
+/// <summary>
+/// <see cref="Amount"/>: a value-only line (no goods back, <see cref="Quantity"/> 0): money taken off the line after the
+/// sale, for a rate difference or a discount agreed later. It carries the line's GST rate, so the tax comes down too.
+/// </summary>
+public sealed record CreditNoteLineRequest(int LineNo, decimal Quantity, decimal FreeQuantity = 0, decimal Amount = 0);
 
 /// <summary><see cref="Restock"/>: the goods go back on the shelf (not damaged).</summary>
 /// <summary><see cref="RefundMode"/>: how a walk-in's money went back (cash, UPI, card or bank); default the bill's main mode.</summary>
@@ -112,7 +119,7 @@ public sealed record CreditNoteLineRequest(int LineNo, decimal Quantity);
 public sealed record CreditNoteRequest(Guid Id, string? Reason, IReadOnlyList<CreditNoteLineRequest>? Lines, bool Restock = true, bool Exchange = false, IReadOnlyList<string>? Serials = null,
     PaymentMode? RefundMode = null, DateTimeOffset? OccurredAt = null, Guid? ShiftId = null, ReturnReason? ReasonKind = null);
 
-public sealed record CreditNoteLineDto(int BillLineNo, string Name, decimal Quantity, decimal Amount, decimal TaxableValue, decimal Cgst, decimal Sgst, decimal Igst);
+public sealed record CreditNoteLineDto(int BillLineNo, string Name, decimal Quantity, decimal Amount, decimal TaxableValue, decimal Cgst, decimal Sgst, decimal Igst, decimal FreeQuantity = 0);
 
 public sealed record CreditNoteDto(Guid Id, string NoteNo, Guid BillId, string Reason, decimal Total, DateTimeOffset OccurredAt, IReadOnlyList<CreditNoteLineDto> Lines);
 
@@ -128,7 +135,7 @@ public static class CreditNotes
     }
 
     public static CreditNoteDto ToDto(CreditNote n) => new(n.Id, n.NoteNo, n.BillId, n.Reason, n.Total, n.OccurredAt,
-        n.Lines.OrderBy(l => l.BillLineNo).Select(l => new CreditNoteLineDto(l.BillLineNo, l.Name, l.Quantity, l.Amount, l.TaxableValue, l.Cgst, l.Sgst, l.Igst)).ToList());
+        n.Lines.OrderBy(l => l.BillLineNo).Select(l => new CreditNoteLineDto(l.BillLineNo, l.Name, l.Quantity, l.Amount, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.FreeQuantity)).ToList());
 
     private static async Task<IReadOnlyList<CreditNoteDto>> ListAsync(Guid billId, AppDbContext db, CancellationToken ct) =>
         (await db.CreditNotes.AsNoTracking().Include(n => n.Lines).Where(n => n.BillId == billId).OrderBy(n => n.OccurredAt).ToListAsync(ct)).Select(ToDto).ToList();
@@ -176,14 +183,30 @@ public static class CreditNotes
 
         // What each line still has to give back after earlier credit notes.
         var returned = (await db.CreditNoteLines.AsNoTracking().Where(l => db.CreditNotes.Any(n => n.Id == l.CreditNoteId && n.BillId == billId)).ToListAsync(ct))
-            .GroupBy(l => l.BillLineNo).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+            .GroupBy(l => l.BillLineNo).ToDictionary(g => g.Key, g => (Paid: g.Sum(l => l.Quantity), Free: g.Sum(l => l.FreeQuantity), Money: g.Sum(l => l.Amount)));
         // A reason picked from the list stands for itself; expired or damaged goods never go back on the shelf.
         var reason = string.IsNullOrWhiteSpace(request.Reason) && request.ReasonKind is { } picked ? picked.ToString() : request.Reason?.Trim();
         if (SaleReturns.KeepsOffShelf(request.ReasonKind)) request = request with { Restock = false };
-        var asked = (request.Lines ?? []).Where(l => l.Quantity > 0).ToList();
+        var asked = (request.Lines ?? []).Where(l => l.Quantity > 0 || l.FreeQuantity > 0 || l.Amount > 0).ToList();
+        // A value-only note (price cut, no goods back) is all money lines: never mixed with goods, never restocked.
+        var valueOnly = asked.Count > 0 && asked.All(a => a.Quantity == 0 && a.FreeQuantity == 0);
+        if (valueOnly) request = request with { Restock = false, Exchange = false };
+        if (asked.Any(a => a.Amount != 0 && (a.Quantity != 0 || a.FreeQuantity != 0 || !valueOnly)) || asked.Any(a => a.Amount < 0 || (a.Amount > 0 && !Money.IsValidAmount(a.Amount))))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["A price cut is money only: make it on its own, not with goods coming back."] });
+        }
+
+        // A price cut never takes off more than the line has left after earlier notes.
+        if (valueOnly && asked.Any(a => bill.Lines.SingleOrDefault(l => l.LineNo == a.LineNo) is { } line && returned.GetValueOrDefault(a.LineNo).Money + a.Amount > line.Amount))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["That is more than is left on the line after earlier credit notes."] });
+        }
+
         if (request.Id == Guid.Empty || reason is not { Length: >= 3 and <= 200 } || asked.Count == 0
-            || asked.Any(a => bill.Lines.SingleOrDefault(l => l.LineNo == a.LineNo) is not { } line || !Money.IsValidQuantity(a.Quantity)
-                || a.Quantity > line.Quantity - returned.GetValueOrDefault(a.LineNo)))
+            || asked.Any(a => bill.Lines.SingleOrDefault(l => l.LineNo == a.LineNo) is not { } line || a.Quantity < 0 || a.FreeQuantity < 0
+                || (a.Quantity > 0 && !Money.IsValidQuantity(a.Quantity)) || (a.FreeQuantity > 0 && !Money.IsValidQuantity(a.FreeQuantity))
+                || a.Quantity > line.Quantity - returned.GetValueOrDefault(a.LineNo).Paid
+                || a.FreeQuantity > line.FreeQuantity - returned.GetValueOrDefault(a.LineNo).Free))
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Say why, and take back no more than was sold (less what was already returned)."] });
         }
@@ -197,7 +220,7 @@ public static class CreditNotes
             foreach (var group in asked.GroupBy(a => bill.Lines.Single(l => l.LineNo == a.LineNo).ProductId))
             {
                 var units = onBill.Where(s => s.ProductId == group.Key).ToList();
-                var quantity = group.Sum(a => a.Quantity);
+                var quantity = group.Sum(a => a.Quantity + a.FreeQuantity);
                 var chosen = quantity >= units.Count ? units : units.Where(s => named.Contains(s.SerialNo)).ToList();
                 if (chosen.Count != Math.Min(quantity, units.Count))
                 {
@@ -214,8 +237,9 @@ public static class CreditNotes
         var lines = asked.Select(a =>
         {
             var line = bill.Lines.Single(l => l.LineNo == a.LineNo);
-            var share = a.Quantity / line.Quantity;
-            var amount = decimal.Round(line.Amount * share, 2);
+            // Goods back after a price cut: never more money than the line has left (the cut already went back).
+            var amount = valueOnly ? a.Amount : Math.Min(decimal.Round(line.Amount * (a.Quantity / line.Quantity), 2), Math.Max(0, line.Amount - returned.GetValueOrDefault(a.LineNo).Money));
+            var share = line.Amount == 0 ? 0 : amount / line.Amount;
             // Tax in the same share as the bill line had; a line with no stored tax is worked out from its rate.
             // A bill of supply collected none, so there is none to give back.
             var taxable = line.TaxableValue is { } t ? decimal.Round(t * share, 2) : bill.Gstin is not null && !bill.BillOfSupply && line.GstRate is { } r ? decimal.Round(amount / (1 + (r / 100)), 2) : amount;
@@ -223,7 +247,7 @@ public static class CreditNotes
             var cgst = igst == 0 ? decimal.Round((amount - taxable) / 2, 2) : 0;
             return new CreditNoteLine
             {
-                BillLineNo = line.LineNo, Name = line.Name, Quantity = a.Quantity, Amount = amount, GstRate = line.GstRate, HsnCode = line.HsnCode,
+                BillLineNo = line.LineNo, Name = line.Name, Quantity = a.Quantity, FreeQuantity = a.FreeQuantity, Amount = amount, GstRate = line.GstRate, HsnCode = line.HsnCode,
                 TaxableValue = taxable, Igst = igst, Cgst = cgst, Sgst = igst == 0 ? amount - taxable - cgst : 0,
             };
         }).ToList();
@@ -266,11 +290,11 @@ public static class CreditNotes
 
         if (request.Restock)
         {
-            foreach (var (line, ask) in asked.Select(a => (bill.Lines.Single(l => l.LineNo == a.LineNo), a)).Where(x => x.Item1.ProductId != null))
+            foreach (var (line, ask) in asked.Select(a => (bill.Lines.Single(l => l.LineNo == a.LineNo), a)).Where(x => x.Item1.ProductId != null && x.a.Quantity + x.a.FreeQuantity > 0))
             {
                 db.StockMovements.Add(new StockMovement
                 {
-                    RefType = "credit_note", RefId = note.Id, ProductId = line.ProductId!.Value, Kind = StockMovementKind.Adjustment, Reason = StockReason.Return, Quantity = ask.Quantity, BillId = billId,
+                    RefType = "credit_note", RefId = note.Id, ProductId = line.ProductId!.Value, Kind = StockMovementKind.Adjustment, Reason = StockReason.Return, Quantity = ask.Quantity + ask.FreeQuantity, BillId = billId,
                     OccurredAt = now, CreatedByUserId = userId, Note = note.NoteNo,
                 });
             }
@@ -292,7 +316,7 @@ public static class CreditNotes
         {
             foreach (var group in asked.Select(a => (bill.Lines.Single(l => l.LineNo == a.LineNo), a)).Where(x => x.Item1.ProductId != null).GroupBy(x => x.Item1.ProductId!.Value))
             {
-                var quantity = group.Sum(x => x.a.Quantity);
+                var quantity = group.Sum(x => x.a.Quantity + x.a.FreeQuantity);
                 await db.Products.Where(p => p.Id == group.Key).ExecuteUpdateAsync(s => s.SetProperty(p => p.Stock, p => p.Stock + quantity), ct);
                 await Batches.ReturnAsync(db, billId, group.Key, quantity, ct);
             }

@@ -156,6 +156,21 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                     return LedgerResult<KhataEntryResponse>.Invalid(nameof(request.CustomerId), "Customer not found.");
                 }
 
+                // Paying chosen bills: each part no more than that bill still owes, all of them within the payment.
+                var shares = (request.Bills ?? []).Where(b => b.Amount != 0).ToList();
+                if (shares.Count > 0)
+                {
+                    var owed = await BillFinder.DueNowAsync(db, [request.CustomerId], cancellationToken);
+                    var theirs = await db.Bills.AsNoTracking().Where(b => b.CustomerId == request.CustomerId && b.CancelledAt == null && shares.Select(x => x.BillId).Contains(b.Id))
+                        .Select(b => b.Id).ToListAsync(cancellationToken);
+                    if (request.Type != KhataEntryType.Payment || shares.Count > 50 || shares.Select(x => x.BillId).Distinct().Count() != shares.Count
+                        || shares.Any(x => x.Amount < 0 || !Money.IsValidAmount(x.Amount) || !theirs.Contains(x.BillId) || x.Amount > owed.GetValueOrDefault(x.BillId))
+                        || shares.Sum(x => x.Amount) > request.Amount)
+                    {
+                        return LedgerResult<KhataEntryResponse>.Invalid(nameof(request.Bills), "Choose this customer's unpaid bills, each for no more than it still owes, and within the amount paid.");
+                    }
+                }
+
                 var isPayment = request.Type == KhataEntryType.Payment;
                 var entry = new LedgerEntry
                 {
@@ -189,6 +204,11 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                 }
 
                 db.LedgerEntries.Add(entry);
+                foreach (var share in shares)
+                {
+                    db.PaymentAllocations.Add(new PaymentAllocation { LedgerEntryId = entry.Id, BillId = share.BillId, Amount = share.Amount });
+                }
+
                 if (receipt.Receipt is { } proof)
                 {
                     db.ReceiptAllocations.Add(new ReceiptAllocation { ReceiptId = proof.Id, CustomerId = entry.CustomerId, LedgerEntryId = entry.Id, Amount = request.Amount, UserId = userId });
