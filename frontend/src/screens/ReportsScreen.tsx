@@ -219,6 +219,7 @@ export function ReportsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
                 { to: '/reports/week', label: t('insights.weekLink'), d: 'M3 17l6-6 4 4 8-8M15 7h6v6', tone: 'bg-blue-50 text-blue-700' },
                 ...(isOwner ? [
                   { to: '/reports/customers', label: t('insights.customersLink'), d: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a7 7 0 0114 0v1M17 3a4 4 0 010 8M22 21v-1a7 7 0 00-4-6', tone: 'bg-sky-50 text-sky-700' },
+                  { to: '/reports/pending', label: t('pendingReport.title'), d: 'M12 8v4l3 3M21 12a9 9 0 11-18 0 9 9 0 0118 0z', tone: 'bg-blue-50 text-blue-700' },
                   { to: '/reports/items', label: t('margin.title'), d: 'M3 3h8l10 10-8 8L3 11zM8 8h.01', tone: 'bg-orange-50 text-orange-700' },
                   { to: '/reports/sizes', label: t('sizeReport.title'), d: 'M3 6h18M3 12h12M3 18h6', tone: 'bg-pink-50 text-pink-700' },
                   { to: '/reports/staff', label: t('sales.title'), d: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21a8 8 0 0116 0', tone: 'bg-cyan-50 text-cyan-700' },

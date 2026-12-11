@@ -40,6 +40,18 @@ public sealed class Challan : Entity, ITenantOwned
     /// <summary>The estimate (quotation) this delivery is part of, so the estimate shows what has gone and what is left.</summary>
     public Guid? EstimateId { get; set; }
 
+    /// <summary>The customer order it delivers (BUSY: challan from a pending order). Its quantities count as delivered on the order.</summary>
+    public Guid? SaleOrderId { get; set; }
+
+    /// <summary>
+    /// What has been billed or has come back, line by line (JSON list of <see cref="ChallanSettlement"/>). A line's
+    /// quantity less these is what is still out at the site and unbilled.
+    /// </summary>
+    public string Settled { get; set; } = "[]";
+
+    /// <summary>When nothing was left to bill or bring back. Null: still open (pending, or partly billed).</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+
     public Guid CreatedByUserId { get; set; }
 }
 
@@ -95,13 +107,30 @@ public sealed record TokenClaimRow(string Brand, int Tokens, decimal Amount, int
 /// <summary>A tinted tin a customer bought before: the base tin, the shade code and the rate, for "repeat last shade".</summary>
 public sealed record ShadeHistoryDto(Guid ProductId, string Name, string Shade, decimal UnitPrice, decimal Quantity, DateTimeOffset BoughtAt);
 
-public sealed record ChallanRequest(Guid Id, Guid CustomerId, IReadOnlyList<BillLineRequest>? Lines, string? Site, string? VehicleNumber, DateTimeOffset? OccurredAt, string? PlaceOfSupply = null, Guid? EstimateId = null);
+public sealed record ChallanRequest(Guid Id, Guid CustomerId, IReadOnlyList<BillLineRequest>? Lines, string? Site, string? VehicleNumber, DateTimeOffset? OccurredAt, string? PlaceOfSupply = null, Guid? EstimateId = null, Guid? SaleOrderId = null);
 
+/// <summary>
+/// <see cref="Left"/>: each line's quantity still out and unbilled. <see cref="Status"/>: pending (nothing billed yet),
+/// partly (some billed or back, some left) or cleared.
+/// </summary>
 public sealed record ChallanDto(
-    Guid Id, Guid CustomerId, DateTimeOffset OccurredAt, IReadOnlyList<BillLineDto> Lines, decimal Total, string? Site, string? VehicleNumber, Guid? InvoiceId, string? PlaceOfSupply = null);
+    Guid Id, Guid CustomerId, DateTimeOffset OccurredAt, IReadOnlyList<BillLineDto> Lines, decimal Total, string? Site, string? VehicleNumber, Guid? InvoiceId, string? PlaceOfSupply = null,
+    IReadOnlyList<decimal>? Left = null, string Status = "pending", decimal LeftAmount = 0, IReadOnlyList<ChallanSettlement>? Settled = null);
 
-/// <summary>Make open challans into one invoice (the bill that goes on the khata).</summary>
-public sealed record InvoiceChallansRequest(Guid Id, IReadOnlyList<Guid>? ChallanIds, decimal PaidAmount, PaymentMode? PaymentMode);
+/// <summary>Part of a challan billed (<see cref="Kind"/> "bill", <see cref="RefId"/> the bill) or brought back ("back").</summary>
+public sealed record ChallanSettlement(string Kind, Guid RefId, DateTimeOffset At, IReadOnlyList<decimal> Quantities);
+
+/// <summary>One line of one challan, and how much of it to bill or bring back.</summary>
+public sealed record ChallanPick(Guid ChallanId, int Index, decimal Quantity);
+
+/// <summary>
+/// Make open challans into one invoice (the bill that goes on the khata). <see cref="Lines"/>: bill only these
+/// quantities (the rest stays open); null bills everything still left on the chosen challans.
+/// </summary>
+public sealed record InvoiceChallansRequest(Guid Id, IReadOnlyList<Guid>? ChallanIds, decimal PaidAmount, PaymentMode? PaymentMode, IReadOnlyList<ChallanPick>? Lines = null);
+
+/// <summary>Goods on a challan that the site didn't take: they come back on the shelf. <see cref="Lines"/> null: all that is left.</summary>
+public sealed record ChallanBackRequest(Guid Id, IReadOnlyList<ChallanPick>? Lines, string? Note = null);
 
 public sealed record CreditLimitRequest(decimal? CreditLimit, string? Mode = null);
 
@@ -187,6 +216,7 @@ public static class TradeEndpoints
         shop.MapGet("/challans", ListChallansAsync).RequireFeature(Billing.Features.Trade);
         shop.MapPost("/challans", AddChallanAsync).RequireFeature(Billing.Features.Trade);
         shop.MapPost("/challans/invoice", InvoiceAsync).RequireFeature(Billing.Features.Trade);
+        shop.MapPost("/challans/{id:guid}/back", BackAsync).RequireFeature(Billing.Features.Trade);
         shop.MapGet("/customers/{id:guid}/sites", SitesAsync);
         shop.MapPut("/customers/{id:guid}/credit-limit", SetLimitAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/credit-days", SetCreditDaysAsync).RequireAuthorization(AppPolicies.ShopOwner);
@@ -221,12 +251,18 @@ public static class TradeEndpoints
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>A customer's open challans (not yet invoiced), or every open one in the shop.</summary>
-    private static async Task<IReadOnlyList<ChallanDto>> ListChallansAsync(Guid? customerId, AppDbContext db, CancellationToken ct) =>
-        (await db.Challans.AsNoTracking()
-            .Where(c => c.InvoiceId == null && (customerId == null || c.CustomerId == customerId))
-            .OrderBy(c => c.OccurredAt).ToListAsync(ct))
-        .Select(ToDto).ToList();
+    /// <summary>
+    /// A customer's challans, or the shop's. <paramref name="status"/>: open (default: pending and partly), pending,
+    /// partly, cleared or all. Cleared and all are the last 200.
+    /// </summary>
+    private static async Task<IReadOnlyList<ChallanDto>> ListChallansAsync(Guid? customerId, string? status, AppDbContext db, CancellationToken ct)
+    {
+        var query = db.Challans.AsNoTracking().Where(c => customerId == null || c.CustomerId == customerId);
+        var list = status is "cleared" or "all"
+            ? (await query.Where(c => status == "all" || c.ClosedAt != null).OrderByDescending(c => c.OccurredAt).Take(200).ToListAsync(ct))
+            : await query.Where(c => c.ClosedAt == null).OrderBy(c => c.OccurredAt).ToListAsync(ct);
+        return list.Select(ToDto).Where(d => status is null or "open" or "all" or "cleared" || d.Status == status).ToList();
+    }
 
     private static async Task<IResult> AddChallanAsync(ChallanRequest request, ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
@@ -320,10 +356,26 @@ public static class TradeEndpoints
             }
         }
 
+        // Delivered against an order: this customer's open order, and not more than it still has to go (so not a second challan by mistake).
+        if (request.SaleOrderId is { } orderId)
+        {
+            var order = await db.SaleOrders.SingleOrDefaultAsync(o => o.Id == orderId, ct);
+            if (order is null || order.CancelledAt is not null || order.ClosedAt is not null || order.CustomerId != request.CustomerId)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["SaleOrderId"] = ["That order isn't open for this customer."] });
+            }
+
+            if (SaleOrders.Move(order, dtoLines.Select(l => (l.ProductId, l.Name, l.Quantity))) is { } wrong)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = [wrong] });
+            }
+        }
+
         var now = clock.GetUtcNow();
         var challan = new Challan
         {
             EstimateId = request.EstimateId,
+            SaleOrderId = request.SaleOrderId,
             Id = request.Id,
             CustomerId = request.CustomerId,
             OccurredAt = request.OccurredAt is { } at && at <= now ? at.ToUniversalTime() : now,
@@ -380,12 +432,24 @@ public static class TradeEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["ChallanIds"] = ["An invoice is for one customer: pick challans of one customer."] });
         }
 
-        if (challans.Any(c => c.InvoiceId is not null && c.InvoiceId != request.Id))
+        // Asked again with the same invoice ID: it was made, so answer as before.
+        if (await db.Bills.AsNoTracking().AnyAsync(b => b.Id == request.Id, ct))
+        {
+            return TypedResults.Ok(new { request.Id });
+        }
+
+        if (challans.Any(c => c.ClosedAt is not null))
         {
             return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Some of these challans are already billed.");
         }
 
-        var challanLines = challans.SelectMany(c => JsonSerializer.Deserialize<List<BillLineDto>>(c.Lines, Json)!).ToList();
+        if (Take(challans, request.Lines) is not { } take)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Bill at most what is left on each challan line, and something more than nothing."] });
+        }
+
+        var challanLines = challans.SelectMany(c => Lines(c).Select((l, i) => (Line: l, Qty: take[c.Id][i]))).Where(x => x.Qty > 0)
+            .Select(x => x.Line with { Quantity = x.Qty, Amount = Money.LineAmount(x.Qty, x.Line.UnitPrice) }).ToList();
         var lines = challanLines.Select(l => new BillLineRequest(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice)).ToList();
         var sites = challans.Select(c => c.Site).Distinct().ToList();
         // The vehicle and the state the goods went to carry onto the invoice when every challan agrees.
@@ -396,10 +460,170 @@ public static class TradeEndpoints
             new BillRequest(request.Id, challans[0].CustomerId, lines, request.PaidAmount, request.PaymentMode, null, sites.Count == 1 ? sites[0] : null,
                 vehicles.Count == 1 ? vehicles[0] : null, PlaceOfSupply: states.Count == 1 ? states[0] : null),
             user.UserId()!.Value, ct, stockAlreadyOut: true, taxSnapshot: challanLines.Select(l => (l.GstRate, l.HsnCode)).ToList(),
-            // In the bill's transaction: of two invoices at once, the second finds them taken and its bill is undone.
-            beforeCommit: async () => await db.Challans.Where(c => challanIds.Contains(c.Id) && c.InvoiceId == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.InvoiceId, request.Id), ct) == challanIds.Count ? null : "Some of these challans are already billed.");
+            // In the bill's transaction, with the challans locked: of two invoices at once, the second finds the quantities
+            // gone and its bill is undone.
+            beforeCommit: () => SettleAsync(db, "bill", request.Id, take, ct));
         return result.ToHttp($"/api/v1/bills/{request.Id}");
+    }
+
+    /// <summary>
+    /// Goods on a challan that the site didn't take come back on the shelf (BUSY's challan reversal). Only what is still
+    /// left can come back, never what was billed; the khata doesn't move. Safe to repeat (the request's ID).
+    /// </summary>
+    private static async Task<IResult> BackAsync(Guid id, ChallanBackRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var challan = await db.Challans.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (challan is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (Settlements(challan).Any(s => s.RefId == request.Id))
+        {
+            return TypedResults.Ok(ToDto(challan));
+        }
+
+        if (challan.ClosedAt is not null)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "Nothing is left on this challan to bring back.");
+        }
+
+        if (request.Lines?.Any(l => l.ChallanId != id) == true || Take([challan], request.Lines) is not { } take)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Bring back at most what is left on each line, and something more than nothing."] });
+        }
+
+        var back = Lines(challan).Select((l, i) => (l.ProductId, Qty: take[id][i])).Where(x => x.ProductId is not null && x.Qty > 0)
+            .GroupBy(x => x.ProductId!.Value).Select(g => (Id: g.Key, Qty: g.Sum(x => x.Qty))).OrderBy(x => x.Id).ToList();
+        var now = clock.GetUtcNow();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await SettleAsync(db, "back", request.Id, take, ct) is { } problem)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: problem);
+        }
+
+        // What came back is still to go on its order.
+        if (challan.SaleOrderId is { } fromOrder && await db.SaleOrders.SingleOrDefaultAsync(o => o.Id == fromOrder, ct) is { } order)
+        {
+            SaleOrders.Move(order, Lines(challan).Select((l, i) => (l.ProductId, l.Name, take[id][i])).Where(x => x.Item3 > 0), back: true);
+        }
+
+        foreach (var (productId, quantity) in back)
+        {
+            db.StockMovements.Add(new StockMovement
+            {
+                RefType = "challan-back", RefId = request.Id, ProductId = productId, Kind = StockMovementKind.Sale, Quantity = quantity, OccurredAt = now,
+                CreatedByUserId = user.UserId()!.Value, Note = string.IsNullOrWhiteSpace(request.Note) ? "Came back on a challan" : request.Note.Trim()[..Math.Min(request.Note.Trim().Length, 120)],
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+        if (back.Count > 0)
+        {
+            var ids = back.Select(x => x.Id).ToArray();
+            var quantities = back.Select(x => x.Qty).ToArray();
+            await db.Database.ExecuteSqlAsync($"UPDATE products AS p SET stock = p.stock + v.q FROM unnest({ids}, {quantities}) AS v(id, q) WHERE p.id = v.id", ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        return TypedResults.Ok(ToDto(await db.Challans.AsNoTracking().SingleAsync(c => c.Id == id, ct)));
+    }
+
+    internal static List<BillLineDto> Lines(Challan c) => JsonSerializer.Deserialize<List<BillLineDto>>(c.Lines, Json) ?? [];
+
+    internal static List<ChallanSettlement> Settlements(Challan c) => JsonSerializer.Deserialize<List<ChallanSettlement>>(c.Settled, Json) ?? [];
+
+    /// <summary>Each line's quantity still out: none once closed, else the quantity less everything billed or back.</summary>
+    internal static decimal[] Left(Challan c)
+    {
+        var lines = Lines(c);
+        if (c.ClosedAt is not null)
+        {
+            return new decimal[lines.Count];
+        }
+
+        var done = Settlements(c);
+        return lines.Select((l, i) => l.Quantity - done.Sum(s => i < s.Quantities.Count ? s.Quantities[i] : 0)).ToArray();
+    }
+
+    /// <summary>
+    /// The quantity to take from each line of each challan: everything left when no lines are named, else just those.
+    /// Null when a pick is for another challan, a missing line, more than is left, or nothing at all.
+    /// </summary>
+    private static Dictionary<Guid, decimal[]>? Take(IReadOnlyList<Challan> challans, IReadOnlyList<ChallanPick>? picks)
+    {
+        var left = challans.ToDictionary(c => c.Id, Left);
+        if (picks is null)
+        {
+            return left.Values.Sum(l => l.Sum()) > 0 ? left : null;
+        }
+
+        var take = challans.ToDictionary(c => c.Id, c => new decimal[left[c.Id].Length]);
+        foreach (var pick in picks)
+        {
+            if (!take.TryGetValue(pick.ChallanId, out var row) || pick.Index < 0 || pick.Index >= row.Length || pick.Quantity < 0 || !Money.IsValidQuantity(pick.Quantity) && pick.Quantity != 0)
+            {
+                return null;
+            }
+
+            row[pick.Index] += pick.Quantity;
+            if (row[pick.Index] > left[pick.ChallanId][pick.Index])
+            {
+                return null;
+            }
+        }
+
+        return take.Values.Sum(r => r.Sum()) > 0 ? take : null;
+    }
+
+    /// <summary>
+    /// Records a bill or a return against challans, with them locked: the quantities must still be left. A challan with
+    /// nothing left is closed (and keeps the bill that closed it). Returns why not, or null.
+    /// </summary>
+    private static async Task<string?> SettleAsync(AppDbContext db, string kind, Guid refId, Dictionary<Guid, decimal[]> take, CancellationToken ct)
+    {
+        var ids = take.Keys.ToArray();
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM challans WHERE id = ANY({ids}) FOR UPDATE", ct);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var challan in await db.Challans.AsNoTracking().Where(c => ids.Contains(c.Id)).ToListAsync(ct))
+        {
+            var left = Left(challan);
+            var quantities = take[challan.Id];
+            if (quantities.Sum() == 0)
+            {
+                continue;
+            }
+
+            if (quantities.Where((q, i) => q > left[i]).Any())
+            {
+                return "Some of these challans are already billed.";
+            }
+
+            var settled = Settlements(challan);
+            settled.Add(new ChallanSettlement(kind, refId, now, quantities));
+            var closed = left.Select((q, i) => q - quantities[i]).All(q => q <= 0);
+            var json = JsonSerializer.Serialize(settled, Json);
+            await db.Challans.Where(c => c.Id == challan.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Settled, json)
+                .SetProperty(c => c.ClosedAt, closed ? now : (DateTimeOffset?)null)
+                .SetProperty(c => c.InvoiceId, closed && kind == "bill" ? refId : challan.InvoiceId), ct);
+        }
+
+        return null;
+    }
+
+    /// <summary>A bill was cancelled: what it billed is open on its challans again.</summary>
+    internal static async Task UnbillAsync(AppDbContext db, Guid billId, CancellationToken ct)
+    {
+        var mark = billId.ToString();
+        foreach (var challan in await db.Challans.Where(c => c.InvoiceId == billId || c.Settled.Contains(mark)).ToListAsync(ct))
+        {
+            challan.Settled = JsonSerializer.Serialize(Settlements(challan).Where(s => s.RefId != billId).ToList(), Json);
+            challan.ClosedAt = null;
+            challan.InvoiceId = challan.InvoiceId == billId ? null : challan.InvoiceId;
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>A contractor's khata by site: what was billed at each, and challans still to bill there.</summary>
@@ -409,7 +633,7 @@ public static class TradeEndpoints
             .GroupBy(b => b.Site ?? "")
             .Select(g => new { Site = g.Key, Bills = g.Count(), Billed = g.Sum(b => b.Total) })
             .ToListAsync(ct);
-        var open = await db.Challans.AsNoTracking().Where(c => c.CustomerId == id && c.InvoiceId == null)
+        var open = await db.Challans.AsNoTracking().Where(c => c.CustomerId == id && c.ClosedAt == null)
             .GroupBy(c => c.Site ?? "").Select(g => new { Site = g.Key, Count = g.Count() }).ToListAsync(ct);
         return billed.Select(b => b.Site).Union(open.Select(o => o.Site))
             .Select(site => new SiteTotal(site, billed.FirstOrDefault(b => b.Site == site)?.Bills ?? 0, billed.FirstOrDefault(b => b.Site == site)?.Billed ?? 0,
@@ -850,6 +1074,13 @@ public static class TradeEndpoints
             .DistinctBy(l => (l.ProductId, l.Shade)).Take(10).ToList();
     }
 
-    private static ChallanDto ToDto(Challan c) =>
-        new(c.Id, c.CustomerId, c.OccurredAt, JsonSerializer.Deserialize<List<BillLineDto>>(c.Lines, Json) ?? [], c.Total, c.Site, c.VehicleNumber, c.InvoiceId, c.PlaceOfSupply);
+    private static ChallanDto ToDto(Challan c)
+    {
+        var lines = Lines(c);
+        var left = Left(c);
+        var settled = Settlements(c);
+        var status = c.ClosedAt is not null ? "cleared" : settled.Count > 0 ? "partly" : "pending";
+        return new(c.Id, c.CustomerId, c.OccurredAt, lines, c.Total, c.Site, c.VehicleNumber, c.InvoiceId, c.PlaceOfSupply,
+            left, status, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice)).Sum(), settled);
+    }
 }

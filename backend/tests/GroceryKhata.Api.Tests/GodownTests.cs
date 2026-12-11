@@ -62,6 +62,32 @@ public sealed class GodownTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task The_stock_account_and_statement_can_be_read_for_one_godown()
+    {
+        var shop = await ShopAsync();
+        var rice = await ItemAsync(shop, "Rice", 100m);
+        var back = await GodownAsync(shop, "Back room");
+        var mandi = await GodownAsync(shop, "Mandi godown");
+        (await MoveAsync(shop, null, back, rice, 70m)).EnsureSuccessStatusCode();
+        (await MoveAsync(shop, back, mandi, rice, 20m)).EnsureSuccessStatusCode();
+        var cancelled = await (await MoveAsync(shop, null, back, rice, 5m)).ReadAsync<TransferDto>();
+        (await shop.PostJsonAsync($"/api/v1/godowns/transfers/{cancelled.Id}/cancel", new { })).EnsureSuccessStatusCode();
+
+        var ledger = await shop.GetJsonAsync<ItemLedger>($"/api/v1/products/{rice}/ledger?godownId={back}");
+        Assert.Equal((0m, 70m, 20m, 50m), (ledger.Opening, ledger.In, ledger.Out, ledger.Closing));
+        Assert.Equal([70m, 50m], ledger.Lines.Select(l => l.Balance));
+        Assert.All(ledger.Lines, l => Assert.Equal("transfer", l.DocType));
+
+        var statement = await shop.GetJsonAsync<StockStatement>($"/api/v1/reports/stock?godownId={mandi}");
+        var line = Assert.Single(statement.Items);
+        Assert.Equal((20m, 20m, 800m), (line.OtherIn, line.Closing, line.Value));
+
+        // The whole shop is unchanged; an unknown godown is refused.
+        Assert.Equal(100m, (await shop.GetJsonAsync<StockStatement>("/api/v1/reports/stock")).Items.Single(i => i.ProductId == rice).Closing);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.GetAsync($"/api/v1/reports/stock?godownId={Guid.NewGuid()}")).StatusCode);
+    }
+
+    [Fact]
     public async Task A_move_is_undone_only_while_the_goods_are_still_where_it_put_them()
     {
         var shop = await ShopAsync();

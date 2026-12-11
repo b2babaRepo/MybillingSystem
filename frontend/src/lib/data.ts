@@ -219,6 +219,8 @@ export interface CartLine {
   batchId?: string | null
   /** The batch's label for the screen ("B12 · 03/27"); not sent. */
   batchLabel?: string | null
+  /** More about the item for an estimate ("2 GB RAM, 512 GB SSD"): printed under its name. */
+  description?: string | null
 }
 
 /** A charge added to a sale bill: freight, packing, loading, or another one named by the shop. GST-inclusive. */

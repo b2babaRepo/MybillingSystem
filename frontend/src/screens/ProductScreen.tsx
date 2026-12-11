@@ -1,3 +1,5 @@
+import { ItemMonths } from '../components/ItemMonths'
+import { ItemLevels } from '../components/ItemLevels'
 import { PhotoGallery } from '../components/PhotoGallery'
 import { HsnRateWarning } from '../components/HsnRateWarning'
 import { itemName } from '../lib/itemName'
@@ -39,7 +41,7 @@ const REASONS: StockReason[] = ['damage', 'wastage', 'lost', 'stolen', 'destroye
 const ItemLedger = lazy(() => import('../components/ItemLedger').then((module) => ({ default: module.ItemLedger })))
 
 /** One item: shelf count with coloured jobs (goods in, reduce, edit, order), then tabs for its history, details, suppliers and photo. */
-export function ProductScreen({ shopId, productId }: { shopId: string; productId: string }) {
+export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: string; productId: string; isOwner?: boolean }) {
   const { t } = useTranslation()
   const { products } = useProducts(shopId)
   const product = products.find((p) => p.id === productId)
@@ -121,7 +123,7 @@ export function ProductScreen({ shopId, productId }: { shopId: string; productId
         ))}
       </div>
 
-      {shown === 'history' && <Suspense fallback={null}><ItemLedger productId={product.id} /></Suspense>}
+      {shown === 'history' && <Suspense fallback={null}><ItemLedger productId={product.id} shopId={shopId} /><ItemMonths productId={product.id} name={product.name} /><ItemLevels shopId={shopId} productId={product.id} isOwner={isOwner} /></Suspense>}
       {/* Keyed by the saved values, so the form shows a new cost price once a purchase syncs. */}
       {shown === 'details' && (
         <DetailsForm

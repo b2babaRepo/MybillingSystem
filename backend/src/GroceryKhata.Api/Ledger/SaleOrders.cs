@@ -81,6 +81,41 @@ public static class SaleOrders
         return app;
     }
 
+    /// <summary>
+    /// Goods going out on a challan for this order (or coming back, <paramref name="back"/>): its lines' delivered move by them.
+    /// Null when done; otherwise what is wrong (more than the order still has to go).
+    /// </summary>
+    internal static string? Move(SaleOrder order, IEnumerable<(Guid? ProductId, string Name, decimal Quantity)> items, bool back = false)
+    {
+        var lines = LinesOf(order);
+        foreach (var item in items)
+        {
+            var left = item.Quantity;
+            for (var i = 0; i < lines.Count && left > 0; i++)
+            {
+                var l = lines[i];
+                var same = item.ProductId is { } pid ? l.ProductId == pid : l.ProductId is null && string.Equals(l.Name, item.Name, StringComparison.OrdinalIgnoreCase);
+                var room = back ? l.Delivered : l.Pending;
+                if (!same || room <= 0)
+                {
+                    continue;
+                }
+
+                var take = Math.Min(left, room);
+                lines[i] = l with { Delivered = l.Delivered + (back ? -take : take) };
+                left -= take;
+            }
+
+            if (left > 0 && !back)
+            {
+                return $"{item.Name}: more than this order still has to go.";
+            }
+        }
+
+        order.Lines = JsonSerializer.Serialize(lines, Json);
+        return null;
+    }
+
     internal static List<SaleOrderLine> LinesOf(SaleOrder o) => JsonSerializer.Deserialize<List<SaleOrderLine>>(o.Lines, Json) ?? [];
 
     private static bool IsOpen(SaleOrder o) => o.ClosedAt == null && o.CancelledAt == null;
@@ -280,6 +315,12 @@ public static class SaleOrders
         }
 
         await db.SaveChangesAsync(ct);
+        if (!close)
+        {
+            // A cancelled order gives back to its estimates what it took.
+            await Estimates.UnbillAsync(db, id, ct);
+        }
+
         return TypedResults.Ok((await ToDtosAsync(db, [order], ct))[0]);
     }
 

@@ -155,7 +155,7 @@ public static class PharmacyAssist
         var since = clock.GetUtcNow().AddDays(-90);
         var soldBefore = (await db.StockMovements.AsNoTracking().Where(m => m.Kind == Catalogue.StockMovementKind.Sale && m.OccurredAt >= since)
             .Select(m => m.ProductId).Distinct().ToListAsync(ct)).ToHashSet();
-        var products = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService && !p.Uncounted).Select(p => new { p.Id, p.Name, p.Stock, p.Reserved, p.ReorderLevel, p.MaxStock, p.Manufacturer }).ToListAsync(ct);
+        var products = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.IsService && !p.Uncounted).Select(p => new { p.Id, p.Name, p.Stock, p.Reserved, p.ReorderLevel, p.MaxStock, p.Manufacturer, p.MinStock, p.ReorderDays }).ToListAsync(ct);
         // Who to order each item from: the preferred supplier, else the best recent rate (see SupplierItems.DefaultsAsync).
         var last = await SupplierItems.DefaultsAsync(db, clock, ct);
         var lead = await LeadDaysAsync(db, ct);
@@ -188,7 +188,9 @@ public static class PharmacyAssist
             var onOrder = pending.GetValueOrDefault(p.Id);
             // Held for online orders (Reserved) and promised on sale orders: neither is free to sell.
             var free = p.Stock - p.Reserved - promised.GetValueOrDefault(p.Id);
-            var due = free <= 0 || (p.ReorderLevel is { } level && free <= level) || (point is { } rop && free + onOrder <= rop)
+            // A fixed reorder level, else one in days of sales; below the minimum always counts.
+            var reorderAt = p.ReorderLevel ?? (p.ReorderDays is { } rd && daily > 0 ? Math.Ceiling(daily * rd) : null);
+            var due = free <= 0 || (reorderAt is { } level && free <= level) || (p.MinStock is { } min && free < min) || (point is { } rop && free + onOrder <= rop)
                 // On last year's basis, also what won't cover the coming weeks as they sold then.
                 || (seasonal && free + onOrder < daily * coverDays * factor);
             if (!due)

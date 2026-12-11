@@ -108,6 +108,8 @@ export interface Product {
   ptr?: number | null
   /** The most to keep: a reorder fills up to it. */
   maxStock?: number | null
+  /** The least to keep on the shelf; the bill warns when a sale goes below it. */
+  minStock?: number | null
   /** The most a helper may take off this item, in percent (null: the shop's limit). */
   maxDiscountPercent?: number | null
   /** The least margin over cost a helper's price must keep, in percent of the price. */

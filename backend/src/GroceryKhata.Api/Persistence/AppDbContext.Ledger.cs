@@ -33,6 +33,7 @@ public sealed partial class AppDbContext
             b.Property(c => c.Site).HasMaxLength(80);
             b.Property(c => c.VehicleNumber).HasMaxLength(15);
             b.Property(c => c.PlaceOfSupply).HasMaxLength(2);
+            b.Property(c => c.Settled).HasDefaultValue("[]");
             b.HasIndex(c => new { c.ShopId, c.CustomerId, c.InvoiceId });
             b.HasTenantForeignKey<Challan, Customer>(nameof(Challan.CustomerId));
         });
@@ -182,6 +183,7 @@ public sealed partial class AppDbContext
             b.Property(e => e.Lines).HasColumnType("jsonb");
             b.Property(e => e.PartyName).HasMaxLength(80);
             b.Property(e => e.Note).HasMaxLength(300);
+            b.Property(e => e.Billed).HasDefaultValue("[]");
             b.HasIndex(e => new { e.ShopId, e.Number }).IsUnique();
         });
 
@@ -463,6 +465,7 @@ public sealed partial class AppDbContext
         {
             b.ToTable("bill_lines");
             b.Property(l => l.Name).HasMaxLength(120);
+            b.Property(l => l.Charge).HasMaxLength(20);
             b.Property(l => l.OfferName).HasMaxLength(60);
             b.HasIndex(l => l.OfferId).HasFilter("offer_id IS NOT NULL");
             b.Property(l => l.Quantity).HasPrecision(12, 3);

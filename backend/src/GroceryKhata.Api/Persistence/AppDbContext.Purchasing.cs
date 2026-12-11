@@ -68,6 +68,25 @@ public sealed partial class AppDbContext
             b.Property(l => l.Gst).HasPrecision(12, 2);
         });
 
+        modelBuilder.Entity<GstFiling>(b =>
+        {
+            b.ToTable("gst_filings");
+            b.HasTenantKey();
+            b.Property(f => f.Month).HasMaxLength(7);
+            b.Property(f => f.Arn).HasMaxLength(20);
+            b.HasIndex(f => new { f.ShopId, f.Month }).IsUnique();
+        });
+
+        modelBuilder.Entity<SupplierQuote>(b =>
+        {
+            b.ToTable("supplier_quotes");
+            b.HasTenantKey();
+            b.Property(q => q.Rate).HasPrecision(12, 2);
+            b.Property(q => q.Note).HasMaxLength(200);
+            b.HasIndex(q => new { q.ShopId, q.ProductId, q.QuotedOn });
+            b.HasIndex(q => q.QuoteId);
+        });
+
         modelBuilder.Entity<SupplierReturn>(b =>
         {
             b.ToTable("supplier_returns");
@@ -138,6 +157,16 @@ public sealed partial class AppDbContext
             b.Property(d => d.RecipientPhone).HasMaxLength(15);
             b.HasIndex(d => new { d.ShopId, d.Doc, d.DocId }).IsUnique();
             b.HasIndex(d => new { d.ShopId, d.Status });
+        });
+
+        modelBuilder.Entity<GodownLevel>(b =>
+        {
+            b.ToTable("godown_levels");
+            b.HasTenantKey();
+            b.Property(l => l.MinStock).HasPrecision(12, 3);
+            b.Property(l => l.ReorderLevel).HasPrecision(12, 3);
+            b.Property(l => l.MaxStock).HasPrecision(12, 3);
+            b.HasIndex(l => new { l.ShopId, l.ProductId, l.GodownId }).IsUnique();
         });
 
         modelBuilder.Entity<GodownCount>(b =>

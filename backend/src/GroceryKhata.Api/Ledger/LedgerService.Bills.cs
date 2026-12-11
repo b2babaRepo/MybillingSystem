@@ -236,7 +236,7 @@ public sealed partial class LedgerService
                         lines.Add(new BillLine
                         {
                             LineNo = lines.Count + 1, Name = charge.Kind == BillChargeKind.Other ? charge.Name!.Trim() : charge.Kind.ToString(), Quantity = 1, Unit = Catalogue.Unit.Piece,
-                            UnitPrice = amount, Amount = amount, SalespersonId = userId, GstRate = rate, HsnCode = rate is null ? null : main?.HsnCode,
+                            UnitPrice = amount, Amount = amount, SalespersonId = userId, GstRate = rate, HsnCode = rate is null ? null : main?.HsnCode, Charge = charge.Kind.ToString(),
                         });
                     }
                 }
@@ -788,7 +788,8 @@ public sealed partial class LedgerService
             await AdjustBalanceAsync(customerId, delta, cancellationToken);
         }
 
-        await db.Challans.Where(c => c.InvoiceId == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.InvoiceId, (Guid?)null), cancellationToken);
+        await TradeEndpoints.UnbillAsync(db, id, cancellationToken);
+        await Estimates.UnbillAsync(db, id, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return LedgerResult<BillDto>.Created((await FindBillAsync(id, cancellationToken))!);
     }

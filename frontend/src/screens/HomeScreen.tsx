@@ -1,3 +1,4 @@
+import { OwnerTiles } from '../components/OwnerTiles'
 import { JewelleryHomeCard } from '../components/JewelleryHomeCard'
 import { btn } from '../lib/buttonStyles'
 import { shownLocale } from '../i18n'
@@ -110,6 +111,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
       {isOwner && <PlanBanner shopId={shopId} />}
       {isOwner && <BalanceAlert />}
       {isOwner && <Suspense fallback={null}><TodaySummary today={today} shopName={settings?.name ?? ''} lowCount={lowCount} /></Suspense>}
+      {isOwner && <OwnerTiles />}
       {isOwner && <Suspense fallback={null}><FestivalCard shopId={shopId} /></Suspense>}
       {isOwner && <Suspense fallback={null}><OrderToday /></Suspense>}
       {isOwner && <Suspense fallback={null}><OccasionsCard shopId={shopId} shopName={settings?.name ?? ''} /></Suspense>}

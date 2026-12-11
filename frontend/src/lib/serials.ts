@@ -36,3 +36,18 @@ export function peekJobSerial(): string {
 export function clearJobSerial() {
   try { sessionStorage.removeItem(jobSerialKey) } catch { /* nothing kept */ }
 }
+
+/**
+ * Serial numbers in a run (BUSY's auto serials): from "GDJ00098" and 4, GDJ00098, GDJ00099, GDJ00100, GDJ00101. The
+ * number at the end goes up and keeps its zeros; a serial with no number at the end gets -1, -2 and so on.
+ */
+export function serialRange(start: string, count: number): string[] {
+  const s = start.trim().toUpperCase()
+  if (!s || !(count > 0)) return []
+  const n = Math.min(Math.floor(count), 500)
+  const m = /^(.*?)(\d+)$/.exec(s)
+  if (!m) return Array.from({ length: n }, (_, i) => (i === 0 ? s : `${s}-${i}`))
+  const [, head, digits] = m
+  const first = BigInt(digits)
+  return Array.from({ length: n }, (_, i) => `${head}${(first + BigInt(i)).toString().padStart(digits.length, '0')}`)
+}

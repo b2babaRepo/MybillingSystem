@@ -124,6 +124,12 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>The most to keep on the shelf: a reorder fills up to this (Marg's max level). Null: worked out from sales.</summary>
     public decimal? MaxStock { get; set; }
 
+    /// <summary>The least that must be on the shelf (BUSY's minimum level): below it the item is short. Null: none.</summary>
+    public decimal? MinStock { get; set; }
+
+    /// <summary>Reorder when the shelf holds fewer than this many days of sales (BUSY's level in days). Used when no fixed reorder level is set.</summary>
+    public int? ReorderDays { get; set; }
+
     /// <summary>The most a helper may take off this item's price, in percent (Marg's item max discount). Null: the shop's limit.</summary>
     public decimal? MaxDiscountPercent { get; set; }
 
@@ -362,6 +368,12 @@ public enum StockMovementKind
 
     /// <summary>A sealed bag opened to sell loose: the bags go down, the weight stays.</summary>
     OpenBag,
+
+    /// <summary>Used up to make or repack other items (BUSY's stock journal): sugar and besan into laddoo, a 50 kg bag into packets.</summary>
+    UsedToMake,
+
+    /// <summary>Made or repacked from other items, at the cost of what was used up.</summary>
+    Made,
 }
 
 public enum StockReason

@@ -407,4 +407,7 @@ public sealed class BillLine : Entity, ITenantOwned
     public decimal? Sgst { get; set; }
 
     public decimal? Igst { get; set; }
+
+    /// <summary>A charge added to the bill, not an item: freight, packing, loading or other (by name). Null: an item line.</summary>
+    public string? Charge { get; set; }
 }

@@ -6,6 +6,7 @@ import { monthToDate, saveCsv } from '../lib/csv'
 import { formatDateTime, formatRupees } from '../lib/format'
 import { navigate } from '../router'
 import type { Unit } from '../lib/types'
+import { PlaceSelect } from './PlaceSelect'
 
 interface LedgerLine {
   id: string; occurredAt: string; kind: string; reason: string | null; in: number; out: number; balance: number
@@ -18,16 +19,17 @@ interface ItemLedgerData { name: string; unit: Unit; opening: number; in: number
  * One item's stock account for chosen dates: opening, every change with the balance after it, who made it and the
  * document behind it, and closing. What GST rule 56 asks a shop to keep, and what an owner checks when stock goes missing.
  */
-export function ItemLedger({ productId }: { productId: string }) {
+export function ItemLedger({ productId, shopId }: { productId: string; shopId: string }) {
   const { t } = useTranslation()
   const [range, setRange] = useState(monthToDate)
+  const [place, setPlace] = useState('')
   const ledger = useQuery({
-    queryKey: ['item-ledger', productId, range.from, range.to],
-    queryFn: () => api<ItemLedgerData>(`/v1/products/${productId}/ledger?from=${range.from}&to=${range.to}`),
+    queryKey: ['item-ledger', productId, range.from, range.to, place],
+    queryFn: () => api<ItemLedgerData>(`/v1/products/${productId}/ledger?from=${range.from}&to=${range.to}${place ? `&godownId=${place}` : ''}`),
   })
   const d = ledger.data
   const unit = d ? t(`units.${d.unit}`) : ''
-  const what = (l: LedgerLine) => [t(`stock.kinds.${l.kind}`, { defaultValue: t(`sl.kinds.${l.kind}`, { defaultValue: l.kind }) }), l.reason && t(`stock.reasons.${l.reason}`)].filter(Boolean).join(' · ')
+  const what = (l: LedgerLine) => l.docType === 'transfer' ? t('sl.moved') : [t(`stock.kinds.${l.kind}`, { defaultValue: t(`sl.kinds.${l.kind}`, { defaultValue: l.kind }) }), l.reason && t(`stock.reasons.${l.reason}`)].filter(Boolean).join(' · ')
   const doc = (l: LedgerLine) => l.docLabel ?? (l.docType ? t(`sl.docs.${l.docType}`, { defaultValue: l.docType }) : null)
 
   function download() {
@@ -50,7 +52,9 @@ export function ItemLedger({ productId }: { productId: string }) {
       <div className="flex flex-wrap gap-2 text-sm">
         <label className="flex items-center gap-1.5">{t('sl.from')}<input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-2 outline-none focus:border-brand-line" /></label>
         <label className="flex items-center gap-1.5">{t('sl.to')}<input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-2 outline-none focus:border-brand-line" /></label>
+        <PlaceSelect shopId={shopId} value={place} onChange={setPlace} />
       </div>
+      {place && <p className="text-xs text-muted">{t('sl.placeHint')}</p>}
       {d && (
         <div className="grid grid-cols-4 gap-1.5 text-center text-sm">
           {([['opening', d.opening, 'bg-[#edf2f1]'], ['in', d.in, 'bg-emerald-50 text-emerald-800'], ['out', d.out, 'bg-orange-50 text-orange-800'], ['closing', d.closing, 'bg-brand-soft text-brand-deep']] as const).map(([k, v, tone]) => (

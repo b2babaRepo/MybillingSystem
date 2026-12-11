@@ -6,7 +6,8 @@ import { getSession } from '../lib/session'
 import { Button, Field, Sheet } from '../components/ui'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
-import { deliveryChecks, giveJobSerial, type Serial, type SerialSearch } from '../lib/serials'
+import { deliveryChecks, giveJobSerial, serialRange, type Serial, type SerialSearch } from '../lib/serials'
+import { saveCsv } from '../lib/csv'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
@@ -102,6 +103,8 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
   const units = useProducts(shopId).products.filter((p) => p.tracksSerials)
   const [productId, setProductId] = useState('')
   const [text, setText] = useState('')
+  const [rangeStart, setRangeStart] = useState('')
+  const [rangeCount, setRangeCount] = useState('')
   const [message, setMessage] = useState('')
   const [find, setFind] = useState('')
   const [found, setFound] = useState<SerialSearch | null>(null)
@@ -244,12 +247,35 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
         </select>
         {units.length === 0 && <p className="text-xs text-muted">{t('serials.noUnits')}</p>}
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={t('serials.placeholder')} className="rounded-xl border border-line p-2 font-mono text-sm" />
+        <div className="flex flex-wrap items-end gap-2 text-sm">
+          <label className="flex flex-col text-xs text-muted">{t('serials.rangeStart')}<input value={rangeStart} onChange={(e) => setRangeStart(e.target.value)} className="h-11 w-40 rounded-xl border border-line px-2 font-mono text-sm text-ink" /></label>
+          <label className="flex flex-col text-xs text-muted">{t('serials.rangeCount')}<input inputMode="numeric" value={rangeCount} onChange={(e) => setRangeCount(e.target.value)} className="h-11 w-20 rounded-xl border border-line px-2 text-sm text-ink" /></label>
+          <button type="button" disabled={serialRange(rangeStart, Number(rangeCount)).length === 0} onClick={() => {
+            const run = serialRange(rangeStart, Number(rangeCount))
+            setText((x) => [x.trim(), ...run].filter(Boolean).join('\n'))
+            setRangeStart(''); setRangeCount('')
+          }} className="h-11 rounded-xl border border-line px-3 font-semibold disabled:opacity-40">{t('serials.fill', { count: serialRange(rangeStart, Number(rangeCount)).length })}</button>
+        </div>
         <Button disabled={!productId || serials.length === 0} onClick={() => void run(async () => {
           const r = await api<{ added: number; skipped: number }>('/v1/serials/receive', 'POST', { productId, serials })
           setText('')
           setMessage(shownDone(t('serials.added', { added: r.added, skipped: r.skipped })))
         }, '')}>{t('serials.save', { count: serials.length })}</Button>
         {message && <p className="text-sm font-semibold text-brand-deep">{message}</p>}
+        {productId && list.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {(['in_stock', 'sold', 'defective', 'returned_to_supplier', 'replaced', 'scrapped'] as const).map((st) => {
+              const n = list.filter((x) => x.status === st).length
+              return n > 0 ? <span key={st} className="rounded-full bg-[#edf2f1] px-2.5 py-1 font-semibold">{st === 'in_stock' ? t('serials.inStockCount', { count: n }) : st === 'sold' ? t('serials.soldCount', { count: n }) : `${t(`machine.status.${st}`)} · ${n}`}</span> : null
+            })}
+          </div>
+        )}
+        <button type="button" onClick={() => void run(async () => {
+          // Serial-wise stock (BUSY's serial-wise report): every serial of every item, where it stands.
+          const all = await api<Serial[]>('/v1/serials')
+          saveCsv('serial-stock.csv', [[t('serials.item'), 'Serial', t('serials.statusCol'), t('serials.receivedCol'), t('serials.customerCol'), t('serials.soldCol'), t('serials.billCol'), t('serials.warrantyCol')],
+            ...all.map((x) => [x.productName, x.serialNo, x.status === 'in_stock' ? t('serials.inStock', { defaultValue: 'In stock' }) : t(`machine.status.${x.status}`, { defaultValue: x.status }), x.receivedOn, x.customerName ?? '', x.soldOn ?? '', x.billNo ?? '', x.warrantyUntil ?? ''])])
+        }, '')} className="h-11 w-fit rounded-xl border border-line px-3 text-sm font-semibold">⬇ {t('serials.stockCsv')}</button>
         {productId && list.map(row)}
       </section>
       {handover && (

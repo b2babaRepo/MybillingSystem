@@ -3,18 +3,15 @@ import { GST_STATES } from '../lib/states'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BillDispatch } from '../components/BillDispatch'
+import { ChallanList } from '../components/ChallanList'
 import { CustomerRates } from '../components/CustomerRates'
 import { api } from '../lib/api'
-import { uuidv7 } from '../lib/ids'
-import { formatDateTime, formatRupees } from '../lib/format'
-import type { Customer, PaymentMode } from '../lib/types'
-import { navigate } from '../router'
+import { formatRupees } from '../lib/format'
+import type { Customer } from '../lib/types'
 import { ask } from '../lib/ask'
 import { shownError, shownDone } from '../lib/notify'
 
 interface SiteTotal { site: string; bills: number; billed: number; openChallans: number }
-interface Challan { id: string; occurredAt: string; total: number; site: string | null; vehicleNumber: string | null; lines: { name: string; quantity: number; unit: string }[] }
 
 /**
  * A contractor's extras on their khata (building-material shops): the credit limit, what each site has been billed,
@@ -24,19 +21,13 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const sites = useQuery({ queryKey: [shopId, 'sites', customer.id], queryFn: () => api<SiteTotal[]>(`/v1/customers/${customer.id}/sites`) }).data ?? []
-  const challans = useQuery({ queryKey: [shopId, 'challans', customer.id], queryFn: () => api<Challan[]>(`/v1/challans?customerId=${customer.id}`) }).data ?? []
   const details = useQuery({ queryKey: [shopId, 'bill-details', customer.id], queryFn: () => api<{ gstin: string | null; address: string | null; state: string | null }>(`/v1/customers/${customer.id}/bill-details`) }).data
   const [limit, setLimit] = useState<string | null>(null)
   const [limitMode, setLimitMode] = useState<'staff' | 'block' | 'warn'>(customer.creditLimitMode ?? 'staff')
-  const [delivering, setDelivering] = useState<string | null>(null)
-  const [picked, setPicked] = useState<string[]>([])
-  const [paid, setPaid] = useState('0')
-  const [mode, setMode] = useState<PaymentMode>('cash')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   // The saved state while it's being changed; null when the list is shut.
   const [stateCode, setStateCode] = useState<string | null>(null)
-  const pickedTotal = challans.filter((c) => picked.includes(c.id)).reduce((sum, c) => sum + c.total, 0)
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -82,11 +73,6 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
     setLimit(null)
   })
 
-  const invoice = () => run(async () => {
-    const bill = await api<{ id: string }>('/v1/challans/invoice', 'POST', { id: uuidv7(), challanIds: picked, paidAmount: Number(paid) || 0, paymentMode: mode })
-    setPicked([])
-    navigate(`/print/bill/${bill.id}`)
-  })
 
   const over = customer.creditLimit ? customer.balance > customer.creditLimit : false
   const used = customer.creditLimit ? Math.min(100, Math.max(0, (customer.balance / customer.creditLimit) * 100)) : 0
@@ -200,49 +186,8 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
         </div>
       )}
 
-      {/* Open challans → one invoice */}
-      {challans.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h2 className="font-bold">{t('trade.challansTitle')}</h2>
-          {challans.map((c) => (
-            <div key={c.id} className="flex flex-col gap-2">
-            <label className="flex min-h-12 items-start gap-3 rounded-xl border border-line p-2">
-              <input type="checkbox" className="mt-1 h-5 w-5" checked={picked.includes(c.id)}
-                onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((id) => id !== c.id))} />
-              <span className="flex min-w-0 flex-1 flex-col text-sm">
-                <span className="font-semibold">{formatDateTime(c.occurredAt)}{c.site ? ` · ${c.site}` : ''}</span>
-                <span className="truncate text-muted">{c.lines.map((l) => `${l.name} ${l.quantity} ${t(`units.${l.unit}`, { count: l.quantity })}`).join(', ')}</span>
-                {c.vehicleNumber && <span className="text-xs text-muted">{c.vehicleNumber}</span>}
-              </span>
-              <span className="flex flex-col items-end gap-1">
-                <span className="font-bold">{formatRupees(c.total)}</span>
-                {/* The challan's delivery: transporter, LR, vehicle, e-way bill (needed over ₹50,000) and where it has got to. */}
-                <button type="button" onClick={(e) => { e.preventDefault(); setDelivering(delivering === c.id ? null : c.id) }} aria-expanded={delivering === c.id}
-                  className="rounded-lg border border-line px-2 py-1 text-xs font-semibold">🚚 {t('dispatch.title')}</button>
-              </span>
-            </label>
-            {delivering === c.id && <BillDispatch doc="challan" id={c.id} />}
-            </div>
-          ))}
-          {picked.length > 0 && (
-            <div className="flex flex-col gap-2 rounded-xl bg-ground p-3">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="invoice-paid" className="text-sm font-semibold">{t('paidNow')}</label>
-                <input id="invoice-paid" value={paid} onChange={(e) => setPaid(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal"
-                  className="h-11 w-32 rounded-xl border border-line bg-white px-3 text-right font-bold" />
-              </div>
-              <div className="flex gap-2 text-sm">
-                {(['cash', 'upi'] as const).map((m) => (
-                  <button key={m} onClick={() => setMode(m)} className={`h-11 rounded-xl px-4 font-semibold ${mode === m ? 'bg-brand text-white shadow-sm' : 'border border-line bg-white'}`}>{t(m)}</button>
-                ))}
-              </div>
-              <button disabled={busy} onClick={() => void invoice()} className={`h-12 rounded-xl ${btn.solid}`}>
-                {t('trade.makeInvoice', { count: picked.length, total: formatRupees(pickedTotal) })}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Challans: pending, partly billed, cleared; bill in part, or bring back what the site didn't take. */}
+      <ChallanList shopId={shopId} customerId={customer.id} />
       {message && <p className="text-sm text-due">{message}</p>}
     </section>
   )

@@ -33,7 +33,8 @@ import { billFormats, type BillFormat, type BillPart, type BillView, type Statem
 import { DesignedInvoice } from '../components/DesignedInvoice'
 import { TallyInvoice } from '../components/TallyInvoice'
 import { karat, type JewelleryBill } from '../lib/jewellery'
-import { ask, askSecret, tell } from '../lib/ask'
+import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
+import { monthOf, useGstFilings } from '../components/GstFiled'
 import { shownError } from '../lib/notify'
 import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
@@ -385,6 +386,7 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   const { t } = useTranslation()
   // Kept on the device once seen, so goods can be taken back on it with no internet.
   const query = useQuery({ queryKey: ['print', 'bill', billId], queryFn: () => cachedGet<BillView>(shopId, `bill:${billId}`, `/v1/bills/${billId}`), retry: false })
+  const filings = useGstFilings()
   const [attached, setAttached] = useState(false)
   // The server doesn't have it (not sent yet, or no connection): it may still be waiting on this device.
   const waiting = useQuery({
@@ -404,6 +406,9 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   if (!view) return <p className="p-6">…</p>
   const cash = (view.bill.payments?.length ?? 0) > 0 ? view.bill.payments!.filter((p) => p.mode === 'cash').reduce((a, p) => a + p.amount, 0) : view.bill.paymentMode === 'cash' ? view.bill.paidAmount : 0
   async function cancel() {
+    // GSTR-1 for this bill's month is filed: cancelling it now needs an amendment in a later return.
+    const filed = monthOf(view!.bill.occurredAt)
+    if (filings.some((f) => f.month === filed) && !(await confirmAsk(t('gstFiled.cancelWarn', { month: filed })))) return
     const reason = (await ask(t('print.cancelReason')))?.trim()
     if (!reason) return
     try {
