@@ -272,12 +272,6 @@ export const hi: Texts = {
     link: 'महीने की रिपोर्ट',
   },
   settings: {
-    lookTitle: 'ऐप का रूप',
-    lookHint: 'इस फ़ोन या कंप्यूटर के लिए रंग और अक्षर चुनें।',
-    look_now: 'क्लासिक टील',
-    look_pro: 'ताज़ा हरा',
-    look_midnight: 'मिडनाइट (गहरा)',
-    look_unslop: 'बही-खाता',
     link: 'दुकान की सेटिंग',
   },
   myStore: {

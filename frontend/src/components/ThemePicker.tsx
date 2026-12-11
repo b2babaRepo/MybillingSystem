@@ -16,10 +16,10 @@ export function ThemePicker() {
   return (
     <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
       <div>
-        <h2 className="text-lg font-bold">{t('settings.lookTitle')}</h2>
-        <p className="text-sm text-muted">{t('settings.lookHint')}</p>
+        <h2 className="text-lg font-bold">{t('appLook.Title')}</h2>
+        <p className="text-sm text-muted">{t('appLook.Hint')}</p>
       </div>
-      <div role="radiogroup" aria-label={t('settings.lookTitle')} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div role="radiogroup" aria-label={t('appLook.Title')} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {looks.map((l) => (
           <button
             key={l}
@@ -33,7 +33,7 @@ export function ThemePicker() {
               <span className="flex-1" style={{ background: swatch[l][1] }} />
               <span className="w-3" style={{ background: swatch[l][2] }} />
             </span>
-            {t(`settings.look_${l}`)}
+            {t(`appLook.${l}`)}
           </button>
         ))}
       </div>

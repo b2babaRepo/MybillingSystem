@@ -347,6 +347,7 @@ const guMoreB = {
   },
   khataTable: { title: 'લેવડ-દેવડ', type: 'પ્રકાર', number: 'બિલ નં.', date: 'તારીખ', mode: 'રીત', udhaar: 'ઉધાર (+)', jama: 'જમા (−)', balance: 'બાકી', status: 'સ્થિતિ', note: 'નોંધ', sale: 'વેચાણ બિલ', filter: { all: 'બધું', udhaar: 'ઉધાર', jama: 'જમા', other: 'પરત અને કાઢેલાં' } },
   custDetails: { title: 'ગ્રાહકની વિગત', hint: 'ઉધાર મર્યાદા, GSTIN, સરનામું, ચુકવણીના દિવસ', limit: 'મર્યાદા {{amount}}', days_one: '{{count}} દિવસમાં ચુકવણી', days_other: '{{count}} દિવસમાં ચુકવણી', open: 'બદલો', close: 'બંધ કરો' },
+  appLook: { Title: 'ઍપનો દેખાવ', Hint: 'આ ફોન કે કમ્પ્યુટર માટે રંગ અને અક્ષર પસંદ કરો.', now: 'ક્લાસિક ટીલ', pro: 'તાજો લીલો', midnight: 'મિડનાઇટ (ઘેરો)', unslop: 'બહી-ખાતું' },
   custTable: { udhaar: 'ઉધાર ₹', jama: 'જમા ₹', lastEntry: 'છેલ્લી એન્ટ્રી', phone: 'ફોન', route: 'રૂટ', limit: 'ઉધાર મર્યાદા', status: 'સ્થિતિ', settled: 'હિસાબ સરભર', balance: 'બાકી ₹', call: 'ફોન કરો', party: 'ગ્રાહક', amount: 'રકમ', sortName: 'નામ પ્રમાણે ક્રમ', sortAmount: 'બાકી રકમ પ્રમાણે ક્રમ', owes: 'બાકી', advance: 'એડવાન્સ', total_one: '{{count}} ગ્રાહક · કુલ બાકી', total_other: '{{count}} ગ્રાહક · કુલ બાકી' },
   posters: {
     link: 'WhatsApp પોસ્ટર', title: 'WhatsApp પોસ્ટર', hint: 'શુભેચ્છા, તહેવાર, દુકાનના સમાચાર અને ઑફર, તમારી દુકાનના નામ અને UPI QR સાથે. WhatsApp સ્ટેટસ અને ગ્રુપમાં મોકલો.',
