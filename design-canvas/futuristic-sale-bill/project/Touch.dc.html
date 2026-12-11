@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Touch counter sale bill</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.num{font-family:Sora,sans-serif;font-variant-numeric:tabular-nums}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;box-sizing:border-box;background:#101114;color:#F2F2F0;font-family:Inter,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 440px">
+<section style="padding:28px;display:flex;flex-direction:column;gap:20px;min-width:0">
+<div style="display:flex;align-items:center;gap:12px">
+<span style="font-family:Sora;font-size:24px;font-weight:500">Counter 1</span>
+<span style="font-size:13px;color:#A3A39E">Ravi · shift since 9:00</span>
+<div style="flex:1"></div>
+<label style="display:flex;align-items:center;gap:10px;background:#1C1D21;border-radius:16px;padding:0 18px;height:52px;width:420px">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A3A39E" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+<input aria-label="Find item" placeholder="Find item or scan" style="flex:1;border:0;outline:0;background:transparent;color:#F2F2F0;font-size:15px;font-family:inherit">
+</label>
+</div>
+<div style="display:flex;gap:10px">
+<button style="height:44px;padding:0 20px;border-radius:999px;border:0;background:{{accent}};color:#14140F;font-size:14px;font-weight:600">All</button>
+<button style="height:44px;padding:0 20px;border-radius:999px;border:0;background:#1C1D21;color:#D6D6D2;font-size:14px">Medicine</button>
+<button style="height:44px;padding:0 20px;border-radius:999px;border:0;background:#1C1D21;color:#D6D6D2;font-size:14px">Grocery</button>
+<button style="height:44px;padding:0 20px;border-radius:999px;border:0;background:#1C1D21;color:#D6D6D2;font-size:14px">Fast sellers</button>
+<button style="height:44px;padding:0 20px;border-radius:999px;border:0;background:#1C1D21;color:#D6D6D2;font-size:14px">Near expiry</button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
+<sc-for list="{{tiles}}" as="t" hint-placeholder-count="8">
+<button style="height:150px;border-radius:22px;border:0;background:#1C1D21;color:#F2F2F0;text-align:left;padding:18px;display:flex;flex-direction:column">
+<span style="font-size:12px;color:#A3A39E">{{t.cat}}</span>
+<span style="font-size:16px;font-weight:500;margin-top:6px">{{t.name}}</span>
+<span style="flex:1"></span>
+<span style="display:flex;justify-content:space-between;align-items:flex-end;width:100%"><span class="num" style="font-size:20px">{{t.price}}</span><span style="font-size:12px;color:#A3A39E">{{t.stock}}</span></span>
+</button>
+</sc-for>
+</div>
+<div style="background:#1C1D21;border-radius:22px;padding:18px 20px;display:flex;align-items:center;gap:16px">
+<div style="flex:1"><div style="font-size:15px;font-weight:500">Paracip 500 · pick batch</div><div style="font-size:13px;color:#A3A39E;margin-top:3px">Oldest expiry is suggested first</div></div>
+<button style="height:64px;padding:0 22px;border-radius:16px;border:2px solid #FFB84D;background:#2A2416;color:#FFE0A8;text-align:left"><div class="num" style="font-size:15px">PC01 · Mar 27</div><div style="font-size:12px;margin-top:2px">Near expiry · 55 tabs</div></button>
+<button style="height:64px;padding:0 22px;border-radius:16px;border:0;background:#26272C;color:#F2F2F0;text-align:left"><div class="num" style="font-size:15px">PC02 · Dec 28</div><div style="font-size:12px;margin-top:2px;color:#A3A39E">43 tabs</div></button>
+</div>
+</section>
+<aside style="background:#F2F2F0;color:#14140F;border-radius:32px 0 0 32px;padding:28px;display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;align-items:center;gap:12px">
+<div style="width:48px;height:48px;border-radius:50%;background:#14140F;color:#F2F2F0;display:flex;align-items:center;justify-content:center;font-family:Sora;font-weight:500">UP</div>
+<div style="flex:1"><div style="font-size:16px;font-weight:600">UP Pharma</div><div style="font-size:12px;color:#55554F">Due ₹46.36 · Lucknow</div></div>
+<span style="font-size:12px;font-weight:600;color:#6B4200;background:#FFE0A8;padding:6px 12px;border-radius:999px">IGST</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:2px">
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #DCDCD6">
+<div style="flex:1"><div style="font-size:15px;font-weight:500">Paracip 500</div><div style="font-size:12px;color:#55554F">PC02 · 2 strips × ₹38 + 12%</div></div><span class="num" style="font-size:16px">₹85.12</span>
+</div>
+<div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #DCDCD6">
+<div style="flex:1"><div style="font-size:15px;font-weight:500">Tata Salt 1kg</div><div style="font-size:12px;color:#55554F">5 pcs × ₹28</div></div><span class="num" style="font-size:16px">₹140.00</span>
+</div>
+</div>
+<div style="flex:1"></div>
+<div style="display:flex;justify-content:space-between;font-size:14px;color:#55554F"><span>Items ₹216.00 · IGST ₹9.12</span><span>Margin 18%</span></div>
+<div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:15px;font-weight:500">Total</span><span class="num" style="font-size:48px;font-weight:600;letter-spacing:-.02em">₹225.12</span></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+<button style="height:64px;border-radius:18px;border:1px solid #CFCFC8;background:#fff;font-size:15px;color:#14140F">Cash</button>
+<button style="height:64px;border-radius:18px;border:1px solid #CFCFC8;background:#fff;font-size:15px;color:#14140F">UPI</button>
+<button style="height:64px;border-radius:18px;border:0;background:#14140F;color:#F2F2F0;font-size:15px;font-weight:600">Credit</button>
+</div>
+<button style="height:72px;border-radius:22px;border:0;background:{{accent}};color:#14140F;font-size:19px;font-weight:600">Charge ₹225.12</button>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#C6F25A","options":["#C6F25A","#7DE3FF","#FFB84D","#F28DD2"]},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {
+accent: this.props.accent ?? '#C6F25A',
+tiles: [
+{ cat: 'Medicine', name: 'Paracip 500', price: '₹38', stock: '98 tabs' },
+{ cat: 'Grocery', name: 'Tata Salt 1kg', price: '₹28', stock: '42 pcs' },
+{ cat: 'Medicine', name: '[ITEM NAME]', price: '₹—', stock: '—' },
+{ cat: 'Grocery', name: '[ITEM NAME]', price: '₹—', stock: '—' },
+{ cat: 'Medicine', name: '[ITEM NAME]', price: '₹—', stock: '—' },
+{ cat: 'Grocery', name: '[ITEM NAME]', price: '₹—', stock: '—' },
+{ cat: 'Medicine', name: '[ITEM NAME]', price: '₹—', stock: '—' },
+{ cat: 'Grocery', name: '[ITEM NAME]', price: '₹—', stock: '—' }
+]
+};
+}
+}
+</script>
+</body>
+</html>
