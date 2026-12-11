@@ -39,6 +39,8 @@ import { useTranslation } from 'react-i18next'
 import { ItemCard } from '../components/ItemCard'
 import { imageUrl } from '../lib/images'
 import { Button, Field, Input, Sheet } from '../components/ui'
+import { SizeSheet } from '../components/SizeSheet'
+import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/format'
 import { btn } from '../lib/buttonStyles'
 import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
@@ -597,6 +599,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // A USB or serial weighing scale (Chrome on computers): weigh a kg or g line instead of typing it.
   const hasScale = typeof navigator !== 'undefined' && 'serial' in navigator
   const [weighing, setWeighing] = useState<number | null>(null)
+  // The line whose sheet size (L × W) or timber size is being typed.
+  const [sizing, setSizing] = useState<number | null>(null)
   async function weigh(index: number, unit: Unit, choose = false) {
     setWeighing(index)
     try {
@@ -611,6 +615,15 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }
 
   function setQuantity(index: number, quantity: number) {
+    // A line sold by size (3 sheets of 8×4): + and − add or take one piece; a typed quantity drops the size.
+    const sized = cart[index]
+    if (sized?.size && sizeFits(sized.unit, sized.quantity, sized.size) && Math.abs(Math.round((quantity - sized.quantity) * 1000) / 1000) === 1) {
+      const size = { ...sized.size, pieces: sized.size.pieces + Math.sign(quantity - sized.quantity) }
+      const q = sizedQuantity(sized.unit, size)
+      setCart((current) => (size.pieces <= 0 || q === null ? current.filter((_, i) => i !== index)
+        : current.map((l, i) => (i === index ? { ...l, size, quantity: q, unitPrice: fitPrice(products.find((p) => p.id === l.productId), q, l.unitPrice) } : l))))
+      return
+    }
     // A whole-bag line: + and − add or take one bag (its price stays the bag price).
     const bagLine = cart[index]
     const bagItem = bagLine?.bags ? products.find((p) => p.id === bagLine.productId) : undefined
@@ -627,7 +640,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     }
     // Crossing the wholesale quantity moves the price to the wholesale one, or back.
     setCart((current) => (quantity <= 0 ? current.filter((_, i) => i !== index) : current.map((l, i) => (i === index
-      ? { ...l, quantity, bags: null, unitPrice: fitPrice(products.find((p) => p.id === l.productId), quantity, l.unitPrice) } : l))))
+      ? { ...l, quantity, bags: null, size: null, unitPrice: fitPrice(products.find((p) => p.id === l.productId), quantity, l.unitPrice) } : l))))
   }
 
   /** A medicine sold loose: so many tablets of a strip, as that fraction of the strip at the strip's price. */
@@ -661,7 +674,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     // The owner may bill past the customer's credit rules, but says why: it goes in the log.
     const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(due - paidAmount), t) : undefined
     if (creditReason === null) return
-    const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
+    // A size goes with the line only while it still fits the quantity (the server refuses one that doesn't).
+    const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, size: sizeFits(l.unit, l.quantity, l.size) ? l.size : null, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
       billOfferId: billed.billOfferId, creditReason,
       loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval, discountReason: billOff?.reason ?? null,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null, painterId: extras.painterId || null,
@@ -750,6 +764,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, amount: round2(l.quantity * l.unitPrice),
           gstRate: gstin && p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null, hsnCode: p?.hsnCode ?? null,
           printName: billNameFor(p), listPrice: regular > l.unitPrice ? regular : null, bags: l.bags ?? null,
+          size: l.size && sizeFits(l.unit, l.quantity, l.size) ? measure(l.unit, l.size)?.label ?? null : null, pieces: l.size && sizeFits(l.unit, l.quantity, l.size) ? l.size.pieces : null,
         }
       }),
     }
@@ -1225,6 +1240,21 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
                   </span>
                 )
               })()}
+              {l.productId && sizedUnits.includes(l.unit) && (
+                <span className="flex flex-wrap items-center gap-2">
+                  {l.size && sizeFits(l.unit, l.quantity, l.size) && (
+                    <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-strong">📐 {t('ply.line', { pieces: l.size.pieces, size: measure(l.unit, l.size)?.label })}</span>
+                  )}
+                  <button onClick={() => setSizing(i)} className={`min-h-11 text-xs ${btn.link}`}>{t('ply.sizeButton')}</button>
+                  {sizing === i && (
+                    <SizeSheet name={l.name} unit={l.unit} initial={sizeFits(l.unit, l.quantity, l.size) ? l.size : null} onClose={() => setSizing(null)}
+                      onDone={(size, q) => {
+                        setCart((c) => c.map((x, k) => (k === i ? { ...x, size, quantity: q, bags: null, unitPrice: fitPrice(products.find((p) => p.id === x.productId), q, x.unitPrice) } : x)))
+                        setSizing(null)
+                      }} />
+                  )}
+                </span>
+              )}
               {hasScale && (l.unit === 'kg' || l.unit === 'g') && (
                 <span className="flex gap-3">
                   <button disabled={weighing !== null} onClick={() => void weigh(i, l.unit)} className={`min-h-11 text-xs ${btn.link}`}>{weighing === i ? t('scale.reading') : t('scale.button')}</button>
@@ -1484,7 +1514,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           {isTrade(types) && (
             <Suspense fallback={null}>
               <TradeBillPanel shopId={shopId} shopType={shopType} customer={customer} onKhata={customer ? round2(due - paidAmount) : 0}
-                products={products} extras={extras} onExtras={setExtras} onAddLine={add} />
+                products={products} extras={extras} onExtras={setExtras} onAddLine={add} total={total} />
             </Suspense>
           )}
           {picksState && buyerState && buyerState !== shopState && <p className="text-xs font-semibold text-warn">{t('pos.byGstin', { state: GST_STATES[buyerState] })}</p>}

@@ -335,6 +335,17 @@ public sealed class Bill : Entity, ITenantOwned
     /// <summary>A composition shop's bill: a bill of supply, no tax on it.</summary>
     public bool BillOfSupply { get; set; }
 
+    /// <summary>
+    /// A food order taken through Swiggy, Zomato or another app: under section 9(5) the app pays the GST, so the bill
+    /// carries none and the sale is reported apart (GSTR-1 Table 14(b), GSTR-3B 3.1.1(ii)). Null: an ordinary sale.
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(40)]
+    public string? EcoOperator { get; set; }
+
+    /// <summary>The app's GSTIN in the shop's state, for Table 14(b). Null: not given yet.</summary>
+    [System.ComponentModel.DataAnnotations.MaxLength(15)]
+    public string? EcoGstin { get; set; }
+
     /// <summary>Seconds from the first item to saving, as the counter timed it. Null: not timed.</summary>
     public int? EntrySeconds { get; set; }
 
@@ -395,6 +406,11 @@ public sealed class BillLine : Entity, ITenantOwned
 
     /// <summary>Sealed bags sold on this line (a 50 kg bag sold whole), beside the weight.</summary>
     public decimal? Bags { get; set; }
+
+    /// <summary>Sold by size: each piece's size as printed ("8×4", "12′×6″×2″") and how many pieces made the quantity.</summary>
+    public string? Size { get; set; }
+
+    public decimal? Pieces { get; set; }
 
     /// <summary>The batches it came from, for medicines: "B123 exp 05/27". Printed on the bill, as the drug rules ask.</summary>
     public string? Batch { get; set; }

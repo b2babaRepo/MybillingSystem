@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -29,14 +30,23 @@ public static class AuthEndpoints
     private static Guid? PinMembership(ClaimsPrincipal user) =>
         user.HasClaim(c => c.Type == AppClaims.PinOnly) && Guid.TryParse(user.FindFirst(AppClaims.MembershipId)?.Value, out var id) ? id : null;
 
-    private static async Task<IResult> SignUpAsync(SignUpRequest request, AuthService auth, CancellationToken cancellationToken)
+    private static async Task<IResult> SignUpAsync(
+        SignUpRequest request, AuthService auth, Persistence.AppDbContext db, IServiceProvider services, Microsoft.Extensions.Options.IOptions<EmailOptions> email,
+        TimeProvider clock, ILogger<EmailCode> logger, CancellationToken cancellationToken)
     {
         if (request.Validate() is { Count: > 0 } errors)
         {
             return TypedResults.ValidationProblem(errors);
         }
 
-        return ToResult(await auth.SignUpAsync(request, cancellationToken));
+        var result = await auth.SignUpAsync(request, cancellationToken);
+        if (result.Value is not null && !string.IsNullOrWhiteSpace(request.Email)
+            && await db.Users.SingleOrDefaultAsync(u => u.Phone == Common.PhoneNumber.Normalize(request.Phone)!, cancellationToken) is { } user)
+        {
+            await EmailCodes.SendConfirmQuietlyAsync(db, services, email.Value, clock, logger, user, cancellationToken);
+        }
+
+        return ToResult(result);
     }
 
     private static async Task<IResult> RegisterAsync(RegisterRequest request, AuthService auth, CancellationToken cancellationToken)

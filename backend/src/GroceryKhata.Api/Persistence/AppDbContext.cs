@@ -46,6 +46,7 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Ledger.CustomerItemRate> CustomerItemRates => Set<Ledger.CustomerItemRate>();
     public DbSet<Ledger.CustomerBrandDiscount> CustomerBrandDiscounts => Set<Ledger.CustomerBrandDiscount>();
     public DbSet<Ledger.TintRecipeLine> TintRecipeLines => Set<Ledger.TintRecipeLine>();
+    public DbSet<Ledger.DishRecipeLine> DishRecipeLines => Set<Ledger.DishRecipeLine>();
 
     public DbSet<Ledger.ReminderLog> ReminderLogs => Set<Ledger.ReminderLog>();
 
@@ -252,6 +253,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<MetalRate> MetalRates => Set<MetalRate>();
     public DbSet<JewelleryPiece> JewelleryPieces => Set<JewelleryPiece>();
+
+    public DbSet<JewelleryLot> JewelleryLots => Set<JewelleryLot>();
     public DbSet<JewelleryBill> JewelleryBills => Set<JewelleryBill>();
     public DbSet<JewelleryBillLine> JewelleryBillLines => Set<JewelleryBillLine>();
     public DbSet<OldMetalPurchase> OldMetalPurchases => Set<OldMetalPurchase>();
@@ -290,6 +293,17 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Stay> Stays => Set<Stay>();
 
     public DbSet<StayCharge> StayCharges => Set<StayCharge>();
+    public DbSet<StayGuest> StayGuests => Set<StayGuest>();
+    public DbSet<AppPayout> AppPayouts => Set<AppPayout>();
+    public DbSet<StayMove> StayMoves => Set<StayMove>();
+
+    public DbSet<SheetMove> SheetMoves => Set<SheetMove>();
+
+    public DbSet<TableOrder> TableOrders => Set<TableOrder>();
+
+    public DbSet<Kot> Kots => Set<Kot>();
+
+    public DbSet<KotLine> KotLines => Set<KotLine>();
 
     public DbSet<RatePeriod> RatePeriods => Set<RatePeriod>();
 

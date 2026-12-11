@@ -34,7 +34,7 @@ public sealed partial class AppDbContext
             b.Property(p => p.Category).HasMaxLength(60);
             b.Property(p => p.Tray).HasMaxLength(30);
             b.Property(p => p.Metal).HasMaxLength(10);
-            b.Property(p => p.MakingType).HasMaxLength(10);
+            b.Property(p => p.MakingType).HasMaxLength(20);
             b.Property(p => p.Huid).HasMaxLength(6);
             b.Property(p => p.Gross).HasPrecision(10, 3);
             b.Property(p => p.Stone).HasPrecision(10, 3);
@@ -46,6 +46,24 @@ public sealed partial class AppDbContext
             b.HasIndex(p => new { p.ShopId, p.TagNo }).IsUnique();
             b.HasIndex(p => new { p.ShopId, p.Huid });
             b.HasIndex(p => new { p.ShopId, p.SoldBillId });
+            b.Property(p => p.Cost).HasPrecision(14, 2);
+            b.HasIndex(p => new { p.ShopId, p.LotId });
+        });
+
+        modelBuilder.Entity<JewelleryLot>(b =>
+        {
+            b.ToTable("jewellery_lots");
+            b.HasTenantKey();
+            b.Property(x => x.BillNo).HasMaxLength(40);
+            b.Property(x => x.Metal).HasMaxLength(10);
+            b.Property(x => x.Gross).HasPrecision(10, 3);
+            b.Property(x => x.Fine).HasPrecision(10, 3);
+            b.Property(x => x.Cost).HasPrecision(14, 2);
+            b.Property(x => x.GstPercent).HasPrecision(5, 2);
+            b.Property(x => x.Gst).HasPrecision(14, 2);
+            b.Property(x => x.Total).HasPrecision(14, 2);
+            b.HasIndex(x => new { x.ShopId, x.Number }).IsUnique();
+            b.HasIndex(x => new { x.ShopId, x.SupplierId });
         });
 
         modelBuilder.Entity<JewelleryBill>(b =>
@@ -66,7 +84,7 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(l => l.Name).HasMaxLength(80);
             b.Property(l => l.Metal).HasMaxLength(10);
-            b.Property(l => l.MakingType).HasMaxLength(10);
+            b.Property(l => l.MakingType).HasMaxLength(20);
             b.Property(l => l.Huid).HasMaxLength(6);
             foreach (var w in new[] { nameof(JewelleryBillLine.Gross), nameof(JewelleryBillLine.Stone), nameof(JewelleryBillLine.Net) }) b.Property(w).HasPrecision(10, 3);
             foreach (var m in new[] { nameof(JewelleryBillLine.RatePerGram), nameof(JewelleryBillLine.MetalValue), nameof(JewelleryBillLine.WastagePercent), nameof(JewelleryBillLine.WastageValue),

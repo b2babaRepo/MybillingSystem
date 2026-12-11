@@ -113,6 +113,12 @@ public static class Gstr2bMatch
                            join s in db.Suppliers.AsNoTracking() on p.SupplierId equals s.Id
                            where p.CancelledAt == null && p.OccurredAt >= fromAt && p.OccurredAt < toAt && s.Gstin != null
                            select new { p.Id, p.BillNo, p.Total, p.OccurredAt, s.Gstin, s.Name, Tax = p.Lines.Sum(l => l.Gst) }).ToListAsync(ct);
+        // Jewellery supplier lots are supplier bills on the portal too.
+        var lots = await JewelleryLotEndpoints.AsPurchasesAsync(db, fromAt, toAt, ct);
+        var lotSuppliers = lots.Select(l => l.SupplierId).Distinct().ToList();
+        var lotParties = await db.Suppliers.AsNoTracking().Where(s => lotSuppliers.Contains(s.Id) && s.Gstin != null).ToDictionaryAsync(s => s.Id, s => new { s.Gstin, s.Name }, ct);
+        books.AddRange(lots.Where(l => lotParties.ContainsKey(l.SupplierId))
+            .Select(l => new { l.Id, l.BillNo, l.Total, l.OccurredAt, lotParties[l.SupplierId].Gstin, lotParties[l.SupplierId].Name, Tax = l.Lines.Sum(x => x.Gst) }));
 
         var rows = new List<MatchRow>();
         var used = new HashSet<Guid>();

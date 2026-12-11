@@ -16,7 +16,8 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
-import { BillTabs } from './components/BillTabs'
+// Only on bill screens, so it loads with them rather than with the app.
+const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
 const PartyHeader = lazy(() => import('./components/PartyHeader').then((module) => ({ default: module.PartyHeader })))
 const BILL_TAB_PATHS = ['/counter', '/estimates', '/sale-orders', '/challans', '/purchase', '/suppliers', '/returns/customer', '/medical/returns']
@@ -131,6 +132,7 @@ const MedicineStockScreen = lazy(() => import('./screens/MedicineStockScreen').t
 const MedicalSetupScreen = lazy(() => import('./screens/MedicalScreen').then((module) => ({ default: module.MedicalSetupScreen })))
 const SalonSetupScreen = lazy(() => import('./screens/SalonSetupScreen').then((module) => ({ default: module.SalonSetupScreen })))
 const RoomsScreen = lazy(() => import('./screens/RoomsScreen').then((module) => ({ default: module.RoomsScreen })))
+const RunningTablesScreen = lazy(() => import('./screens/RunningTablesScreen').then((module) => ({ default: module.RunningTablesScreen })))
 const TableBookingsScreen = lazy(() => import('./screens/TableBookingsScreen').then((module) => ({ default: module.TableBookingsScreen })))
 const BookingsScreen = lazy(() => import('./screens/BookingsScreen').then((module) => ({ default: module.BookingsScreen })))
 const JobsScreen = lazy(() => import('./screens/JobsScreen').then((module) => ({ default: module.JobsScreen })))
@@ -494,7 +496,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/purchase' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
-        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><Suspense fallback={null}><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense></>}
+        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <Suspense fallback={null}><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
         {customerMatch ? (
@@ -629,6 +631,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <SalonSetupScreen shopId={shopId} />
         ) : path === '/rooms' ? (
           <RoomsScreen shopId={shopId} isOwner={isOwner} />
+        ) : path === '/running-tables' ? (
+          <RunningTablesScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/tables' ? (
           <TableBookingsScreen shopId={shopId} shopName={shopName} />
         ) : path === '/bookings' ? (

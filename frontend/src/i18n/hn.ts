@@ -1,6 +1,19 @@
 // Hinglish: Hindi words in English letters, for people who read Roman script best.
 // It covers the customer app (shops, cart, orders, khata, account). Anything not here shows in English.
 const flat: Record<string, string> = {
+  'browse.clear': 'Khoj hatayein',
+  'browse.results_one': '"{{text}}" ke liye {{count}} saamaan',
+  'browse.results_other': '"{{text}}" ke liye {{count}} saamaan',
+  'browse.items_one': '{{count}} saamaan',
+  'browse.items_other': '{{count}} saamaan',
+  'browse.inCart_one': 'Cart mein {{count}}',
+  'browse.inCart_other': 'Cart mein {{count}}',
+  'browse.allCategories': 'Sabhi category',
+  'browse.shopKind': 'Aaj kya khareedna hai?',
+  'browse.allKinds': 'Sabhi dukaanein',
+  'browse.kindShops': '{{kind}} ki dukaanein',
+  'browse.noKindShops': 'Yahan abhi app par {{kind}} ki koi dukaan nahin hai.',
+  'browse.noKindSaved': 'Aapki dukaanon mein {{kind}} ki koi dukaan nahin hai.',
   'a11y.back': 'Peeche',
   'a11y.close': 'Band karein',
   'a11y.less': 'Kam dikhayein',
