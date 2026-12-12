@@ -52,6 +52,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Ledger.ReceiptAllocation> ReceiptAllocations => Set<Ledger.ReceiptAllocation>();
 
+    public DbSet<Ledger.PaymentAllocation> PaymentAllocations => Set<Ledger.PaymentAllocation>();
+
     public DbSet<Market> Markets => Set<Market>();
 
     public DbSet<MasterItem> MasterItems => Set<MasterItem>();
@@ -128,6 +130,10 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
 
+    public DbSet<SupplierQuote> SupplierQuotes => Set<SupplierQuote>();
+
+    public DbSet<GstFiling> GstFilings => Set<GstFiling>();
+
     public DbSet<ArrivalLine> ArrivalLines => Set<ArrivalLine>();
 
     public DbSet<Category> Categories => Set<Category>();
@@ -159,6 +165,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<HandoverProof> HandoverProofs => Set<HandoverProof>();
 
     public DbSet<GodownCount> GodownCounts => Set<GodownCount>();
+
+    public DbSet<GodownLevel> GodownLevels => Set<GodownLevel>();
 
     public DbSet<OrderFollowUp> OrderFollowUps => Set<OrderFollowUp>();
 

@@ -16,10 +16,11 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
-import { BillTabs } from './components/BillTabs'
+// Only on bill screens, so it loads with them rather than with the app.
+const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
 const PartyHeader = lazy(() => import('./components/PartyHeader').then((module) => ({ default: module.PartyHeader })))
-const BILL_TAB_PATHS = ['/counter', '/purchase', '/suppliers', '/returns/customer', '/medical/returns']
+const BILL_TAB_PATHS = ['/counter', '/estimates', '/sale-orders', '/challans', '/purchase', '/suppliers', '/returns/customer', '/medical/returns']
 import { confirmAsk } from './lib/ask'
 import { useAccountLanguage } from './i18n'
 // Signed-in people (most opens) never need the sign-in screen, so it loads on demand.
@@ -61,6 +62,10 @@ const CategoriesScreen = lazy(() => import('./screens/CategoriesScreen').then((m
 const GoodsInScreen = lazy(() => import('./screens/GoodsInScreen').then((module) => ({ default: module.GoodsInScreen })))
 const OrdersPlacedScreen = lazy(() => import('./screens/OrdersPlacedScreen').then((module) => ({ default: module.OrdersPlacedScreen })))
 const StockHealthScreen = lazy(() => import('./screens/StockHealthScreen').then((module) => ({ default: module.StockHealthScreen })))
+const MakeScreen = lazy(() => import('./screens/MakeScreen').then((module) => ({ default: module.MakeScreen })))
+const CriticalLevelsScreen = lazy(() => import('./screens/CriticalLevelsScreen').then((module) => ({ default: module.CriticalLevelsScreen })))
+const RegistersScreen = lazy(() => import('./screens/RegistersScreen').then((module) => ({ default: module.RegistersScreen })))
+const ChargesLedgerScreen = lazy(() => import('./screens/ChargesLedgerScreen').then((module) => ({ default: module.ChargesLedgerScreen })))
 const StockStatementScreen = lazy(() => import('./screens/StockStatementScreen').then((module) => ({ default: module.StockStatementScreen })))
 const SalesByScreen = lazy(() => import('./screens/SalesByScreen').then((module) => ({ default: module.SalesByScreen })))
 const StocktakeScreen = lazy(() => import('./screens/StocktakeScreen').then((module) => ({ default: module.StocktakeScreen })))
@@ -83,6 +88,8 @@ const ShiftsScreen = lazy(() => import('./screens/ShiftsScreen').then((module) =
 const DayReportScreen = lazy(() => import('./screens/DayReportScreen').then((module) => ({ default: module.DayReportScreen })))
 const SalesWeekScreen = lazy(() => import('./screens/SalesInsightsScreens').then((module) => ({ default: module.SalesWeekScreen })))
 const CustomerPatternsScreen = lazy(() => import('./screens/SalesInsightsScreens').then((module) => ({ default: module.CustomerPatternsScreen })))
+const SupplierQuotesScreen = lazy(() => import('./screens/SupplierQuotesScreen').then((module) => ({ default: module.SupplierQuotesScreen })))
+const PendingReportScreen = lazy(() => import('./screens/PendingReportScreen').then((module) => ({ default: module.PendingReportScreen })))
 const ItemMarginScreen = lazy(() => import('./screens/ItemMarginScreen').then((module) => ({ default: module.ItemMarginScreen })))
 const ReportsScreen = lazy(() => import('./screens/ReportsScreen').then((module) => ({ default: module.ReportsScreen })))
 const OwnerSecurityScreen = lazy(() => import('./screens/OwnerSecurityScreen').then((module) => ({ default: module.OwnerSecurityScreen })))
@@ -369,6 +376,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
     ] },
     ...(isOwner ? [{ key: 'buy', title: t('menu.buy'), add: { path: '/purchase', label: t('menu.addPurchase') }, links: [
       { path: '/suppliers', label: t('side.suppliers') },
+      { path: '/supplier-quotes', label: t('supplierQuote.title') },
       { path: '/purchase-uploads', label: t('upload.link') },
       { path: '/reorder', label: t('reorder.link') },
       { path: '/orders-placed', label: t('po.link') },
@@ -387,11 +395,14 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       ...(isOwner ? [{ path: '/loans', label: t('loans.link') }] : []),
       { path: '/cheques', label: t('cheques.link') },
       { path: '/expenses', label: t('side.expenses') },
+      ...(isOwner ? [{ path: '/charges-ledger', label: t('chargesLedger.title') }, { path: '/registers', label: t('reg.title') }] : []),
     ] },
     { key: 'stock', title: t('menu.stock'), add: { path: '/stocktake', label: t('menu.addCount') }, links: [
       { path: '/stocktake', label: t('side.stocktake') },
       { path: '/stock-statement', label: t('sl.statement') },
       { path: '/stock-health', label: t('sh.title') },
+      { path: '/critical-levels', label: t('levels.report') },
+      ...(isOwner ? [{ path: '/make', label: t('make.title') }] : []),
       ...(medical ? [{ path: '/medical/stock', label: t('batches.link') }, { path: '/medical/h1', label: t('rx.register') }, { path: '/medical/x', label: t('xRegister.title') }, { path: '/medical/ndps', label: t('ndps.title') }, { path: '/medical/refills', label: t('refills.link') }] : []),
       ...(medical && isOwner ? [{ path: '/medical/returns', label: t('returns.link') }, { path: '/medical/month', label: t('pmonth.link') }] : []),
       ...(isOwner ? [{ path: '/categories', label: t('cat.title') }, { path: '/rates', label: t('bulk.menu') }] : []),
@@ -439,12 +450,9 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   return (
     <div className={`mx-auto min-h-dvh pb-20 lg:max-w-none lg:pb-6 ${path === '/bill' ? 'max-w-none' : 'max-w-xl'}`}>
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-brand px-4 py-3 text-white lg:h-16 lg:py-0 print:hidden">
-        <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={t('a11y.menu')} aria-expanded={menuOpen} className="-ml-2 hidden h-10 w-10 items-center justify-center rounded-lg border border-white/50 lg:flex">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></svg>
-        </button>
         <img src="/favicon.svg" alt="" className="hidden h-9 w-9 lg:block" />
         {!isTab && (
-          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || customerMatch || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
+          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
             <BackIcon />
           </button>
         )}
@@ -485,11 +493,11 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/purchase' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
-        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <><BillTabs path={path} isOwner={isOwner} medical={medical} /><Suspense fallback={null}><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense></>}
+        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <Suspense fallback={null}><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
         {customerMatch ? (
-          <ListDetail hasDetail list={<CustomersScreen shopId={shopId} isOwner={isOwner} selectedId={customerMatch[1]} />} detail={<CustomerScreen shopId={shopId} shopName={shopName} customerId={customerMatch[1]} focusEntryId={customerMatch[2]} isOwner={isOwner} userName={userName} />} />
+          <CustomerScreen shopId={shopId} shopName={shopName} customerId={customerMatch[1]} focusEntryId={customerMatch[2]} isOwner={isOwner} userName={userName} />
         ) : path === '/dues' ? (
           <DuesScreen shopId={shopId} shopName={shopName} />
         ) : path === '/reports' ? (
@@ -542,6 +550,12 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <CustomerPatternsScreen shopId={shopId} shopName={shopName} />
         ) : path === '/discounts' && isOwner ? (
           <DiscountsScreen />
+        ) : path === '/supplier-quotes' && isOwner ? (
+          <SupplierQuotesScreen shopId={shopId} />
+        ) : path === '/challans' && isOwner ? (
+          <PendingReportScreen only="challan" />
+        ) : path === '/reports/pending' && isOwner ? (
+          <PendingReportScreen />
         ) : path === '/reports/items' && isOwner ? (
           <ItemMarginScreen shopId={shopId} />
         ) : path === '/pnl' && isOwner ? (
@@ -657,9 +671,17 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : tagsMatch && isOwner ? (
           <TagsScreen shopId={shopId} shopName={shopName} ids={tagsMatch[1].split(',')} />
         ) : productMatch ? (
-          <ProductScreen shopId={shopId} productId={productMatch[1]} />
+          <ProductScreen shopId={shopId} productId={productMatch[1]} isOwner={isOwner} />
         ) : path === '/stocktake' ? (
           <StocktakeScreen shopId={shopId} />
+        ) : path === '/make' && isOwner ? (
+          <MakeScreen shopId={shopId} />
+        ) : path === '/critical-levels' ? (
+          <CriticalLevelsScreen shopId={shopId} />
+        ) : path === '/registers' && isOwner ? (
+          <RegistersScreen shopName={shopName} />
+        ) : path === '/charges-ledger' && isOwner ? (
+          <ChargesLedgerScreen />
         ) : path === '/stock-statement' ? (
           <StockStatementScreen shopId={shopId} />
         ) : path === '/goods-to-come' && isOwner ? (
@@ -703,7 +725,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/inbox' ? (
           <ListDetail hasDetail={false} list={<InboxScreen shopId={shopId} />} detail={null} placeholder={t('inboxPick')} />
         ) : path === '/khata' ? (
-          <ListDetail hasDetail={false} list={<CustomersScreen shopId={shopId} isOwner={isOwner} />} detail={null} placeholder={t('khataPick')} />
+          <CustomersScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/disputes' ? (
           <DisputesScreen isOwner={isOwner} />
         ) : path === '/bill' ? (
@@ -721,6 +743,13 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <Suspense fallback={null}><AppBanners /></Suspense>
 
       <nav className={`fixed inset-x-0 bottom-0 z-10 mx-auto grid h-[68px] ${path === '/bill' ? 'max-w-none' : 'max-w-xl'} grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:top-16 lg:bottom-0 lg:right-auto lg:z-20 print:hidden lg:mx-0 lg:h-auto ${menuOpen ? 'lg:w-60' : 'lg:w-16 lg:px-2'} lg:max-w-none lg:auto-rows-auto lg:grid-cols-1 lg:content-start lg:gap-1 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:px-3 lg:pt-3 lg:pb-6 lg:[scrollbar-width:thin] lg:[&>button]:min-h-12`}>
+        {/* « hides the menu down to icons, » shows it again (desktop only; the header button does the same). */}
+        <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={t('a11y.menu')} aria-expanded={menuOpen} title={t('a11y.menu')}
+          className={`hidden h-9 !min-h-9 w-9 items-center justify-center rounded-lg bg-ground text-muted hover:bg-brand-soft hover:text-brand lg:flex ${menuOpen ? 'justify-self-end' : 'justify-self-center'}`}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d={menuOpen ? 'M11 17l-5-5 5-5M18 17l-5-5 5-5' : 'M13 17l5-5-5-5M6 17l5-5-5-5'} />
+          </svg>
+        </button>
         {tabs.map((tab) => (
           <button
             key={tab.path}

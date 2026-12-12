@@ -21,7 +21,7 @@ export interface Estimate {
   number: number
   customerId: string | null
   partyName: string | null
-  lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; amount: number }[]
+  lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; amount: number; description?: string | null }[]
   total: number
   validUntil: string
   note: string | null
@@ -30,6 +30,10 @@ export interface Estimate {
   createdAt: string
   /** How much of each line has gone on delivery challans (same order). */
   delivered?: number[] | null
+  /** Each line still to bill, its value, and open / partly / billed / cancelled. */
+  left?: number[] | null
+  leftAmount?: number
+  status?: 'open' | 'partly' | 'billed' | 'cancelled'
 }
 
 /** Where the bill screen picks up an estimate to bill: read once, then cleared. */
@@ -46,7 +50,8 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
   const [message, setMessage] = useState('')
   const who = (e: Estimate) => customers.find((c) => c.id === e.customerId)?.name ?? e.partyName ?? t('hold.walkIn')
   const today = indiaToday()
-  const state = (e: Estimate) => e.billId ? 'billed' : e.cancelledAt ? 'cancelled' : e.validUntil < today ? 'expired' : 'open'
+  const state = (e: Estimate) => e.billId ? 'billed' : e.cancelledAt ? 'cancelled' : e.status === 'partly' ? 'partly' : e.validUntil < today ? 'expired' : 'open'
+  const live = (e: Estimate) => ['open', 'expired', 'partly'].includes(state(e))
 
   const [sending, setSending] = useState<Estimate | null>(null)
   const [quoting, setQuoting] = useState(false)
@@ -54,7 +59,10 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
   const left = (e: Estimate) => e.lines.reduce((a, l, i) => a + Math.max(0, l.quantity - (e.delivered?.[i] ?? 0)), 0)
 
   function bill(e: Estimate) {
-    try { sessionStorage.setItem(ESTIMATE_KEY, JSON.stringify(e)) } catch { /* no storage: nothing to carry */ }
+    // Only what is still to bill comes onto the bill; saving it marks those quantities taken.
+    const left = e.left ?? e.lines.map((l) => l.quantity)
+    const carry = { ...e, quantities: left, lines: e.lines.map((l, i) => ({ ...l, quantity: left[i] })).filter((l) => l.quantity > 0) }
+    try { sessionStorage.setItem(ESTIMATE_KEY, JSON.stringify(carry)) } catch { /* no storage: nothing to carry */ }
     navigate('/bill')
   }
   async function cancel(e: Estimate) {
@@ -86,13 +94,14 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
               { key: 'total', header: t('estTable.total'), align: 'right', width: 'w-32', sortValue: (e) => e.total, render: (e) => <b>{formatRupees(e.total)}</b>, csv: (e) => e.total },
               { key: 'until', header: t('estTable.until'), width: 'w-28', sortValue: (e) => e.validUntil, render: (e) => day(e.validUntil), csv: (e) => e.validUntil },
               { key: 'state', header: t('chequeTable.status'), width: 'w-28', sortValue: (e) => state(e),
-                filter: { kind: 'select', value: (e) => state(e), options: (['open', 'expired', 'billed', 'cancelled'] as const).map((st) => ({ value: st, label: t(`estimate.state.${st}`) })) },
-                render: (e) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}</span>, csv: (e) => t(`estimate.state.${state(e)}`) },
-              { key: 'act', header: '', width: 'w-48', render: (e) => (state(e) === 'open' || state(e) === 'expired') ? (
+                filter: { kind: 'select', value: (e) => state(e), options: (['open', 'partly', 'expired', 'billed', 'cancelled'] as const).map((st) => ({ value: st, label: t(`estimate.state.${st}`) })) },
+                render: (e) => <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : state(e) === 'partly' ? 'bg-blue-50 text-blue-800' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}</span>, csv: (e) => t(`estimate.state.${state(e)}`) },
+              { key: 'pending', header: t('estimatePart.pendingCol'), align: 'right', width: 'w-28', sortValue: (e) => live(e) ? e.leftAmount ?? e.total : 0, render: (e) => live(e) ? formatRupees(e.leftAmount ?? e.total) : '—', csv: (e) => live(e) ? e.leftAmount ?? e.total : 0 },
+              { key: 'act', header: '', width: 'w-48', render: (e) => live(e) ? (
                 <span className="flex justify-end gap-3" onClick={(ev) => ev.stopPropagation()}>
                   <button onClick={() => bill(e)} className="text-xs font-semibold text-brand underline">{t('estimate.makeBill')}</button>
                   {e.customerId && left(e) > 0 && <button onClick={() => setSending(e)} className="text-xs font-semibold text-brand underline">{t('hwp6.send')}</button>}
-                  <button onClick={() => void cancel(e)} className={`min-h-9 text-xs ${btn.dangerOutline}`}>{t('estimate.cancel')}</button>
+                  {state(e) !== 'partly' && <button onClick={() => void cancel(e)} className={`min-h-9 text-xs ${btn.dangerOutline}`}>{t('estimate.cancel')}</button>}
                 </span>) : null },
             ]} />
         </div>
@@ -103,14 +112,15 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
         <section key={e.id} className="flex flex-col gap-1 rounded-card bg-white p-4 text-sm lg:hidden">
           <p className="flex items-center justify-between gap-2">
             <b className="text-base">{t('estimate.number', { number: e.number })} · {who(e)}</b>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}</span>
+            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${state(e) === 'open' ? 'bg-brand-soft text-brand-strong' : state(e) === 'partly' ? 'bg-blue-50 text-blue-800' : 'bg-[#f1f5f4] text-muted'}`}>{t(`estimate.state.${state(e)}`)}</span>
           </p>
+          {state(e) === 'partly' && <p className="text-xs font-semibold text-blue-800">{t('estimatePart.leftLine', { amount: formatRupees(e.leftAmount ?? 0), lines: e.lines.map((l, i) => (e.left?.[i] ?? 0) > 0 ? `${l.name} ${e.left?.[i]}` : null).filter(Boolean).join(', ') })}</p>}
           <p className="text-muted">{t('estimate.line', { count: e.lines.length, total: formatRupees(e.total), date: day(e.createdAt), until: day(e.validUntil) })}</p>
           {sent(e) > 0 && <p className="text-xs font-semibold text-brand-strong">🚚 {left(e) > 0 ? t('hwp6.partly', { lines: e.lines.map((l, i) => `${l.name} ${e.delivered?.[i] ?? 0}/${l.quantity}`).join(' · ') }) : t('hwp6.all')}</p>}
           <div className="flex flex-wrap gap-3">
             <button onClick={() => navigate(`/print/estimate/${e.id}`)} className="min-h-11 font-semibold text-brand">{t('estimate.print')}</button>
-            {(state(e) === 'open' || state(e) === 'expired') && <button onClick={() => bill(e)} className="min-h-11 font-semibold text-brand">{t('estimate.makeBill')}</button>}
-            {(state(e) === 'open' || state(e) === 'expired') && e.customerId && left(e) > 0 && <button onClick={() => setSending(e)} className="min-h-11 font-semibold text-brand">{t('hwp6.send')}</button>}
+            {live(e) && <button onClick={() => bill(e)} className="min-h-11 font-semibold text-brand">{t('estimate.makeBill')}</button>}
+            {live(e) && e.customerId && left(e) > 0 && <button onClick={() => setSending(e)} className="min-h-11 font-semibold text-brand">{t('hwp6.send')}</button>}
             {(state(e) === 'open' || state(e) === 'expired') && <button onClick={() => void cancel(e)} className={`min-h-11 ${btn.dangerOutline}`}>{t('estimate.cancel')}</button>}
           </div>
         </section>
@@ -124,7 +134,8 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
 export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopName: string; id: string }) {
   const { t } = useTranslation()
   const estimate = useQuery({ queryKey: [shopId, 'estimate', id], queryFn: () => api<Estimate>(`/v1/estimates/${id}`), retry: false })
-  const [proforma, setProforma] = useState(false)
+  const [heading, setHeading] = useState<'estimate' | 'quotation' | 'proforma'>('estimate')
+  const proforma = heading === 'proforma'
   const { products } = useProducts(shopId)
   const e = estimate.data
   const { customers } = useCustomers(shopId)
@@ -148,11 +159,15 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
   const totalQty = Math.round(e.lines.reduce((s, l) => s + l.quantity, 0) * 1000) / 1000
   // The same paper layout as a bill: who it is for and its details, the item table with a totals row, amount in words.
   return (
-    <Page title={shopName} subtitle={proforma ? t('proforma.title', { number: e.number }) : t('estimate.printTitle', { number: e.number })} shareText={share} phone={party?.phone ?? null}
+    <Page title={shopName} subtitle={proforma ? t('proforma.title', { number: e.number }) : heading === 'quotation' ? t('estimatePart.quotationTitle', { number: e.number }) : t('estimate.printTitle', { number: e.number })} shareText={share} phone={party?.phone ?? null}
       logo={look?.logo} theme={look?.theme}>
-      <label className="mb-2 flex items-center gap-2 text-sm print:hidden">
-        <input type="checkbox" checked={proforma} onChange={(ev) => setProforma(ev.target.checked)} className="h-5 w-5" /> {t('proforma.toggle')}
-      </label>
+      {/* Print it headed as an estimate, a quotation or a proforma invoice (BUSY's document design). */}
+      <div role="radiogroup" aria-label={t('estimatePart.heading')} className="mb-2 flex flex-wrap gap-2 text-sm print:hidden">
+        {(['estimate', 'quotation', 'proforma'] as const).map((h) => (
+          <button key={h} role="radio" aria-checked={heading === h} onClick={() => setHeading(h)}
+            className={`min-h-9 rounded-full px-3 font-semibold ${heading === h ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{t(`estimatePart.headings.${h}`)}</button>
+        ))}
+      </div>
       <div className="bill-parties mb-3 grid grid-cols-2 gap-4 text-sm">
         <div className="flex flex-col">
           <span className="text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.billToHead')}</span>
@@ -163,7 +178,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
         </div>
         <div className="bill-details flex flex-col text-right">
           <span className="text-xs font-bold uppercase tracking-wide text-gray-600">{t('print.detailsHead')}</span>
-          <span className="text-base font-bold">{t('estimate.number', { number: e.number })}</span>
+          <span className="text-base font-bold">{heading === 'estimate' ? t('estimate.number', { number: e.number }) : `${t(`estimatePart.headings.${heading}`)} #${e.number}`}</span>
           <span>{day(e.createdAt)}</span>
           <span>{t('estimate.valid', { until: day(e.validUntil) })}</span>
         </div>
@@ -182,7 +197,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
           {e.lines.map((l, i) => (
             <tr key={i} className="border-b border-gray-300 align-top">
               <td className="a4-only py-1.5 text-gray-600">{i + 1}</td>
-              <td className="cell-item py-1.5 pr-2">{l.name}</td>
+              <td className="cell-item py-1.5 pr-2">{l.name}{l.description && <span className="block whitespace-pre-line text-xs text-gray-600">{l.description}</span>}</td>
               <td className="py-1.5 text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}</td>
               <td className="cell-rate py-1.5 text-right whitespace-nowrap">{formatRupees(l.unitPrice)}</td>
               <td className="py-1.5 text-right whitespace-nowrap">{formatRupees(l.amount)}</td>
@@ -234,7 +249,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
           <p>{t('print.signatory')}</p>
         </div>
       )}
-      <p className="mt-4 text-center text-xs text-gray-600">{t('estimate.notInvoice')}</p>
+      <p className="mt-4 text-center text-xs text-gray-600">{heading === 'estimate' ? t('estimate.notInvoice') : t('estimatePart.notInvoice', { what: t(`estimatePart.headings.${heading}`) })}</p>
     </Page>
   )
 }
@@ -243,7 +258,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
  * Send part or all of an estimate on a delivery challan: how much of each line goes now (what is left, to start), the
  * site and the vehicle. Stock leaves at once; the challans become one invoice later from the customer's page.
  */
-function ChallanSheet({ estimate, onClose, onSent }: { estimate: Estimate; onClose: () => void; onSent: () => Promise<void> }) {
+export function ChallanSheet({ estimate, saleOrderId, onClose, onSent }: { estimate: Estimate; saleOrderId?: string; onClose: () => void; onSent: () => Promise<void> }) {
   const { t } = useTranslation()
   const leftOf = (i: number) => Math.max(0, estimate.lines[i].quantity - (estimate.delivered?.[i] ?? 0))
   const [qty, setQty] = useState(estimate.lines.map((_, i) => String(leftOf(i))))
@@ -256,7 +271,7 @@ function ChallanSheet({ estimate, onClose, onSent }: { estimate: Estimate; onClo
     setError('')
     try {
       await api('/v1/challans', 'POST', {
-        id: crypto.randomUUID(), customerId: estimate.customerId, estimateId: estimate.id, site: site.trim() || null, vehicleNumber: vehicle.trim() || null,
+        id: crypto.randomUUID(), customerId: estimate.customerId, ...(saleOrderId ? { saleOrderId } : { estimateId: estimate.id }), site: site.trim() || null, vehicleNumber: vehicle.trim() || null,
         lines: lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })),
       })
       await onSent()
@@ -265,9 +280,9 @@ function ChallanSheet({ estimate, onClose, onSent }: { estimate: Estimate; onClo
     }
   }
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('hwp6.title', { number: estimate.number })} className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={saleOrderId ? `${t('hwp6.send')} · ${t('saleOrder.number', { number: estimate.number })}` : t('hwp6.title', { number: estimate.number })} className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
       <div className="flex max-h-[90dvh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-t-3xl bg-white p-4 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-lg font-bold">{t('hwp6.title', { number: estimate.number })}</h2>
+        <h2 className="text-lg font-bold">{saleOrderId ? `${t('hwp6.send')} · ${t('saleOrder.number', { number: estimate.number })}` : t('hwp6.title', { number: estimate.number })}</h2>
         <p className="text-xs text-muted">{t('hwp6.hint')}</p>
         {estimate.lines.map((l, i) => (
           <label key={i} className="flex items-center justify-between gap-2 text-sm">

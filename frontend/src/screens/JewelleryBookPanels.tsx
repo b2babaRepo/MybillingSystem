@@ -95,7 +95,7 @@ export function GirviPanel({ shopId, shopName, isOwner }: { shopId: string; shop
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Card tone="bg-[#e3f2ee] text-[#0b5e4f]" label={t('jwl2.loansOpen')} value={open.length} />
+        <Card tone="bg-[#e3f2ee] text-brand-strong" label={t('jwl2.loansOpen')} value={open.length} />
         <Card tone="bg-[#e8effd] text-[#1d4ed8]" label={t('jwl2.lentOut')} value={formatRupees(open.reduce((n, g) => n + g.principalLeft, 0))} />
         <Card tone="bg-[#fdf1e3] text-[#a1460a]" label={t('jwl2.interestDue')} value={formatRupees(open.reduce((n, g) => n + g.interestDue, 0))} />
         <Card tone={open.some((g) => g.overdue) ? 'bg-[#b45309] text-white' : 'bg-[#edf2f1] text-[#33423d]'} label={t('jwl2.overdue')} value={open.filter((g) => g.overdue).length} />
@@ -229,7 +229,7 @@ export function SchemesPanel({ shopId, isOwner }: { shopId: string; isOwner: boo
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Card tone="bg-[#e3f2ee] text-[#0b5e4f]" label={t('jwl2.members')} value={members.length} />
+        <Card tone="bg-[#e3f2ee] text-brand-strong" label={t('jwl2.members')} value={members.length} />
         <Card tone="bg-[#e8effd] text-[#1d4ed8]" label={t('jwl2.collected')} value={formatRupees(members.reduce((n, m) => n + m.paidTotal, 0))} />
         <Card tone="bg-[#f1eafd] text-[#6d28d9]" label={t('jwl2.readyToBuy')} value={members.filter((m) => m.complete).length} />
         <Card tone={late.length ? 'bg-[#b45309] text-white' : 'bg-[#edf2f1] text-[#33423d]'} label={t('jwl2.lateInstalments')} value={late.length} />
@@ -329,7 +329,7 @@ export function OrdersPanel({ shopId }: { shopId: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Card tone="bg-[#e3f2ee] text-[#0b5e4f]" label={t('jwl2.openOrders')} value={list.filter((o) => o.kind === 'order' && status === 'open').length} />
+        <Card tone="bg-[#e3f2ee] text-brand-strong" label={t('jwl2.openOrders')} value={list.filter((o) => o.kind === 'order' && status === 'open').length} />
         <Card tone="bg-[#e8effd] text-[#1d4ed8]" label={t('jwl2.openRepairs')} value={list.filter((o) => o.kind === 'repair' && status === 'open').length} />
         <Card tone="bg-[#f1eafd] text-[#6d28d9]" label={t('jwl2.advances')} value={formatRupees(list.reduce((n, o) => n + o.advance, 0))} />
         <Card tone={list.some((o) => o.late) ? 'bg-[#b45309] text-white' : 'bg-[#edf2f1] text-[#33423d]'} label={t('jwl2.lateOrders')} value={list.filter((o) => o.late).length} />
@@ -345,7 +345,7 @@ export function OrdersPanel({ shopId }: { shopId: string }) {
       {list.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl2.noOrders')}</p>}
       {list.map((o) => (
         <section key={o.id} className="flex flex-wrap items-start gap-3 rounded-card bg-white p-4 shadow-sm">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${o.kind === 'order' ? 'bg-[#e3f2ee] text-[#0b5e4f]' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>{t(`jwl2.kind.${o.kind}`)} #{o.number}</span>
+          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${o.kind === 'order' ? 'bg-[#e3f2ee] text-brand-strong' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>{t(`jwl2.kind.${o.kind}`)} #{o.number}</span>
           <span className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
             <b>{o.description}</b>
             <span className="text-sm text-muted">{o.customer}{o.phone ? ` · ${o.phone}` : ''}</span>
@@ -429,7 +429,7 @@ export function ApprovalsPanel({ shopId }: { shopId: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-3 gap-2">
-        <Card tone="bg-[#e3f2ee] text-[#0b5e4f]" label={t('jwl2.memosOut')} value={open.length} />
+        <Card tone="bg-[#e3f2ee] text-brand-strong" label={t('jwl2.memosOut')} value={open.length} />
         <Card tone="bg-[#e8effd] text-[#1d4ed8]" label={t('jwl2.piecesOut')} value={open.reduce((n, m) => n + m.items.filter((i) => !i.returned && !i.sold).length, 0)} />
         <Card tone={open.some((m) => m.late) ? 'bg-[#b45309] text-white' : 'bg-[#edf2f1] text-[#33423d]'} label={t('jwl2.lateBack')} value={open.filter((m) => m.late).length} />
       </div>
@@ -439,13 +439,13 @@ export function ApprovalsPanel({ shopId }: { shopId: string }) {
         <section key={m.id} className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-2">
             <b>{t('jwl2.memo')} #{m.number} · {m.party}</b>
-            <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-bold ${m.closedOn ? 'bg-[#edf2f1] text-muted' : m.late ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-[#0b5e4f]'}`}>{m.closedOn ? t('jwl2.memoClosed') : t('jwl2.backBy', { date: date(m.dueBack) })}</span>
+            <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-bold ${m.closedOn ? 'bg-[#edf2f1] text-muted' : m.late ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-brand-strong'}`}>{m.closedOn ? t('jwl2.memoClosed') : t('jwl2.backBy', { date: date(m.dueBack) })}</span>
           </div>
           {m.items.map((i) => (
             <div key={i.pieceId} className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-sm">
               <span className="font-mono font-bold">J-{i.tagNo}</span><span className="flex-1">{i.name} · {grams(i.grossOut)}</span>
               {i.sold && <span className="rounded-full bg-[#f1eafd] px-2.5 py-0.5 text-xs font-bold text-[#6d28d9]">{t('jwl2.sold')}</span>}
-              {i.returned && <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${i.weightDiffers ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-[#0b5e4f]'}`}>{i.weightDiffers ? t('jwl2.backDifferent', { weight: grams(i.grossBack ?? 0) }) : t('jwl2.back')}</span>}
+              {i.returned && <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${i.weightDiffers ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-brand-strong'}`}>{i.weightDiffers ? t('jwl2.backDifferent', { weight: grams(i.grossBack ?? 0) }) : t('jwl2.back')}</span>}
               {!i.sold && !i.returned && <button onClick={() => setReturning({ memo: m, pieceId: i.pieceId, weight: '' })} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl2.cameBack')}</button>}
             </div>
           ))}

@@ -1,0 +1,82 @@
+# Name the two rupee columns: who owes whom
+
+The owner's printed supplier statement almost certainly had no headings because the phone or browser was showing an **old saved copy of the app**. The current code does print a heading row: Date / Details / Amount / Balance. But the app waits for the owner to tap **"Update"** before it switches to a new version, so a page opened before about 10:22 on 8 Nov 2026 keeps the old print. The bigger problem is that adding headings does not answer the owner's question. **"Amount" and "Balance" do not say which way the money goes.** Bills have no sign and payments have a "−". A negative balance prints as "-₹" with no word next to it. In Hindi, one label can be read as the opposite of what it means. Shop owners and CAs in India expect something else: **two money columns (Debit and Credit)**, a running balance marked **Dr or Cr**, an **Opening balance** row at the top, a **Totals** row, and a bottom line that says in words **who has to pay whom**. That is how Tally, Marg and Busy lay out a party statement. The fix is mostly new wording and one layout change on the two statements. The other screens need smaller label changes, listed below in order of priority.
+
+## The missing headings came from an old saved copy, not from the current code
+
+The supplier statement print is new work that is not yet committed. Today's code draws a heading row with Date / Details / Amount / Balance, and in Hindi "तारीख़ / विवरण / रक़म / बाक़ी" ([PrintScreen.tsx:100-104](frontend/src/screens/PrintScreen.tsx), [enMore.ts:706](frontend/src/i18n/enMore.ts), [hiMore.ts:708](frontend/src/i18n/hiMore.ts)). The source file was saved at 10:19 on 8 Nov. The app was built at 10:22, and the built file contains the heading cells. The demo on port 8088 serves that build. The app is set to `registerType: 'prompt'`, which means a new version only loads after the owner taps Update on the "A new version of the app is ready." banner ([vite.config.ts:14](frontend/vite.config.ts), [pwa.ts:24-27](frontend/src/lib/pwa.ts), [AppBanners.tsx:30-33](frontend/src/components/AppBanners.tsx)). A phone that opened the demo before the 10:22 build would still print the older page with no heading row.
+
+This is a strong guess, not proof. No older build was kept to compare against, and the screenshot itself was not checked. So the paper size and the language are not known. The quick test: ask the owner to tap **Update** (or fully reload) and print again. The heading row should then appear. Even so, the owner will still see "Amount" and "Balance" and still not know who owes whom. That is the real issue.
+
+## Every statement says "Amount" and "Balance" but never says who owes whom
+
+The code audit shows that most tables with real columns already have headings. These include the bill, the customer month statement, the supplier statement, the kharcha print, the size report, the staff sales and dues tables, and every CSV download. What is missing everywhere is **direction**. On the supplier print, the Amount cell shows "−" for a payment and nothing for a bill ([PrintScreen.tsx:110](frontend/src/screens/PrintScreen.tsx)). The Balance column and the bottom line just say "Balance" / "बाक़ी" ([PrintScreen.tsx:102](frontend/src/screens/PrintScreen.tsx), [PrintScreen.tsx:116](frontend/src/screens/PrintScreen.tsx)). The app already has the words "We owe them" and "They owe us", but it uses them only in the opening-balance form ([SuppliersScreen.tsx:279](frontend/src/screens/SuppliersScreen.tsx)). When the balance goes below zero, for example after an advance, the money formatter prints **"-₹…" with no word**, so the reader cannot tell what it means ([format.ts:5](frontend/src/lib/format.ts)).
+
+The customer month statement has the same problem in a different form. It shows "+" for udhaar and "−" for jama, but the heading does not explain the signs ([PrintScreen.tsx:149](frontend/src/screens/PrintScreen.tsx)). An advance prints as **"Balance due -₹200"**, which contradicts itself. The supplier print also has smaller faults. It has no fixed opening-balance row, unlike the customer statement's "Previous dues" row ([PrintScreen.tsx:107-109](frontend/src/screens/PrintScreen.tsx)). A cancelled bill is not struck through, even though the server sends that flag ([PrintScreen.tsx:92](frontend/src/screens/PrintScreen.tsx), [Suppliers.cs:261](backend/src/GroceryKhata.Api/Ledger/Suppliers.cs)). A cancellation prints "Bill cancelled Bill cancelled", and in Hindi a mix of Hindi and English ([Suppliers.cs:507](backend/src/GroceryKhata.Api/Ledger/Suppliers.cs)). The payment mode (cash or bank) is left out. Dates print as "8/11/2026" while the customer statement prints "8 Nov" ([PrintScreen.tsx:108](frontend/src/screens/PrintScreen.tsx)).
+
+There is also a Hindi wording risk. The supplier option "They owe us" is written as **"उन्हें देना है"**, which most readers will take as "we have to give to them". That makes both choices in the dropdown look like "we owe" ([hiMore.ts:708](frontend/src/i18n/hiMore.ts)). The dairy screen has the same kind of muddle. "देना है" there means the farmer owes us, and it sits next to "बाकी" for what we owe ([hiMore.ts:641](frontend/src/i18n/hiMore.ts), [DairyScreen.tsx:285](frontend/src/screens/DairyScreen.tsx)). This judgement is about language and has not been tested with owners, but it is easy to fix.
+
+## Indian accountants read two columns, Dr/Cr and an opening balance row
+
+Tally's own guide to a statement of account lists **Date, Reference, Description, Debit, Credit and a running balance**. It starts with an opening balance brought forward and ends with a closing balance and a total due ([Tally Solutions](https://tallysolutions.com/accounting/how-can-i-format-a-statement-of-account-in-excel-or-another-tool-for-my-business/)). TallyPrime's ledger report shows **Opening Balance, Current Total and Closing Balance** for the party ([TallyHelp](https://help.tallysolutions.com/ledger-vouchers/)). Balances are written with a suffix, for example **"₹20,000 (Dr)"**, not with a minus sign ([learnwithrk](https://learnwithrk.github.io/accounting-software/statement-of-accounts.html)). Tally uses negative numbers only inside its own data files ([TallyHelp](https://help.tallysolutions.com/map-nett-amount-values/)). A Marg-style party ledger has the columns **Date, Particulars, Debit, Credit, Balance, Dr/Cr** ([Scribd sample](https://www.scribd.com/document/918282437/P-R-1)), though that sample is not confirmed to come from Marg. Hisaabo, a smaller Indian app, uses Date, Document, Type, Debit, Credit, Balance, and it keeps the opening balance as the first row even when a date filter is applied ([Hisaabo](https://hisaabo-docs.pages.dev/parties/party-ledger/)). None of the sources used a single signed "Amount" column for a party statement. Grocery Khata's layout is the odd one out.
+
+The sides are fixed. For a **customer**, a sale bill is Debit, money received is Credit, and a balance they owe is **Dr ("लेना है")**. For a **supplier**, a purchase bill is Credit, money you pay is Debit, and a balance you owe is **Cr ("देना है")** ([Hisaabo](https://hisaabo-docs.pages.dev/parties/party-ledger/), [TallyHelp](https://help.tallysolutions.com/ledger-vouchers/)). Owners do not think in debit and credit. Khatabook avoids those words and uses **"You Gave" (red) and "You Got" (green)** buttons ([Khatabook](https://khatabook.com/blog/khatabook-app-features)). Udaari Ledger uses **Udhar / Jama** badges ([Google Play](https://play.google.com/store/apps/details?id=g.p.cbb)). OkCredit describes a customer's hisaab as how much is owed, and to whom ([OkCredit](https://okcredit.in/bahi-khata-app)). So the best layout puts plain words on top for the owner and adds a small Dr/Cr in brackets for the CA.
+
+A statement that will be sent to the other party also needs a full header. Tally recommends the shop name, address and GSTIN; the party name and reference; the statement date; and the period covered ([Tally Solutions](https://tallysolutions.com/accounting/how-can-i-format-a-statement-of-account-in-excel-or-another-tool-for-my-business/)). There is no legal rule for statement contents, because GST rules cover invoices, not statements. On thermal rolls, a 58 mm printer prints only about **48 mm wide at 203 dpi** ([Flipkart listing](https://www.flipkart.com/quepil-qpt588-thermal-receipt-printer/p/itmc54fecb65225a)), which is roughly 32 characters. Five columns cannot fit, so each entry has to wrap onto two lines. No source showed how other khata apps print statements on rolls. myBillBook's fixed layout is shared as a PDF, which suggests A4 is the main format ([myBillBook](https://knowledge.mybillbook.in/articles/1989927-how-to-view-and-share-party-statements-on-mybillbook)).
+
+## What to change, screen by screen, in priority order
+
+The Hindi wording below is a proposal and does not come from any named app. Ask one Hindi-speaking owner or CA to read it before release, for example to choose between "बाकी" and "शेष", or "जमा" and "प्राप्त". Use **one Hindi word for "amount"** throughout. Today the app uses three spellings: रकम, रक़म and राशि ([hiMore.ts:708](frontend/src/i18n/hiMore.ts), [kharcha.ts:54](frontend/src/i18n/kharcha.ts)).
+
+**1. Supplier statement print (the owner's complaint).** Split Amount into two columns, show every number as a positive figure, and mark the balance Dr/Cr. Add a fixed opening row, a totals row and a bottom line in words. Also fix the four smaller faults: strike through cancelled bills, remove the doubled "Bill cancelled" text, add the payment mode to the details, and print dates as "8 Nov".
+
+| Column | English | Hindi |
+|---|---|---|
+| 1 | Date | तारीख |
+| 2 | Details (bill no., cheque no.) | विवरण |
+| 3 | Paid (Dr) | दिया (Dr) |
+| 4 | Bill (Cr) | बिल / खरीद (Cr) |
+| 5 | Balance | बाकी |
+| First row | Opening balance | पिछला बाकी |
+| Totals row | Total | कुल |
+| Bottom line, normal | We have to pay {{name}}: ₹X (Cr) | {{name}} को देना है: ₹X (Cr) |
+| Bottom line, reversed | {{name}} has to pay us: ₹X (Dr) | {{name}} से लेना है: ₹X (Dr) |
+
+Under the title, add: "Supplier Statement / सप्लायर खाता विवरण", the period "From … to …", and "Printed on {{date time}}". Returns and debit notes go in the Paid (Dr) column.
+
+**2. Hindi direction words (a one-line fix with high value).** Change `supplier2.theyOwe` from "उन्हें देना है" to **"उनसे लेना है"**. For the dairy, change `owesUs` to **"{{amount}} लेना है"** and `weOwe` to **"{{amount}} देना है"**, and change the vague English "due {{amount}}" to **"we owe {{amount}}"**. Across the app, use **"लेना है" for money coming to us and "देना है" for money we pay**.
+
+**3. Customer month statement print.** Use the same five-column layout. The Debit column comes first on both statements, so a CA reads them the same way ([PrintScreen.tsx:133-157](frontend/src/screens/PrintScreen.tsx)).
+
+| Column | English | Hindi |
+|---|---|---|
+| 3 | Udhaar / Bill (Dr) | उधार (Dr) |
+| 4 | Received / Jama (Cr) | जमा (Cr) |
+| 5 | Balance | बाकी |
+| First row | Previous dues | पिछला बाकी |
+| Bottom line, normal | Balance to receive: ₹X (Dr) | लेना है: ₹X (Dr) |
+| Bottom line, advance | Advance with us: ₹X (Cr) | एडवांस जमा: ₹X (Cr) |
+
+Never print "Balance due -₹200". The app already has an "Advance" label for its on-screen balance chip, so reuse it ([ui.tsx:34-43](frontend/src/components/ui.tsx)).
+
+**4. Both statements on 58 mm and 80 mm rolls.** Today only bills get the two-line receipt layout ([index.css:65-78](frontend/src/index.css)). On rolls, print line 1 as **"8 Nov · Bill RG-101"**. Print line 2 right-aligned as **"Bill 3,200 · Bal 8,200 Cr"** or **"Paid 4,000 · Bal 4,200 Cr"** (Hindi: "बिल / दिया / उधार / जमा … बाकी"). Keep the opening row, totals and bottom line the same as on A4. The squeezing on 48 mm is worked out from the CSS widths and has not been seen in a print preview.
+
+**5. Kharcha month print.** It has headings, but the Mode column prints raw codes such as "CASH" or "UPI", even in Hindi ([KharchaMonth.tsx:142](frontend/src/screens/KharchaMonth.tsx)). Translate the mode ("Cash / नकद", "UPI"). Also move this print onto the shared page layout, so the A4 / 80 / 58 paper picker works ([KharchaMonth.tsx:128-158](frontend/src/screens/KharchaMonth.tsx)).
+
+**6. CSV downloads (for the CA).** In the month CSV, the profit and expense rows sit under the "Sales" heading ([GstExport.cs:69-78](backend/src/GroceryKhata.Api/Ledger/GstExport.cs), [Reports.cs:588-598](backend/src/GroceryKhata.Api/Ledger/Reports.cs)). Add a blank line and then a new heading row, **"Summary,Amount"**. Rename the dues CSV's "Balance" column to **"Customer owes (minus = advance)"** ([Reports.cs:404](backend/src/GroceryKhata.Api/Ledger/Reports.cs)). Rename the supplier-dues CSV's "Due" column to **"We owe (minus = they owe us)"** ([Reports.cs:392](backend/src/GroceryKhata.Api/Ledger/Reports.cs)). In the purchase register, add a note that "Freight and round-off" and "Bill total" appear only on each bill's first row ([PurchaseOrders.cs:299-310](backend/src/GroceryKhata.Api/Ledger/PurchaseOrders.cs)). CSV headings can stay in English, since CAs open them in Excel.
+
+**7. Supplier list and supplier ledger on screen.** Each supplier's amount is shown bare, and a negative one shows as "-₹" ([SuppliersScreen.tsx:86](frontend/src/screens/SuppliersScreen.tsx), [SuppliersScreen.tsx:254](frontend/src/screens/SuppliersScreen.tsx), [SuppliersScreen.tsx:386](frontend/src/screens/SuppliersScreen.tsx)). Add a small line under the amount: **"We owe / देना है"** or **"They owe us / लेना है"**.
+
+**8. Customer khata history**, on the customer screen and on the customer's own khata link page. Each row ends with "Balance ₹X", and an advance shows "Balance -₹X" ([KhataHistory.tsx:100-103](frontend/src/components/KhataHistory.tsx)). When the balance is negative, show **"Advance ₹X / एडवांस ₹X"** instead.
+
+**9. H1 register print.** The From and To dates are hidden when printing, so the paper shows only a title ([H1RegisterScreen.tsx:23-28](frontend/src/screens/H1RegisterScreen.tsx)). Add a printed line: **"{{shop}} · H1 register {{from}} to {{to}}" / "{{shop}} · H1 रजिस्टर {{from}} से {{to}}"**. A drug inspector will expect to see it.
+
+**10. Small screen labels.** On the item margin list, add a heading row **"Item · Profit · Margin %" / "सामान · नफ़ा · मार्जिन %"** ([ItemMarginScreen.tsx:77-79](frontend/src/screens/ItemMarginScreen.tsx)). Above the cash book lines, add **"Money in + / Money out −" / "आया + / गया −"** ([CashBookScreen.tsx:60-76](frontend/src/screens/CashBookScreen.tsx)). On the dairy 10-day bill card, label the due as **"To pay ₹X / ₹X देना है"**, or **"Farmer owes ₹X / ₹X लेना है"** when it is reversed ([DairyScreen.tsx:325](frontend/src/screens/DairyScreen.tsx)). The month report's top items need a "Qty · Sales" heading ([ReportsScreen.tsx:115-117](frontend/src/screens/ReportsScreen.tsx)).
+
+Several screens are already clear and need no change. The bill (Item / Qty / Rate / Amount plus its GST table), staff sales, the dues table, the size report, P&L, the pharmacy month and the GST summary all have headings or labelled lines ([PrintScreen.tsx:231-235](frontend/src/screens/PrintScreen.tsx), [StaffSalesScreen.tsx:42-49](frontend/src/screens/StaffSalesScreen.tsx), [DuesScreen.tsx:76-100](frontend/src/screens/DuesScreen.tsx)). The galla card's "+ Cash in / − Cash out / = Should be" is a good pattern to copy elsewhere ([CashBookScreen.tsx:162-164](frontend/src/screens/CashBookScreen.tsx)). The audit did not cover trade bill prints or pharmacy assist prints.
+
+## Conclusion
+
+The owner's question was really "which way does the money go?", not "what is this column called?". Adding headings alone would have fixed the screenshot and missed the point. One rule fixes almost every item above: **never show a minus sign to a shop owner**. Show positive numbers in a Dr or Cr column, and end with a sentence that says who has to pay whom. That one rule also makes the statements match what a CA expects from Tally, so the same printout serves the owner, the supplier and the accountant.
+
+Two things are still uncertain and should be checked before release. First, confirm the screenshot cause by having the owner tap Update. Second, have a Hindi-speaking owner or CA read the proposed Hindi headings, since the current "उन्हें देना है" shows how easily Hindi direction words can flip meaning.

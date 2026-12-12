@@ -170,7 +170,7 @@ export function BillingPanel() {
       {overview && (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <div className="flex min-h-[84px] flex-col justify-between rounded-[18px] bg-[#e3f2ee] p-3 text-[#0b5e4f]"><span className="text-[13px] font-bold">{t('plat4.month')}</span><b className="text-2xl">{formatRupees(overview.revenueThisMonth)}</b></div>
+            <div className="flex min-h-[84px] flex-col justify-between rounded-[18px] bg-[#e3f2ee] p-3 text-brand-strong"><span className="text-[13px] font-bold">{t('plat4.month')}</span><b className="text-2xl">{formatRupees(overview.revenueThisMonth)}</b></div>
             <div className="flex min-h-[84px] flex-col justify-between rounded-[18px] bg-white p-3 ring-1 ring-line"><span className="text-[13px] font-bold text-muted">{t('plat4.year')}</span><b className="text-2xl">{formatRupees(overview.revenueThisYear)}</b></div>
             <div className={`flex min-h-[84px] flex-col justify-between rounded-[18px] p-3 ${overview.trialsEndingThisWeek > 0 ? 'bg-[#b45309] text-white shadow-lg shadow-[#b45309]/30' : 'bg-[#fdf1e3] text-[#a1460a]'}`}><span className="text-[13px] font-bold">{t('plat4.ending')}</span><b className="text-2xl">{overview.trialsEndingThisWeek}</b></div>
           </div>
@@ -482,7 +482,7 @@ export function ActivityPanel() {
   const KIND: Record<string, [string, string]> = {
     shops: ['M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6', 'bg-[#e8effd] text-[#1d4ed8]'],
     money: ['M3 6h18v12H3zM3 10h18M7 15h3', 'bg-[#fdf1e3] text-[#a1460a]'],
-    items: ['M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M15 9h.01', 'bg-[#e3f2ee] text-[#0b5e4f]'],
+    items: ['M3 4h18v16H3zM3 16l5-5 5 5 3-3 5 5M15 9h.01', 'bg-[#e3f2ee] text-brand-strong'],
     admins: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'bg-[#f1eafd] text-[#6d28d9]'],
     agents: ['M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a7 7 0 0114 0v1', 'bg-[#e0f2fe] text-[#0369a1]'],
   }
@@ -614,7 +614,7 @@ export function PlansPanel() {
       {plans.map((p, i) => {
         const draft = drafts[p.code]
         // Each plan in its own colour: free grey, then green, blue, amber, purple.
-        const tone = p.code === 'free' ? ['bg-[#edf2f1]', 'text-[#33423d]'] : [['bg-[#e3f2ee]', 'text-[#0b5e4f]'], ['bg-[#e8effd]', 'text-[#1d4ed8]'], ['bg-[#fdf1e3]', 'text-[#a1460a]'], ['bg-[#f1eafd]', 'text-[#6d28d9]']][(i - 1 + 4) % 4]
+        const tone = p.code === 'free' ? ['bg-[#edf2f1]', 'text-[#33423d]'] : [['bg-[#e3f2ee]', 'text-brand-strong'], ['bg-[#e8effd]', 'text-[#1d4ed8]'], ['bg-[#fdf1e3]', 'text-[#a1460a]'], ['bg-[#f1eafd]', 'text-[#6d28d9]']][(i - 1 + 4) % 4]
         return (
           <div key={p.code} className={`flex flex-col gap-2.5 rounded-[18px] p-4 ${draft ? 'col-span-full bg-white ring-2 ring-brand' : tone[0]} ${p.isActive === false ? 'opacity-70 outline-2 outline-dashed outline-line' : ''}`}>
             <div className="flex items-center gap-2.5">

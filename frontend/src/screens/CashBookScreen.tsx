@@ -55,7 +55,7 @@ export function CashBookScreen({ shopId, isOwner = false }: { shopId: string; is
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           { to: '/expenses', label: t('expense.link'), d: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4', tone: 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
-          { to: '/receipts', label: t('receipts.link'), d: CASH, tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+          { to: '/receipts', label: t('receipts.link'), d: CASH, tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
           { to: '/reports/day', label: t('menu.dayBook'), d: 'M4 5h16v15H4zM4 9h16M8 13h8M8 16h5', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
           { to: '/cheques', label: t('cheques.link'), d: 'M3 7h18v10H3zM6 12h6M15 13l2-2 2 2', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
         ].map((x) => (

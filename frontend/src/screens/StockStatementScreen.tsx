@@ -2,6 +2,7 @@ import { useItemName } from '../lib/useItemName'
 import { orderedNames, useCategories } from '../lib/categories'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { PlaceSelect } from '../components/PlaceSelect'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { normBarcode } from '../lib/barcode'
@@ -14,7 +15,7 @@ import type { Unit } from '../lib/types'
 interface Line {
   productId: string; name: string; category: string | null; unit: Unit; opening: number; purchased: number; sold: number; otherIn: number; otherOut: number; closing: number
   costPrice: number | null; value: number | null; lost: number; bagSize?: number | null; closingBags?: number | null
-  inShop: number; reserved: number; promised: number; coming: number; dailySales: number; lateOrder: boolean; barcode: string | null; hsn: string | null; suppliers: string[]
+  inShop: number; reserved: number; promised: number; coming: number; dailySales: number; lateOrder: boolean; barcode: string | null; hsn: string | null; suppliers: string[]; gstRate?: number | null
 }
 interface Statement { value: number; unvalued: number; lostValue: number; items: Line[] }
 interface Row extends Line { free: number; cover: number | null }
@@ -36,6 +37,9 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const nm = useItemName(shopId)
   const [range, setRange] = useState(monthToDate)
+  const [place, setPlace] = useState('')
+  // Group by category, or by HSN code or GST rate (BUSY's stock status by HSN / tax rate) for the accountant.
+  const [groupBy, setGroupBy] = useState<'category' | 'hsn' | 'gst'>('category')
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
   const [supplier, setSupplier] = useState('')
@@ -47,7 +51,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
   })
   const categoryRows = useCategories(shopId).data
   const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<{ id: string; name: string }[]>('/v1/suppliers'), retry: false }).data ?? []
-  const statement = useQuery({ queryKey: ['stock-statement', range.from, range.to], queryFn: () => api<Statement>(`/v1/reports/stock?from=${range.from}&to=${range.to}`) })
+  const statement = useQuery({ queryKey: ['stock-statement', range.from, range.to, place], queryFn: () => api<Statement>(`/v1/reports/stock?from=${range.from}&to=${range.to}${place ? `&godownId=${place}` : ''}`) })
   const d = statement.data
 
   function toggleCol(c: Col) {
@@ -56,10 +60,11 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
     try { localStorage.setItem(COLS_KEY, JSON.stringify(next)) } catch { /* no storage */ }
   }
 
-  const rows: Row[] = useMemo(() => (d?.items ?? []).map((i) => {
+  // A godown buys and sells nothing: its moves in and out take the bought and sold columns.
+  const rows: Row[] = useMemo(() => (d?.items ?? []).map((g) => place ? { ...g, purchased: g.otherIn, sold: g.otherOut, otherIn: 0, otherOut: 0 } : g).map((i) => {
     const free = Math.round((i.inShop - i.reserved - i.promised) * 1000) / 1000
     return { ...i, free, cover: coverDays(free, i.dailySales) }
-  }), [d])
+  }), [d, place])
   const q = search.trim().toLowerCase()
   const code = normBarcode(search)
   const shown = useMemo(() => rows.filter((i) =>
@@ -70,12 +75,13 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
   ), [rows, q, code, category, supplier, state])
   const groups = useMemo(() => {
     const map = new Map<string, Row[]>()
-    for (const i of shown) map.set(i.category ?? '', [...(map.get(i.category ?? '') ?? []), i])
+    const keyOf = (i: Row) => groupBy === 'hsn' ? (i.hsn ? `HSN ${i.hsn}` : '') : groupBy === 'gst' ? (i.gstRate != null ? `GST ${i.gstRate}%` : '') : i.category ?? ''
+    for (const i of shown) map.set(keyOf(i), [...(map.get(keyOf(i)) ?? []), i])
     if (sort) for (const [k, v] of map) map.set(k, [...v].sort((a, b) => (sortValue(a, sort.col) - sortValue(b, sort.col)) * (sort.desc ? -1 : 1)))
     // Groups in the shop's own category order; items with no category last.
-    const order = orderedNames(categoryRows, [...map.keys()])
+    const order = groupBy === 'category' ? orderedNames(categoryRows, [...map.keys()]) : [...map.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
     return [...map.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : order.indexOf(a) - order.indexOf(b)))
-  }, [shown, categoryRows, sort])
+  }, [shown, categoryRows, sort, groupBy])
 
   // What an owner acts on: money tied up in more than three months of stock, and items with under a week left.
   const overStock = rows.filter((r) => r.cover !== null && r.cover > 90).reduce((s, r) => s + (r.value ?? 0), 0)
@@ -131,6 +137,12 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
         <div className="flex flex-wrap gap-2 text-sm">
           <label className="flex items-center gap-1.5">{t('sl.from')}<input type="date" value={range.from} max={range.to} onChange={(e) => e.target.value && setRange({ ...range, from: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-2 outline-none focus:border-brand-line" /></label>
           <label className="flex items-center gap-1.5">{t('sl.to')}<input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-2 outline-none focus:border-brand-line" /></label>
+          <PlaceSelect shopId={shopId} value={place} onChange={(v) => { setPlace(v); if (v && state === 'noSale') setState('all') }} />
+          <label className="flex items-center gap-1.5">{t('sl.groupBy')}
+            <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as typeof groupBy)} className="h-10 rounded-xl border border-line bg-white px-2 outline-none focus:border-brand-line">
+              <option value="category">{t('sl.byCategory')}</option><option value="hsn">{t('sl.byHsn')}</option><option value="gst">{t('sl.byGst')}</option>
+            </select>
+          </label>
         </div>
         {d && (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -142,7 +154,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
           </div>
         )}
         <div className="flex flex-wrap gap-1">
-          {states.map(([s, n]) => (
+          {states.filter(([s]) => !(place && s === 'noSale')).map(([s, n]) => (
             <button key={s} onClick={() => setState(s)} aria-pressed={state === s} className={`h-9 rounded-full px-3 text-sm font-semibold ${state === s ? 'bg-brand text-white' : 'bg-[#edf2f1] text-muted'}`}>{t(`st.state.${s}`)}{s !== 'all' && n > 0 ? ` · ${n}` : ''}</button>
           ))}
         </div>
@@ -164,15 +176,16 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
       {statement.isError && <p className="text-due">{t('error')}</p>}
       {d && groups.length === 0 && <p className="py-6 text-center text-muted">{t('st.none')}</p>}
       {groups.map(([category, lines]) => (
-        <section key={category} className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <h2 className="bg-[#f6faf9] px-4 py-2 text-sm font-bold text-muted">{category || t('sl.noCategory')} · {formatRupees(lines.reduce((s, l) => s + (l.value ?? 0), 0))}</h2>
-          <table className="w-full min-w-[640px] text-sm">
+        <section key={category} className="overflow-hidden rounded-card bg-white shadow-sm">
+          <h2 className="bg-[#f6faf9] px-4 py-2 text-sm font-bold text-muted">{category || t(groupBy === 'hsn' ? 'sl.noHsn' : groupBy === 'gst' ? 'sl.noGst' : 'sl.noCategory')} · {formatRupees(lines.reduce((s, l) => s + (l.value ?? 0), 0))}</h2>
+          <div className="overflow-x-auto">
+          <table className="pin-first w-full min-w-[640px] text-sm">
             <thead><tr className="border-b border-line text-right text-xs text-muted">
               <th className="px-3 py-2 text-left">{t('items2.colName')}</th>
               {cols.map((c) => (
                 <th key={c} className="px-2">
                   <button onClick={() => setSort(sort?.col === c ? (sort.desc ? null : { col: c, desc: true }) : { col: c, desc: false })} className="font-semibold hover:text-ink">
-                    {t(`st.col.${c}`)}{sort?.col === c ? (sort.desc ? ' ▼' : ' ▲') : ''}
+                    {place && c === 'bought' ? t('sl.movedIn') : place && c === 'sold' ? t('sl.movedOut') : t(`st.col.${c}`)}{sort?.col === c ? (sort.desc ? ' ▼' : ' ▲') : ''}
                   </button>
                 </th>
               ))}
@@ -186,6 +199,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       ))}
     </div>

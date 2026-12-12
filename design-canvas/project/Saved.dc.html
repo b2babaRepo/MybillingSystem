@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Payment saved</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700;800&amp;display=swap" rel="stylesheet">
+<style>body{margin:0}</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #f0f4f3; font-family: Mukta, system-ui, sans-serif; color: #12211f; display: flex; flex-direction: column">
+  <header style="background: #00796b; color: #fff; padding: 16px; font-size: 18px; font-weight: 700">Mishra Building Materials</header>
+  <div style="flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+    <section style="background: #fff; border-radius: 16px; padding: 16px; display: flex; justify-content: space-between; align-items: center">
+      <div><div style="font-size: 20px; font-weight: 700">Gupta Contractor</div><div style="color: #4a5c58">90000 00077</div></div>
+      <div style="text-align: right; color: #b71c1c"><div style="font-size: 28px; font-weight: 800">₹5,034</div><div style="font-size: 13px">Owes</div></div>
+    </section>
+    <section style="background: #fff; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+      <label style="display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #4a5c58">Amount received<input value="₹5,034" style="height: 52px; border: 1px solid #cfdcd9; border-radius: 12px; padding: 0 12px; font: inherit; font-size: 24px; font-weight: 700; color: #12211f"></label>
+      <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px">
+        <button style="min-height: 44px; border: 0; border-radius: 10px; background: #e8efed; font: inherit; font-weight: 600">25%</button>
+        <button style="min-height: 44px; border: 0; border-radius: 10px; background: #e8efed; font: inherit; font-weight: 600">50%</button>
+        <button style="min-height: 44px; border: 0; border-radius: 10px; background: #e8efed; font: inherit; font-weight: 600">75%</button>
+        <button style="min-height: 44px; border: 0; border-radius: 10px; background: #00695c; color: #fff; font: inherit; font-weight: 600">Full</button>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px">
+        <button style="min-height: 44px; border: 0; border-radius: 10px; background: #12211f; color: #fff; font: inherit; font-weight: 700">Cash</button>
+        <button style="min-height: 44px; border: 1px solid #cfdcd9; border-radius: 10px; background: #fff; font: inherit; font-weight: 700">UPI</button>
+      </div>
+      <button style="min-height: 52px; border: 0; border-radius: 14px; background: #00695c; color: #fff; font: inherit; font-size: 18px; font-weight: 700">Save payment</button>
+    </section>
+  </div>
+  <div role="status" style="margin: 0 10px 8px; background: #12211f; color: #fff; border-radius: 14px; padding: 8px 12px; display: flex; align-items: center; gap: 8px">
+    <span style="flex: 1; font-weight: 600">Saved ₹1,678</span>
+    <button style="min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: #1b7f46; color: #fff; font: inherit; font-weight: 700">Send receipt</button>
+    <button style="min-height: 44px; padding: 0 8px; border: 0; background: none; color: #7fe3cf; font: inherit; font-weight: 700">Undo</button>
+  </div>
+  <nav aria-label="Main" style="background: #fff; height: 64px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; text-align: center; font-size: 13px">
+    <a href="#" style="color: #12211f; text-decoration: none">Home</a><a href="#" style="color: #12211f; text-decoration: none">Khata</a><a href="#" style="color: #12211f; text-decoration: none">Bill</a><a href="#" style="color: #12211f; text-decoration: none">Orders</a><a href="#" style="color: #12211f; text-decoration: none">Items</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

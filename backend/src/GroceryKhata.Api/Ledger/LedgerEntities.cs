@@ -52,6 +52,12 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>The day the customer was last reminded in the app that their udhaar falls due (one a day at most).</summary>
     public DateOnly? LastDueReminderOn { get; set; }
 
+    /// <summary>Interest on udhaar left unpaid past its credit days, % a month (1.5 = 18% a year). Null: none.</summary>
+    public decimal? InterestRate { get; set; }
+
+    /// <summary>The day interest was last added to the khata: the next count starts here, so no day is charged twice.</summary>
+    public DateOnly? InterestPostedTo { get; set; }
+
     /// <summary>The state an unregistered customer lives in (GST code, "24"): a bill to them is offered there.</summary>
     public string? State { get; set; }
 
@@ -417,4 +423,7 @@ public sealed class BillLine : Entity, ITenantOwned
     public decimal? Sgst { get; set; }
 
     public decimal? Igst { get; set; }
+
+    /// <summary>A charge added to the bill, not an item: freight, packing, loading or other (by name). Null: an item line.</summary>
+    public string? Charge { get; set; }
 }

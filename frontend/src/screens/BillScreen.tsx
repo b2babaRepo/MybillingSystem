@@ -1,4 +1,5 @@
 import { ownerCreditReason } from '../lib/creditReason'
+import { PickEstimates, PickOrder } from '../components/PickEstimates'
 import { DueByPicker } from '../components/DueByPicker'
 import { groupOff, groupPrice } from '../lib/priceGroup'
 import { brandOffFor, useBrandDiscounts, useCustomerRates } from '../lib/customerRates'
@@ -41,7 +42,7 @@ import { Button, Field, Input, Sheet } from '../components/ui'
 import { SizeSheet } from '../components/SizeSheet'
 import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/format'
 import { btn } from '../lib/buttonStyles'
-import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type CartLine } from '../lib/data'
+import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
 import { round2 } from '../lib/local'
@@ -177,11 +178,16 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // Another till's bill says which till.
   const heldWhere = (h: (typeof held)[number]) => (h.counter && h.counter !== counterName() ? ` (${h.counter})` : '')
   // An estimate the customer agreed to: its lines come into this bill (read once), and saving the bill marks it billed.
-  const [fromEstimate, setFromEstimate] = useState<{ id: string; number: number } | null>(null)
+  // Estimates this bill was made from (one, or several picked), and how much of each line it takes.
+  const [fromEstimates, setFromEstimates] = useState<{ id: string; number: number; quantities: number[] | null }[]>([])
+  const fromEstimate = fromEstimates[0] ?? null
+  const setFromEstimate = (e: { id: string; number: number; quantities?: number[] | null } | null) => setFromEstimates(e ? [{ quantities: null, ...e }] : [])
+  const [describing, setDescribing] = useState<number | null>(null)
   const [estimateSaved, setEstimateSaved] = useState<{ id: string; number: number } | null>(null)
   // A sale order being delivered: what it still has to go fills the cart (change it for a part delivery).
   const [fromOrder, setFromOrder] = useState<{ id: string; number: number } | null>(null)
   const [orderSaved, setOrderSaved] = useState<number | null>(null)
+  const [orderDue, setOrderDue] = useState('')
   useEffect(() => {
     let raw: string | null = null
     try { raw = sessionStorage.getItem('gk-sale-order'); sessionStorage.removeItem('gk-sale-order') } catch { /* no storage */ }
@@ -197,11 +203,17 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   async function saveOrder() {
     if (cart.length === 0 || !customerId) return
     try {
+      const orderId = crypto.randomUUID()
       const o = await api<{ number: number }>('/v1/sale-orders', 'POST', {
-        id: crypto.randomUUID(), customerId,
+        id: orderId, customerId, dueOn: orderDue || null,
         lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })),
       })
+      // An order made from estimates takes their items: they show as billed (or partly) from now on.
+      for (const est of fromEstimates) {
+        await enqueue({ id: `${est.id}:billed:${orderId}`, shopId, kind: 'estimateBilled', path: `/v1/estimates/${est.id}/billed`, body: { billId: orderId, quantities: est.quantities }, label: t('estimate.number', { number: est.number }) })
+      }
       setOrderSaved(o.number)
+      setOrderDue('')
       setCart([]); setCustomerId(''); setPaid(null); setSaved(null); setFromEstimate(null)
     } catch (err) {
       await ask(err instanceof Error ? err.message : String(err))
@@ -211,20 +223,20 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     let raw: string | null = null
     try { raw = sessionStorage.getItem('gk-estimate'); sessionStorage.removeItem('gk-estimate') } catch { /* no storage */ }
     if (!raw) return
-    const e = JSON.parse(raw) as { id: string; number: number; customerId: string | null; lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; bags?: number | null }[] }
+    const e = JSON.parse(raw) as { id: string; number: number; customerId: string | null; quantities?: number[]; lines: { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; bags?: number | null; description?: string | null }[] }
     startedAt.current = 0
     // Read once from storage, as the sale order above.
     // eslint-disable-next-line react/set-state-in-effect
-    setCart(e.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })))
+    setCart(e.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null, description: l.description ?? null })))
     setCustomerId(e.customerId ?? '')
-    setFromEstimate({ id: e.id, number: e.number })
+    setFromEstimate({ id: e.id, number: e.number, quantities: e.quantities ?? null })
   }, [])
   async function saveEstimate() {
     if (cart.length === 0) return
     try {
       const e = await api<{ id: string; number: number }>('/v1/estimates', 'POST', {
         id: crypto.randomUUID(), customerId: customerId || null,
-        lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null })),
+        lines: cart.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null, description: l.description?.trim() || null })),
       })
       setEstimateSaved({ id: e.id, number: e.number })
       setCart([]); setCustomerId(''); setPaid(null); setSaved(null); setFromEstimate(null)
@@ -423,11 +435,15 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   })
   const [spend, setSpend] = useState<{ customerId: string; points: number; code: string } | null>(null)
   const [pointsForm, setPointsForm] = useState<{ points: string; code: string } | null>(null)
+  // Freight, packing, loading or another charge on the bill: taxed as the goods by the server, and in the total here.
+  const [charges, setCharges] = useState<{ kind: BillCharge['kind']; amount: string; name: string }[]>([])
+  const billCharges: BillCharge[] = charges.map((c) => ({ kind: c.kind, amount: round2(Number(c.amount) || 0), name: c.kind === 'other' ? c.name.trim() : null })).filter((c) => c.amount > 0)
+  const chargesTotal = round2(billCharges.reduce((sum, c) => sum + c.amount, 0))
   const promoTotal = round2(billed.lines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
   // Only for the customer they belong to, and never the whole bill.
   const pointsOff = spend && spend.customerId === customerId ? Math.min(round2(spend.points * (loyalty.data?.pointValue ?? settings?.loyaltyPointValue ?? 1)), round2(promoTotal - 0.01)) : 0
   const billedLines = useMemo(() => spreadOff(billed.lines, pointsOff), [billed, pointsOff])
-  const total = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0)), [billedLines])
+  const total = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0) + chargesTotal), [billedLines, chargesTotal])
   async function askCustomerCode() {
     try {
       await api(`/v1/customers/${customerId}/loyalty/code`, 'POST')
@@ -669,7 +685,9 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       fields: billFieldLabels.map((label) => ({ label, value: (fieldValues[label] ?? '').trim() })).filter((f) => f.value),
       dueOn: customer && round2(due - paidAmount) > 0 && dueOn ? dueOn : null,
+      charges: billCharges.length > 0 ? billCharges : undefined,
     })
+    setCharges([])
     setFieldValues({})
     setDueOn('')
     setLoanRef('')
@@ -683,10 +701,10 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     setOffForm(null)
     setWithoutGst(false)
     // In the same queue as the bill, after it: sent when the bill is, offline too.
-    if (fromEstimate) {
-      await enqueue({ id: `${fromEstimate.id}:billed`, shopId, kind: 'estimateBilled', path: `/v1/estimates/${fromEstimate.id}/billed`, body: { billId: result.id }, label: t('estimate.number', { number: fromEstimate.number }) })
-      setFromEstimate(null)
+    for (const est of fromEstimates) {
+      await enqueue({ id: `${est.id}:billed:${result.id}`, shopId, kind: 'estimateBilled', path: `/v1/estimates/${est.id}/billed`, body: { billId: result.id, quantities: est.quantities }, label: t('estimate.number', { number: est.number }) })
     }
+    setFromEstimates([])
     setEstimateSaved(null)
     if (fromOrder) {
       await enqueue({ id: `${fromOrder.id}:${result.id}`, shopId, kind: 'saleOrderDelivered', path: `/v1/sale-orders/${fromOrder.id}/delivered`, body: { billId: result.id }, label: t('saleOrder.number', { number: fromOrder.number }) })
@@ -1070,6 +1088,22 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <span className="hidden pt-1.5 text-sm text-muted xl:block">{i + 1}</span>
             <div className="min-w-0 flex-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 xl:pt-1 lg:[&>div:not(:first-child)]:basis-full lg:[&>p]:basis-full">
               <div className="font-semibold">{l.name}{(() => { const s = products.find((p) => p.id === l.productId)?.schedule; return s && s !== 'g' ? <span className="ml-1 whitespace-nowrap rounded bg-due-soft px-1 text-xs text-due">{t('rx.badge', { schedule: s.toUpperCase() })}</span> : null })()}</div>
+              {(() => {
+                // The sale takes the shelf below the item's minimum level (BUSY's critical level warning).
+                const p = products.find((x) => x.id === l.productId)
+                const after = p ? p.stock - cart.filter((x) => x.productId === p.id).reduce((n, x) => n + x.quantity, 0) : 0
+                return p?.minStock != null && after < p.minStock ? <p className="text-xs font-semibold text-amber-700">⚠ {t('levels.belowMin', { left: Math.max(0, after), min: p.minStock })}</p> : null
+              })()}
+              {/* Details for an estimate (model, size, RAM): printed under the item on the estimate. */}
+              {describing === i ? (
+                <textarea autoFocus rows={2} maxLength={300} value={l.description ?? ''} aria-label={t('estimatePart.details', { name: l.name })}
+                  onChange={(e) => setCart((c) => c.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))} onBlur={() => setDescribing(null)}
+                  className="mt-1 w-full rounded-md border border-line px-2 py-1 text-xs" />
+              ) : l.description ? (
+                <button type="button" onClick={() => setDescribing(i)} className="mt-0.5 block whitespace-pre-line text-left text-xs text-muted">{l.description}</button>
+              ) : !fromEstimate && (
+                <button type="button" onClick={() => setDescribing(i)} className="mt-0.5 block text-xs font-semibold text-brand-strong">+ {t('estimatePart.addDetails')}</button>
+              )}
               <label className="flex items-center gap-1 text-xs text-muted xl:hidden">
                 ₹
                 <PriceInput
@@ -1402,7 +1436,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             const seg = (on: boolean, tone: string) => `flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl text-base font-bold transition ${on ? tone : 'text-muted hover:bg-white'}`
             return (
               <div role="radiogroup" aria-label={t('creditSwitch.label')} className="flex gap-1 rounded-2xl bg-[#edf2f1] p-1">
-                <button role="radio" aria-checked={!credit} onClick={() => chooseCredit(false)} className={seg(!credit, 'bg-[#0b5e4f] text-white shadow-md shadow-[#0b5e4f]/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg>{t('creditSwitch.cash')}</button>
+                <button role="radio" aria-checked={!credit} onClick={() => chooseCredit(false)} className={seg(!credit, 'bg-brand-strong text-white shadow-md shadow-brand-strong/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg>{t('creditSwitch.cash')}</button>
                 <button role="radio" aria-checked={credit} onClick={() => chooseCredit(true)} className={seg(credit, 'bg-[#b42318] text-white shadow-md shadow-[#b42318]/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M4 4h11a3 3 0 013 3v13H7a3 3 0 01-3-3zM4 17a3 3 0 013-3h11" /></svg>{t('creditSwitch.credit')}</button>
               </div>
             )
@@ -1418,6 +1452,30 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm"><span className="text-muted">{t('slip.customer')}: </span><b>{customer.name}</b>{customer.phone ? ` · ${customer.phone}` : ''} <span className="text-muted">({t('slip.fromSlip', { note: exchange.noteNo })})</span></p>
           ) : (
           <CustomerFinder customers={customers} selected={customer} onKhata={customer ? round2(due - paidAmount) : 0} onPick={pickCustomer} onNameLater={() => addCustomer(shopId, '', '', true)} onCreate={(name, phone) => addCustomer(shopId, name, phone)} />
+          )}
+          {/* Freight, packing, loading: added to the bill and taxed at the main item's GST rate. */}
+          {customerId && !fromOrder && <PickOrder shopId={shopId} customerId={customerId} onPick={(o) => {
+            setCart(o.lines.filter((l) => l.pending > 0).map((l) => ({ productId: l.productId, name: l.name, quantity: l.pending, unit: l.unit, unitPrice: l.unitPrice, bags: l.delivered === 0 ? l.bags ?? null : null })))
+            setFromOrder({ id: o.id, number: o.number })
+          }} />}
+          {customerId && (
+            <PickEstimates shopId={shopId} customerId={customerId} onAdd={(lines, picks) => {
+              setCart((c) => [...c, ...lines.map((l) => ({ ...l, bags: null }))])
+              setFromEstimates((f) => [...f.filter((x) => !picks.some((p) => p.id === x.id)), ...picks])
+            }} />
+          )}
+          {charges.map((c, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <select aria-label={t('charges.kind')} value={c.kind} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, kind: e.target.value as BillCharge['kind'] } : x)))} className="h-11 rounded-xl border border-line bg-white px-2">
+                {(['freight', 'packing', 'loading', 'other'] as const).map((k) => <option key={k} value={k}>{t(`charges.${k}`)}</option>)}
+              </select>
+              {c.kind === 'other' && <input aria-label={t('charges.name')} placeholder={t('charges.name')} value={c.name} maxLength={40} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="h-11 min-w-0 flex-1 rounded-xl border border-line px-3" />}
+              <input aria-label={t('charges.amount')} placeholder="₹" inputMode="decimal" value={c.amount} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} className="h-11 w-24 rounded-xl border border-line px-3" />
+              <button type="button" aria-label={t('charges.remove')} onClick={() => setCharges(charges.filter((_, j) => j !== i))} className="h-11 w-11 shrink-0 rounded-xl border border-line">✕</button>
+            </div>
+          ))}
+          {cart.length > 0 && charges.length < 5 && (
+            <button type="button" onClick={() => setCharges([...charges, { kind: 'freight', amount: '', name: '' }])} className={`min-h-9 self-start text-sm ${btn.link}`}>+ {t('charges.add')}</button>
           )}
           {/* The shop's own bill fields (Settings): PO no., doctor, delivery date… printed on the bill. */}
           {billFieldLabels.length > 0 && (
@@ -1548,9 +1606,14 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
           {fromEstimate && <p className="rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">{t('estimate.fromEstimate', { number: fromEstimate.number })}</p>}
           {fromOrder && <p className="rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">{t('saleOrder.fromOrder', { number: fromOrder.number })}</p>}
           {orderSaved !== null && <p className={`rounded-xl p-2 text-sm text-emerald-800 ${btn.link}`}>{t('saleOrder.saved', { number: orderSaved })} <button onClick={() => navigate('/sale-orders')} className="underline">{t('saleOrder.open')}</button></p>}
+          {customerId && cart.length > 0 && !fromOrder && (
+            <label className="flex items-center justify-between gap-2 text-sm text-muted">{t('orderPart.due')}
+              <input type="date" value={orderDue} onChange={(ev) => setOrderDue(ev.target.value)} className="h-10 rounded-lg border border-line px-2 text-ink" />
+            </label>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" onClick={() => void saveEstimate()} disabled={cart.length === 0 || !!fromEstimate} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e8effd] px-3 text-sm font-bold text-[#1d4ed8] transition hover:bg-[#dbe5fc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4" /></svg>{t('estimate.save')}</button>
-            <button type="button" onClick={() => void saveOrder()} disabled={cart.length === 0 || !customerId || !!fromOrder || !!fromEstimate} title={!customerId ? t('saleOrder.needCustomer') : undefined} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#fdf1e3] px-3 text-sm font-bold text-[#a1460a] transition hover:bg-[#fbe6cc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10" /></svg>{t('saleOrder.save')}</button>
+            <button type="button" onClick={() => void saveOrder()} disabled={cart.length === 0 || !customerId || !!fromOrder} title={!customerId ? t('saleOrder.needCustomer') : undefined} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#fdf1e3] px-3 text-sm font-bold text-[#a1460a] transition hover:bg-[#fbe6cc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10" /></svg>{t('saleOrder.save')}</button>
           </div>
           <div className="flex gap-2 border-t border-line pt-4">
             <button type="button" onClick={holdBill} className={`flex min-h-14 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.outline}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M8 5v14M16 5v14" /></svg>{t('hold.button')}</button>

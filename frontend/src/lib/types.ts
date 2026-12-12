@@ -34,6 +34,10 @@ export interface AuthResponse {
 
 export interface Customer {
   id: string
+  /** Khata register totals from the list: all udhaar given, all jama received, and when the last entry was made. */
+  totalCredit?: number | null
+  totalPaid?: number | null
+  lastEntryAt?: string | null
   name: string
   phone: string | null
   balance: number
@@ -108,6 +112,8 @@ export interface Product {
   ptr?: number | null
   /** The most to keep: a reorder fills up to it. */
   maxStock?: number | null
+  /** The least to keep on the shelf; the bill warns when a sale goes below it. */
+  minStock?: number | null
   /** The most a helper may take off this item, in percent (null: the shop's limit). */
   maxDiscountPercent?: number | null
   /** The least margin over cost a helper's price must keep, in percent of the price. */

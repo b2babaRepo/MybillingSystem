@@ -8,6 +8,8 @@ import { KhataTable } from '../components/KhataTable'
 import { Balance, Button, Drawer } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { TdsKeptBack } from '../components/TdsKeptBack'
+import { PayBills } from '../components/PayBills'
+import { KhataInterestCard } from '../components/KhataInterestCard'
 import { addKhataEntry, reverseEntry, undoEntry, useCustomers, useStatement } from '../lib/data'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -143,6 +145,15 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
   const partValue = Number(part)
   const partValid = partValue > 0 && partValue <= customer.balance && Math.abs(Math.round(partValue * 100) - partValue * 100) < 1e-6
 
+  /** Money for the bills the customer chose: those bills show paid, not the oldest udhaar. */
+  async function payBills(bills: { billId: string; amount: number }[]) {
+    if (!customer || !chequeOk) return
+    const total = round2(bills.reduce((s, b) => s + b.amount, 0))
+    const id = await addKhataEntry(shopId, customer, 'payment', total, mode, '', upiRef, cheque, bills)
+    saved(id, -total)
+    void queryClient.invalidateQueries({ queryKey: ['unpaid-bills', customer.id] })
+  }
+
   async function payPart() {
     if (!customer || !partValid) return
     const id = await addKhataEntry(shopId, customer, 'payment', partValue, mode, '', upiRef, cheque)
@@ -212,7 +223,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
   const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Each job keeps its own colour, as on the supplier page; the one in use is filled, the rest a soft tint.
   const ACTIONS = {
-    pay: { on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    pay: { on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     credit: { on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     remind: { on: 'bg-[#0f6a3d] text-white shadow-lg shadow-[#0f6a3d]/30', off: 'bg-[#e7f8ee] text-[#0f6a3d] hover:bg-[#d3f2e0]' },
     statement: { on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
@@ -263,7 +274,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
         </div>
         {customer.phone && !customer.isNew && (
           <div className="flex gap-2">
-            <a href={`tel:${customer.phone}`} aria-label={t('quick.call')} title={t('quick.call')} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]">{icon('M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2')}</a>
+            <a href={`tel:${customer.phone}`} aria-label={t('quick.call')} title={t('quick.call')} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]">{icon('M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2')}</a>
             <a href={`sms:${customer.phone}?body=${encodeURIComponent(owes ? reminder : t('quick.hello', { name: customer.name, shop: shopName }))}`} onClick={markReminded} aria-label={owes ? t('quick.smsRemind') : t('quick.sms')} title={owes ? t('quick.smsRemind') : t('quick.sms')}
               className="flex h-11 w-11 items-center justify-center rounded-full bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]">{icon('M4 4h16v12H8l-4 4zM8 9h8M8 12h5')}</a>
           </div>
@@ -338,6 +349,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
           )}
           {isOwner && !customer.isNew && <TdsKeptBack shopId={shopId} customer={customer} />}
           {!customer.isNew && <CreditDays shopId={shopId} customerId={customer.id} days={customer.creditDays} isOwner={isOwner} />}
+          {!customer.isNew && isOwner && <KhataInterestCard shopId={shopId} customerId={customer.id} />}
           {!customer.isNew && <CreditRules shopId={shopId} customer={customer} isOwner={isOwner} withRupees={!settings.data?.type || settings.data.type === 'kirana'} />}
           {!customer.isNew && <CustomerOccasions shopId={shopId} customer={customer} />}
           {!customer.isNew && customer.phone && <OnlineKhataToggle customerId={customer.id} isOwner={isOwner} />}
@@ -374,6 +386,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
               </p>
             )}
           </div>
+          <PayBills customerId={customer.id} disabled={!chequeOk} onPay={(bills) => payBills(bills).then(closeAfterSave)} />
           <button onClick={() => setPanel('entry-pay')} className={`min-h-11 self-start ${btn.link}`}>{t('cust3.otherAmount')}</button>
         </Drawer>
       )}

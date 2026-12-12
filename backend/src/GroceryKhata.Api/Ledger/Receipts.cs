@@ -70,6 +70,21 @@ public sealed class IncomingReceipt : Entity, ITenantOwned
 /// Which ledger entry took how much of a receipt. Never changed or deleted: an allocation stops counting when its
 /// ledger entry is reversed, so the history of every wrong match and its correction stays readable.
 /// </summary>
+/// <summary>
+/// Part of a customer's payment set against a bill they chose ("this money is for bill 0042"): that bill is paid first;
+/// the rest of the payment clears the oldest udhaar, as an unallocated payment does.
+/// </summary>
+public sealed class PaymentAllocation : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public Guid LedgerEntryId { get; set; }
+
+    public Guid BillId { get; set; }
+
+    public decimal Amount { get; set; }
+}
+
 public sealed class ReceiptAllocation : Entity, ITenantOwned
 {
     public Guid ShopId { get; set; }

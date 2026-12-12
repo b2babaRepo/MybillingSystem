@@ -15,7 +15,7 @@ import { shownError } from '../lib/notify'
 import { lineAmount } from '../lib/stripQty'
 import { RETURN_REASONS, type ReturnReasonKind } from '../lib/returnReasons'
 
-interface Saved { id: string; noteNo: string; reason: ReturnReasonKind; total: number; restocked: boolean; occurredAt: string; customerName: string | null; items: string[] }
+interface Saved { id: string; noteNo: string; reason: ReturnReasonKind; total: number; restocked: boolean; occurredAt: string; customerName: string | null; items: string[]; customerId?: string | null; awaitingCredit?: boolean }
 interface Apart { at: string; noteNo: string; name: string; quantity: number; value: number; reason: ReturnReasonKind; batchNo: string | null }
 
 const cell = 'h-11 w-full rounded-lg border border-line bg-white px-2 text-sm'
@@ -43,6 +43,22 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   const [style, setStyle] = useState<string | null>(null)
   const [styleQty, setStyleQty] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
+  // BUSY case 5: goods first, credit later; then one credit note for the picked returns.
+  const [later, setLater] = useState(false)
+  const [pick, setPick] = useState<string[]>([])
+  const waiting = saved.filter((r) => r.awaitingCredit)
+  const pickedTotal = waiting.filter((r) => pick.includes(r.id)).reduce((s, r) => s + r.total, 0)
+  const pickedParty = waiting.find((r) => pick.includes(r.id))?.customerId
+  const credit = async () => {
+    setBusy(true); setMessage('')
+    try {
+      await api('/v1/returns/credit-note', 'POST', { id: crypto.randomUUID(), returnIds: pick })
+      setMessage(t('returnLater.credited', { amount: formatRupees(pickedTotal) }))
+      setPick([])
+      await queryClient.invalidateQueries({ queryKey: [shopId] })
+    } catch (e) { setMessage(shownError(e)) }
+    setBusy(false)
+  }
   const offShelf = reason === 'expired' || reason === 'damaged'
   const byId = new Map(products.map((p) => [p.id, p]))
   const qty = (l: GridLine) => lineQty(l, byId.get(l.productId)) ?? 0
@@ -52,10 +68,10 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
     setBusy(true); setMessage('')
     try {
       const r = await api<Saved>('/v1/returns', 'POST', {
-        id: crypto.randomUUID(), reason, customerId: customerId || null, refundMode: customerId ? null : mode, note: note.trim() || null,
+        id: crypto.randomUUID(), reason, customerId: customerId || null, refundMode: customerId ? null : mode, note: note.trim() || null, creditLater: !!customerId && later,
         lines: ready.map((l) => ({ productId: l.productId, quantity: qty(l), rate: Number(l.rate || 0), batchNo: l.batchNo.trim() || null, expiryMonth: l.expiry || null })),
       })
-      setMessage(t('custReturn.saved', { no: r.noteNo, amount: formatRupees(r.total) }))
+      setMessage(customerId && later ? t('returnLater.saved', { no: r.noteNo }) : t('custReturn.saved', { no: r.noteNo, amount: formatRupees(r.total) }))
       setLines([blankLine()]); setReason(''); setNote('')
       await queryClient.invalidateQueries({ queryKey: [shopId] })
     } catch (e) { setMessage(shownError(e)) }
@@ -98,11 +114,32 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
             </select>
           )}
         </div>
+        {customerId && (
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={later} onChange={(e) => setLater(e.target.checked)} className="h-5 w-5" /> {t('returnLater.toggle')}
+          </label>
+        )}
         <input aria-label={t('custReturn.note')} placeholder={t('custReturn.note')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className={cell} />
         {reason && <p className={`text-sm ${offShelf ? 'font-semibold text-due' : 'text-muted'}`}>{offShelf ? t('returnReason.keptApart') : t('custReturn.backOnShelf')}</p>}
         {message && <p className="text-sm font-semibold">{message}</p>}
         <Button onClick={() => void save()} disabled={busy || !reason || ready.length === 0}>{t('custReturn.save', { amount: formatRupees(total) })}</Button>
       </section>
+
+      {waiting.length > 0 && (
+        <section className="flex flex-col gap-2 rounded-card bg-white p-3">
+          <h3 className="font-bold">{t('returnLater.title')}</h3>
+          <p className="text-xs text-muted">{t('returnLater.hint')}</p>
+          {waiting.map((r) => (
+            <label key={r.id} className="flex items-center justify-between gap-2 rounded-xl bg-ground p-2 text-sm">
+              <input type="checkbox" className="h-5 w-5" checked={pick.includes(r.id)} disabled={!!pickedParty && pickedParty !== r.customerId}
+                onChange={(e) => setPick(e.target.checked ? [...pick, r.id] : pick.filter((x) => x !== r.id))} />
+              <span className="min-w-0 flex-1"><b>{r.noteNo}</b> · {r.customerName}<span className="block text-xs text-muted">{[day(r.occurredAt), r.items.join(', ')].join(' · ')}</span></span>
+              <span className="shrink-0 font-semibold">{formatRupees(r.total)}</span>
+            </label>
+          ))}
+          <Button onClick={() => void credit()} disabled={busy || pick.length === 0}>{t('returnLater.make', { count: pick.length, amount: formatRupees(pickedTotal) })}</Button>
+        </section>
+      )}
 
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold">{t('custReturn.apartTitle')}</h3>

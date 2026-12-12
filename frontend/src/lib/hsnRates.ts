@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from './api'
+
 /**
  * GST rate a hardware / building-material HSN code should carry (rates from 22 Sep 2025).
  * Longest prefix wins, so 8-digit exceptions (bricks, hand pumps, stone blocks) beat their chapter.
@@ -31,4 +34,31 @@ export function hsnRateMismatch(hsn: string | null | undefined, gstRate: number 
   if (gstRate == null) return null
   const expected = expectedGst(hsn)
   return expected != null && expected !== gstRate ? expected : null
+}
+
+/** What the server's master lists say an HSN takes (every trade). Empty rates: the code isn't known there. */
+interface HsnRatesDto { hsn: string; rates: number[] }
+
+/** The HSN code as 4–8 digits, or null. */
+export function cleanHsn(hsn: string | null | undefined): string | null {
+  const code = (hsn ?? '').replace(/\s/g, '')
+  return /^\d{4,8}$/.test(code) ? code : null
+}
+
+/**
+ * The usual GST rate(s) for the item's HSN, as text ("5" or "5 / 18"), when the item's rate isn't one of them, else
+ * null. The fixed hardware table above wins; otherwise the master item lists on the server decide.
+ */
+export function useHsnRateWarning(hsn: string | null | undefined, gstRate: number | null | undefined): string | null {
+  const code = cleanHsn(hsn)
+  const fixed = hsnRateMismatch(code, gstRate)
+  const known = expectedGst(code) != null
+  const server = useQuery({
+    queryKey: ['hsn-rates', code], queryFn: () => api<HsnRatesDto>(`/v1/hsn-rates?hsn=${code}`),
+    enabled: code != null && gstRate != null && !known, staleTime: Infinity, retry: false,
+  }).data
+  if (gstRate == null || code == null) return null
+  if (known) return fixed == null ? null : String(fixed)
+  const rates = server?.hsn === code ? server.rates : []
+  return rates.length > 0 && !rates.includes(gstRate) ? rates.join(' / ') : null
 }

@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { navigate } from '../router'
 
 interface Problem { name: string; detail: string; id: string | null }
-interface Check { code: 'khata' | 'stock' | 'billNumbers' | 'billPaid' | 'noCost' | 'negativeStock'; checked: number; problems: number; warning: boolean; samples: Problem[] }
+interface Check { code: 'khata' | 'stock' | 'billNumbers' | 'billPaid' | 'noCost' | 'negativeStock' | 'hsnRate'; checked: number; problems: number; warning: boolean; samples: Problem[] }
 interface DataCheck { checkedAt: string; checks: Check[] }
 
 /**
@@ -21,7 +21,7 @@ export function DataCheckScreen({ shopId }: { shopId: string }) {
   const open = (c: Check, p: Problem) => !p.id ? null
     : c.code === 'khata' ? () => navigate(`/c/${p.id}`)
     : c.code === 'billPaid' ? () => navigate(`/print/bill/${p.id}`)
-    : c.code === 'stock' || c.code === 'noCost' || c.code === 'negativeStock' ? () => navigate(`/p/${p.id}`)
+    : c.code === 'stock' || c.code === 'noCost' || c.code === 'negativeStock' || c.code === 'hsnRate' ? () => navigate(`/p/${p.id}`)
     : null
   return (
     <div className="flex flex-col gap-3 p-4">

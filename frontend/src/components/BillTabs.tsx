@@ -3,10 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { navigate } from '../router'
 
 /** One bill form: sale, purchase, sale return and purchase return as tabs (Alt+Shift+1 to 4). */
-export function BillTabs({ path, isOwner, medical }: { path: string; isOwner: boolean; medical: boolean }) {
+export function BillTabs({ path, isOwner, medical, challans = false }: { path: string; isOwner: boolean; medical: boolean; challans?: boolean }) {
   const { t } = useTranslation()
   const tabs = [
     { path: '/counter', label: t('billKinds.sale') },
+    // BUSY's one row: estimate, order and challan sit beside the bill (case S1).
+    { path: '/estimates', label: t('billKinds.estimate') },
+    { path: '/sale-orders', label: t('billKinds.order') },
+    ...(isOwner && challans ? [{ path: '/challans', label: t('billKinds.challan') }] : []),
     ...(isOwner ? [{ path: '/purchase', label: t('billKinds.purchase') }] : []),
     { path: '/returns/customer', label: t('billKinds.saleReturn') },
     ...(isOwner && medical ? [{ path: '/medical/returns', label: t('billKinds.purchaseReturn') }] : []),

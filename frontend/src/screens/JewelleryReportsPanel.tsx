@@ -71,7 +71,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Card tone="bg-[#fdf1e3] text-[#a1460a]" label={t('jwl4.goldFine')} value={grams(gold?.fine ?? 0)} sub={t('jwl4.inPieces', { count: gold?.pieces ?? 0 })} />
             <Card tone="bg-[#edf2f1] text-[#33423d]" label={t('jwl4.silverFine')} value={grams(silver?.fine ?? 0)} sub={t('jwl4.inPieces', { count: silver?.pieces ?? 0 })} />
-            <Card tone="bg-[#e3f2ee] text-[#0b5e4f]" label={t('jwl4.stockValue')} value={formatRupees((gold?.value ?? 0) + (silver?.value ?? 0))} sub={t('jwl4.atToday')} />
+            <Card tone="bg-[#e3f2ee] text-brand-strong" label={t('jwl4.stockValue')} value={formatRupees((gold?.value ?? 0) + (silver?.value ?? 0))} sub={t('jwl4.atToday')} />
             <Card tone="bg-[#f1eafd] text-[#6d28d9]" label={t('jwl4.allGold')} value={grams((gold?.fine ?? 0) + (gold?.loose ?? 0) + (gold?.withParties ?? 0) - (gold?.owedToParties ?? 0))} sub={t('jwl4.allGoldSub')} />
           </div>
           {stock.ratesMissing && <p className="rounded-xl bg-warn-soft p-3 text-xs font-semibold text-warn-ink">{t('jwl4.ratesMissing')}</p>}
@@ -129,7 +129,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
       {view === 'cash' && cash && (
         <>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Card tone="bg-[#e3f2ee] text-[#0b5e4f]" label={t('jwl4.customersPaidCash')} value={cash.customers.length} />
+            <Card tone="bg-[#e3f2ee] text-brand-strong" label={t('jwl4.customersPaidCash')} value={cash.customers.length} />
             <Card tone="bg-[#e8effd] text-[#1d4ed8]" label={t('jwl4.cashTotal')} value={formatRupees(cash.customers.reduce((n, c) => n + c.total, 0) + cash.walkInCash)} />
             <Card tone={cash.customers.some((c) => c.sft) ? 'bg-[#a1460a] text-white' : 'bg-[#fdf1e3] text-[#a1460a]'} label={t('jwl4.sftCount')} value={cash.customers.filter((c) => c.sft).length} />
             <Card tone={cash.customers.some((c) => c.pmlaYear || c.pmlaMonth) ? 'bg-[#be123c] text-white' : 'bg-[#fde8ec] text-[#be123c]'} label={t('jwl4.pmlaCount')} value={cash.customers.filter((c) => c.pmlaYear || c.pmlaMonth).length} />

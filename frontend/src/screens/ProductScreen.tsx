@@ -1,5 +1,7 @@
+import { ItemMonths } from '../components/ItemMonths'
+import { ItemLevels } from '../components/ItemLevels'
 import { PhotoGallery } from '../components/PhotoGallery'
-import { hsnRateMismatch } from '../lib/hsnRates'
+import { HsnRateWarning } from '../components/HsnRateWarning'
 import { itemName } from '../lib/itemName'
 import { coverText } from '../lib/cover'
 import { ItemSuppliersCard } from '../components/SupplierPanels'
@@ -41,7 +43,7 @@ const REASONS: StockReason[] = ['damage', 'wastage', 'lost', 'stolen', 'destroye
 const ItemLedger = lazy(() => import('../components/ItemLedger').then((module) => ({ default: module.ItemLedger })))
 
 /** One item: shelf count with coloured jobs (goods in, reduce, edit, order), then tabs for its history, details, suppliers and photo. */
-export function ProductScreen({ shopId, productId }: { shopId: string; productId: string }) {
+export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: string; productId: string; isOwner?: boolean }) {
   const { t } = useTranslation()
   const { products } = useProducts(shopId)
   const product = products.find((p) => p.id === productId)
@@ -54,7 +56,7 @@ export function ProductScreen({ shopId, productId }: { shopId: string; productId
 
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   const ACTIONS = {
-    in: { on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    in: { on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     out: { on: 'bg-[#be123c] text-white shadow-lg shadow-[#be123c]/30', off: 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
     edit: { on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     order: { on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
@@ -124,7 +126,7 @@ export function ProductScreen({ shopId, productId }: { shopId: string; productId
         ))}
       </div>
 
-      {shown === 'history' && <Suspense fallback={null}><ItemLedger productId={product.id} /></Suspense>}
+      {shown === 'history' && <Suspense fallback={null}><ItemLedger productId={product.id} shopId={shopId} /><ItemMonths productId={product.id} name={product.name} /><ItemLevels shopId={shopId} productId={product.id} isOwner={isOwner} /></Suspense>}
       {/* Keyed by the saved values, so the form shows a new cost price once a purchase syncs. */}
       {shown === 'details' && (
         <DetailsForm
@@ -538,9 +540,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         </label>
         <Field label={t('stock.hsn')} value={form.hsn} onChange={set('hsn')} inputMode="numeric" maxLength={8} />
       </div>
-      {hsnRateMismatch(form.hsn, form.gst === '' ? null : Number(form.gst)) != null && (
-        <p role="alert" className="text-sm text-amber-700">{t('stock.hsnRateMismatch', { rate: hsnRateMismatch(form.hsn, Number(form.gst)) })}</p>
-      )}
+      <HsnRateWarning hsn={form.hsn} gst={form.gst} />
       <Button onClick={save} disabled={!form.name.trim() || product.pending}>{t('stock.saveDetails')}</Button>
       {message && <p className="text-sm text-muted">{message}</p>}
       <button type="button" onClick={() => void remove()} disabled={product.pending} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('stock.remove')}</button>

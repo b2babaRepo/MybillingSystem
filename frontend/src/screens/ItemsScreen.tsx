@@ -6,6 +6,7 @@ import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
 import { QtyMatrix } from '../components/QtyMatrix'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { GST_RATES } from '../lib/gst'
+import { HsnRateWarning } from '../components/HsnRateWarning'
 import { useTranslation } from 'react-i18next'
 import { Button, Field, PendingDot, Select, Sheet } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
@@ -73,7 +74,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   // The ways to fill the list, each in its own colour like the customer and supplier pages, with a line icon on a white dot.
   const actions = [
     ...(isKirana ? [{ d: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01', label: t('items2.common'), to: '/items/common', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' }] : []),
-    { d: 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01', label: t('items2.master'), to: '/items/pick', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    { d: 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01', label: t('items2.master'), to: '/items/pick', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     { d: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8', label: t('items2.stocktake'), to: '/stocktake', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     { d: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', label: t('items2.import'), to: '/import', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
   ]
@@ -416,6 +417,7 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
           </label>
           <Field label={t('stock.hsn')} value={hsn} onChange={(e) => setHsn(e.target.value)} inputMode="numeric" maxLength={8} />
         </div>
+        <HsnRateWarning hsn={hsn} gst={gst} />
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           <Button type="button" tone="plain" onClick={onClose}>{t('cancel')}</Button>
           <Button type="submit" disabled={!name.trim() || !(Number(price) > 0)}>{t('save')}</Button>

@@ -15,6 +15,18 @@ export interface SideGroup { key: string; title: string; add?: { path: string; l
 
 const ICONS: Record<string, string> = {
     '/cashledger': 'M4 4h16v16H4zM8 9h8M8 13h8M8 17h5',
+    // Drawn to match the set: 24-unit grid, 2px stroke, round ends.
+    '/counter': 'M3 4h18v11H3zM8 21h8M12 15v6M7 8h4M7 11h2M15 8h2',
+    '/returns/customer': 'M6 2h12v20l-3-2-3 2-3-2-3 2zM14 9h-4l1.5-1.5M10 9l1.5 1.5M9 14h6',
+    '/charges-ledger': 'M5 3h14v18H5zM9 7h6M9 11h6M12 14v4M10 16h4',
+    '/critical-levels': 'M12 3l10 18H2zM12 10v4M12 17h.01',
+    '/make': 'M3 21V11l6 4v-4l6 4V7l6-4v18zM7 18h2M13 18h2',
+    '/registers': 'M4 4h5v16H4zM10 4h5v16h-5zM16 5l4 1-3 14-4-1',
+    '/supplier-quotes': 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
+    '/tds-received': 'M6 3h12v18H6zM9 15l6-6M9.5 9.5h.01M14.5 14.5h.01',
+    '/bill': 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4',
+    '/purchase': 'M5 8h14l-1 13H6zM9 8V6a3 3 0 016 0v2',
+    '/khata': 'M4 4h12a4 4 0 014 4v12H8a4 4 0 01-4-4zM8 9h8M8 13h6',
     '/dues': 'M12 8v4m0 4h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
     '/receipts': 'M4 7h16v10H4zM12 12h.01M7 12h.01M17 12h.01',
     '/cashbook': 'M5 4h14v16H5zM9 4v16',

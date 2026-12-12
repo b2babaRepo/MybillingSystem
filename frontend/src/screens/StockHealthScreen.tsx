@@ -18,7 +18,8 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const [category, setCategory] = useState('')
   const categoryRows = useCategories(shopId).data
-  const health = useQuery({ queryKey: ['stock-health'], queryFn: () => api<Health>('/v1/reports/stock-health') })
+  const [days, setDays] = useState(90)
+  const health = useQuery({ queryKey: ['stock-health', days], queryFn: () => api<Health>(`/v1/reports/stock-health?days=${days}`) })
   const [filter, setFilter] = useState<'all' | 'stuck' | 'A' | 'B' | 'C'>('stuck')
   const h = health.data
   const items = (h?.items ?? []).filter((i) => i.movement !== 'none' && (!category || i.category === category) && (filter === 'all' || (filter === 'stuck' ? i.movement === 'dead' || i.movement === 'slow' : i.rank === filter)))
@@ -29,6 +30,11 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <h1 className="text-xl font-bold">🩺 {t('sh.title')}</h1>
         <p className="text-sm text-muted">{t('sh.hint')}</p>
+        <label className="flex items-center gap-1.5 text-sm">{t('sh.window')}
+          <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-10 rounded-xl border border-line bg-white px-2 outline-none focus:border-brand-line">
+            {[30, 60, 90, 180, 365].map((d) => <option key={d} value={d}>{t('sh.lastDays', { count: d })}</option>)}
+          </select>
+        </label>
         {h && (
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Tile label={t('sh.value')} value={formatRupees(h.value)} />
@@ -47,6 +53,7 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
       {h && (
         <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
           <h2 className="font-bold">{t('sh.ageing')}</h2>
+          <p className="text-xs text-muted">{t('sh.fifoHint')}</p>
           {h.ageing.map((a) => (
             <div key={a.label} className="flex items-center gap-2 text-sm">
               <span className="w-20 shrink-0 text-muted">{t('sh.days', { range: a.label })}</span>

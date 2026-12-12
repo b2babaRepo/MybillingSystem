@@ -39,7 +39,7 @@ import { shownDone, shownError } from '../lib/notify'
 import { SizeSheet } from '../components/SizeSheet'
 import { measure, sizedUnits, sizeFits, type LineSize } from '../lib/format'
 
-interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null }
+interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null; creditLimit?: number | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled' | 'cash_discount'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
@@ -152,7 +152,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
           { to: '/purchase-uploads', label: t('upload.link'), d: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
           { to: '/reorder', label: t('reorder.link'), d: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
           { to: '/orders-placed', label: t('po.link'), d: 'M9 3h6v3H9zM6 5h3M15 5h3v16H6V5M9 13l2 2 4-4', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
-          { to: '/goods-to-come', label: t('gtc.link'), d: 'M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+          { to: '/goods-to-come', label: t('gtc.link'), d: 'M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
         ].map((x) => (
           <button key={x.to} onClick={() => navigate(x.to)} className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl px-3 text-left text-sm font-bold transition active:scale-[0.98] ${x.tone}`}>
             <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon(x.d)}</span>
@@ -243,7 +243,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [printed, setPrinted] = useState('')
   const [charges, setCharges] = useState<Charges>(noCharges)
   const [godown, setGodown] = useState('')
-  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string; checked: boolean } | null>(null)
+  const [editing, setEditing] = useState<{ name: string; phone: string; gstin: string; address: string; days: string; limit: string; active: boolean; claims: boolean; steps: string; period: string; margin: string; licence: string; licenceExpiry: string; checked: boolean } | null>(null)
   const [opening, setOpening] = useState({ amount: '', owed: true, asOf: '' })
   const [view, setView] = useState<'all' | 'bills' | 'payments'>('all')
   // One view at a time: the tab below the header, and a drawer for paying or adding a bill.
@@ -428,7 +428,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
 
   async function send(path: string, body: unknown, label: string): Promise<boolean> {
     try {
-      await api(path, 'POST', body)
+      const res = await api<{ overCreditLimit?: { limit: number; owed: number } | null } | null>(path, 'POST', body)
+      // Past the supplier's credit limit: saved, but say so (the note replaces "Saved").
+      if (res?.overCreditLimit) queuedNote = t('supplierLimit.over', { owed: formatRupees(res.overCreditLimit.owed), limit: formatRupees(res.overCreditLimit.limit) })
       return true
     } catch (e) {
       if (!(e instanceof NetworkError)) throw e
@@ -503,10 +505,10 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     })
   }
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
-  const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', active: s.isActive !== false,
+  const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', limit: s.creditLimit ? String(s.creditLimit) : '', active: s.isActive !== false,
     claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '', checked: false } : null)
   const saveDetails = () => run(async () => {
-    await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, isActive: editing!.active,
+    await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, creditLimit: Number(editing!.limit) || 0, isActive: editing!.active,
       givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0,
       drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null, licenceChecked: editing!.checked })
     setEditing(null)
@@ -586,7 +588,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Each job keeps its own colour; the one in use is filled, the rest a soft tint with the icon on a white dot.
   const ACTIONS = {
-    pay: { on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    pay: { on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     bill: { on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     upload: { on: 'bg-[#6d28d9] text-white shadow-lg shadow-[#6d28d9]/30', off: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
     order: { on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
@@ -628,6 +630,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           <Field label={t('supplier2.gstin')} value={editing.gstin} onChange={(e) => setEditing({ ...editing, gstin: e.target.value })} maxLength={15} autoCapitalize="characters" />
           <Field label={t('supplier2.address')} value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} maxLength={200} />
           <Field label={t('supplier2.days')} value={editing.days} onChange={(e) => setEditing({ ...editing, days: e.target.value })} inputMode="numeric" />
+          <Field label={t('supplierLimit.label')} value={editing.limit} onChange={(e) => setEditing({ ...editing, limit: e.target.value.replace(/[^\d.]/g, '') })} inputMode="decimal" />
           {medical && (
             <>
               <Field label={t('pharmaBuy.licence')} value={editing.licence} onChange={(e) => setEditing({ ...editing, licence: e.target.value })} />

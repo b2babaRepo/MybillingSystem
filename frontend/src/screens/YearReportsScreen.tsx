@@ -61,7 +61,7 @@ export function TrialBalanceScreen({ shopId }: { shopId: string }) {
       {tb && <>
         <p className="text-sm text-muted">{t('yearRep.asOn', { date: new Date(`${tb.on}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) })}</p>
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <table className="w-full border-collapse text-sm">
+          <table className="pin-first w-full border-collapse text-sm">
             <thead className="bg-brand-soft text-left text-xs uppercase tracking-wide">
               <tr><th className="px-3 py-2">{t('yearRep.account')}</th><th className="px-3 py-2 text-right">{t('yearRep.debit')}</th><th className="px-3 py-2 text-right">{t('yearRep.credit')}</th></tr>
             </thead>
@@ -164,7 +164,7 @@ export function GstAnnualScreen({ shopId }: { shopId: string }) {
 
         <h2 className="mt-2 font-bold">{t('yearRep.byMonth')}</h2>
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <table className="w-full border-collapse text-sm">
+          <table className="pin-first w-full border-collapse text-sm">
             <thead className="bg-brand-soft text-left text-xs uppercase"><tr>
               <th className="px-3 py-2">{t('yearRep.month')}</th><th className="px-2 py-2 text-right">{t('yearRep.taxable')}</th><th className="px-2 py-2 text-right">CGST</th><th className="px-2 py-2 text-right">SGST</th><th className="px-2 py-2 text-right">IGST</th>
               <th className="px-2 py-2 text-right">{t('yearRep.b2b')}</th><th className="px-2 py-2 text-right">{t('yearRep.itc')}</th><th className="px-3 py-2 text-right">{t('yearRep.paid')}</th></tr></thead>
@@ -183,7 +183,7 @@ export function GstAnnualScreen({ shopId }: { shopId: string }) {
         <h2 className="mt-2 font-bold">{t('yearRep.t17')}</h2>
         {g.hsn.length === 0 ? <p className="rounded-card bg-white p-4 text-sm text-muted">{t('yearRep.noHsn')}</p> : (
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <table className="w-full border-collapse text-sm">
+            <table className="pin-first w-full border-collapse text-sm">
               <thead className="bg-brand-soft text-left text-xs uppercase"><tr><th className="px-3 py-2">HSN</th><th className="px-2 py-2">UQC</th><th className="px-2 py-2 text-right">{t('yearRep.qty')}</th><th className="px-2 py-2 text-right">GST %</th><th className="px-2 py-2 text-right">{t('yearRep.taxable')}</th><th className="px-3 py-2 text-right">{t('yearRep.tax')}</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {g.hsn.map((h) => (

@@ -49,7 +49,10 @@ public sealed record StockStatementLine(
     // Today's picture, whatever the dates: in the shop now, held for online orders, promised (sale orders and counter
     // holds), coming on open orders, the shared 30-day sale rate, and what to search and filter by.
     decimal InShop = 0, decimal Reserved = 0, decimal Promised = 0, decimal Coming = 0, decimal DailySales = 0, bool LateOrder = false,
-    string? Barcode = null, string? Hsn = null, IReadOnlyList<Guid>? Suppliers = null);
+    string? Barcode = null, string? Hsn = null, IReadOnlyList<Guid>? Suppliers = null, decimal? GstRate = null);
+
+/// <summary>One month of an item: opening, everything in, everything out (of it, sold), closing and its value.</summary>
+public sealed record ItemMonth(DateOnly Month, decimal Opening, decimal In, decimal Out, decimal Sold, decimal Closing, decimal? Value);
 
 public sealed record StockStatement(DateOnly From, DateOnly To, decimal Value, int Unvalued, decimal LostValue, IReadOnlyList<StockStatementLine> Items);
 
@@ -72,7 +75,9 @@ public static class StockLedger
     {
         var group = app.MapGroup("/api/v1").WithTags("Stock").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("/products/{id:guid}/ledger", LedgerAsync);
-        group.MapGet("/reports/stock", StatementAsync);
+        group.MapGet("/products/{id:guid}/months", MonthsAsync);
+        group.MapGet("/reports/stock", (DateOnly? from, DateOnly? to, Guid? godownId, System.Security.Claims.ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+            StatementAsync(from, to, godownId, user, db, tenant, clock, ct));
         group.MapGet("/reports/sales-by", SalesByAsync);
         group.MapGet("/stocktakes", async (AppDbContext db, CancellationToken ct) =>
         {
@@ -191,7 +196,75 @@ public static class StockLedger
     private static StocktakeSummary Summary(Stocktake t, Dictionary<Guid, string> names) =>
         new(t.Id, t.Number, t.TakenAt, names.GetValueOrDefault(t.CreatedByUserId, "—"), t.Items, t.Differences, t.ValueDifference);
 
-    private static async Task<IResult> LedgerAsync(Guid id, DateOnly? from, DateOnly? to, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    /// <summary>One godown's moves of goods (transfers in and out, not cancelled), signed for that godown.</summary>
+    private sealed class PlaceMove
+    {
+        public Guid Id { get; init; }
+        public int Number { get; init; }
+        public Guid ProductId { get; init; }
+        public DateTimeOffset OccurredAt { get; init; }
+        public decimal Quantity { get; init; }
+        public Guid? Other { get; init; }
+        public string? Note { get; init; }
+        public Guid By { get; init; }
+    }
+
+    private static IQueryable<PlaceMove> PlaceMoves(AppDbContext db, Guid godownId) =>
+        from l in db.StockTransferLines.AsNoTracking()
+        join t in db.StockTransfers.AsNoTracking() on l.TransferId equals t.Id
+        where t.CancelledAt == null && (t.ToGodownId == godownId || t.FromGodownId == godownId) && t.ToGodownId != t.FromGodownId
+        select new PlaceMove
+        {
+            Id = t.Id, Number = t.Number, ProductId = l.ProductId, OccurredAt = t.OccurredAt, Quantity = t.ToGodownId == godownId ? l.Quantity : -l.Quantity,
+            Other = t.ToGodownId == godownId ? t.FromGodownId : t.ToGodownId, Note = t.Note, By = t.CreatedByUserId,
+        };
+
+    private static IResult NoGodown() => Results.ValidationProblem(new Dictionary<string, string[]> { ["GodownId"] = ["That godown is not in this shop."] });
+
+    /// <summary>
+    /// An item month by month (BUSY's "monthly summary"): opening, in, out and closing for each of the last 12 months
+    /// (or the financial year asked), with the closing value at that month's average cost for the owner.
+    /// </summary>
+    private static async Task<IResult> MonthsAsync(Guid id, int? year, System.Security.Claims.ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
+    {
+        var product = await db.Products.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.CostPrice }).SingleOrDefaultAsync(ct);
+        if (product is null)
+        {
+            return Results.NotFound();
+        }
+
+        var today = IndiaTime.Today(clock);
+        // A financial year runs April to March; with none asked, the 12 months ending this one.
+        var first = year is { } y ? new DateOnly(y, 4, 1) : new DateOnly(today.Year, today.Month, 1).AddMonths(-11);
+        var starts = Enumerable.Range(0, 12).Select(i => first.AddMonths(i)).Where(m => m <= today).ToList();
+        var from = IndiaTime.Day(first).Start;
+        var opening = await db.StockMovements.Where(m => m.ProductId == id && m.OccurredAt < from).SumAsync(m => (decimal?)m.Quantity, ct) ?? 0m;
+        var moves = await db.StockMovements.AsNoTracking().Where(m => m.ProductId == id && m.OccurredAt >= from)
+            .Select(m => new { m.OccurredAt, m.Quantity, m.Kind }).ToListAsync(ct);
+        var owner = Ledger.LedgerEndpoints.IsOwner(user);
+        var rows = new List<ItemMonth>();
+        var balance = opening;
+        foreach (var start in starts)
+        {
+            var (a, b) = (IndiaTime.Day(start).Start, IndiaTime.Day(start.AddMonths(1)).Start);
+            var inMonth = moves.Where(m => m.OccurredAt >= a && m.OccurredAt < b).ToList();
+            var (inQty, outQty) = (inMonth.Where(m => m.Quantity > 0).Sum(m => m.Quantity), -inMonth.Where(m => m.Quantity < 0).Sum(m => m.Quantity));
+            var sold = -inMonth.Where(m => m.Kind == StockMovementKind.Sale).Sum(m => m.Quantity);
+            var closing = balance + inQty - outQty;
+            decimal? value = null;
+            if (owner && closing > 0 && ((await AverageCostsAsync(db, tenant.ShopId, b, ct)).GetValueOrDefault(id) ?? product.CostPrice) is { } cost)
+            {
+                value = decimal.Round(closing * cost, 2);
+            }
+
+            rows.Add(new ItemMonth(start, balance, inQty, outQty, sold, closing, value));
+            balance = closing;
+        }
+
+        return Results.Ok(rows);
+    }
+
+    private static async Task<IResult> LedgerAsync(Guid id, DateOnly? from, DateOnly? to, Guid? godownId, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         if (Period(from, to, clock) is not { } p)
         {
@@ -202,6 +275,31 @@ public static class StockLedger
         if (product is null)
         {
             return Results.NotFound();
+        }
+
+        if (godownId is { } gid)
+        {
+            // A godown's account of the item: what was moved in and out of it. Bills sell from the shop shelf, so a
+            // godown's stock changes only by moves (a bill or job taking from it makes a move too).
+            var names0 = await db.Godowns.AsNoTracking().ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+            if (!names0.ContainsKey(gid))
+            {
+                return NoGodown();
+            }
+
+            var placeOpening = await PlaceMoves(db, gid).Where(m => m.ProductId == id && m.OccurredAt < p.Start).SumAsync(m => (decimal?)m.Quantity, ct) ?? 0m;
+            var placeMoves = await PlaceMoves(db, gid).Where(m => m.ProductId == id && m.OccurredAt >= p.Start && m.OccurredAt < p.End)
+                .OrderBy(m => m.OccurredAt).ThenBy(m => m.Number).Take(MaxLines).ToListAsync(ct);
+            var by = await NamesAsync(db, placeMoves.Select(m => m.By), ct);
+            var running = placeOpening;
+            var placeLines = placeMoves.Select(m =>
+            {
+                running += m.Quantity;
+                var other = m.Other is { } o ? names0.GetValueOrDefault(o) ?? "" : "Shop";
+                return new LedgerLine(m.Id, m.OccurredAt, StockMovementKind.Adjustment, null, Math.Max(0, m.Quantity), Math.Max(0, -m.Quantity), running,
+                    null, m.Note, by.GetValueOrDefault(m.By, "—"), "transfer", m.Id, $"Move #{m.Number} {(m.Quantity > 0 ? "from" : "to")} {other}");
+            }).ToList();
+            return Results.Ok(new ItemLedger(id, product.Name, product.Unit, p.From, p.To, placeOpening, placeLines.Sum(l => l.In), placeLines.Sum(l => l.Out), running, placeLines));
         }
 
         var opening = await db.StockMovements.Where(m => m.ProductId == id && m.OccurredAt < p.Start).SumAsync(m => (decimal?)m.Quantity, ct) ?? 0m;
@@ -243,11 +341,19 @@ public static class StockLedger
         return Results.Ok(new ItemLedger(id, product.Name, product.Unit, p.From, p.To, opening, lines.Sum(l => l.In), lines.Sum(l => l.Out), balance, lines, product.BagSize, openingBags, bagBalance));
     }
 
-    internal static async Task<IResult> StatementAsync(DateOnly? from, DateOnly? to, System.Security.Claims.ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
+    internal static Task<IResult> StatementAsync(DateOnly? from, DateOnly? to, System.Security.Claims.ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct) =>
+        StatementAsync(from, to, null, user, db, tenant, clock, ct);
+
+    private static async Task<IResult> StatementAsync(DateOnly? from, DateOnly? to, Guid? godownId, System.Security.Claims.ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
         if (Period(from, to, clock) is not { } p)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["From"] = [$"Pick dates in order, at most {MaxDays} days apart."] });
+        }
+
+        if (godownId is { } gid)
+        {
+            return await GodownStatementAsync(p, gid, user, db, tenant, ct);
         }
 
         // The database adds up each item's movements (one row per item, however many years of history), so the
@@ -270,7 +376,7 @@ public static class StockLedger
         }).ToDictionaryAsync(t => t.ProductId, ct);
         var costs = await AverageCostsAsync(db, tenant.ShopId, p.End, ct);
         var products = await db.Products.AsNoTracking().Where(x => !x.IsService)
-            .Select(x => new { x.Id, x.Name, x.Category, x.Unit, x.CostPrice, x.IsActive, x.BagSize, x.Stock, x.Reserved, x.Barcode, x.HsnCode }).ToListAsync(ct);
+            .Select(x => new { x.Id, x.Name, x.Category, x.Unit, x.CostPrice, x.IsActive, x.BagSize, x.Stock, x.Reserved, x.Barcode, x.HsnCode, x.GstRate }).ToListAsync(ct);
         var promised = await Ledger.SaleOrders.PromisedAsync(db, ct);
         var coming = await Ledger.PurchaseOrders.PendingAsync(db, ct);
         var daily = await Cover.DailyAsync(db, clock, ct);
@@ -297,7 +403,7 @@ public static class StockLedger
             items.Add(new StockStatementLine(x.Id, x.Name, x.Category, x.Unit, before, t?.Purchased ?? 0, t?.Sold ?? 0, t?.OtherIn ?? 0, t?.OtherOut ?? 0, closing, cost,
                 cost is { } c && closing > 0 ? decimal.Round(closing * c, 2) : null, t?.Lost ?? 0, x.BagSize, x.BagSize is null ? null : t?.Bags ?? 0,
                 x.Stock, x.Reserved, promised.GetValueOrDefault(x.Id), coming.GetValueOrDefault(x.Id), decimal.Round(daily.GetValueOrDefault(x.Id), 3), late.Contains(x.Id),
-                x.Barcode, x.HsnCode, supplied.GetValueOrDefault(x.Id) ?? []));
+                x.Barcode, x.HsnCode, supplied.GetValueOrDefault(x.Id) ?? [], x.GstRate));
         }
 
         items = items.OrderBy(i => i.Category ?? "~").ThenBy(i => i.Name).ToList();
@@ -309,6 +415,46 @@ public static class StockLedger
         }
 
         return Results.Ok(new StockStatement(p.From, p.To, items.Sum(i => i.Value ?? 0), items.Count(i => i.Closing > 0 && i.Value is null), decimal.Round(lostValue, 2), items));
+    }
+
+    /// <summary>
+    /// One godown's stock statement: per item, what it held at the start, moved in, moved out, and holds at the end,
+    /// valued at average cost. Nothing is bought or sold in a godown, so those columns stay zero.
+    /// </summary>
+    private static async Task<IResult> GodownStatementAsync((DateOnly From, DateOnly To, DateTimeOffset Start, DateTimeOffset End) p, Guid gid,
+        System.Security.Claims.ClaimsPrincipal user, AppDbContext db, ITenantContext tenant, CancellationToken ct)
+    {
+        if (!await db.Godowns.AnyAsync(g => g.Id == gid, ct))
+        {
+            return NoGodown();
+        }
+
+        var start = p.Start;
+        var totals = await PlaceMoves(db, gid).Where(m => m.OccurredAt < p.End).GroupBy(m => m.ProductId).Select(g => new
+        {
+            ProductId = g.Key,
+            Before = g.Sum(m => m.OccurredAt < start ? m.Quantity : 0),
+            In = g.Sum(m => m.OccurredAt >= start && m.Quantity > 0 ? m.Quantity : 0),
+            Out = -g.Sum(m => m.OccurredAt >= start && m.Quantity < 0 ? m.Quantity : 0),
+            Closing = g.Sum(m => m.Quantity),
+        }).ToListAsync(ct);
+        var ids = totals.Select(t => t.ProductId).ToList();
+        var costs = await AverageCostsAsync(db, tenant.ShopId, p.End, ct);
+        var products = await db.Products.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .ToDictionaryAsync(x => x.Id, x => new { x.Name, x.Category, x.Unit, x.CostPrice, x.Barcode, x.HsnCode, x.GstRate }, ct);
+        var items = totals.Where(t => products.ContainsKey(t.ProductId) && (t.Before != 0 || t.In != 0 || t.Out != 0)).Select(t =>
+        {
+            var x = products[t.ProductId];
+            var cost = costs.GetValueOrDefault(t.ProductId) ?? x.CostPrice;
+            return new StockStatementLine(t.ProductId, x.Name, x.Category, x.Unit, t.Before, 0, 0, t.In, t.Out, t.Closing, cost,
+                cost is { } c && t.Closing > 0 ? decimal.Round(t.Closing * c, 2) : null, 0, InShop: t.Closing, Barcode: x.Barcode, Hsn: x.HsnCode, Suppliers: [], GstRate: x.GstRate);
+        }).OrderBy(i => i.Category ?? "~").ThenBy(i => i.Name).ToList();
+        if (!Ledger.LedgerEndpoints.IsOwner(user))
+        {
+            return Results.Ok(new StockStatement(p.From, p.To, 0, 0, 0, items.Select(i => i with { CostPrice = null, Value = null }).ToList()));
+        }
+
+        return Results.Ok(new StockStatement(p.From, p.To, items.Sum(i => i.Value ?? 0), items.Count(i => i.Closing > 0 && i.Value is null), 0, items));
     }
 
     private static async Task<IResult> SalesByAsync(string? by, DateOnly? from, DateOnly? to, AppDbContext db, TimeProvider clock, CancellationToken ct)

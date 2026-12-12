@@ -170,15 +170,68 @@ public sealed record MonthStatement(
 /// </summary>
 public static class Ageing
 {
-    public sealed record Entry(DateTimeOffset At, decimal Amount);
+    /// <summary>
+    /// <see cref="Bill"/>: the bill udhaar came from. <see cref="Pays"/>: the parts of a payment the customer set against
+    /// bills they chose: those bills are paid first, the rest of the payment clears the oldest udhaar.
+    /// </summary>
+    public sealed record Entry(DateTimeOffset At, decimal Amount, Guid? Bill = null, IReadOnlyList<(Guid Bill, decimal Amount)>? Pays = null);
+
+    /// <summary>
+    /// Each customer's khata as ageing entries, oldest first: the bill each line came from, and the bills a payment was
+    /// set against. A cancelled bill's entries (which cancel each other) are left out, as is the choice on a payment
+    /// later reversed (the reversal and the payment then cancel each other as before).
+    /// </summary>
+    public static async Task<Dictionary<Guid, List<Entry>>> EntriesAsync(Persistence.AppDbContext db, List<Guid> customerIds, CancellationToken ct)
+    {
+        var cancelled = (await db.Bills.AsNoTracking().Where(b => b.CancelledAt != null && b.CustomerId != null && customerIds.Contains(b.CustomerId.Value))
+            .Select(b => b.Id).ToListAsync(ct)).ToHashSet();
+        var rows = await db.LedgerEntries.AsNoTracking().Where(e => customerIds.Contains(e.CustomerId))
+            .OrderBy(e => e.OccurredAt).ThenBy(e => e.CreatedAt)
+            .Select(e => new { e.Id, e.CustomerId, e.BillId, e.Amount, e.OccurredAt, e.ReversesEntryId }).ToListAsync(ct);
+        var reversed = rows.Where(r => r.ReversesEntryId is not null).Select(r => r.ReversesEntryId!.Value).ToHashSet();
+        var ids = rows.Where(r => r.Amount < 0 && !reversed.Contains(r.Id)).Select(r => r.Id).ToList();
+        var shares = ids.Count == 0 ? [] : (await db.PaymentAllocations.AsNoTracking().Where(a => ids.Contains(a.LedgerEntryId)).ToListAsync(ct))
+            .GroupBy(a => a.LedgerEntryId).ToDictionary(g => g.Key, g => (IReadOnlyList<(Guid, decimal)>)g.Select(a => (a.BillId, a.Amount)).ToList());
+        // Already oldest first (ties in saved order); Unpaid's sort is stable, so it keeps that order.
+        return rows.Where(r => r.BillId is null || !cancelled.Contains(r.BillId.Value)).GroupBy(r => r.CustomerId)
+            .ToDictionary(g => g.Key, g => g.Select(r => new Entry(r.OccurredAt, r.Amount, r.BillId, shares.GetValueOrDefault(r.Id))).ToList());
+    }
 
     /// <summary>The unpaid pieces of udhaar, each with the day it was given. Their sum is the balance (when positive).</summary>
     public static IReadOnlyList<Entry> Unpaid(IEnumerable<Entry> entries)
     {
         var open = new LinkedList<Entry>();
         var credit = 0m; // payments made before there was udhaar to pay: an advance, used up by later udhaar
-        foreach (var entry in entries.OrderBy(e => e.At))
+        foreach (var given in entries.OrderBy(e => e.At))
         {
+            var entry = given;
+            if (entry.Amount < 0 && entry.Pays is { Count: > 0 } pays)
+            {
+                // The chosen bills first, oldest piece of each first; what is left goes on as an ordinary payment.
+                var left = -entry.Amount;
+                foreach (var (bill, share) in pays)
+                {
+                    var paying = Math.Min(share, left);
+                    for (var node = open.First; node is not null && paying > 0;)
+                    {
+                        var next = node.Next;
+                        if (node.Value.Bill == bill)
+                        {
+                            var used = Math.Min(paying, node.Value.Amount);
+                            paying -= used;
+                            left -= used;
+                            if (used == node.Value.Amount) open.Remove(node);
+                            else node.Value = node.Value with { Amount = node.Value.Amount - used };
+                        }
+
+                        node = next;
+                    }
+                }
+
+                if (left == 0) continue;
+                entry = entry with { Amount = -left };
+            }
+
             if (entry.Amount > 0)
             {
                 var amount = entry.Amount;
@@ -263,11 +316,13 @@ public static class ReportEndpoints
         // Due dates agreed on bills (harvest-time credit), for the customers who owe.
         var billDue = await db.Bills.AsNoTracking().Where(b => b.DueOn != null && b.CancelledAt == null && b.CustomerId != null && ids.Contains(b.CustomerId.Value))
             .ToDictionaryAsync(b => b.Id, b => b.DueOn!.Value, ct);
+        // Ageing with the bills payments were set against (those bills paid first).
+        var aged = await Ageing.EntriesAsync(db, ids, ct);
 
         var dues = customers.Select(c =>
         {
             var own = entries[c.Id].ToList();
-            var unpaid = Ageing.Unpaid(own.Select(e => new Ageing.Entry(e.OccurredAt, e.Amount)));
+            var unpaid = Ageing.Unpaid(aged.GetValueOrDefault(c.Id) ?? []);
             int Age(Ageing.Entry e) => today.DayNumber - DateOnly.FromDateTime(e.At.ToOffset(IndiaTime.Offset).DateTime).DayNumber;
             var lastPayment = own.Where(e => e.Amount < 0 && e.PaymentMode != null).Select(e => (DateTimeOffset?)e.OccurredAt).Max();
             // With credit days, each unpaid udhaar is due that many days after it was taken.

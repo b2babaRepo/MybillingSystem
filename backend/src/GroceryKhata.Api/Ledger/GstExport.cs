@@ -111,8 +111,8 @@ public static class GstExport
 
     /// <summary>
     /// GSTR-1 as the JSON the GST portal's offline tool imports: B2B invoice by invoice, B2CL, B2CS (net of the month's
-    /// B2C credit notes) and the HSN summary split B2B/B2C. Credit notes to registered buyers (CDNR) are not in it yet:
-    /// the "warnings" list says so, and the CA adds them. A working aid, as the Tally files are: the CA checks it and files.
+    /// small B2C credit notes), credit notes to registered buyers (CDNR) and on B2CL bills (CDNUR), the HSN summary split
+    /// B2B/B2C, and the documents issued (table 13). A working aid, as the Tally files are: the CA checks it and files.
     /// </summary>
     private static async Task<IResult> Gstr1Async(string? month, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
@@ -182,9 +182,51 @@ public static class GstExport
             ["txval"] = R(h.Taxable), ["iamt"] = R(h.Igst), ["camt"] = R(h.Cgst), ["samt"] = R(h.Sgst), ["csamt"] = 0,
         }).ToList();
 
+        // Credit notes (goods back or a price cut), by rate, as the note's own lines carry them.
+        object NoteItems(CreditNote n, bool inter) => n.Lines.GroupBy(l => l.GstRate ?? 0).OrderBy(g => g.Key).Select((g, i) =>
+        {
+            var (txval, c, s2, ig) = (R(g.Sum(l => l.TaxableValue)), R(g.Sum(l => l.Cgst)), R(g.Sum(l => l.Sgst)), R(g.Sum(l => l.Igst)));
+            return (object)new Dictionary<string, object>
+            {
+                ["num"] = i + 1,
+                ["itm_det"] = inter
+                    ? new Dictionary<string, object> { ["txval"] = txval, ["rt"] = g.Key, ["iamt"] = ig, ["csamt"] = 0 }
+                    : new Dictionary<string, object> { ["txval"] = txval, ["rt"] = g.Key, ["camt"] = c, ["samt"] = s2, ["csamt"] = 0 },
+            };
+        }).ToList();
+        var taxedNotes = d.Notes.Where(n => !n.TaxFree && d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply)
+            .OrderBy(n => n.FinancialYear).ThenBy(n => n.Number).ToList();
+        var cdnr = taxedNotes.Where(n => Registered(d.NoteBills[n.BillId])).GroupBy(n => d.NoteBills[n.BillId].BuyerGstin!).OrderBy(g => g.Key).Select(g => new Dictionary<string, object>
+        {
+            ["ctin"] = g.Key,
+            ["nt"] = g.Select(n =>
+            {
+                var pos = Pos(d.NoteBills[n.BillId]);
+                return new Dictionary<string, object>
+                {
+                    ["ntty"] = "C", ["nt_num"] = n.NoteNo, ["nt_dt"] = Day(n.OccurredAt), ["val"] = R(n.Total), ["pos"] = pos, ["rchrg"] = "N", ["inv_typ"] = "R", ["itms"] = NoteItems(n, pos != home),
+                };
+            }).ToList(),
+        }).ToList();
+        // CDNUR: notes on an unregistered buyer's B2CL bill (other state, above the limit); smaller ones are in B2CS.
+        var cdnur = taxedNotes.Where(n => d.NoteBills[n.BillId] is var nb && !Registered(nb) && Pos(nb) != home && nb.Total > B2clLimit).Select(n => new Dictionary<string, object>
+        {
+            ["typ"] = "B2CL", ["ntty"] = "C", ["nt_num"] = n.NoteNo, ["nt_dt"] = Day(n.OccurredAt), ["val"] = R(n.Total), ["pos"] = Pos(d.NoteBills[n.BillId]), ["itms"] = NoteItems(n, true),
+        }).ToList();
+
+        // Table 13, documents issued: the tax invoices (cancelled ones counted) and the credit notes, first to last number.
+        Dictionary<string, object> Docs(int kind, IReadOnlyList<(string No, bool Cancelled)> docs) => new()
+        {
+            ["doc_num"] = kind,
+            ["docs"] = docs.Count == 0 ? new List<object>() : new List<object> { new Dictionary<string, object>
+            {
+                ["num"] = 1, ["from"] = docs[0].No, ["to"] = docs[^1].No, ["totnum"] = docs.Count, ["cancel"] = docs.Count(x => x.Cancelled), ["net_issue"] = docs.Count(x => !x.Cancelled),
+            } },
+        };
+        var invoices = d.Bills.Concat(d.Cancelled).Where(b => b.Gstin != null && !b.BillOfSupply).OrderBy(b => b.FinancialYear).ThenBy(b => b.Number).Select(b => (b.BillNo, b.CancelledAt != null)).ToList();
+        var docIssue = new Dictionary<string, object> { ["doc_det"] = new List<object> { Docs(1, invoices), Docs(5, taxedNotes.Select(n => (n.NoteNo, false)).ToList()) } };
+
         var warnings = new List<string>();
-        var b2bNotes = d.Notes.Count(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && Registered(nb));
-        if (b2bNotes > 0) warnings.Add($"{b2bNotes} credit note(s) to registered buyers (CDNR) are not in this file: the CA adds them.");
         // Table 14(b): supplies through an app that pays the tax under section 9(5), by the app's GSTIN; value only.
         var apps = AppSales(d);
         var paytx = apps.Where(a => a.Gstin is not null).GroupBy(a => a.Gstin!).OrderBy(g => g.Key).Select(g => new Dictionary<string, object>
@@ -197,11 +239,15 @@ public static class GstExport
         if (noHsn > 0) warnings.Add($"{noHsn} HSN row(s) have no HSN code: add HSN codes to those items before filing.");
         var file = new Dictionary<string, object>
         {
-            ["gstin"] = d.ShopGstin, ["fp"] = $"{period.Month:D2}{period.Year}", ["b2b"] = b2b, ["b2cl"] = b2cl, ["b2cs"] = b2cs,
-            ["hsn"] = new Dictionary<string, object> { ["hsn_b2b"] = HsnRows("B2B"), ["hsn_b2c"] = HsnRows("B2C") },
+            ["gstin"] = d.ShopGstin, ["fp"] = $"{period.Month:D2}{period.Year}", ["b2b"] = b2b, ["b2cl"] = b2cl, ["b2cs"] = b2cs, ["cdnr"] = cdnr, ["cdnur"] = cdnur,
+            ["hsn"] = new Dictionary<string, object> { ["hsn_b2b"] = HsnRows("B2B"), ["hsn_b2c"] = HsnRows("B2C") }, ["doc_issue"] = docIssue,
         };
         if (paytx.Count > 0) file["supeco"] = new Dictionary<string, object> { ["paytx"] = paytx };
-        return TypedResults.Ok(new { file, warnings, counts = new { b2b = b2b.Sum(x => ((List<Dictionary<string, object>>)x["inv"]).Count), b2cl = large.Count, b2cs = b2cs.Count } });
+        return TypedResults.Ok(new
+        {
+            file, warnings,
+            counts = new { b2b = b2b.Sum(x => ((List<Dictionary<string, object>>)x["inv"]).Count), b2cl = large.Count, b2cs = b2cs.Count, cdnr = cdnr.Sum(x => ((List<Dictionary<string, object>>)x["nt"]).Count), cdnur = cdnur.Count },
+        });
     }
 
     private static async Task<IResult> LedgersAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct)

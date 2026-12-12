@@ -33,7 +33,8 @@ import { billFormats, type BillFormat, type BillPart, type BillView, type Statem
 import { DesignedInvoice } from '../components/DesignedInvoice'
 import { TallyInvoice } from '../components/TallyInvoice'
 import { karat, type JewelleryBill } from '../lib/jewellery'
-import { ask, askSecret, tell } from '../lib/ask'
+import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
+import { monthOf, useGstFilings } from '../components/GstFiled'
 import { shownError } from '../lib/notify'
 import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
@@ -173,7 +174,7 @@ function StatementPrint({ shopName, customerId, month }: { shopName: string; cus
 function CreditNotesPanel({ billId, customerId, lines }: { billId: string; customerId: string | null; lines: BillView['bill']['lines'] }) {
   const { t } = useTranslation()
   const shopId = getSession()?.shopId ?? ''
-  type Note = { id: string; noteNo: string; reason: string; total: number; occurredAt: string; lines: { billLineNo: number; quantity: number }[] }
+  type Note = { id: string; noteNo: string; reason: string; total: number; occurredAt: string; lines: { billLineNo: number; quantity: number; freeQuantity?: number; amount?: number }[] }
   const saved = useQuery({ queryKey: ['credit-notes', billId], queryFn: () => cachedGet<Note[]>(shopId, `credit-notes:${billId}`, `/v1/bills/${billId}/credit-notes`), retry: false })
   // Whether a return needs the bill passcode, known with no internet too (from the copy kept last time).
   const passcode = useQuery({ queryKey: ['bill-passcode', shopId], queryFn: () => cachedGet<{ set: boolean }>(shopId, 'bill-passcode', '/v1/shop/bill-passcode'), retry: false })
@@ -197,6 +198,8 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
     setTimeout(() => document.getElementById('bill-actions')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300)
   }, [billId])
   const [qty, setQty] = useState<Record<number, string>>({})
+  // Free units (10 + 1) coming back: on the shelf again, no money.
+  const [free, setFree] = useState<Record<number, string>>({})
   const [reason, setReason] = useState('')
   // Units sold by serial: which ones are coming back, when it isn't all of them.
   const [serials, setSerials] = useState('')
@@ -206,18 +209,39 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
   const offShelf = kind === 'expired' || kind === 'damaged'
   // Exchange: the goods' value stays as credit for a new bill instead of going back as money.
   const [exchange, setExchange] = useState(false)
+  // A price cut: money off a line after the sale (rate difference, late discount), no goods back.
+  const [priceCut, setPriceCut] = useState(false)
+  const [cut, setCut] = useState<Record<number, string>>({})
   const [refundMode, setRefundMode] = useState<'cash' | 'upi' | 'card' | 'bank'>('cash')
   const [message, setMessage] = useState('')
   const [taken, setTaken] = useState<{ noteId: string; noteNo: string; total: number; customerId: string | null } | null>(null)
   if (notes.isError) return null
   const back = (lineNo: number) => (notes.data ?? []).flatMap((n) => n.lines).filter((l) => l.billLineNo === lineNo).reduce((s, l) => s + l.quantity, 0)
+  const backFree = (lineNo: number) => (notes.data ?? []).flatMap((n) => n.lines).filter((l) => l.billLineNo === lineNo).reduce((s, l) => s + (l.freeQuantity ?? 0), 0)
+  const freeLeft = (i: number) => (lines[i].freeQuantity ?? 0) - backFree(i + 1)
+  const moneyLeft = (i: number) => Math.round((lines[i].amount - (notes.data ?? []).flatMap((n) => n.lines).filter((l) => l.billLineNo === i + 1).reduce((s, l) => s + (l.amount ?? 0), 0)) * 100) / 100
+
+  async function saveCut() {
+    setMessage('')
+    try {
+      const body = {
+        id: crypto.randomUUID(), reason: reason.trim(), restock: false, refundMode: !customerId ? refundMode : undefined, occurredAt: new Date().toISOString(), shiftId: currentShift(shopId)?.id ?? null,
+        lines: Object.entries(cut).map(([lineNo, v]) => ({ lineNo: Number(lineNo), quantity: 0, amount: Number(v) || 0 })).filter((l) => l.amount > 0),
+      }
+      await guarded(() => api(path, 'POST', body))
+      setCut({}); setReason(''); setPriceCut(false); setOpen(false)
+      void saved.refetch()
+    } catch (e) {
+      setMessage(e instanceof NetworkError ? t('priceCut.online') : shownError(e))
+    }
+  }
 
   async function save() {
     setMessage('')
     try {
       const body = {
         id: crypto.randomUUID(), reason: reason.trim(), reasonKind: kind || null, restock: restock && !offShelf, exchange, refundMode: !customerId && !exchange ? refundMode : undefined, serials: serials.split(/[\s,]+/).filter(Boolean),
-        lines: Object.entries(qty).filter(([, q]) => Number(q) > 0).map(([lineNo, q]) => ({ lineNo: Number(lineNo), quantity: Number(q) })),
+        lines: [...new Set([...Object.keys(qty), ...Object.keys(free)].map(Number))].map((lineNo) => ({ lineNo, quantity: Number(qty[lineNo]) || 0, freeQuantity: Number(free[lineNo]) || 0 })).filter((l) => l.quantity > 0 || l.freeQuantity > 0),
         // When it happened (a return made offline reaches the server later) and whose drawer a cash refund came from.
         occurredAt: new Date().toISOString(), shiftId: currentShift(shopId)?.id ?? null,
       }
@@ -231,11 +255,11 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
         const code = passcode.data?.set === false ? '' : (await askSecret(t('passcode.billAsk')))?.trim()
         if (code === undefined || (passcode.data?.set !== false && !code)) return
         await enqueue({ id: body.id, shopId, kind: 'creditNote', path, body, passcode: code || undefined, label: t('creditNote.queuedLabel', { amount: formatRupees(lineTotal(body.lines)) }) })
-        setQty({}); setReason(''); setSerials(''); setOpen(false)
+        setQty({}); setFree({}); setReason(''); setSerials(''); setOpen(false)
         setMessage(t('creditNote.queued'))
         return
       }
-      setQty({}); setReason(''); setSerials(''); setOpen(false)
+      setQty({}); setFree({}); setReason(''); setSerials(''); setOpen(false)
       void saved.refetch()
       // Exchange: bill the new goods here, or print a slip the customer takes to another counter.
       if (exchange) setTaken({ noteId: note.id, noteNo: note.noteNo, total: note.total, customerId })
@@ -260,20 +284,47 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
         </div>
       )}
       {!open && message && <p role="status" className="rounded-xl bg-warn-soft p-2 text-sm text-warn-ink">{message}</p>}
-      {lines.every((l, i) => l.quantity - back(i + 1) <= 0) ? (
+      {lines.every((l, i) => l.quantity - back(i + 1) <= 0 && freeLeft(i) <= 0) ? (
         <p className="text-sm text-muted">{t('creditNote.allBack')}</p>
       ) : !open ? (
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => { setExchange(true); setReason(t('exchange.reason')); setOpen(true) }} className={`min-h-11 px-2 py-2 leading-tight rounded-xl ${btn.solid}`}>{t('exchange.start')}</button>
           <button onClick={() => { setExchange(false); setOpen(true) }} className="min-h-11 rounded-xl border border-line px-2 py-2 font-semibold leading-tight transition hover:bg-[#f6faf9]">{t('creditNote.start')}</button>
+          <button onClick={() => { setExchange(false); setPriceCut(true); setOpen(true) }} className="col-span-2 min-h-11 rounded-xl border border-line px-2 py-2 text-sm font-semibold leading-tight transition hover:bg-[#f6faf9]">{t('priceCut.start')}</button>
+        </div>
+      ) : priceCut ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
+          <p className="text-sm text-muted">{t('priceCut.hint')}</p>
+          {lines.map((l, i) => moneyLeft(i) > 0 ? (
+            <label key={i} className="flex items-center justify-between gap-2 text-sm"><span>{l.name} ({t('priceCut.upTo', { amount: formatRupees(moneyLeft(i)) })})</span>
+              <input aria-label={`${t('priceCut.amount')}: ${l.name}`} inputMode="decimal" value={cut[i + 1] ?? ''} onChange={(e) => setCut({ ...cut, [i + 1]: e.target.value })} className="h-11 w-28 rounded-lg border border-line px-2" /></label>
+          ) : null)}
+          <input aria-label={t('creditNote.reason')} placeholder={t('priceCut.reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="h-11 rounded-lg border border-line px-3" />
+          {!customerId && (
+            <label className="flex items-center justify-between gap-2 text-sm">{t('creditNote.refundBy')}
+              <select value={refundMode} onChange={(e) => setRefundMode(e.target.value as typeof refundMode)} className="h-11 rounded-lg border border-line bg-white px-2">
+                {(['cash', 'upi', 'card', 'bank'] as const).map((m) => <option key={m} value={m}>{t(m)}</option>)}
+              </select>
+            </label>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => { setPriceCut(false); setOpen(false); setCut({}) }} className="h-11 rounded-xl border border-line font-semibold">{t('cancel')}</button>
+            <button disabled={reason.trim().length < 3 || !Object.entries(cut).some(([n, v]) => Number(v) > 0 && Number(v) <= moneyLeft(Number(n) - 1))} onClick={() => void saveCut()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{t('priceCut.save')}</button>
+          </div>
+          {message && <p className="text-sm text-due">{message}</p>}
         </div>
       ) : (
         <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
           {lines.map((l, i) => {
             const left = l.quantity - back(i + 1)
-            return left > 0 ? (
-              <label key={i} className="flex items-center justify-between gap-2 text-sm"><span>{l.name} ({t('creditNote.upTo', { qty: left })})</span>
-                <input inputMode="decimal" value={qty[i + 1] ?? ''} onChange={(e) => setQty({ ...qty, [i + 1]: e.target.value })} className="h-11 w-24 rounded-lg border border-line px-2" /></label>
+            const leftFree = freeLeft(i)
+            return left > 0 || leftFree > 0 ? (
+              <div key={i} className="flex flex-col gap-1">
+                {left > 0 && <label className="flex items-center justify-between gap-2 text-sm"><span>{l.name} ({t('creditNote.upTo', { qty: left })})</span>
+                  <input inputMode="decimal" value={qty[i + 1] ?? ''} onChange={(e) => setQty({ ...qty, [i + 1]: e.target.value })} className="h-11 w-24 rounded-lg border border-line px-2" /></label>}
+                {leftFree > 0 && <label className="flex items-center justify-between gap-2 text-sm"><span>{left > 0 ? '' : `${l.name} `}{t('freeQty.label')} ({t('creditNote.upTo', { qty: leftFree })})</span>
+                  <input aria-label={`${t('freeQty.label')}: ${l.name}`} inputMode="decimal" value={free[i + 1] ?? ''} onChange={(e) => setFree({ ...free, [i + 1]: e.target.value })} className="h-11 w-24 rounded-lg border border-line px-2" /></label>}
+              </div>
             ) : null
           })}
           {lines.some((l) => l.batch?.includes('S/N')) && <input aria-label={t('creditNote.serials')} placeholder={t('creditNote.serials')} value={serials} onChange={(e) => setSerials(e.target.value)} className="h-11 rounded-lg border border-line px-3" />}
@@ -290,7 +341,7 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
             </label>
           )}
           <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={restock && !offShelf} disabled={offShelf} onChange={(e) => setRestock(e.target.checked)} className="h-5 w-5" />{offShelf ? t('returnReason.keptApart') : t('creditNote.restock')}</label>
-          <button disabled={(reason.trim().length < 3 && !kind) || !Object.values(qty).some((q) => Number(q) > 0)} onClick={() => void save()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{exchange ? t('exchange.next') : t('creditNote.save')}</button>
+          <button disabled={(reason.trim().length < 3 && !kind) || ![...Object.values(qty), ...Object.values(free)].some((q) => Number(q) > 0)} onClick={() => void save()} className="h-11 rounded-xl bg-brand font-semibold text-white disabled:opacity-40">{exchange ? t('exchange.next') : t('creditNote.save')}</button>
           {message && <p className="text-sm text-due">{message}</p>}
         </div>
       )}
@@ -336,6 +387,7 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   const { t } = useTranslation()
   // Kept on the device once seen, so goods can be taken back on it with no internet.
   const query = useQuery({ queryKey: ['print', 'bill', billId], queryFn: () => cachedGet<BillView>(shopId, `bill:${billId}`, `/v1/bills/${billId}`), retry: false })
+  const filings = useGstFilings()
   const [attached, setAttached] = useState(false)
   // The server doesn't have it (not sent yet, or no connection): it may still be waiting on this device.
   const waiting = useQuery({
@@ -355,6 +407,9 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   if (!view) return <p className="p-6">…</p>
   const cash = (view.bill.payments?.length ?? 0) > 0 ? view.bill.payments!.filter((p) => p.mode === 'cash').reduce((a, p) => a + p.amount, 0) : view.bill.paymentMode === 'cash' ? view.bill.paidAmount : 0
   async function cancel() {
+    // GSTR-1 for this bill's month is filed: cancelling it now needs an amendment in a later return.
+    const filed = monthOf(view!.bill.occurredAt)
+    if (filings.some((f) => f.month === filed) && !(await confirmAsk(t('gstFiled.cancelWarn', { month: filed })))) return
     const reason = (await ask(t('print.cancelReason')))?.trim()
     if (!reason) return
     try {

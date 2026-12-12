@@ -19,7 +19,7 @@ export function StorePieces({ pieces, phone }: { pieces: StorePiece[]; phone: st
           <article key={p.tagNo} className="flex flex-col gap-1 rounded-2xl border border-amber-200 bg-white p-3">
             <span className="flex items-center justify-between gap-1 text-xs font-bold text-amber-800">
               <span>{p.metal === 'gold' ? p.karat : `${t('cust5.silver')} ${p.purity}`}</span>
-              {p.huid && <span className="rounded-full bg-[#e3f2ee] px-2 py-0.5 text-[10px] text-[#0b5e4f]">HUID</span>}
+              {p.huid && <span className="rounded-full bg-[#e3f2ee] px-2 py-0.5 text-[10px] text-brand-strong">HUID</span>}
             </span>
             <b className="line-clamp-2 text-[15px] leading-tight">{p.name}</b>
             <span className="text-xs text-muted">{p.net.toFixed(3)} g{p.category ? ` · ${p.category}` : ''}</span>

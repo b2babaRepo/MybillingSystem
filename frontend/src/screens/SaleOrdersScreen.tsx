@@ -9,9 +9,10 @@ import type { Unit } from '../lib/types'
 import { navigate } from '../router'
 import { DataTable } from '../components/DataTable'
 import { shownError } from '../lib/notify'
+import { ChallanSheet, type Estimate } from './EstimatesScreen'
 
 interface Line { productId: string | null; name: string; quantity: number; unit: Unit; unitPrice: number; delivered: number; pending: number; inStock: number | null; shortBy: number; bags?: number | null }
-interface SaleOrder { id: string; number: number; customerId: string | null; party: string | null; lines: Line[]; total: number; pendingValue: number; dueOn: string | null; note: string | null; state: 'open' | 'part' | 'delivered' | 'closed' | 'cancelled'; bills: number; createdAt: string }
+export interface SaleOrder { id: string; number: number; customerId: string | null; party: string | null; lines: Line[]; total: number; pendingValue: number; dueOn: string | null; note: string | null; state: 'open' | 'part' | 'delivered' | 'closed' | 'cancelled'; bills: number; createdAt: string }
 
 /** The bill screen reads this once and fills the cart with what the order still has to deliver. */
 export const SALE_ORDER_KEY = 'gk-sale-order'
@@ -32,6 +33,9 @@ export function SaleOrdersScreen() {
   const [message, setMessage] = useState<string | null>(null)
   // Desktop: the register on top; the order picked in it opens below with its items.
   const [openId, setOpenId] = useState<string | null>(null)
+  // An order sent on a delivery challan (BUSY case 3): stock leaves now, the bill comes later from the challans.
+  const [challan, setChallan] = useState<SaleOrder | null>(null)
+  const asEstimate = (o: SaleOrder) => ({ id: o.id, number: o.number, customerId: o.customerId, lines: o.lines.map((l) => ({ ...l, amount: 0 })), delivered: o.lines.map((l) => l.delivered) }) as unknown as Estimate
 
   function deliver(o: SaleOrder) {
     const lines = o.lines.filter((l) => l.pending > 0).map((l) => ({ productId: l.productId, name: l.name, quantity: l.pending, unit: l.unit, unitPrice: l.unitPrice, bags: l.delivered === 0 ? l.bags ?? null : null }))
@@ -66,6 +70,7 @@ export function SaleOrdersScreen() {
           <p className="text-sm">{t('saleOrder.summary', { count: data.length, value: formatRupees(data.reduce((s, o) => s + o.pendingValue, 0)) })}{shortOrders > 0 && <b className="text-due"> · {t('saleOrder.shortOrders', { count: shortOrders })}</b>}</p>
         )}
       </section>
+      {challan && <ChallanSheet estimate={asEstimate(challan)} saleOrderId={challan.id} onClose={() => setChallan(null)} onSent={async () => { setChallan(null); setMessage(t('hwp6.sent')); await queryClient.invalidateQueries({ queryKey: ['sale-orders'] }) }} />}
       {message && <p className="text-sm text-due">{message}</p>}
       {orders.data && data.length === 0 && <p className="py-6 text-center text-muted">{t('saleOrder.none')}</p>}
       {data.length > 0 && (
@@ -118,6 +123,7 @@ export function SaleOrdersScreen() {
           {(o.state === 'open' || o.state === 'part') && (
             <div className="flex flex-wrap gap-2">
               <button onClick={() => deliver(o)} className={`h-11 flex-1 px-4 rounded-xl ${btn.solid}`}>🚚 {t('saleOrder.deliver')}</button>
+              {o.customerId && <button onClick={() => setChallan(o)} className={`h-11 px-4 rounded-xl ${btn.outline}`}>{t('hwp6.send')}</button>}
               {o.state === 'part'
                 ? <button onClick={() => void finish(o, 'close')} className="h-11 rounded-xl border border-line px-3 font-semibold hover:bg-[#f6faf9]">{t('saleOrder.close')}</button>
                 : <button onClick={() => void finish(o, 'cancel')} className={`h-11 px-3 hover:bg-due-soft ${btn.dangerOutline}`}>{t('saleOrder.cancel')}</button>}

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./looks.css";
 
 /* Style A "Clean Teal" from the design canvas: teal header, white rounded cards on a soft green-grey ground. */
 @theme {
@@ -298,3 +299,28 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 }
 .bill-look { background: var(--bl-bg); color: var(--bl-ink); }
 .bill-look input { color: var(--bl-ink); }
+
+/*
+ * Report tables that scroll sideways on a phone: the first column (item, month, HSN, account) stays in place, so each
+ * row keeps its name while the figures move. In the base layer, so a row's or header's own colour class still wins;
+ * the pinned cell takes its row's colour.
+ */
+@layer base {
+  .pin-first thead,
+  .pin-first tbody,
+  .pin-first tfoot {
+    background-color: #fff;
+  }
+
+  .pin-first tr {
+    background-color: inherit;
+  }
+
+  .pin-first :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: inherit;
+    box-shadow: inset -1px 0 0 #e3ebe9;
+  }
+}

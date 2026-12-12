@@ -13,6 +13,7 @@ import { daysUntil, useReportView } from '../lib/reportShell'
 import { BooksCard } from '../components/BooksCard'
 import { useNow } from '../lib/useNow'
 import { shownError } from '../lib/notify'
+import { GstFiledCard } from '../components/GstFiled'
 
 interface GstMonth {
   month: string; composition: boolean; bills: number; cancelled: number; firstBillNo: string | null; lastBillNo: string | null
@@ -38,7 +39,8 @@ export function GstExportScreen() {
   const monthQuery = useQuery({ queryKey: ['gst', month], queryFn: () => api<GstMonth>(`/v1/gst/month?month=${month}`), retry: false })
   const data = monthQuery.data
   // Return deadlines and tax to pay mean something only to a shop registered for GST.
-  const registered = !!useQuery({ queryKey: ['gst-shop'], queryFn: () => api<{ gstin: string | null }>('/v1/shop'), staleTime: 300_000 }).data?.gstin
+  const gstin = useQuery({ queryKey: ['gst-shop'], queryFn: () => api<{ gstin: string | null }>('/v1/shop'), staleTime: 300_000 }).data?.gstin ?? null
+  const registered = !!gstin
 
   const [gstr1Notes, setGstr1Notes] = useState<string[]>([])
 
@@ -130,7 +132,7 @@ export function GstExportScreen() {
       )}
       {data && !data.composition && view === 'ledger' && (
         <section className="overflow-x-auto rounded-xl border border-line bg-white">
-          <table className="w-full min-w-[640px] border-collapse text-sm">
+          <table className="pin-first w-full min-w-[640px] border-collapse text-sm">
             <caption className="p-3 text-left font-bold">{t('rv.table3b')}</caption>
             <thead><tr className="bg-[#f3f6f5] text-right"><th className="border-b border-line px-3 py-2 text-left">{t('rv.head')}</th><th className="border-b border-line px-3 py-2">{t('gstExport.taxable')}</th><th className="border-b border-line px-3 py-2">CGST</th><th className="border-b border-line px-3 py-2">SGST</th><th className="border-b border-line px-3 py-2">IGST</th><th className="border-b border-line px-3 py-2">{t('rv.totalTax')}</th></tr></thead>
             <tbody className="text-right tabular-nums">
@@ -154,6 +156,12 @@ export function GstExportScreen() {
             ))}
           </section>
         )}
+        {data.checks.length === 0 && (
+          <p role="status" className="rounded-card bg-brand-soft p-3 text-sm font-semibold text-brand-deep">
+            {data.bills > 0 ? t('gstExport.allClear', { count: data.bills }) : t('gstExport.noBills')}
+          </p>
+        )}
+        {registered && <GstFiledCard month={month} bills={data.bills} gstin={gstin} />}
         <section className="flex flex-col gap-1 rounded-card bg-white p-4 shadow-sm print:shadow-none">
           {data.composition && <p className="mb-2 text-sm font-semibold">{t('gstExport.composition')}</p>}
           {row(t('gstExport.bills'), `${data.bills}${data.cancelled ? ` · ${t('gstExport.cancelled', { count: data.cancelled })}` : ''}`)}

@@ -38,7 +38,7 @@ public sealed class AccountabilityTests(ApiFactory api)
         var year = LedgerService.FinancialYear(DateTimeOffset.UtcNow);
         var med = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Cetirizine 10 mg", unit = "strip", sellingPrice = 30m })).EnsureSuccessStatusCode();
-        var expiry = DateTime.Today.AddMonths(8).ToString("yyyy-MM");
+        var expiry = IndiaClock.Today.AddMonths(8).ToString("yyyy-MM");
         (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "B1", expiryMonth = expiry, mrp = 32m, quantity = 2m })).EnsureSuccessStatusCode();
         object Bill(decimal quantity) => new { id = Guid.CreateVersion7(), lines = new[] { new { productId = med, quantity, unitPrice = 30m } }, paidAmount = 30m * quantity, paymentMode = "cash" };
 

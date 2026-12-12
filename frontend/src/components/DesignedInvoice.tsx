@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
 import { rupeesInWords } from '../lib/inWords'
 import { karat, type JewelleryBill } from '../lib/jewellery'
+import { panFromGstin } from '../lib/states'
 import type { BillView } from '../lib/types'
 
 type Bill = BillView['bill']
@@ -32,7 +33,8 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
   const look = looks[design]
   const a = accent || look.accent
   const line = design === 'billbook' ? 'border-[#1f2937]' : 'border-gray-300'
-  const ids = [pan && `PAN ${pan}`, bisNo && `BIS ${bisNo}`, fssaiNo && `FSSAI ${fssaiNo}`].filter(Boolean).join(' · ')
+  const shownPan = pan ?? panFromGstin(bill.gstin)
+  const ids = [shownPan && `PAN ${shownPan}`, bisNo && `BIS ${bisNo}`, fssaiNo && `FSSAI ${fssaiNo}`].filter(Boolean).join(' · ')
 
   const head = (() => {
     const name = <h1 className={`font-extrabold ${look.head === 'centre' ? 'text-3xl tracking-wide' : 'text-3xl'}`} style={{ color: look.head === 'band' ? '#fff' : design === 'billbook' ? '#111827' : a }}>{design === 'billbook' ? shopName.toUpperCase() : shopName}</h1>

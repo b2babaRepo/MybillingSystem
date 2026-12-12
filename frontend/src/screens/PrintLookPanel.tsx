@@ -8,6 +8,7 @@ import { billAccents, billFormats, billParts, type BillFormat, type BillPart, ty
 
 const BillPreview = lazy(() => import('./PrintScreen').then((module) => ({ default: module.BillPreview })))
 import { shownError, shownDone } from '../lib/notify'
+import { panFromGstin } from '../lib/states'
 
 /** A picture shrunk on the phone to fit `max` px and kept as PNG (clear for logos and signatures, transparent where it was). */
 async function shrink(file: File, max = 320): Promise<string> {
@@ -122,7 +123,7 @@ function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; a
         <span className="mt-1 block text-sm text-muted">{t('billLang.settingHint')}</span></label>
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('shopIds.pan')}</span>
-          <input value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder="ABCDE1234F" className="h-11 w-full rounded-xl border border-line bg-white px-3 font-mono" /></label>
+          <input value={pan} maxLength={10} onChange={(e) => setPan(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} placeholder={panFromGstin(shop?.gstin) ?? "ABCDE1234F"} className="h-11 w-full rounded-xl border border-line bg-white px-3 font-mono" /></label>
         <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('shopIds.bis')}</span>
           <input value={bisNo} maxLength={40} onChange={(e) => setBisNo(e.target.value)} placeholder="HM/C-1234567890" className="h-11 w-full rounded-xl border border-line bg-white px-3" /></label>
         <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('shopIds.fssai')}</span>

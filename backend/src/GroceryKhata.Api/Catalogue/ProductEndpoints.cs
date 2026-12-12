@@ -152,7 +152,9 @@ public sealed record ProductDto(
     // Kept out of shop-wide and category offers and the bill offer (Marg's "no scheme").
     bool NoOffers = false,
     // Extra loyalty points each piece earns on a customer's bill.
-    int? BonusPoints = null);
+    int? BonusPoints = null,
+    // The least to keep on the shelf: the bill warns when a sale takes stock below it.
+    decimal? MinStock = null);
 
 public sealed record OutTodayRequest(bool Out);
 
