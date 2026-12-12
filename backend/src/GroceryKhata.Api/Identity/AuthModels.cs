@@ -96,6 +96,13 @@ public enum AuthError
 
     /// <summary>Membership doesn't exist for this user or isn't active. 404.</summary>
     MembershipNotFound,
+
+    /// <summary>
+    /// Sign-up with a number that already has an account, without that account's password. Said plainly (409), so
+    /// the person signs in or resets the password instead of thinking sign-up is broken. Wrong passwords still count
+    /// towards the lockout, so this can't be used to guess one.
+    /// </summary>
+    AccountExists,
 }
 
 /// <summary>Either a response or an error, never both.</summary>

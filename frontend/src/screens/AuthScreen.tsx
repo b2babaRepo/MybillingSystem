@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { navigate, usePath } from '../router'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
-import { ApiError, authenticate, readProblem, request } from '../lib/api'
+import { ApiError, authenticate, problemCode, readProblem, request } from '../lib/api'
 import type { AuthResponse } from '../lib/types'
 import { shownError } from '../lib/notify'
 
@@ -22,6 +22,8 @@ export function AuthScreen() {
   const role = preset ? 'shop' : roleChoice
   const [form, setForm] = useState({ shopName: '', area: '', fullName: '', phone: '', password: '', type: preset ?? 'kirana', referralCode: referral, email: '' })
   const [error, setError] = useState('')
+  // Signing up with a number that already has an account: offer Sign in and Forgot password right under the message.
+  const [taken, setTaken] = useState(false)
   const [busy, setBusy] = useState(false)
   // Signing in: a code by SMS (default; no password to remember) or a password / counter PIN.
   const [method, setMethod] = useState<'otp' | 'password' | 'reset'>('otp')
@@ -42,6 +44,7 @@ export function AuthScreen() {
     e.preventDefault()
     setBusy(true)
     setError('')
+    setTaken(false)
     try {
       if (resetting) {
         if (otpStep === 'phone') await sendCode()
@@ -58,9 +61,15 @@ export function AuthScreen() {
       else await authenticate('/v1/auth/register', { fullName: form.fullName, phone: form.phone, password: form.password, language: i18n.language })
     } catch (err) {
       setError(shownError(err))
+      setTaken(err instanceof ApiError && problemCode(err.problem) === 'account-exists')
     } finally {
       setBusy(false)
     }
+  }
+
+  /** From the "number already has an account" message: to sign-in (password, or a code to set a new one), number kept. */
+  function toSignIn(how: 'password' | 'reset') {
+    setMode('sign-in'); setMethod(how); setOtpStep('phone'); setCode(''); setError(''); setInfo(''); setTaken(false)
   }
 
   async function sendCode() {
@@ -175,6 +184,12 @@ export function AuthScreen() {
         autoComplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
       />}
       {error && <p className="rounded-lg bg-due-soft p-3 text-due">{error}</p>}
+      {taken && mode === 'sign-up' && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={`min-h-10 flex-1 rounded-xl px-3 text-sm font-semibold ${btn.outline}`} onClick={() => toSignIn('password')}>{t('signIn')}</button>
+          <button type="button" className={`min-h-10 flex-1 rounded-xl px-3 text-sm font-semibold ${btn.outline}`} onClick={() => toSignIn('reset')}>{t('forgot.link')}</button>
+        </div>
+      )}
       <Button type="submit" disabled={busy} className="h-14">
         {resetting ? (otpStep === 'phone' ? (byEmail ? t('emailReset.sendCode') : t('otp.send')) : t('forgot.save')) : useOtp ? (otpStep === 'phone' ? t('otp.send') : t('signIn')) : mode === 'sign-in' ? t('signIn') : role === 'shop' ? t('signUp') : t('plan.register')}
       </Button>
@@ -192,7 +207,7 @@ export function AuthScreen() {
         </button>
       )}
       </div>
-      <button type="button" className={`min-h-12 rounded-xl ${btn.outline}`} onClick={() => setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in')}>
+      <button type="button" className={`min-h-12 rounded-xl ${btn.outline}`} onClick={() => { setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in'); setTaken(false) }}>
         {mode === 'sign-in' ? t('newShop') : t('haveAccount')}
       </button>
       <button type="button" className="text-sm font-semibold text-brand underline" onClick={() => navigate('/pricing')}>{t('jwl7.pricing')}</button>

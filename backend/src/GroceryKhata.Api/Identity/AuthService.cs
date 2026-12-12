@@ -43,8 +43,8 @@ public sealed class AuthService(
         }
         else if (await CheckPasswordAsync(user, request.Password!, cancellationToken) is { } error)
         {
-            // An existing account adds a shop only with its own password.
-            return AuthResult<AuthResponse>.Fail(error);
+            // An existing account adds a shop only with its own password. Say the number is taken, not "sign-in failed".
+            return AuthResult<AuthResponse>.Fail(error == AuthError.InvalidCredentials ? AuthError.AccountExists : error);
         }
 
         // One free trial per person: a further shop starts on the free plan, or trials could run for ever.
@@ -93,7 +93,7 @@ public sealed class AuthService(
         }
         else if (await CheckPasswordAsync(user, request.Password!, cancellationToken) is { } error)
         {
-            return AuthResult<AuthResponse>.Fail(error);
+            return AuthResult<AuthResponse>.Fail(error == AuthError.InvalidCredentials ? AuthError.AccountExists : error);
         }
 
         // A user token, no shop: the planner works on the person's own lists.
