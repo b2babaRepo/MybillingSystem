@@ -777,7 +777,7 @@ public sealed class ShopDayTests(ApiFactory api)
         Assert.Contains(",4,6000,", csv);
 
         // A machine's wear is a cost in the year's profit.
-        (await shop.PostJsonAsync("/api/v1/workshop/machines", new { id = Guid.CreateVersion7(), name = "Panel saw", boughtOn = DateOnly.FromDateTime(DateTime.Today.AddYears(-1)), cost = 120000m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/workshop/machines", new { id = Guid.CreateVersion7(), name = "Panel saw", boughtOn = DateOnly.FromDateTime(IndiaClock.Today.AddYears(-1)), cost = 120000m })).EnsureSuccessStatusCode();
         var pnl = await shop.GetJsonAsync<ProfitLossReport>("/api/v1/reports/pnl");
         Assert.True(pnl.MachineWear > 0);
         Assert.Equal(pnl.GoodsProfit - pnl.Returns - pnl.StockLoss - pnl.Expenses - pnl.MachineWear, pnl.NetProfit);
@@ -822,7 +822,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var hall = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/venues", new { id = hall, name = "Main hall", capacity = 500 })).EnsureSuccessStatusCode();
         var customer = await KhataTests.CreateCustomerAsync(shop, "Gupta family");
-        var date = DateOnly.FromDateTime(DateTime.Today.AddDays(40));
+        var date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(40));
 
         // A hold keeps the evening; nobody else gets it, even a full-day booking.
         var hold = await (await shop.PostJsonAsync("/api/v1/bookings", new { id = Guid.CreateVersion7(), venueId = hall, date, slot = "evening", customerId = customer, occasion = "wedding", guests = 300, plateRate = 600m, hallRent = 50000m, deposit = 20000m, hold = true })).ReadAsync<BookingDto>();
@@ -857,7 +857,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var hall = Guid.CreateVersion7();
         await shop.PostJsonAsync("/api/v1/venues", new { id = hall, name = "Garden" });
         var customer = await KhataTests.CreateCustomerAsync(shop, "Sharma");
-        var date = DateOnly.FromDateTime(DateTime.Today.AddDays(10));
+        var date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(10));
         var b = await (await shop.PostJsonAsync("/api/v1/bookings", new { id = Guid.CreateVersion7(), venueId = hall, date, slot = "full_day", customerId = customer, occasion = "anniversary", guests = 80, plateRate = 500m, hallRent = 10000m, deposit = 0m })).ReadAsync<BookingDto>();
         (await shop.PostJsonAsync($"/api/v1/jobs/{b.JobId}/advance", new { id = Guid.CreateVersion7(), amount = 20000m })).EnsureSuccessStatusCode();
 
@@ -872,7 +872,7 @@ public sealed class ShopDayTests(ApiFactory api)
     {
         var shop = await SignUpAsync("restaurant");
         var customer = await KhataTests.CreateCustomerAsync(shop, "Riya's family");
-        var date = DateOnly.FromDateTime(DateTime.Today.AddDays(2));
+        var date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(2));
         var id = Guid.CreateVersion7();
         var booking = await (await shop.PostJsonAsync("/api/v1/table-bookings", new
         {
@@ -900,7 +900,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var room = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "101", kind = "Deluxe", rate = 2000m })).EnsureSuccessStatusCode();
         var customer = await KhataTests.CreateCustomerAsync(shop, "Mr Kapoor");
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
 
         var id = Guid.CreateVersion7();
         var stay = await (await shop.PostJsonAsync("/api/v1/stays", new { id, roomId = room, checkIn = today, checkOut = today.AddDays(3), customerId = customer, guests = 2, commission = 900m, source = "make_my_trip", sourceRef = "MMT123", foreigner = true })).ReadAsync<StayDto>();
@@ -933,7 +933,7 @@ public sealed class ShopDayTests(ApiFactory api)
         (await shop.PutAsJsonAsync("/api/v1/shop", settings with { Gstin = "08ABCDE1234F1Z0" }, ApiFactory.Json)).EnsureSuccessStatusCode();
         var room = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "301", rate = 2000m })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         // Festival: the first two nights at â‚¹3,500 for every room.
         (await shop.PostJsonAsync("/api/v1/room-rates", new { id = Guid.CreateVersion7(), name = "Diwali", from = today, to = today.AddDays(1), rate = 3500m })).EnsureSuccessStatusCode();
         var quote = await shop.GetJsonAsync<QuoteDto>($"/api/v1/rooms/{room}/quote?checkIn={today:yyyy-MM-dd}&checkOut={today.AddDays(3):yyyy-MM-dd}");
@@ -960,7 +960,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var room = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "Baraat 1", rate = 1500m })).EnsureSuccessStatusCode();
         var customer = await KhataTests.CreateCustomerAsync(shop, "Jain family");
-        var date = DateOnly.FromDateTime(DateTime.Today.AddDays(20));
+        var date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(20));
         var function = await (await shop.PostJsonAsync("/api/v1/bookings", new { id = Guid.CreateVersion7(), venueId = hall, date, slot = "evening", customerId = customer, guests = 100, plateRate = 500m, hallRent = 20000m, deposit = 0m })).ReadAsync<BookingDto>();
         var stay = await (await shop.PostJsonAsync("/api/v1/stays", new { id = Guid.CreateVersion7(), roomId = room, checkIn = date, checkOut = date.AddDays(1), customerId = customer, guests = 4, bookingId = function.Id })).ReadAsync<StayDto>();
         Assert.Equal(function.Id, stay.BookingId);
@@ -977,7 +977,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var shop = await SignUpAsync("lodge");
         var room = Guid.CreateVersion7();
         await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "5", rate = 1200m });
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         (await shop.PostJsonAsync("/api/v1/stays", new { id = Guid.CreateVersion7(), roomId = room, checkIn = today.AddDays(1), checkOut = today.AddDays(3), guestName = "Phone guest", guests = 1 })).EnsureSuccessStatusCode();
         var path = (await shop.GetJsonAsync<List<RoomDto>>("/api/v1/rooms/calendars")).Single().IcalExportPath!;
         var ics = await api.CreateClient().GetStringAsync(path); // read with no sign-in, as a booking site does
@@ -1038,7 +1038,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var day = await shop.GetJsonAsync<SalonDayDto>("/api/v1/appointments");
         var stylist = day.Stylists[0].Id; // the owner also takes clients
         var customer = await KhataTests.CreateCustomerAsync(shop, "Pooja");
-        var date = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+        var date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(1));
 
         // Haircut (45 min) and colour (90 min) at 11:00 run to 13:15.
         var id = Guid.CreateVersion7();
@@ -1104,7 +1104,7 @@ public sealed class ShopDayTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/pharmacy/profile", new { gstin = "12345" }, ApiFactory.Json)).StatusCode);
 
         // Issued almost five years ago: the retention fee is due within 60 days.
-        var issued = DateOnly.FromDateTime(DateTime.Today).AddYears(-5).AddDays(30);
+        var issued = DateOnly.FromDateTime(IndiaClock.Today).AddYears(-5).AddDays(30);
         var profile = await (await shop.PutAsJsonAsync("/api/v1/pharmacy/profile",
             new { licenceForm20 = "raj/20/123", licenceForm21 = "RAJ/21/123", licenceIssuedOn = issued, pharmacistName = "Anil Gupta", pharmacistRegNo = "RPC-4567" }, ApiFactory.Json)).ReadAsync<PharmacyProfileDto>();
         Assert.Equal(("RAJ/20/123", true, true, issued.AddYears(5)), (profile.LicenceForm20, profile.Complete, profile.RetentionSoon, profile.RetentionDueOn));
@@ -1116,7 +1116,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var shop = await SignUpAsync("medical");
         var med = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Paracetamol 500 (strip)", unit = "piece", sellingPrice = 30m, gstRate = 5m, hsnCode = "3004" })).EnsureSuccessStatusCode();
-        string Month(int add) => DateTime.Today.AddMonths(add).ToString("yyyy-MM");
+        string Month(int add) => IndiaClock.Today.AddMonths(add).ToString("yyyy-MM");
 
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "OLD", expiryMonth = Month(-2), mrp = 30m, quantity = 5m })).StatusCode);
         // 10 paid + 1 free at â‚¹22 each: â‚¹20 a strip really.
@@ -1187,7 +1187,7 @@ public sealed class ShopDayTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Cetirizine (strip)", unit = "piece", sellingPrice = 30m, gstRate = 5m, hsnCode = "3004" })).EnsureSuccessStatusCode();
         var supplier = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Shree Pharma Distributors" })).EnsureSuccessStatusCode();
-        string Month(int add) => DateTime.Today.AddMonths(add).ToString("yyyy-MM");
+        string Month(int add) => IndiaClock.Today.AddMonths(add).ToString("yyyy-MM");
 
         // Batch A: 10 + 1 free at â‚¹22, 10% trade discount = â‚¹198 â†’ â‚¹18 a strip. Batch B: 5 at â‚¹20 = â‚¹100.
         var bill = new
@@ -1238,7 +1238,7 @@ public sealed class ShopDayTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new
         {
             id = Guid.CreateVersion7(), supplierId = supplier, paidAmount = 0m,
-            lines = new[] { new { productId = med, quantity = 10m, unitCost = 20m, gstRate = 5m, batchNo = "M1", expiryMonth = DateTime.Today.AddMonths(6).ToString("yyyy-MM"), mrp = 42m } },
+            lines = new[] { new { productId = med, quantity = 10m, unitCost = 20m, gstRate = 5m, batchNo = "M1", expiryMonth = IndiaClock.Today.AddMonths(6).ToString("yyyy-MM"), mrp = 42m } },
         })).EnsureSuccessStatusCode();
         Assert.Equal(210m, (await shop.GetJsonAsync<SupplierDetail>($"/api/v1/suppliers/{supplier}")).Supplier.Due);
         Assert.Equal(20m, (await Item(shop, med)).CostPrice);
@@ -1268,7 +1268,7 @@ public sealed class ShopDayTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new
         {
             id = Guid.CreateVersion7(), supplierId = supplier, paidAmount = 0m,
-            lines = new[] { new { productId = para.Id, quantity = 5m, unitCost = 14m, batchNo = "P1", expiryMonth = DateTime.Today.AddMonths(8).ToString("yyyy-MM"), mrp = 20m } },
+            lines = new[] { new { productId = para.Id, quantity = 5m, unitCost = 14m, batchNo = "P1", expiryMonth = IndiaClock.Today.AddMonths(8).ToString("yyyy-MM"), mrp = 20m } },
         })).EnsureSuccessStatusCode();
 
         // 3 loose tablets: 0.3 of a strip at the strip's MRP, ₹6.
@@ -1335,11 +1335,11 @@ public sealed class ShopDayTests(ApiFactory api)
         var card = await shop.GetJsonAsync<ClientCardDto>($"/api/v1/customers/{customer}/card");
         Assert.True(card.PatchTestDue);
         card = await (await shop.PutAsJsonAsync($"/api/v1/customers/{customer}/card",
-            new { colourFormula = "5.0 + 20 vol, 1:1.5", allergies = "PPD", patchTestOn = DateOnly.FromDateTime(DateTime.Today), patchTestReaction = false }, ApiFactory.Json)).ReadAsync<ClientCardDto>();
+            new { colourFormula = "5.0 + 20 vol, 1:1.5", allergies = "PPD", patchTestOn = DateOnly.FromDateTime(IndiaClock.Today), patchTestReaction = false }, ApiFactory.Json)).ReadAsync<ClientCardDto>();
         Assert.Equal(("5.0 + 20 vol, 1:1.5", false), (card.ColourFormula, card.PatchTestDue));
 
         var id = Guid.CreateVersion7();
-        (await shop.PostJsonAsync("/api/v1/appointments", new { id, date = DateOnly.FromDateTime(DateTime.Today.AddDays(1)), start = "10:00", customerId = customer, serviceIds = new[] { service } })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/appointments", new { id, date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(1)), start = "10:00", customerId = customer, serviceIds = new[] { service } })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync($"/api/v1/appointments/{id}/bill", new { billId = Guid.CreateVersion7(), paidAmount = 1000m, mode = "upi" })).EnsureSuccessStatusCode();
         Assert.Equal(9.5m, (await Item(shop, tube)).Stock);
         Assert.Equal(0m, (await Item(shop, service)).Stock);
@@ -1356,7 +1356,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var stylist = (await shop.GetJsonAsync<SalonDayDto>("/api/v1/appointments")).Stylists[0].Id;
         (await shop.PutAsJsonAsync($"/api/v1/stylists/{stylist}/commission", new { percent = 30m }, ApiFactory.Json)).EnsureSuccessStatusCode();
         var customer = await KhataTests.CreateCustomerAsync(shop, "Riya");
-        var (mehndi, wedding) = (DateOnly.FromDateTime(DateTime.Today.AddDays(10)), DateOnly.FromDateTime(DateTime.Today.AddDays(11)));
+        var (mehndi, wedding) = (DateOnly.FromDateTime(IndiaClock.Today.AddDays(10)), DateOnly.FromDateTime(IndiaClock.Today.AddDays(11)));
 
         // The stylist already has a client at 6 am on the wedding day.
         (await shop.PostJsonAsync("/api/v1/appointments", new { id = Guid.CreateVersion7(), date = wedding, start = "06:00", stylistId = stylist, name = "Early", serviceIds = new[] { cut.Id } })).EnsureSuccessStatusCode();
@@ -1399,7 +1399,7 @@ public sealed class ShopDayTests(ApiFactory api)
 
         // Booked for any stylist; the bill says who did it, with a â‚¹100 tip.
         var id = Guid.CreateVersion7();
-        (await shop.PostJsonAsync("/api/v1/appointments", new { id, date = DateOnly.FromDateTime(DateTime.Today.AddDays(1)), start = "10:00", name = "Asha", serviceIds = new[] { facial.Id } })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/appointments", new { id, date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(1)), start = "10:00", name = "Asha", serviceIds = new[] { facial.Id } })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/appointments/{id}/bill", new { billId = Guid.CreateVersion7(), paidAmount = 1000m, tip = 100m })).StatusCode);
         (await shop.PostJsonAsync($"/api/v1/appointments/{id}/bill", new { billId = Guid.CreateVersion7(), paidAmount = 1000m, mode = "upi", stylistId = stylist, tip = 100m })).EnsureSuccessStatusCode();
 
@@ -1441,7 +1441,7 @@ public sealed class ShopDayTests(ApiFactory api)
 
         // A facial and a haircut: the facial comes off the package (â‚¹800, its share), the haircut gets 10% off.
         var id = Guid.CreateVersion7();
-        (await shop.PostJsonAsync("/api/v1/appointments", new { id, date = DateOnly.FromDateTime(DateTime.Today.AddDays(1)), start = "15:00", customerId = customer, serviceIds = new[] { facial.Id, cut.Id } })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/appointments", new { id, date = DateOnly.FromDateTime(IndiaClock.Today.AddDays(1)), start = "15:00", customerId = customer, serviceIds = new[] { facial.Id, cut.Id } })).EnsureSuccessStatusCode();
         var quote = await shop.GetJsonAsync<AppointmentQuoteDto>($"/api/v1/appointments/{id}/quote");
         Assert.Equal((800m, "package", 360m, "membership", 1160m), (quote.Lines[0].Price, quote.Lines[0].Applied, quote.Lines[1].Price, quote.Lines[1].Applied, quote.Total));
         (await shop.PostJsonAsync($"/api/v1/appointments/{id}/bill", new { billId = Guid.CreateVersion7(), paidAmount = 360m, mode = "upi" })).EnsureSuccessStatusCode();

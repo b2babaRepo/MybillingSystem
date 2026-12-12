@@ -225,7 +225,7 @@ public sealed class LedgerFixTests(ApiFactory api)
         var shop = await ShopAsync("medical");
         var med = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Syrup", unit = "piece", sellingPrice = 100m })).EnsureSuccessStatusCode();
-        string Month(int add) => DateTime.Today.AddMonths(add).ToString("yyyy-MM");
+        string Month(int add) => IndiaClock.Today.AddMonths(add).ToString("yyyy-MM");
         Task<HttpResponseMessage> Receive(string batchNo, int months, decimal mrp) =>
             shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo, expiryMonth = Month(months), mrp, quantity = 5m });
 
@@ -259,7 +259,7 @@ public sealed class LedgerFixTests(ApiFactory api)
         var shop = await ShopAsync("medical");
         var med = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Syrup", unit = "piece", sellingPrice = 100m })).EnsureSuccessStatusCode();
-        var month = DateTime.Today.AddMonths(6).ToString("yyyy-MM");
+        var month = IndiaClock.Today.AddMonths(6).ToString("yyyy-MM");
         (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "B1", expiryMonth = month, mrp = 100m, quantity = 2m })).EnsureSuccessStatusCode();
         async Task<decimal> Batch() => (await shop.GetJsonAsync<List<BatchDto>>($"/api/v1/products/{med}/batches")).Sum(b => b.Quantity);
 
@@ -363,7 +363,7 @@ public sealed class LedgerFixTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Syrup", unit = "piece", sellingPrice = 100m })).EnsureSuccessStatusCode();
         var supplier = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Distributor" })).EnsureSuccessStatusCode();
-        var month = DateTime.Today.AddMonths(6).ToString("yyyy-MM");
+        var month = IndiaClock.Today.AddMonths(6).ToString("yyyy-MM");
         var batches = await (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "B1", expiryMonth = month, mrp = 100m, costPrice = 80m, quantity = 2m })).ReadAsync<List<BatchDto>>();
         var back = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/suppliers/returns", new { id = back, supplierId = supplier, lines = new[] { new { batchId = batches[0].Id, quantity = 2m } } })).EnsureSuccessStatusCode();
