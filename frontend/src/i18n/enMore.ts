@@ -723,7 +723,8 @@ export const enMore = {
   },
   khataTable: { title: 'Transactions', type: 'Type', number: 'Bill no.', date: 'Date', mode: 'Mode', udhaar: 'Udhaar (+)', jama: 'Jama (−)', balance: 'Balance', status: 'Status', note: 'Note', sale: 'Sale bill', filter: { all: 'All', udhaar: 'Udhaar', jama: 'Jama', other: 'Returns & removals' } },
   custDetails: { title: 'Customer details', hint: 'Credit limit, GSTIN, address, days to pay', limit: 'Limit {{amount}}', days_one: 'Pays within {{count}} day', days_other: 'Pays within {{count}} days', open: 'Edit', close: 'Close' },
-  custTable: { party: 'Party name', amount: 'Amount', sortName: 'Sort by name', sortAmount: 'Sort by amount due', owes: 'owes', advance: 'advance', total_one: '{{count}} customer · owed', total_other: '{{count}} customers · owed' },
+  appLook: { Title: 'App look', Hint: 'Pick colours and fonts for this phone or computer.', now: 'Classic teal', pro: 'Fresh green', midnight: 'Midnight', unslop: 'Bahi-khata' },
+  custTable: { udhaar: 'Udhaar ₹', jama: 'Jama ₹', lastEntry: 'Last entry', phone: 'Phone', route: 'Route', limit: 'Credit limit', status: 'Status', settled: 'Settled', balance: 'Balance ₹', call: 'Call', party: 'Party name', amount: 'Amount', sortName: 'Sort by name', sortAmount: 'Sort by amount due', owes: 'owes', advance: 'advance', total_one: '{{count}} customer · owed', total_other: '{{count}} customers · owed' },
   posters: {
     link: 'WhatsApp posters', title: 'WhatsApp posters', hint: 'Greetings, festival wishes, shop news and offers with your shop name and UPI QR. Share on WhatsApp status and groups.',
     kind: 'Kind of poster', groups: { greeting: 'Greetings', festival: 'Festivals', shop: 'Shop news', offer: 'My offers' },

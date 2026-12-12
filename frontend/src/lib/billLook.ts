@@ -1,10 +1,9 @@
-/** The bill counter's two looks from the design canvas; chosen in shop settings and remembered on this device. */
+import { getLook } from './look'
+
+/** The bill counter's two looks from the design canvas. It follows the app look picked in shop settings:
+    Midnight there gives the dark counter, every other look the light (Daylight) one. */
 export const LOOKS = ['midnight', 'daylight'] as const
 export type Look = (typeof LOOKS)[number]
-const LOOK_KEY = 'gk-bill-look'
 export function savedLook(): Look {
-  try { const v = localStorage.getItem(LOOK_KEY); return v === 'midnight' || v === 'daylight' ? v : 'daylight' } catch { return 'daylight' }
-}
-export function saveLook(l: Look) {
-  try { localStorage.setItem(LOOK_KEY, l) } catch { /* the choice lasts this visit */ }
+  try { return getLook() === 'midnight' ? 'midnight' : 'daylight' } catch { return 'daylight' }
 }

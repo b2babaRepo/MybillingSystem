@@ -1,5 +1,6 @@
 import { LoyaltySlabs } from '../components/LoyaltySlabs'
 import { isTrade } from '../lib/reports'
+import { ThemePicker } from '../components/ThemePicker'
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +17,6 @@ import { WhatsAppBusinessPanel } from './WhatsAppBusinessPanel'
 import { StoreOrderSettings } from '../components/StoreOrderSettings'
 import { ShopLocation } from '../components/ShopLocation'
 import { SupportAccessCard } from '../components/SupportAccessCard'
-import { CounterLookCard } from '../components/CounterLookCard'
 import { notify, shownError, shownDone } from '../lib/notify'
 
 export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
@@ -25,7 +25,7 @@ export function SettingsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
   return (
     <>
       <SettingsForm shopId={shopId} isOwner={isOwner} initial={settings.data} />
-      <div className="flex flex-col gap-3 px-4 pb-6"><CounterLookCard /><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}</div>
+      <div className="flex flex-col gap-3 px-4 pb-6"><ThemePicker /><ShopLocation isOwner={isOwner} /><StoreOrderSettings shopId={shopId} isOwner={isOwner} />{isOwner && <SupportAccessCard shopId={shopId} />}</div>
     </>
   )
 }
@@ -64,7 +64,7 @@ function ShopTrades({ shopId, isOwner, type, extra, requested }: { shopId: strin
       <span className="text-sm font-medium text-muted">{t('shopType.label')}</span>
       <div className="flex flex-wrap gap-2">
         {[type, ...extra.filter((x) => x !== type)].map((x, i) => (
-          <span key={x} className={`rounded-full px-3 py-1 text-sm font-semibold ${i === 0 ? 'bg-brand text-white' : 'bg-[#e3f2ee] text-[#0b5e4f]'}`}>{t(`shopType.${x}`)}</span>
+          <span key={x} className={`rounded-full px-3 py-1 text-sm font-semibold ${i === 0 ? 'bg-brand text-white' : 'bg-[#e3f2ee] text-brand-strong'}`}>{t(`shopType.${x}`)}</span>
         ))}
       </div>
       <p className="text-xs text-muted">{t('shopType.locked')}</p>
@@ -163,11 +163,11 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
   const formTab = tab === 'shop' || tab === 'bills' || tab === 'staff' || tab === 'reminder'
   const shortcuts = isOwner ? [
     { to: '/settings/staff', label: t('staff.title'), d: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a7 7 0 0114 0v1M17 3a4 4 0 010 8M22 21v-1a7 7 0 00-4-6', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
-    { to: '/backup', label: t('backup.title'), d: 'M7 18a5 5 0 01-.5-10 6 6 0 0111.5 1.5A4 4 0 0117 18zM12 10v6M9.5 13.5L12 16l2.5-2.5', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    { to: '/backup', label: t('backup.title'), d: 'M7 18a5 5 0 01-.5-10 6 6 0 0111.5 1.5A4 4 0 0117 18zM12 10v6M9.5 13.5L12 16l2.5-2.5', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     { to: '/plan', label: t('set3.plan'), d: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     { to: '/store', label: t('menu.store'), d: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
     // Where the owner is signed in, and who in the shop changed what.
-    { to: '/settings/security', label: t('security.title'), d: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    { to: '/settings/security', label: t('security.title'), d: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     // Help asked of the Apna Kaarobar team, payments being checked, and how each stands.
     { to: '/settings/requests', label: t('myRequests.title'), d: 'M4 4h16v12H5.2L4 17.2zM8 9h8M8 12h5', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     // Every time the Apna Kaarobar team opened or changed this shop, and why.
@@ -185,7 +185,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-2xl font-extrabold">{form.name || '…'}</span>
             <span className="flex flex-wrap gap-1.5 text-xs font-semibold">
-              <span className="rounded-full bg-[#e3f2ee] px-2.5 py-0.5 text-[#0b5e4f]">{t(`shopType.${form.type}`)}</span>
+              <span className="rounded-full bg-[#e3f2ee] px-2.5 py-0.5 text-brand-strong">{t(`shopType.${form.type}`)}</span>
               {form.gstin.trim() && <span className="rounded-full bg-[#e8effd] px-2.5 py-0.5 text-[#1d4ed8]">GSTIN {form.gstin.trim()}</span>}
               {form.upiId.trim() && <span className="rounded-full bg-[#f1eafd] px-2.5 py-0.5 text-[#6d28d9]">UPI {form.upiId.trim()}</span>}
             </span>
