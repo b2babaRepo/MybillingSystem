@@ -21,7 +21,7 @@ public sealed class HotelTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "201", rate = 2000m })).EnsureSuccessStatusCode();
         var dish = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/products", new { id = dish, name = "Paneer Tikka", unit = "piece", sellingPrice = 260m, gstRate = 5m, hsnCode = "996331" })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         var stayId = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/stays", new { id = stayId, roomId = room, checkIn = today, checkOut = today.AddDays(1), guestName = "Anil Mehta", phone = "9876500011", guests = 3 })).EnsureSuccessStatusCode();
 
@@ -65,7 +65,7 @@ public sealed class HotelTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "305", rate = 1500m })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/rooms/{room}/housekeeping", new { state = "out_of_order" })).StatusCode);
         (await shop.PostJsonAsync($"/api/v1/rooms/{room}/housekeeping", new { state = "out_of_order", note = "AC repair" })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/stays", new { id = Guid.CreateVersion7(), roomId = room, checkIn = today, checkOut = today.AddDays(1), guestName = "Walk-in", guests = 1 })).StatusCode);
         // Next week is fine: the repair will be done by then.
         (await shop.PostJsonAsync("/api/v1/stays", new { id = Guid.CreateVersion7(), roomId = room, checkIn = today.AddDays(7), checkOut = today.AddDays(8), guestName = "Booked ahead", guests = 1 })).EnsureSuccessStatusCode();
@@ -80,7 +80,7 @@ public sealed class HotelTests(ApiFactory api)
         var shop = await LodgeAsync();
         var room = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "Suite", rate = 7000m })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         (await shop.PostJsonAsync("/api/v1/room-rates", new { id = Guid.CreateVersion7(), name = "New Year", from = today.AddDays(1), to = today.AddDays(1), rate = 9000m })).EnsureSuccessStatusCode();
         var guest = await KhataTests.CreateCustomerAsync(shop, "Ritu Jain");
         var id = Guid.CreateVersion7();
@@ -100,7 +100,7 @@ public sealed class HotelTests(ApiFactory api)
         var room = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "102", rate = 1800m })).EnsureSuccessStatusCode();
         var customer = await KhataTests.CreateCustomerAsync(shop, "Travel Desk Pvt Ltd");
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         var id = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/stays", new { id, roomId = room, checkIn = today.AddDays(40), checkOut = today.AddDays(42), customerId = customer, guests = 2 })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync($"/api/v1/stays/{id}/advance", new { amount = 1050m, mode = "upi" })).EnsureSuccessStatusCode();
@@ -135,7 +135,7 @@ public sealed class HotelTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = small, name = "101", rate = 1000m })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = big, name = "301", rate = 2000m })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = third, name = "302", rate = 2000m })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         var id = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/stays", new { id, roomId = small, checkIn = today, checkOut = today.AddDays(2), guestName = "Sunil Rao", guests = 2 })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync($"/api/v1/stays/{id}/check-in", new { idType = "PAN", idNumber = "ABCDE1234F" })).EnsureSuccessStatusCode();
@@ -179,7 +179,7 @@ public sealed class HotelTests(ApiFactory api)
         Assert.Equal((TableOrderKind.Zomato, 2, 1000m), (Assert.Single(before.Pending).App, before.Pending[0].Orders, before.Pending[0].Sales));
 
         // ₹1,000 of orders at 20%: commission ₹200 + GST ₹36 + TDS ₹1 = ₹763 due; ₹700 came.
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/table-orders/app-payouts", new { id = Guid.CreateVersion7(), app = "dine_in", from = today, to = today, received = 700m, commissionPercent = 20m })).StatusCode);
         var after = await (await shop.PostJsonAsync("/api/v1/table-orders/app-payouts", new { id = Guid.CreateVersion7(), app = "zomato", from = today, to = today, received = 700m, commissionPercent = 20m, reference = "ZPAY123" })).ReadAsync<AppPayoutsDto>();
         var payout = Assert.Single(after.Payouts);
@@ -213,7 +213,7 @@ public sealed class HotelTests(ApiFactory api)
         var (first, second) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = first, name = "101", rate = 1000m })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = second, name = "301", rate = 2000m })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         var id = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/stays", new { id, roomId = first, checkIn = today.AddDays(-1), checkOut = today.AddDays(2), guestName = "Late Arrival", guests = 1 })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync($"/api/v1/stays/{id}/check-in", new { idType = "PAN", idNumber = "ABCDE1234F" })).EnsureSuccessStatusCode();
@@ -282,7 +282,7 @@ public sealed class HotelTests(ApiFactory api)
         var shop = await LodgeAsync();
         var room = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "401", rate = 3000m })).EnsureSuccessStatusCode();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
         var (local, foreign) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         (await shop.PostJsonAsync("/api/v1/stays", new { id = local, roomId = room, checkIn = today, checkOut = today.AddDays(1), guestName = "Local", guests = 1 })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/stays", new { id = foreign, roomId = room, checkIn = today.AddDays(1), checkOut = today.AddDays(2), guestName = "Visitor", guests = 1, foreigner = true })).EnsureSuccessStatusCode();

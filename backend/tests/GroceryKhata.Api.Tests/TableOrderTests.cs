@@ -69,7 +69,7 @@ public sealed class TableOrderTests(ApiFactory api)
         Assert.Empty(await shop.GetJsonAsync<List<TableOrderDto>>("/api/v1/table-orders"));
         (await shop.PostJsonAsync("/api/v1/table-orders", new { id = Guid.CreateVersion7(), table = "T4", covers = 2 })).EnsureSuccessStatusCode();
 
-        var day = await shop.GetJsonAsync<TableDaySummaryDto>($"/api/v1/table-orders/day?date={DateOnly.FromDateTime(DateTime.Now):yyyy-MM-dd}");
+        var day = await shop.GetJsonAsync<TableDaySummaryDto>($"/api/v1/table-orders/day?date={DateOnly.FromDateTime(IndiaClock.Now):yyyy-MM-dd}");
         Assert.Equal((1, 4, order.Total), (day.Billed, day.Covers, day.Sales));
         var v = Assert.Single(day.Voids);
         Assert.Equal(("Butter Naan", 1m, 60m, "Guest changed mind"), (v.Name, v.Quantity, v.Amount, v.Reason));
@@ -106,7 +106,7 @@ public sealed class TableOrderTests(ApiFactory api)
 
         var cancelled = await (await shop.PostJsonAsync($"/api/v1/table-orders/{b}/cancel", new { reason = "Walked out without paying" })).ReadAsync<TableOrderDto>();
         Assert.Equal(TableOrderStatus.Cancelled, cancelled.Status);
-        var day = await shop.GetJsonAsync<TableDaySummaryDto>($"/api/v1/table-orders/day?date={DateOnly.FromDateTime(DateTime.Now):yyyy-MM-dd}");
+        var day = await shop.GetJsonAsync<TableDaySummaryDto>($"/api/v1/table-orders/day?date={DateOnly.FromDateTime(IndiaClock.Now):yyyy-MM-dd}");
         Assert.Contains(day.Cancelled, c => c.CancelReason == "Walked out without paying" && c.Total == 450m);
         Assert.DoesNotContain(day.Cancelled, c => c.CancelReason!.StartsWith("Joined"));
     }
