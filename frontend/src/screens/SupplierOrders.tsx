@@ -410,35 +410,73 @@ export function ReceiptsPanel({ shopId, supplierId, products, onBill }: { shopId
 }
 
 /** Suppliers from a file or a paste: name, phone, GSTIN and what is owed, checked before anything is saved. */
-export function SupplierImport({ shopId, open = false }: { shopId: string; open?: boolean }) {
+export function SupplierImport({ shopId, open = false, onClose }: { shopId: string; open?: boolean; onClose?: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
+  const [fileName, setFileName] = useState('')
   const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [over, setOver] = useState(false)
   const parsed = parseSuppliers(text)
 
   async function save() {
-    setMessage('')
+    setMessage(''); setBusy(true)
     try {
       const result = await api<{ created: number; skipped: number; problems: string[] }>('/v1/suppliers/import', 'POST', { rows: parsed.rows })
-      setText('')
+      setText(''); setFileName('')
       setMessage([t('supplier2.imported', { created: result.created, skipped: result.skipped }), ...result.problems].join('\n'))
       await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
     } catch (e) {
       setMessage(shownError(e))
-    }
+    } finally { setBusy(false) }
+  }
+  const read = (file: File | undefined) => { if (file) { setFileName(file.name); void file.text().then(setText) } }
+  const sample = () => {
+    const url = URL.createObjectURL(new Blob(['Supplier name,Mobile,GSTIN,Balance\nGupta Traders,9876543210,08AAAPG1234C1Z5,12500\nRaj Distributors,9123456780,,-800\n'], { type: 'text/csv' }))
+    const a = document.createElement('a'); a.href = url; a.download = 'suppliers-sample.csv'; a.click(); URL.revokeObjectURL(url)
   }
 
   return (
-    <details open={open} className="rounded-card bg-white p-4 shadow-sm">
-      <summary className="min-h-11 cursor-pointer font-bold">{t('supplier2.import')}</summary>
-      <p className="mb-2 text-sm text-muted">{t('supplier2.importHint')}</p>
-      <input type="file" accept=".csv,text/csv,text/plain" aria-label={t('supplier2.import')} className="mb-2 text-sm"
-        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void file.text().then(setText) }} />
-      <textarea aria-label={t('supplier2.import')} value={text} onChange={(e) => setText(e.target.value)} rows={5} placeholder="Supplier name, Mobile, GSTIN, Balance" className="w-full rounded-xl border border-line p-3 text-sm" />
+    <section data-open={open} className="m-4 flex flex-col gap-4 rounded-card bg-white p-5 shadow-sm">
+      <div className="flex items-center gap-2">
+        <h2 className="mr-auto text-xl font-extrabold">{t('supplier2.import')}</h2>
+        {onClose && <button type="button" onClick={onClose} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-muted hover:bg-[#edf2f1]">{t('supForm.cancel', 'Cancel')}</button>}
+      </div>
+      <p className="text-sm text-muted">{t('supplier2.importHint')}</p>
+      <label onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); read(e.dataTransfer.files?.[0]) }}
+        className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition ${over ? 'border-brand bg-brand/5' : 'border-line bg-[#f6faf9] hover:border-brand-line'}`}>
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-brand"><path d="M12 15V3M7 8l5-5 5 5M4 15v5h16v-5" /></svg>
+        <span className="font-bold text-brand">{fileName || t('supImport.choose', 'Choose a CSV file or drop it here')}</span>
+        <span className="text-xs text-muted">{t('supImport.formats', 'From Tally, Marg, Busy, Vyapar or Excel (Save as CSV)')}</span>
+        <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={(e) => { read(e.target.files?.[0]); e.target.value = '' }} />
+      </label>
+      <button type="button" onClick={sample} className="self-start text-sm font-semibold text-brand underline">{t('supImport.sample', 'Download a sample file')}</button>
+      <details>
+        <summary className="min-h-11 cursor-pointer text-sm font-semibold text-muted">{t('supImport.paste', 'Or paste the rows')}</summary>
+        <textarea aria-label={t('supplier2.import')} value={text} onChange={(e) => setText(e.target.value)} rows={5} placeholder="Supplier name, Mobile, GSTIN, Balance" className="w-full rounded-2xl border-[1.5px] border-line p-3 font-mono text-sm outline-none focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" />
+      </details>
+      {parsed.rows.length > 0 && (
+        <div className="overflow-x-auto rounded-2xl ring-1 ring-line">
+          <table className="w-full text-sm">
+            <thead className="bg-[#f4f8f7] text-left text-xs uppercase tracking-wide text-muted">
+              <tr><th className="px-3 py-2">{t('supForm.name', 'Supplier / firm name')}</th><th className="px-3 py-2">{t('supForm.phone', 'Mobile number')}</th><th className="px-3 py-2">GSTIN</th><th className="px-3 py-2 text-right">{t('supForm.opening', 'Opening balance')}</th></tr>
+            </thead>
+            <tbody>
+              {parsed.rows.slice(0, 50).map((r, i) => (
+                <tr key={i} className="border-t border-line even:bg-[#fafcfb]">
+                  <td className="px-3 py-2 font-semibold">{r.name}</td><td className="px-3 py-2">{r.phone ?? '—'}</td><td className="px-3 py-2 font-mono text-xs">{r.gstin ?? '—'}</td>
+                  <td className={`px-3 py-2 text-right tabular-nums ${r.balance > 0 ? 'text-due' : r.balance < 0 ? 'text-jama' : 'text-muted'}`}>{r.balance === 0 ? '—' : `₹${Math.abs(r.balance).toLocaleString('en-IN')} ${r.balance > 0 ? 'Cr' : 'Dr'}`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {parsed.rows.length > 50 && <p className="px-3 py-2 text-xs text-muted">{t('supImport.more', '+ {{count}} more', { count: parsed.rows.length - 50 })}</p>}
+        </div>
+      )}
       {text.trim() && <p className="text-sm">{t('supplier2.importCount', { count: parsed.rows.length })}{parsed.errors.length > 0 ? ` · ${t('supplier2.importSkipped', { lines: parsed.errors.join(', ') })}` : ''}</p>}
-      <Button className="mt-2 w-full" disabled={parsed.rows.length === 0} onClick={() => void save()}>{t('supplier2.importSave', { count: parsed.rows.length })}</Button>
-      {message && <p className="mt-2 text-sm whitespace-pre-line">{message}</p>}
-    </details>
+      <Button busy={busy} disabled={parsed.rows.length === 0} onClick={() => void save()}>{t('supplier2.importSave', { count: parsed.rows.length })}</Button>
+      {message && <p role="status" className="text-sm whitespace-pre-line">{message}</p>}
+    </section>
   )
 }

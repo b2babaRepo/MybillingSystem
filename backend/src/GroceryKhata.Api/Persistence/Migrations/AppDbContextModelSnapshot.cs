@@ -4785,6 +4785,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(3)")
                         .HasColumnName("prefix");
 
+                    b.Property<decimal>("RoundOff")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("round_off");
+
                     b.Property<Guid?>("ShiftId")
                         .HasColumnType("uuid")
                         .HasColumnName("shift_id");
@@ -6588,9 +6593,29 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("balance");
 
+                    b.Property<string>("BankAccount")
+                        .HasMaxLength(18)
+                        .HasColumnType("character varying(18)")
+                        .HasColumnName("bank_account");
+
+                    b.Property<string>("BankIfsc")
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("bank_ifsc");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("bank_name");
+
                     b.Property<DateOnly?>("Birthday")
                         .HasColumnType("date")
                         .HasColumnName("birthday");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("city");
 
                     b.Property<DateTimeOffset?>("ConfirmCodeAt")
                         .HasColumnType("timestamp with time zone")
@@ -6604,6 +6629,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<int>("ConfirmCodeTries")
                         .HasColumnType("integer")
                         .HasColumnName("confirm_code_tries");
+
+                    b.Property<string>("ContactPerson")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("contact_person");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -6639,6 +6669,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("discount_percent");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("email");
+
                     b.Property<string>("Gstin")
                         .HasMaxLength(15)
                         .HasColumnType("character varying(15)")
@@ -6670,6 +6705,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_reminded_at");
 
+                    b.Property<string>("MessageLanguage")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("message_language");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -6680,9 +6720,18 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("name_later");
 
+                    b.Property<DateTimeOffset?>("OfferConsentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("offer_consent_at");
+
                     b.Property<bool>("OnlineKhata")
                         .HasColumnType("boolean")
                         .HasColumnName("online_khata");
+
+                    b.Property<string>("Pan")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("pan");
 
                     b.Property<string>("Phone")
                         .HasMaxLength(16)
@@ -6692,6 +6741,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateTimeOffset?>("PhoneConfirmedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("phone_confirmed_at");
+
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("pincode");
 
                     b.Property<string>("PriceGroup")
                         .HasMaxLength(12)
@@ -6719,6 +6773,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("WhatsApp")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("whats_app");
 
                     b.HasKey("Id");
 
@@ -6798,6 +6857,14 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phone");
 
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("reminders")
+                        .HasColumnName("purpose");
+
                     b.Property<DateTimeOffset>("RecordedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("recorded_at");
@@ -6805,6 +6872,14 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uuid")
                         .HasColumnName("shop_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("shop")
+                        .HasColumnName("source");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -13249,6 +13324,26 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("address");
 
+                    b.Property<string>("BankAccount")
+                        .HasMaxLength(18)
+                        .HasColumnType("character varying(18)")
+                        .HasColumnName("bank_account");
+
+                    b.Property<string>("BankIfsc")
+                        .HasMaxLength(11)
+                        .HasColumnType("character varying(11)")
+                        .HasColumnName("bank_ifsc");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("bank_name");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("city");
+
                     b.Property<string>("ClaimPeriod")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -13261,6 +13356,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("claim_steps");
+
+                    b.Property<string>("ContactPerson")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("contact_person");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -13289,6 +13389,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("date")
                         .HasColumnName("drug_licence_expiry");
 
+                    b.Property<string>("Email")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("email");
+
                     b.Property<bool>("GivesClaims")
                         .HasColumnType("boolean")
                         .HasColumnName("gives_claims");
@@ -13308,6 +13413,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Pan")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("pan");
+
                     b.Property<int?>("PaymentDays")
                         .HasColumnType("integer")
                         .HasColumnName("payment_days");
@@ -13317,6 +13427,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone");
 
+                    b.Property<string>("Pincode")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("pincode");
+
                     b.Property<string>("PortalSettings")
                         .HasColumnType("jsonb")
                         .HasColumnName("portal_settings");
@@ -13325,9 +13440,19 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("shop_id");
 
+                    b.Property<string>("StateCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("state_code");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("WhatsApp")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("whats_app");
 
                     b.HasKey("Id");
 
@@ -14648,6 +14773,52 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("delivery_plans", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Planner.OfferSend", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("EmailCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("email_count");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("text");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("WhatsAppCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("whats_app_count");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "At");
+
+                    b.ToTable("offer_sends", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Planner.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15000,6 +15171,18 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("access_token");
 
+                    b.Property<bool>("AutoBill")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_bill");
+
+                    b.Property<bool>("AutoReceipt")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_receipt");
+
+                    b.Property<bool>("AutoReminders")
+                        .HasColumnType("boolean")
+                        .HasColumnName("auto_reminders");
+
                     b.Property<DateTimeOffset>("ConnectedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("connected_at");
@@ -15012,6 +15195,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("display_number");
+
+                    b.Property<string>("MessageLanguage")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("message_language");
 
                     b.Property<string>("PhoneNumberId")
                         .IsRequired()
@@ -15086,6 +15274,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasMaxLength(5)
                         .HasColumnType("character varying(5)")
                         .HasColumnName("direction");
+
+                    b.Property<Guid?>("EntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entry_id");
 
                     b.Property<string>("Error")
                         .HasMaxLength(300)
@@ -16098,6 +16290,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasMaxLength(15)
                         .HasColumnType("character varying(15)")
                         .HasColumnName("restaurant_premises");
+
+                    b.Property<bool>("RoundBills")
+                        .HasColumnType("boolean")
+                        .HasColumnName("round_bills");
 
                     b.Property<string>("ScaleLabel")
                         .HasColumnType("text")

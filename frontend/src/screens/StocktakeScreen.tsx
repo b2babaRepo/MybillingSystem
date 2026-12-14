@@ -326,7 +326,7 @@ export function StocktakeScreen({ shopId }: { shopId: string }) {
       </ul>
       </section>
       ))}
-      <div className="fixed inset-x-0 bottom-[68px] z-10 mx-auto lg:bottom-0 lg:max-w-4xl max-w-xl border-t border-line bg-white px-4 py-3">
+      <div className="fixed inset-x-0 bottom-[68px] z-10 mx-auto lg:bottom-0 lg:max-w-none max-w-xl border-t border-line bg-white px-4 py-3">
         {stockValue > 0 && <p className="mb-2 text-center text-sm font-semibold text-brand-deep lg:text-right">{t('opening.worth', { amount: formatRupees(Math.round(stockValue)) })}</p>}
         <Button className="h-14 w-full lg:ml-auto lg:block lg:h-12 lg:w-auto lg:px-10" disabled={busy || (counted.length === 0 && pricesTyped === 0)} onClick={save}>
           {t('stock.saveCount', { count: counted.length })}

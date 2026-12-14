@@ -124,6 +124,8 @@ export interface ShopSettings {
   loyaltyEarnPer?: number | null
   /** What a point takes off a bill (₹). */
   loyaltyPointValue?: number
+  /** Bills rounded to the nearest rupee with a round-off line. */
+  roundBills?: boolean
   /** Bills offer delivery. Null: not chosen yet, the trade decides. */
   deliversGoods?: boolean | null
   extraTypes?: ShopType[] | null
@@ -196,15 +198,5 @@ export function buildReminder(template: string | null | undefined, values: { nam
   return values.upi && values.slug && values.amount > 0 ? `${withUpi}\n${payLink(values.slug, values.amount)}` : withUpi
 }
 
-/** Downloads an owner-only CSV with the signed-in token (a plain link would have none). */
-export async function downloadCsv(path: string, fileName: string) {
-  const { request } = await import('./api')
-  const response = await request(path)
-  if (!response.ok) throw new Error(`Download failed (${response.status})`)
-  const url = URL.createObjectURL(await response.blob())
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  link.click()
-  URL.revokeObjectURL(url)
-}
+/** Downloads an owner-only CSV with the signed-in token (a plain link would have none). Loaded on the first download. */
+export const downloadCsv = (path: string, fileName: string) => import('./download').then((m) => m.downloadCsv(path, fileName))

@@ -8,8 +8,8 @@ import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 
 type Status = 'paid' | 'partial' | 'due' | 'cancelled'
-interface FoundBill { id: string; billNo: string; occurredAt: string; total: number; customerName: string | null; customerPhone: string | null; lines: number; items: string; cancelled: boolean; due: number; status: Status }
-interface BillList { total: number; received: number; due: number; count: number; paidCount: number; partialCount: number; dueCount: number; cancelledCount: number; bills: FoundBill[] }
+interface FoundBill { id: string; billNo: string; occurredAt: string; total: number; customerName: string | null; customerPhone: string | null; lines: number; items: string; cancelled: boolean; due: number; status: Status; sale?: 'cash' | 'credit'; mode?: string | null }
+interface BillList { total: number; received: number; due: number; count: number; paidCount: number; partialCount: number; dueCount: number; cancelledCount: number; bills: FoundBill[]; cashCount?: number; creditCount?: number; cashTotal?: number; creditTotal?: number }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 type Period = 'today' | 'month' | 'last3' | 'custom'
@@ -43,11 +43,13 @@ export function FindBillScreen({ shopId }: { shopId: string }) {
   const [from, setFrom] = useState(() => iso(new Date(Date.now() - 30 * 86_400_000)))
   const [to, setTo] = useState(() => iso(new Date()))
   const [status, setStatus] = useState<'all' | Status>('all')
+  // Like VedBill's Cash / Credit tabs: bills paid in full at the counter, or bills that went (partly) on udhaar.
+  const [sale, setSale] = useState<'all' | 'cash' | 'credit'>('all')
   // Search a moment after typing stops.
   useEffect(() => { const h = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(h) }, [typed])
   const [start, end] = rangeOf(period, from, to)
-  const params = new URLSearchParams({ ...(q ? { q } : {}), from: start, to: end, status })
-  const list = useQuery({ queryKey: [shopId, 'bills', 'list', q, start, end, status], queryFn: () => api<BillList>(`/v1/bills/list?${params}`) })
+  const params = new URLSearchParams({ ...(q ? { q } : {}), from: start, to: end, status, ...(sale !== 'all' ? { sale } : {}) })
+  const list = useQuery({ queryKey: [shopId, 'bills', 'list', q, start, end, status, sale], queryFn: () => api<BillList>(`/v1/bills/list?${params}`) })
   const data = list.data
   // Desktop table: a filter under every column head and sort by clicking a head, on the bills already loaded.
   const [col, setCol] = useState({ no: '', party: '', items: '', min: '', status: '' })
@@ -123,6 +125,18 @@ export function FindBillScreen({ shopId }: { shopId: string }) {
       )}
 
       {data && (
+        <div role="tablist" aria-label={t('saleTabs.label')} className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
+          {([['all', data.count, data.total], ['cash', data.cashCount ?? 0, data.cashTotal ?? 0], ['credit', data.creditCount ?? 0, data.creditTotal ?? 0]] as const).map(([k, n, amt]) => (
+            <button key={k} role="tab" aria-selected={sale === k} onClick={() => setSale(k)}
+              className={`-mb-px flex min-h-12 shrink-0 flex-col items-start justify-center border-b-[3px] px-4 text-left ${sale === k ? 'border-brand text-brand-strong' : 'border-transparent text-muted hover:text-ink'}`}>
+              <span className="text-sm font-bold">{t(`saleTabs.${k}`)} · {n}</span>
+              <span className="text-xs font-semibold">{formatRupees(amt)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {data && (
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('billList.colStatus')}>
           {([['all', data.count + data.cancelledCount], ['paid', data.paidCount], ['partial', data.partialCount], ['due', data.dueCount], ['cancelled', data.cancelledCount]] as const)
             .filter(([s, n]) => s === 'all' || n > 0).map(([s, n]) => (
@@ -162,7 +176,7 @@ export function FindBillScreen({ shopId }: { shopId: string }) {
                   <td className="max-w-64 truncate px-2 py-2 text-muted">{b.items}</td>
                   <td className={`whitespace-nowrap px-2 py-2 text-right font-bold ${b.cancelled ? 'text-muted line-through' : ''}`}>{formatRupees(b.total)}</td>
                   <td className={`whitespace-nowrap px-2 py-2 text-right ${b.due > 0 ? 'font-semibold text-due' : 'text-muted'}`}>{formatRupees(b.due)}</td>
-                  <td className="px-2 py-2"><span className={`rounded-full px-2 text-xs font-bold ${tone[b.status]}`}>{t(`billList.status.${b.status}`)}</span></td>
+                  <td className="px-2 py-2"><span className="flex flex-wrap gap-1"><span className={`rounded-full px-2 text-xs font-bold ${tone[b.status]}`}>{t(`billList.status.${b.status}`)}</span>{b.mode && !b.cancelled && <span className="rounded-full bg-[#edf2f1] px-2 text-xs font-semibold text-ink">{t(`saleTabs.mode.${b.mode}`)}</span>}</span></td>
                   <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                     <span className="flex justify-end gap-1">
                       <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* no storage */ } navigate(`/print/bill/${b.id}`) }}
@@ -193,6 +207,7 @@ export function FindBillScreen({ shopId }: { shopId: string }) {
                 <span className="flex flex-wrap items-center gap-2">
                   <b>{b.billNo}</b>
                   <span className={`rounded-full px-2 text-xs font-bold ${tone[b.status]}`}>{t(`billList.status.${b.status}`)}</span>
+                  {b.mode && !b.cancelled && <span className="rounded-full bg-[#edf2f1] px-2 text-xs font-semibold text-ink">{t(`saleTabs.mode.${b.mode}`)}</span>}
                 </span>
                 <span className="truncate text-sm">{b.customerName ?? t('findBill.walkIn')}</span>
                 <span className="truncate text-xs text-muted">{when(b.occurredAt)} · {b.items}</span>

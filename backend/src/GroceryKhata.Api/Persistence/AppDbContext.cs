@@ -327,6 +327,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<GroceryKhata.Api.Planner.ShopWhatsApp> ShopWhatsApps => Set<GroceryKhata.Api.Planner.ShopWhatsApp>();
 
+    public DbSet<GroceryKhata.Api.Planner.OfferSend> OfferSends => Set<GroceryKhata.Api.Planner.OfferSend>();
+
     public DbSet<GroceryKhata.Api.Planner.WhatsAppNumber> WhatsAppNumbers => Set<GroceryKhata.Api.Planner.WhatsAppNumber>();
 
     public DbSet<GroceryKhata.Api.Planner.ShopWhatsAppMessage> ShopWhatsAppMessages => Set<GroceryKhata.Api.Planner.ShopWhatsAppMessage>();

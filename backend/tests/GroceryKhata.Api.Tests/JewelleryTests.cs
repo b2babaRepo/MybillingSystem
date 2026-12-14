@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using GroceryKhata.Api.Identity;
+using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Ledger;
+using GroceryKhata.Api.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryKhata.Api.Tests;
 
@@ -54,6 +58,7 @@ public sealed class JewelleryTests(ApiFactory api)
     public async Task Tagged_pieces_show_online_priced_like_the_bill_once_the_owner_turns_it_on()
     {
         var (shop, auth) = await api.SignUpGstAsync("Online Jewellers");
+        await MakeJewelleryShopAsync(auth.ShopId!.Value);
         var slug = auth.Memberships.Single().ShopSlug;
         var guest = api.CreateClient();
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
@@ -74,6 +79,7 @@ public sealed class JewelleryTests(ApiFactory api)
     public async Task The_shop_page_shows_todays_gold_and_silver_rates()
     {
         var (shop, auth) = await api.SignUpGstAsync("Rate Jewellers");
+        await MakeJewelleryShopAsync(auth.ShopId!.Value);
         var slug = auth.Memberships.Single().ShopSlug;
         var guest = api.CreateClient();
         Assert.Null((await guest.GetJsonAsync<GroceryKhata.Api.Planner.StoreDto>($"/api/v1/store/{slug}")).Rates);
@@ -405,5 +411,16 @@ public sealed class JewelleryTests(ApiFactory api)
         var (other, _) = await api.SignUpGstAsync("Other Shop");
         var otherRates = await other.GetJsonAsync<MetalRatesDto>("/api/v1/jewellery/rates");
         Assert.Empty(otherRates.Current);
+    }
+
+    /// <summary>The shop page shows rates and pieces only for a jewellery shop: sign-up makes a grocery, so switch it.</summary>
+    private async Task MakeJewelleryShopAsync(Guid shopId)
+    {
+        using var scope = api.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().SetShop(shopId);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var shop = await db.Shops.SingleAsync(s => s.Id == shopId);
+        shop.Type = GroceryKhata.Api.Shops.ShopType.Jewellery;
+        await db.SaveChangesAsync();
     }
 }

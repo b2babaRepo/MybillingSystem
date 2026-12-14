@@ -12,6 +12,7 @@ import { itemArt } from '../lib/itemArt'
 import { imageUrl } from '../lib/images'
 import type { Unit } from '../lib/types'
 import { shownError } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 interface MasterChange { productId: string; productName: string; gstFrom: number | null; gstTo: number | null; hsnFrom: string | null; hsnTo: string | null }
 
@@ -61,6 +62,7 @@ export function PickItemsScreen({ shopId }: { shopId: string }) {
   const [q, setQ] = useState('')
   // The photo opened large: tapping a row's photo shows it big, so the owner can tell packs apart before adding.
   const [zoom, setZoom] = useState<{ src: string; name: string } | null>(null)
+  useBackToClose(!!zoom, () => setZoom(null))
   const [chosen, setChosen] = useState<Set<number>>(new Set())
   // Pack sizes ticked per item; an item chosen with none ticked adds every size it comes in.
   const [sizes, setSizes] = useState<Record<number, string[]>>({})

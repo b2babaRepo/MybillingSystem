@@ -40,6 +40,9 @@ export interface Customer {
   lastEntryAt?: string | null
   name: string
   phone: string | null
+  /** WhatsApp number when it isn't the mobile; messages and reminders go here. */
+  whatsApp?: string | null
+  email?: string | null
   balance: number
   /** The most they may owe: a bill that would cross it warns the shop. */
   creditLimit?: number | null
@@ -335,6 +338,8 @@ export interface BillView {
     id: string
     customerId: string | null
     total: number
+    /** Added to make the total a whole rupee (the shop's "round bills" setting). */
+    roundOff?: number
     paidAmount: number
     onKhata: number
     paymentMode: PaymentMode | null

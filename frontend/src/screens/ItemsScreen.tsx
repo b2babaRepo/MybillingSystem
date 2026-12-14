@@ -22,7 +22,9 @@ import { imageUrl } from '../lib/images'
 import { itemArt } from '../lib/itemArt'
 import { UnitSelect } from './BillScreen'
 import { DataTable } from '../components/DataTable'
+import { ItemPanel } from '../components/ItemPanel'
 import { shownError } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 interface SuggestedItem { id: number; trade: string; category: string; name: string; nameHi: string | null; packSizes: string[]; imageAt?: string | null; popular?: boolean }
 
@@ -36,7 +38,12 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'low' | 'out' | 'suggested'>('all')
+  // Wide screens: the new list-and-item layout, or the old full table. Kept per device so the owner can compare.
+  const [layout, setLayoutState] = useState<'new' | 'old'>(() => { try { return localStorage.getItem('itemsLayout') === 'old' ? 'old' : 'new' } catch { return 'new' } })
+  const setLayout = (l: 'new' | 'old') => { setLayoutState(l); try { localStorage.setItem('itemsLayout', l) } catch { /* private mode */ } }
+  const [picked, setPicked] = useState<string | null>(null)
   const [zoom, setZoom] = useState<{ src: string; name: string } | null>(null)
+  useBackToClose(!!zoom, () => setZoom(null))
   // The style whose new stock is being entered size by size.
   const [receiving, setReceiving] = useState<string | null>(null)
 
@@ -93,6 +100,11 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
     <div className="flex flex-col gap-3 p-4 pb-28">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-extrabold">{t('items')}</h1>
+        <div role="group" aria-label={t('itemPanel.layout')} className="hidden overflow-hidden rounded-xl border border-line bg-white text-sm font-semibold md:flex">
+          {(['old', 'new'] as const).map((l) => (
+            <button key={l} aria-pressed={layout === l} onClick={() => setLayout(l)} className={`min-h-11 px-4 ${layout === l ? 'bg-brand text-white' : 'text-ink'}`}>{t(`itemPanel.layout_${l}`)}</button>
+          ))}
+        </div>
         <Button className="hidden h-12 px-5 text-base lg:block" onClick={() => setAdding(true)}>+ {t('addItem')}</Button>
       </div>
 
@@ -191,6 +203,25 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         const stockState = (p: Product) => (p.isService || p.uncounted ? 'uncounted' : p.stock <= 0 ? 'out' : p.isLow ? 'low' : 'ok')
         const margin = (p: Product) => (p.costPrice && p.sellingPrice > 0 ? Math.round(((p.sellingPrice - p.costPrice) / p.sellingPrice) * 1000) / 10 : null)
         const daysLeft = (p: Product) => ((p.dailySales ?? 0) > 0 && p.stock > 0 ? Math.floor(p.stock / p.dailySales!) : null)
+        if (layout === 'new') {
+          const current = shown.find((p) => p.id === picked) ?? shown[0]
+          return (
+            <div className="hidden overflow-hidden rounded-card bg-[#f6faf9] shadow-sm ring-1 ring-black/5 md:grid md:grid-cols-[minmax(240px,320px)_minmax(0,1fr)] lg:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]">
+              <ul aria-label={t('items2.colName')} className="max-h-[calc(100dvh-8rem)] divide-y divide-[#edf2f1] overflow-y-auto bg-white">
+                <li aria-hidden className="sticky top-0 flex justify-between bg-[#f6faf9] px-3 py-2 text-[13px] font-semibold text-muted"><span>{t('items2.colName')}</span><span>{t('items2.colStock')}</span></li>
+                {shown.map((p) => (
+                  <li key={p.id}>
+                    <button onClick={() => setPicked(p.id)} aria-current={p.id === current.id} className={`flex w-full items-center gap-2 px-3 py-2.5 text-left ${p.id === current.id ? 'bg-brand-soft' : 'hover:bg-[#f6faf9]'}`}>
+                      <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{itemName(p)}</span><span className="text-xs text-muted">{p.sellingPrice > 0 ? `${formatRupees(p.sellingPrice)}/${t(`units.${p.unit}`)}` : t('stock.noPrice')}</span></span>
+                      <StockPill product={p} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="max-h-[calc(100dvh-8rem)] overflow-y-auto"><ItemPanel shopId={shopId} product={current} /></div>
+            </div>
+          )
+        }
         return (
           <div className="hidden lg:block">
             <DataTable label={t('items2.colName')} rows={shown} rowKey={(p) => p.id} download="items" onRowClick={(p) => navigate(`/p/${p.id}`)}
@@ -218,7 +249,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
           </div>
         )
       })()}
-      <ul className={`divide-y divide-[#edf2f1] overflow-hidden rounded-card bg-white shadow-sm lg:hidden ${filter === 'suggested' ? 'hidden' : ''}`}>
+      <ul className={`divide-y divide-[#edf2f1] overflow-hidden rounded-card bg-white shadow-sm lg:hidden ${layout === 'new' && shown.length > 0 ? 'md:hidden' : ''} ${filter === 'suggested' ? 'hidden' : ''}`}>
         {shown.length > 0 && (
           <li aria-hidden className="hidden items-center gap-3 bg-[#f6faf9] px-3 py-2 text-[13px] font-semibold text-muted lg:flex">
             <span className="w-[52px] shrink-0" />

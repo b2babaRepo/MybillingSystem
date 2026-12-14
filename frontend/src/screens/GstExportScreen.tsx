@@ -27,7 +27,7 @@ interface GstMonth {
   appSales?: { operator: string; gstin: string | null; bills: number; value: number }[]
 }
 
-const FIX: Record<string, string> = { noRate: '/items', noHsn: '/items', badBuyerGstin: '/khata', noGstin: '/plan' }
+const FIX: Record<string, string> = { noRate: '/items', noHsn: '/items', badBuyerGstin: '/khata', noGstin: '/plan', rateNotValid: '/items', oldSlab: '/items', shortHsn: '/items' }
 
 /** A month's GST for the CA: what to fix first, the totals, and one file to send. Download is for paid plans. */
 export function GstExportScreen() {
@@ -55,6 +55,18 @@ export function GstExportScreen() {
       link.click()
       URL.revokeObjectURL(link.href)
       setGstr1Notes(result.warnings)
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 402 ? t('gstExport.paid') : shownError(e))
+    }
+  }
+
+  /** The same GSTR-1 on the GSTN Excel template, for a CA who works in Excel or the offline tool. */
+  async function gstr1Excel() {
+    setError('')
+    try {
+      const result = await api<{ file: unknown }>(`/v1/gst/gstr1.json?month=${month}`)
+      const [{ gstr1Sheets }, { saveXlsx }] = await Promise.all([import('../lib/gstr1Excel'), import('../lib/xlsx')])
+      saveXlsx(`gstr1-${month}`, gstr1Sheets(result.file))
     } catch (e) {
       setError(e instanceof ApiError && e.status === 402 ? t('gstExport.paid') : shownError(e))
     }
@@ -210,6 +222,7 @@ export function GstExportScreen() {
               <Button className="lg:self-end lg:px-10" disabled={data.bills + data.cancelled === 0} onClick={() => void send()}>{t('gstExport.send')}</Button>
               <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void downloadCsv(`/v1/suppliers/register?month=${month}`, `purchase-register-${month}.csv`)}>{t('supplier2.register')}</Button>
               {registered && <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void gstr1()}>{t('gstr1.download')}</Button>}
+              {registered && <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => void gstr1Excel()}>{t('gstr1.excel')}</Button>}
               {gstr1Notes.length > 0 && <ul className="list-disc pl-5 text-sm text-warn">{gstr1Notes.map((n) => <li key={n}>{n}</li>)}</ul>}
             </>
           : <Button tone="plain" className="lg:self-end lg:px-10" onClick={() => navigate('/plan')}>{t('gstExport.upgrade')}</Button>}

@@ -27,22 +27,25 @@ export function MyStoreScreen({ shopName, slug }: { shopName: string; slug: stri
   }
 
   return (
-    <div className="flex flex-col gap-3 p-4">
-      <section className="flex flex-col items-center gap-3 rounded-[20px] bg-white p-5 text-center print:shadow-none">
-        <h2 className="text-xl font-bold">{shopName}</h2>
-        <p className="hidden text-lg font-semibold print:block">{t('myStore.scanToOrder')}</p>
-        {qr && <img src={qr} alt={`QR: ${url}`} className="h-56 w-56 print:h-80 print:w-80" />}
-        <p className="font-mono text-sm break-all text-muted">{url}</p>
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4">
+      {/* Wide screens: the QR on the left, the link and share buttons beside it; phones and the printed poster stack. */}
+      <section className="flex flex-col items-center gap-4 rounded-[20px] bg-white p-5 text-center shadow-sm md:flex-row md:items-center md:gap-6 md:text-left print:flex-col print:text-center print:shadow-none">
+        {qr && <img src={qr} alt={`QR: ${url}`} className="h-56 w-56 shrink-0 print:h-80 print:w-80" />}
+        <div className="flex w-full min-w-0 flex-col gap-3">
+          <h2 className="text-xl font-bold">{shopName}</h2>
+          <p className="hidden text-lg font-semibold print:block">{t('myStore.scanToOrder')}</p>
+          <p className="rounded-xl bg-ground px-3 py-2 font-mono text-sm break-all text-ink/80">{url}</p>
+          <p className="text-sm text-ink/70 print:hidden">{t('myStore.hint')}</p>
+          <div className="grid grid-cols-2 gap-2 print:hidden">
+            <Button tone="plain" onClick={copy}>{copied ? t('myStore.copied') : t('myStore.copy')}</Button>
+            <a href={whatsAppLink(null, t('myStore.shareText', { shop: shopName, url }))} target="_blank" rel="noreferrer"
+              className="flex min-h-12 items-center justify-center rounded-2xl bg-[#15803d] px-4 text-lg font-semibold text-white">
+              {t('myStore.share')}
+            </a>
+          </div>
+          <Button tone="plain" className="print:hidden" onClick={() => window.print()}>{t('myStore.printQr')}</Button>
+        </div>
       </section>
-      <p className="text-sm text-muted print:hidden">{t('myStore.hint')}</p>
-      <div className="grid grid-cols-2 gap-2 print:hidden">
-        <Button tone="plain" onClick={copy}>{copied ? t('myStore.copied') : t('myStore.copy')}</Button>
-        <a href={whatsAppLink(null, t('myStore.shareText', { shop: shopName, url }))} target="_blank" rel="noreferrer"
-          className="flex min-h-12 items-center justify-center rounded-2xl bg-[#15803d] px-4 text-lg font-semibold text-white">
-          {t('myStore.share')}
-        </a>
-      </div>
-      <Button tone="plain" className="print:hidden" onClick={() => window.print()}>{t('myStore.printQr')}</Button>
 
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 print:hidden shadow-sm">
         <h2 className="text-base font-bold">{t('myStore.alerts')}</h2>

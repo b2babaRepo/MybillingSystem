@@ -78,7 +78,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
     setBusy(false)
   }
   return (
-    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-none">
       <ReturnAgainstBill shopId={shopId} />
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h2 className="text-lg font-bold">{t('custReturn.title')}</h2>

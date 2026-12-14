@@ -127,6 +127,14 @@ public sealed partial class AppDbContext
             b.HasIndex(l => new { l.ShopId, l.OrderId, l.LineNo }).IsUnique();
         });
 
+        modelBuilder.Entity<GroceryKhata.Api.Planner.OfferSend>(b =>
+        {
+            b.ToTable("offer_sends");
+            b.HasTenantKey();
+            b.Property(o => o.Text).HasMaxLength(GroceryKhata.Api.Planner.Offers.MaxText);
+            b.HasIndex(o => new { o.ShopId, o.At });
+        });
+
         modelBuilder.Entity<GroceryKhata.Api.Planner.ShopWhatsApp>(b =>
         {
             b.ToTable("shop_whatsapp");
@@ -135,6 +143,7 @@ public sealed partial class AppDbContext
             b.Property(w => w.PhoneNumberId).HasMaxLength(40);
             b.Property(w => w.DisplayNumber).HasMaxLength(30);
             b.Property(w => w.VerifiedName).HasMaxLength(120);
+            b.Property(w => w.MessageLanguage).HasMaxLength(5);
             b.HasIndex(w => w.ShopId).IsUnique();
         });
 

@@ -1,3 +1,7 @@
+import { GstinCheck } from '../components/GstinCheck'
+import { SupplierForm } from '../components/SupplierForm'
+import { EmailButton } from '../components/EmailButton'
+import { GST_STATES } from '../lib/states'
 import { BrandSchemes } from '../components/BrandSchemes'
 import { useSyncedParty } from '../lib/billParty'
 import { ClaimPricesPanel } from '../components/ClaimPrices'
@@ -35,11 +39,13 @@ import { buysFromCompanies, shopTypes, useShopSettings } from '../lib/reports'
 import { confirmAsk } from '../lib/ask'
 import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
-import { shownDone, shownError } from '../lib/notify'
+import { shownError } from '../lib/notify'
 import { SizeSheet } from '../components/SizeSheet'
 import { measure, sizedUnits, sizeFits, type LineSize } from '../lib/format'
 
-interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null; creditLimit?: number | null }
+interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null; creditLimit?: number | null; contact?: SupplierContact | null }
+
+interface SupplierContact { contactPerson?: string | null; whatsApp?: string | null; email?: string | null; city?: string | null; pincode?: string | null; stateCode?: string | null; pan?: string | null; bankName?: string | null; bankAccount?: string | null; bankIfsc?: string | null }
 type EntryKind = 'other' | 'opening' | 'bill' | 'payment' | 'credit_note' | 'bill_cancelled' | 'cash_discount'
 interface Entry { id: string; amount: number; purchaseId: string | null; note: string | null; occurredAt: string; cancelled: boolean; kind: EntryKind; mode: string | null; reference: string | null; balance: number; dueOn: string | null }
 interface Detail { supplier: Supplier; entries: Entry[] }
@@ -68,28 +74,12 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   // Orders placed opens one supplier here, once.
   const [openId, setOpenId] = useState<string | null>(() => { try { const v = sessionStorage.getItem('gk-open-supplier'); sessionStorage.removeItem('gk-open-supplier'); return v } catch { return null } })
   useSyncedParty('supplierId', openId ?? '', (id) => setOpenId(id || null))
-  const [draft, setDraft] = useState({ name: '', phone: '' })
-  const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
   const [showOff, setShowOff] = useState(false)
   const [showAdd, setShowAdd] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const refresh = () => queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
-
-  async function add() {
-    setMessage('')
-    try {
-      const id = crypto.randomUUID()
-      await api('/v1/suppliers', 'POST', { id, name: draft.name.trim(), phone: draft.phone.trim() || null })
-      shownDone(t('notice.supplierAdded', { name: draft.name.trim() }))
-      setDraft({ name: '', phone: '' })
-      setShowAdd(false)
-      await refresh()
-      setOpenId(id)
-    } catch (e) {
-      setMessage(shownError(e))
-    }
-  }
+  const settings = useShopSettings(shopId)
 
   const due = (suppliers.data ?? []).reduce((sum, s) => sum + Math.max(0, s.due), 0)
   // Goods sent back whose credit note hasn't come: the due comes down by this once it does.
@@ -103,22 +93,17 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Desktop: the supplier list stays on the left with the open supplier beside it; a phone shows one at a time.
   return (
-    <ListDetail hasDetail={!!openId} detail={openId && <SupplierPage shopId={shopId} shopName={shopName} id={openId} onBack={() => setOpenId(null)} />} placeholder={t('suppliers.pick')} list={
+    <ListDetail hasDetail={!!openId || showAdd || showImport}
+      detail={showImport ? <SupplierImport shopId={shopId} open onClose={() => setShowImport(false)} /> : showAdd
+        ? <SupplierForm pharmacy={shopTypes(settings.data).includes('medical')} onCancel={() => setShowAdd(false)} onSaved={(id) => { setShowAdd(false); void refresh(); setOpenId(id) }} />
+        : openId && <SupplierPage shopId={shopId} shopName={shopName} id={openId} onBack={() => setOpenId(null)} />}
+      placeholder={t('suppliers.pick')} list={
     <div className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-extrabold">{t('suppliers.title')}</h1>
-        <button onClick={() => { setShowImport(!showImport); setShowAdd(false) }} aria-expanded={showImport} className={`flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm ${btn.outline}`}>{icon('M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', 16)}{t('sup3.import')}</button>
-        <button onClick={() => { setShowAdd(!showAdd); setShowImport(false) }} aria-expanded={showAdd} className={`flex min-h-11 items-center gap-1.5 rounded-xl px-4 ${btn.solid}`}><span aria-hidden className="text-xl leading-none">+</span>{t('suppliers.add')}</button>
+        <button onClick={() => { setShowImport(!showImport); setShowAdd(false); if (!showImport) setOpenId(null) }} aria-expanded={showImport} className={`flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-sm ${btn.outline}`}>{icon('M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', 16)}{t('sup3.import')}</button>
+        <button onClick={() => { setShowAdd(!showAdd); setShowImport(false); if (!showAdd) setOpenId(null) }} aria-expanded={showAdd} className={`flex min-h-11 items-center gap-1.5 rounded-xl px-4 ${btn.solid}`}><span aria-hidden className="text-xl leading-none">+</span>{t('suppliers.add')}</button>
       </div>
-      {showAdd && (
-        <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
-          <Field label={t('suppliers.name')} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={120} autoFocus />
-          <Field label={t('suppliers.phone')} value={draft.phone} onChange={(e) => setDraft({ ...draft, phone: e.target.value })} inputMode="tel" />
-          <Button disabled={draft.name.trim().length < 2} onClick={() => void add()}>{t('suppliers.add')}</Button>
-          {message && <p className="text-sm text-due">{message}</p>}
-        </section>
-      )}
-      {showImport && <SupplierImport shopId={shopId} open />}
       {/* What is owed both ways, at a glance, as on the khata list. */}
       <div className="grid grid-cols-2 gap-2">
         <section className="flex min-h-[80px] flex-col justify-between rounded-card bg-due-soft p-3 shadow-sm ring-1 ring-black/5">
@@ -175,7 +160,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
       {/* A computer: Supplier | Owed, like the customer list, with the oldest unpaid bill. */}
       {ordered.length > 0 && (
         <div className="hidden lg:block">
-          <DataTable label={t('suppliers.title')} rows={ordered} rowKey={(x) => x.id} selectedKey={openId} onRowClick={(x) => setOpenId(x.id)} download="suppliers"
+          <DataTable label={t('suppliers.title')} rows={ordered} rowKey={(x) => x.id} selectedKey={openId} onRowClick={(x) => { setShowAdd(false); setShowImport(false); setOpenId(x.id) }} download="suppliers"
             columns={[
               { key: 'name', header: t('poTable.supplier'), sortValue: (x) => x.name,
                 render: (x) => <span className="flex flex-col"><span className="font-semibold">{x.name}{x.isActive === false ? ` · ${t('supplier2.off')}` : ''}</span>{x.phone && <span className="text-xs text-muted">{x.phone}</span>}</span>, csv: (x) => x.name },
@@ -190,7 +175,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
       <ul className="flex flex-col gap-2 lg:hidden">
         {ordered.map((s) => (
           <li key={s.id}>
-            <button onClick={() => setOpenId(s.id)} aria-current={openId === s.id ? 'true' : undefined} className={`flex min-h-16 w-full items-center gap-3 rounded-card bg-white px-3 py-2 text-left shadow-sm transition hover:bg-[#f6faf9] lg:hover:shadow-md ${openId === s.id ? 'lg:ring-2 lg:ring-brand' : ''}`}>
+            <button onClick={() => { setShowAdd(false); setShowImport(false); setOpenId(s.id) }} aria-current={openId === s.id ? 'true' : undefined} className={`flex min-h-16 w-full items-center gap-3 rounded-card bg-white px-3 py-2 text-left shadow-sm transition hover:bg-[#f6faf9] lg:hover:shadow-md ${openId === s.id ? 'lg:ring-2 lg:ring-brand' : ''}`}>
               <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${s.due > 0 ? 'bg-due-soft text-due' : s.due < 0 ? 'bg-green-50 text-jama' : 'bg-[#edf2f1] text-muted'}`}>{s.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')}</span>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-bold">{s.name}{s.isActive === false ? ` · ${t('supplier2.off')}` : ''}</span>
@@ -453,7 +438,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     return buy >= 1 && buy <= 100 && get >= 1 && get <= 100 ? { buy, get } : null
   }
   const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
+  const [sentBill, setSentBill] = useState<{ billNo: string; total: number; paid: number; items: number } | null>(null)
   const writeBill = () => run(async () => {
+    const confirmation = { billNo: billNo.trim(), total, paid: consign ? 0 : Number(paid) || 0, items: valid.length }
     const saved = await send('/v1/suppliers/purchases', {
       id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: consign ? 0 : Number(paid) || 0, consignment: consign, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
       lines: valid.map((r) => ({
@@ -468,6 +455,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       })),
     }, `${s?.name ?? ''} · ${formatRupees(total)}`)
     if (!saved) queuedNote = t('suppliers.queued')
+    setSentBill(confirmation)
     // What the distributor called each item, so their next file or photo matches by itself.
     const picks = valid.filter((r) => r.read && r.productId).map((r) => ({ name: r.read!, productId: r.productId }))
     if (picks.length > 0) await api(`/v1/suppliers/${id}/item-names`, 'POST', { picks }).catch(() => undefined)
@@ -505,12 +493,15 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     })
   }
   const cancelBill = async (purchaseId: string) => { if ((await confirmAsk(t('suppliers.cancelConfirm')))) void run(() => guarded(() => api(`/v1/suppliers/purchases/${purchaseId}/cancel`, 'POST', {}))) }
-  const startEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', limit: s.creditLimit ? String(s.creditLimit) : '', active: s.isActive !== false,
+  const [contactEdit, setContactEdit] = useState<SupplierContact>({})
+  const startEdit = () => { setContactEdit({ ...(s?.contact ?? {}) }); doStartEdit() }
+  const doStartEdit = () => setEditing(s ? { name: s.name, phone: s.phone ?? '', gstin: s.gstin ?? '', address: s.address ?? '', days: s.paymentDays ? String(s.paymentDays) : '', limit: s.creditLimit ? String(s.creditLimit) : '', active: s.isActive !== false,
     claims: s.givesClaims === true, steps: (s.claimSteps ?? []).join(', '), period: s.claimPeriod ?? 'month', margin: s.defaultMarginPercent ? String(s.defaultMarginPercent) : '', licence: s.drugLicence ?? '', licenceExpiry: s.drugLicenceExpiry ?? '', checked: false } : null)
   const saveDetails = () => run(async () => {
     await api(`/v1/suppliers/${id}`, 'PUT', { id, name: editing!.name.trim(), phone: editing!.phone.trim() || null, gstin: editing!.gstin.trim(), address: editing!.address.trim(), paymentDays: Number(editing!.days) || 0, creditLimit: Number(editing!.limit) || 0, isActive: editing!.active,
       givesClaims: editing!.claims, claimSteps: editing!.steps.split(',').map((x) => x.trim()).filter(Boolean), claimPeriod: editing!.period, defaultMarginPercent: Number(editing!.margin) || 0,
-      drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null, licenceChecked: editing!.checked })
+      drugLicence: editing!.licence.trim(), drugLicenceExpiry: editing!.licenceExpiry || null, licenceChecked: editing!.checked,
+      contact: Object.fromEntries(Object.entries(contactEdit).map(([k, v]) => [k, typeof v === 'string' && v.trim() ? v.trim() : null])) })
     setEditing(null)
   })
   const saveOpening = () => run(async () => {
@@ -628,9 +619,35 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           <Field label={t('suppliers.name')} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} maxLength={120} />
           <Field label={t('suppliers.phone')} value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} inputMode="tel" />
           <Field label={t('supplier2.gstin')} value={editing.gstin} onChange={(e) => setEditing({ ...editing, gstin: e.target.value })} maxLength={15} autoCapitalize="characters" />
+          <GstinCheck gstin={editing.gstin} />
           <Field label={t('supplier2.address')} value={editing.address} onChange={(e) => setEditing({ ...editing, address: e.target.value })} maxLength={200} />
           <Field label={t('supplier2.days')} value={editing.days} onChange={(e) => setEditing({ ...editing, days: e.target.value })} inputMode="numeric" />
           <Field label={t('supplierLimit.label')} value={editing.limit} onChange={(e) => setEditing({ ...editing, limit: e.target.value.replace(/[^\d.]/g, '') })} inputMode="decimal" />
+          {/* Contact, place and bank, as on the new-supplier form. */}
+          <Field label={t('supForm.contact', 'Contact person')} value={contactEdit.contactPerson ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, contactPerson: e.target.value })} maxLength={80} />
+          <Field label={t('wa.number', 'WhatsApp number')} value={contactEdit.whatsApp ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, whatsApp: e.target.value.replace(/\D/g, '').slice(-10) })} inputMode="tel" maxLength={10} />
+          <p className="-mt-2 text-xs text-muted">{t('supForm.waBlank', 'Leave blank if it is the same as the mobile number.')}</p>
+          <Field label={t('supForm.email', 'Email')} type="email" value={contactEdit.email ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, email: e.target.value })} maxLength={120} />
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t('supForm.city', 'City')} value={contactEdit.city ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, city: e.target.value })} maxLength={60} />
+            <Field label={t('supForm.pincode', 'PIN code')} value={contactEdit.pincode ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, pincode: e.target.value.replace(/\D/g, '') })} inputMode="numeric" maxLength={6} />
+          </div>
+          {editing.gstin.trim().length !== 15 && (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="flex flex-col gap-1 text-sm font-medium text-muted">{t('supForm.state', 'State (place of supply)')}
+                <select value={contactEdit.stateCode ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, stateCode: e.target.value })} className="min-h-12 rounded-xl border border-line bg-white px-3 text-base text-ink">
+                  <option value="">{t('supForm.pickState', 'Choose state')}</option>
+                  {Object.entries(GST_STATES).map(([code, name]) => <option key={code} value={code}>{code} · {name}</option>)}
+                </select>
+              </label>
+              <Field label={t('supForm.pan', 'PAN')} value={contactEdit.pan ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, pan: e.target.value.toUpperCase() })} maxLength={10} />
+            </div>
+          )}
+          <Field label={t('supForm.bankName', 'Bank name')} value={contactEdit.bankName ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, bankName: e.target.value })} maxLength={80} />
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t('supForm.account', 'Account number')} value={contactEdit.bankAccount ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, bankAccount: e.target.value.replace(/\D/g, '') })} inputMode="numeric" maxLength={18} />
+            <Field label={t('supForm.ifsc', 'IFSC')} value={contactEdit.bankIfsc ?? ''} onChange={(e) => setContactEdit({ ...contactEdit, bankIfsc: e.target.value.toUpperCase() })} maxLength={11} />
+          </div>
           {medical && (
             <>
               <Field label={t('pharmaBuy.licence')} value={editing.licence} onChange={(e) => setEditing({ ...editing, licence: e.target.value })} />
@@ -681,6 +698,24 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
         ))}
       </div>
 
+      {sentBill && s && (() => {
+        const text = t('supMsg.purchase', 'Namaste {{name}}, {{shop}} has received your bill {{bill}} for {{amount}} ({{items}} items). Paid {{paid}}; balance on this bill {{due}}. Thank you.', {
+          name: s.name, shop: shopName, bill: sentBill.billNo || '-', amount: formatRupees(sentBill.total), items: sentBill.items, paid: formatRupees(sentBill.paid), due: formatRupees(Math.max(0, sentBill.total - sentBill.paid)) })
+        return (
+          <section className="flex flex-col gap-3 rounded-card bg-[#effaf3] p-4 shadow-sm ring-1 ring-[#bbf7d0]">
+            <div className="flex items-center gap-2">
+              <b className="mr-auto text-[#166534]">{t('supMsg.title', 'Send purchase confirmation to {{name}}?', { name: s.name })}</b>
+              <button onClick={() => setSentBill(null)} className="min-h-10 rounded-xl px-3 text-sm font-semibold text-muted hover:bg-white">{t('supForm.cancel', 'Cancel')}</button>
+            </div>
+            <p className="rounded-xl bg-white p-3 text-sm">{text}</p>
+            <div className="flex flex-wrap gap-2">
+              <a href={whatsAppLink(s.contact?.whatsApp ?? s.phone ?? null, text)} target="_blank" rel="noreferrer" onClick={() => setSentBill(null)} className="flex min-h-11 items-center gap-2 rounded-xl bg-[#15803d] px-4 text-sm font-bold text-white">{icon('M4 20l1.4-4A8 8 0 1112 20a8 8 0 01-4-1z')}WhatsApp</a>
+              <EmailButton party="supplier" partyId={s.id} email={s.contact?.email} subject={`${shopName}: ${t('supMsg.subject', 'bill {{bill}} received', { bill: sentBill.billNo || '' })}`} body={text} onSent={() => setSentBill(null)}
+                className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-bold text-ink" />
+            </div>
+          </section>
+        )
+      })()}
       {tab === 'statement' && <ConsignmentPanel shopId={shopId} supplierId={id} />}
       {tab === 'statement' && (
       <section id="supplier-statement" className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
@@ -691,8 +726,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           <div className="inline-flex overflow-hidden rounded-full border border-line bg-white shadow-sm">
             <button onClick={() => navigate(`/print/supplier/${id}`)} className="flex min-h-11 items-center gap-2 px-4 text-sm font-semibold hover:bg-[#f6faf9]"><span className="text-brand">{icon('M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z')}</span>{t('sup3.printPdf')}</button>
             <span aria-hidden className="w-px bg-line" />
-            <a href={whatsAppLink(s?.phone ?? null, t('supplier2.share', { shop: shopName, name: s?.name ?? '', amount: formatRupees(Math.abs(s?.due ?? 0)) }))} target="_blank" rel="noreferrer"
+            <a href={whatsAppLink(s?.contact?.whatsApp ?? s?.phone ?? null, t('supplier2.share', { shop: shopName, name: s?.name ?? '', amount: formatRupees(Math.abs(s?.due ?? 0)) }))} target="_blank" rel="noreferrer"
               className="flex min-h-11 items-center gap-2 bg-[#e7f8ee] px-4 text-sm font-bold text-[#0f6a3d] hover:bg-[#d3f2e0]">{icon('M4 20l1.4-4A8 8 0 1112 20a8 8 0 01-4-1z')}WhatsApp</a>
+            {s?.contact?.email && <><span aria-hidden className="w-px bg-line" /><EmailButton party="supplier" partyId={s.id} email={s.contact.email} subject={`${shopName}: ${t('supMsg.statement', 'account statement')}`} body={t('supplier2.share', { shop: shopName, name: s.name, amount: formatRupees(Math.abs(s.due)) })} className="flex min-h-11 items-center gap-2 px-4 text-sm font-semibold hover:bg-[#f6faf9]" /></>}
           </div>
         </div>
         {shown.length === 0 && <p className="text-sm text-muted">{t('supplier2.noLines')}</p>}

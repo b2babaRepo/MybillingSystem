@@ -1,4 +1,5 @@
 import { SendFromShop } from '../components/ShopWhatsApp'
+import { EmailButton } from '../components/EmailButton'
 import { shownLocale } from '../i18n'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -21,6 +22,7 @@ import type { KhataEntryType, PaymentMode, StatementLine } from '../lib/types'
 import { navigate } from '../router'
 import { ask, confirmAsk, tell } from '../lib/ask'
 import { notify } from '../lib/notify'
+import { CustomerForm } from '../components/CustomerForm'
 import { CashLimitNote } from '../components/CashLimitNote'
 import { CreditDays } from '../components/CreditDays'
 import { CreditRules } from '../components/CreditRules'
@@ -283,12 +285,14 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             <button onClick={() => { setAct('pay'); setPanel(owes ? 'pay' : 'entry-pay') }} aria-pressed={lit === 'pay'} className={action('pay')}>{dot('pay', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5')}{t('cust3.takePayment')}</button>
             <button onClick={() => { setAct('credit'); setPanel('entry-credit') }} aria-pressed={lit === 'credit'} className={action('credit')}>{dot('credit', 'M12 5v14M5 12h14')}{t('cust3.giveCredit')}</button>
-            <a href={whatsAppLink(customer.phone, owes ? reminder : t('quick.hello', { name: customer.name, shop: shopName }))} target="_blank" rel="noreferrer" onClick={() => { setAct('remind'); markReminded() }} className={action('remind')}>{dot('remind', 'M4 20l1.4-4A8 8 0 1112 20a8 8 0 01-4-1z')}{owes ? t('cust3.remind') : 'WhatsApp'}</a>
+            <a href={whatsAppLink(customer.whatsApp ?? customer.phone, owes ? reminder : t('quick.hello', { name: customer.name, shop: shopName }))} target="_blank" rel="noreferrer" onClick={() => { setAct('remind'); markReminded() }} className={action('remind')}>{dot('remind', 'M4 20l1.4-4A8 8 0 1112 20a8 8 0 01-4-1z')}{owes ? t('cust3.remind') : 'WhatsApp'}</a>
+            {customer.email && <EmailButton party="customer" partyId={customer.id} email={customer.email} className={action('statement')} subject={`${shopName}: ${owes ? t('mail.reminderSubject', 'payment reminder') : t('mail.hello', 'message')}`} body={owes ? reminder : t('quick.hello', { name: customer.name, shop: shopName })} onSent={owes ? markReminded : undefined} />}
             <button onClick={() => { setAct('statement'); navigate(`/print/statement/${customer.id}/${monthKey(0)}`) }} className={action('statement')}>{dot('statement', 'M6 2h9l4 4v16H6zM9 11h7M9 15h7')}{t('cust3.statement')}</button>
             <button onClick={() => { setAct('bill'); navigate('/bill') }} className={action('bill')}>{dot('bill', 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6')}{t('cust3.newBill')}</button>
           </div>
         )}
         {customer.isNew && entryForm()}
+        {isOwner && !customer.nameLater && !customer.isNew && <MergeInto from={customer} customers={customers.filter((c) => c.id !== customer.id && !c.nameLater)} onMerged={async (to) => { await queryClient.invalidateQueries({ queryKey: [shopId, 'customers'] }); navigate(`/c/${to}`) }} />}
         {isOwner && customer.nameLater && !customer.isNew && <MoveInto from={customer.id} customers={customers.filter((c) => c.id !== customer.id && !c.nameLater)} onMoved={async (to) => { await queryClient.invalidateQueries({ queryKey: [shopId, 'customers'] }); navigate(`/c/${to}`) }} />}
       </section>
 
@@ -347,6 +351,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
               <CustomerTradePanel shopId={shopId} customer={customer} isOwner={isOwner} />
             </Suspense>
           )}
+          {isOwner && !customer.isNew && <BusinessDetails shopId={shopId} customer={customer} />}
           {isOwner && !customer.isNew && <TdsKeptBack shopId={shopId} customer={customer} />}
           {!customer.isNew && <CreditDays shopId={shopId} customerId={customer.id} days={customer.creditDays} isOwner={isOwner} />}
           {!customer.isNew && isOwner && <KhataInterestCard shopId={shopId} customerId={customer.id} />}
@@ -397,7 +402,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
         <div className="fixed inset-x-4 bottom-24 z-10 lg:bottom-8 mx-auto flex max-w-[34rem] flex-col gap-2 rounded-2xl bg-ink p-4 text-white shadow-lg">
           <span className="text-sm">{t('ledgerView.removedTell')}</span>
           <div className="flex items-center justify-between gap-3">
-            <a className="flex h-11 flex-1 items-center justify-center rounded-xl bg-[#15803d] font-bold" href={whatsAppLink(customer.phone, notice)} target="_blank" rel="noreferrer"
+            <a className="flex h-11 flex-1 items-center justify-center rounded-xl bg-[#15803d] font-bold" href={whatsAppLink(customer.whatsApp ?? customer.phone, notice)} target="_blank" rel="noreferrer"
               onClick={() => setNotice(null)}>
               {t('ledgerView.sendNotice')}
             </a>
@@ -414,7 +419,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
           {lastSaved.amount < 0 && (
             <a
               className="flex h-10 items-center rounded-xl bg-[#15803d] px-3 text-sm font-bold"
-              href={whatsAppLink(customer.phone, t('ledgerView.receiptMessage', {
+              href={whatsAppLink(customer.whatsApp ?? customer.phone, t('ledgerView.receiptMessage', {
                 shop: shopName,
                 amount: formatRupees(-lastSaved.amount),
                 name: customer.name,
@@ -428,6 +433,17 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
             >
               {t('ledgerView.sendReceipt')}
             </a>
+          )}
+          {lastSaved.amount < 0 && customer.email && (
+            <EmailButton party="customer" partyId={customer.id} email={customer.email} className="flex h-10 items-center gap-1.5 rounded-xl bg-white/15 px-3 text-sm font-bold" subject={`${shopName}: ${t('mail.receiptSubject', 'payment received')}`} body={t('ledgerView.receiptMessage', {
+                shop: shopName,
+                amount: formatRupees(-lastSaved.amount),
+                name: customer.name,
+                date: formatDateTime(lastSaved.at),
+                mode: lastSaved.proof ? `${t(lastSaved.mode)}, ${lastSaved.proof}` : t(lastSaved.mode),
+                due: formatRupees(lastSaved.dueAfter),
+                ref: lastSaved.id.slice(-6).toUpperCase(),
+              })} />
           )}
           <button
             className="font-bold text-teal-300"
@@ -450,13 +466,35 @@ interface KhataLink {
   token: string
 }
 
+/** The customer's business details (GST, address, contact, bank, WhatsApp number, message language), owner only. */
+function BusinessDetails({ shopId, customer }: { shopId: string; customer: { id: string; name: string; phone: string | null } }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  return (
+    <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
+      <div className="flex items-center gap-2">
+        <div className="mr-auto">
+          <h3 className="font-bold">{t('custForm.businessTitle', 'Business details')}</h3>
+          <p className="text-xs text-muted">{t('custForm.businessHint', 'GST, address, contact person, bank, WhatsApp number and message language.')}</p>
+        </div>
+        {!open && <button onClick={() => setOpen(true)} className="min-h-11 rounded-xl border border-line px-4 text-sm font-semibold hover:bg-[#f6faf9]">{t('custForm.edit', 'Edit')}</button>}
+      </div>
+      {open && (
+        <CustomerForm shopId={shopId} edit={customer} onCancel={() => setOpen(false)}
+          onSaved={() => { notify.success(t('custForm.saved', 'Details saved')); setOpen(false); void queryClient.invalidateQueries({ queryKey: [shopId, 'customers'] }) }} />
+      )}
+    </section>
+  )
+}
+
 const khataUrl = (link: KhataLink) => `${window.location.origin}/#/k/${link.shopSlug}/${link.customerId}?t=${link.token}`
 
 /**
  * The customer's private, read-only copy of this khata. The link stays the same each time it's shared; the owner
  * can replace it if it went to the wrong person (the old one stops working).
  */
-function KhataLinkCard({ customer, shopName, isOwner }: { customer: { id: string; name: string; phone: string | null }; shopName: string; isOwner: boolean }) {
+function KhataLinkCard({ customer, shopName, isOwner }: { customer: { id: string; name: string; phone: string | null; whatsApp?: string | null }; shopName: string; isOwner: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const key = ['khata-link', customer.id]
@@ -480,7 +518,7 @@ function KhataLinkCard({ customer, shopName, isOwner }: { customer: { id: string
       {customer.phone && <span className="text-sm font-semibold">{t('phoneCode.sendsTo', { phone: customer.phone })}</span>}
       <a
         className="flex h-12 items-center justify-center rounded-2xl border-2 border-brand font-bold text-brand-strong"
-        href={whatsAppLink(customer.phone, t('ledgerView.linkMessage', { name: customer.name, shop: shopName, url }))}
+        href={whatsAppLink(customer.whatsApp ?? customer.phone, t('ledgerView.linkMessage', { name: customer.name, shop: shopName, url }))}
         target="_blank"
         rel="noreferrer"
       >
@@ -533,6 +571,44 @@ function MoveInto({ from, customers, onMoved }: { from: string; customers: { id:
         {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone.replace(/^\+91/, '')}` : ''}</option>)}
       </select>
       <button disabled={!to || busy} onClick={() => void move()} className={`h-11 px-4 rounded-xl ${btn.solid}`}>{t('moveInto.save')}</button>
+      <button onClick={() => setOpen(false)} className="h-11 rounded-xl border border-line px-4 font-semibold">{t('cancel')}</button>
+    </div>
+  )
+}
+
+/**
+ * Two khatas for one person: this one goes into the one picked, with its bills, udhaar and the rest. The owner types
+ * MERGE first, since two real customers folded together can't be pulled apart again.
+ */
+function MergeInto({ from, customers, onMerged }: { from: { id: string; name: string }; customers: { id: string; name: string; phone: string | null }[]; onMerged: (to: string) => Promise<void> }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [to, setTo] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!open) return <button onClick={() => setOpen(true)} className="block min-h-9 text-sm font-semibold text-brand underline">{t('customerMerge.button')}</button>
+  async function merge() {
+    const target = customers.find((c) => c.id === to)
+    if (!target) return
+    const typed = await ask(t('customerMerge.confirm', { from: from.name, into: target.name }))
+    if (typed === null) return
+    if (typed.trim() !== 'MERGE') { void tell(t('customerMerge.notTyped')); return }
+    setBusy(true)
+    try {
+      await api(`/v1/customers/${from.id}/merge`, 'POST', { intoId: to, confirm: 'MERGE' })
+      await onMerged(to)
+    } catch (e) {
+      void tell(e instanceof Error ? e.message : t('error'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-2 flex flex-wrap gap-2 text-sm">
+      <select aria-label={t('customerMerge.button')} value={to} onChange={(e) => setTo(e.target.value)} className="h-11 min-w-48 rounded-xl border border-line px-2">
+        <option value="">{t('customerMerge.pick')}</option>
+        {customers.map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone.replace(/^\+91/, '')}` : ''}</option>)}
+      </select>
+      <button disabled={!to || busy} onClick={() => void merge()} className={`h-11 px-4 rounded-xl ${btn.solid}`}>{t('customerMerge.save')}</button>
       <button onClick={() => setOpen(false)} className="h-11 rounded-xl border border-line px-4 font-semibold">{t('cancel')}</button>
     </div>
   )

@@ -22,7 +22,7 @@ export function H1RegisterScreen({ shopId, shopName }: { shopId: string; shopNam
   const [to, setTo] = useState(iso(today))
   const rows = useQuery({ queryKey: [shopId, 'h1-register', from, to], queryFn: () => api<Row[]>(`/v1/pharmacy/h1-register?from=${from}&to=${to}`) }).data ?? []
   return (
-    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-6xl print:max-w-none print:p-0">
+    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-none print:max-w-none print:p-0">
       <h2 className="text-lg font-bold">{t('rx.register')}</h2>
       <p className="text-sm text-muted print:hidden">{t('rx.registerHint')}</p>
       <p className="hidden font-semibold print:block">{t('heads.h1Line', { shop: shopName, from: new Date(from).toLocaleDateString(shownLocale()), to: new Date(to).toLocaleDateString(shownLocale()) })}</p>

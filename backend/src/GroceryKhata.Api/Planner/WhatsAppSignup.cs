@@ -33,6 +33,18 @@ public sealed class ShopWhatsApp : Entity, ITenantOwned
     public DateTimeOffset ConnectedAt { get; set; }
 
     public DateTimeOffset? TestSentAt { get; set; }
+
+    /// <summary>Send each bill to its customer on WhatsApp as soon as it is saved (customers who agreed to WhatsApp only).</summary>
+    public bool AutoBill { get; set; }
+
+    /// <summary>Send a receipt on WhatsApp when a customer pays on khata.</summary>
+    public bool AutoReceipt { get; set; }
+
+    /// <summary>Send the day's payment reminders by themselves each morning, by the same rules as the Reminders page.</summary>
+    public bool AutoReminders { get; set; }
+
+    /// <summary>The language messages go in when a customer hasn't chosen one: en, hi or gu. Null: English.</summary>
+    public string? MessageLanguage { get; set; }
 }
 
 /// <summary>
@@ -170,7 +182,7 @@ public sealed class GraphMetaSignup(HttpClient http, string appId, string appSec
             components.Add(new { type = "BUTTONS", buttons = new[] { new { type = "URL", text = template.ButtonText, url = buttonBase + "{{1}}", example = new[] { buttonBase + "b/sharma-kirana/0193f1a2?t=abc" } } } });
         }
 
-        (await PostAsync($"{Uri.EscapeDataString(wabaId)}/message_templates", new { name = template.Name, language = "en", category = "UTILITY", components }, token, ct)).Dispose();
+        (await PostAsync($"{Uri.EscapeDataString(wabaId)}/message_templates", new { name = template.Name, language = template.Language, category = template.Category, components }, token, ct)).Dispose();
     }
 }
 

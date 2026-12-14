@@ -213,7 +213,10 @@ public sealed record ImportRow(
     string? Rack = null,
     decimal? Ptr = null,
     decimal? MaxStock = null,
-    bool? Narcotic = null);
+    bool? Narcotic = null,
+    // From a spreadsheet import: the pack's barcode and its MRP.
+    string? Barcode = null,
+    decimal? Mrp = null);
 
 /// <summary>One item's new rate on the "today's rates" screen.</summary>
 /// <summary><see cref="CostPrice"/>: the buying cost too, when sent (null keeps it).</summary>

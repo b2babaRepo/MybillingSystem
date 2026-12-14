@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { filterBox } from '../lib/tableSort'
+import { csvValue, saveXlsx } from '../lib/xlsx'
 
 /** A column's filter, shown under its head: a text box (matches anywhere) or a menu of fixed choices. */
 export type ColumnFilter<T> =
@@ -21,11 +22,6 @@ export interface Column<T> {
   filter?: ColumnFilter<T>
   /** The cell in the Excel download; without it the column is left out of the file. */
   csv?: (row: T) => string | number | null | undefined
-}
-
-const cell = (v: string | number | null | undefined) => {
-  const s = v == null ? '' : String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 /**
@@ -75,12 +71,9 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, renderCard, fo
   function save() {
     const cols = columns.filter((c) => c.csv)
     const head = cols.map((c) => (typeof c.header === 'string' ? c.header : c.key))
-    const body = sorted.map((row) => cols.map((c) => cell(c.csv!(row))).join(','))
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob(['﻿' + [head.map(cell).join(','), ...body].join('\n')], { type: 'text/csv' }))
-    a.download = `${download}.csv`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+    // A real Excel workbook: amounts stay numbers, codes with leading zeros stay text.
+    const body = sorted.map((row) => cols.map((c) => { const v = c.csv!(row); return typeof v === 'string' ? csvValue(v) : v }))
+    saveXlsx(download!, [{ name: label ?? download!, rows: [head, ...body] }])
   }
 
   return (

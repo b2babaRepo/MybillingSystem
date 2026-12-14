@@ -20,7 +20,7 @@ export function SalesByScreen() {
   const label = (g: Group) => g.name || (by === 'customer' ? t('sl.walkIn') : t('sl.unknown'))
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl font-bold">🏷️ {t('sl.salesBy')}</h1>

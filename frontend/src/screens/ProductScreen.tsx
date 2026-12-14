@@ -25,6 +25,7 @@ import type { Product, StockReason, Unit } from '../lib/types'
 import { UnitSelect } from './BillScreen'
 import { StockBadge } from './ItemsScreen'
 import { ItemCard } from '../components/ItemCard'
+import { ItemPanel } from '../components/ItemPanel'
 import { SizeGrid } from '../components/SizeGrid'
 import { SheetStock } from '../components/SheetStock'
 import { sheetSized } from '../lib/format'
@@ -119,6 +120,7 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
       {product.bagSize ? <BagCard shopId={shopId} product={product} /> : null}
       {sheetSized(product) && !product.pending ? <SheetStock product={product} /> : null}
 
+      {!product.pending && <ItemPanel shopId={shopId} product={product} summary />}
       <div role="tablist" aria-label={itemName(product)} className="-mx-4 flex gap-1 overflow-x-auto border-b border-line px-4 [scrollbar-width:none]">
         {tabs.map((x) => (
           <button key={x.key} role="tab" aria-selected={shown === x.key} onClick={() => setTab(x.key)}

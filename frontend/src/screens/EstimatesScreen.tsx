@@ -15,6 +15,7 @@ import { rupeesInWords } from '../lib/inWords'
 import { navigate } from '../router'
 import { DataTable } from '../components/DataTable'
 import { shownError, shownDone } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 export interface Estimate {
   id: string
@@ -76,7 +77,7 @@ export function EstimatesScreen({ shopId }: { shopId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-none">
       <p className="text-sm text-muted">{t('estimate.hint')}</p>
       {quoting
         ? <PaintQuote shopId={shopId} onClose={() => setQuoting(false)} onSaved={async (n) => { setQuoting(false); setMessage(shownDone(t('hwp7.saved', { number: n }))); await queryClient.invalidateQueries({ queryKey: [shopId, 'estimates'] }) }} />
@@ -260,6 +261,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
  */
 export function ChallanSheet({ estimate, saleOrderId, onClose, onSent }: { estimate: Estimate; saleOrderId?: string; onClose: () => void; onSent: () => Promise<void> }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const leftOf = (i: number) => Math.max(0, estimate.lines[i].quantity - (estimate.delivered?.[i] ?? 0))
   const [qty, setQty] = useState(estimate.lines.map((_, i) => String(leftOf(i))))
   const [site, setSite] = useState('')

@@ -39,7 +39,7 @@ export const STARTER_CATALOGUE: ImportRow[] = (
 ).map(([name, unit, category]) => ({ name, unit, category, sellingPrice: null, costPrice: null, openingStock: null, reorderLevel: null }))
 
 /** Spellings shopkeepers use for units, in English and Hindi. */
-const UNIT_WORDS: Record<string, Unit> = {
+export const UNIT_WORDS: Record<string, Unit> = {
   piece: 'piece', pc: 'piece', pcs: 'piece', nos: 'piece', no: 'piece', पीस: 'piece', नग: 'piece',
   kg: 'kg', kgs: 'kg', kilo: 'kg', किलो: 'kg',
   g: 'g', gm: 'g', gms: 'g', gram: 'g', grams: 'g', ग्राम: 'g',
@@ -82,7 +82,7 @@ export function splitLine(line: string): string[] {
   return cells
 }
 
-const toNumber = (text: string | undefined) => {
+export const toNumber = (text: string | undefined) => {
   if (!text) return null
   const value = Number(text.replace(/[₹,\s]/g, ''))
   return Number.isFinite(value) ? value : null

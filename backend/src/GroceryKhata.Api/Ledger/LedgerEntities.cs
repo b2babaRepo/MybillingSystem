@@ -58,6 +58,28 @@ public sealed class Customer : Entity, ITenantOwned
     /// <summary>The day interest was last added to the khata: the next count starts here, so no day is charged twice.</summary>
     public DateOnly? InterestPostedTo { get; set; }
 
+    /// <summary>WhatsApp number when it isn't the mobile number. Null: the mobile is on WhatsApp. Reminders and messages go here.</summary>
+    public string? WhatsApp { get; set; }
+
+    /// <summary>The person to talk to at a business customer (owner, accountant).</summary>
+    public string? ContactPerson { get; set; }
+
+    public string? Email { get; set; }
+
+    public string? City { get; set; }
+
+    public string? Pincode { get; set; }
+
+    /// <summary>PAN, for an unregistered customer or TDS; a registered one's is in the GSTIN.</summary>
+    public string? Pan { get; set; }
+
+    /// <summary>The customer's bank account, for refunds by NEFT/RTGS.</summary>
+    public string? BankName { get; set; }
+
+    public string? BankAccount { get; set; }
+
+    public string? BankIfsc { get; set; }
+
     /// <summary>The state an unregistered customer lives in (GST code, "24"): a bill to them is offered there.</summary>
     public string? State { get; set; }
 
@@ -111,6 +133,12 @@ public sealed class Customer : Entity, ITenantOwned
 
     /// <summary>When the shop recorded that this customer agreed to reminders, on this number. Null: no reminders. History: CustomerConsent.</summary>
     public DateTimeOffset? ReminderConsentAt { get; set; }
+
+    /// <summary>When the customer agreed to offers and new-arrival messages (separate from reminders); null: not agreed, or said STOP.</summary>
+    public DateTimeOffset? OfferConsentAt { get; set; }
+
+    /// <summary>The language this customer's WhatsApp messages go in (en, hi, gu). Null: the shop's choice.</summary>
+    public string? MessageLanguage { get; set; }
 
     /// <summary>The customer's address, printed on their bills: a registered buyer's tax invoice must show it.</summary>
     [System.ComponentModel.DataAnnotations.MaxLength(200)]
@@ -241,6 +269,12 @@ public sealed class Bill : Entity, ITenantOwned
     public Guid? CustomerId { get; set; }
 
     public decimal Total { get; set; }
+
+    /// <summary>
+    /// Added to the lines to make <see cref="Total"/> a whole rupee (−0.50 to +0.50). Not taxable, so GST never sees it;
+    /// profit and loss counts it as income (or expense) so the books stay explained.
+    /// </summary>
+    public decimal RoundOff { get; set; }
 
     /// <summary>
     /// The bill's serial number in its financial year (April to March), 1, 2, 3… with no gaps: a missing number would

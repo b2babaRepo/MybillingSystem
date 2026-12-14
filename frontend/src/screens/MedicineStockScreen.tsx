@@ -27,7 +27,7 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
   const perPack = new Map(useProducts(shopId).products.map((p) => [p.id, p.unitsPerPack]))
   const shown = (e: Expiring) => formatStripQty(e.quantity, perPack.get(e.productId))
   return (
-    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-none">
       <Receive shopId={shopId} />
       <OpeningGrid shopId={shopId} />
       <BySupplier shopId={shopId} />

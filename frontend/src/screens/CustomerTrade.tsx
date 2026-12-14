@@ -1,3 +1,4 @@
+import { readGstin } from '../lib/gstin'
 import { btn } from '../lib/buttonStyles'
 import { GST_STATES } from '../lib/states'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,8 +47,11 @@ export function CustomerTradePanel({ shopId, customer, isOwner }: { shopId: stri
     const current = (await api<{ gstin: string | null }>(`/v1/customers/${customer.id}/gstin`)).gstin ?? ''
     const gstin = (await ask(t('trade.gstinAsk'), current))
     if (gstin === null) return
+    const info = gstin.trim() ? readGstin(gstin) : null
+    // Wrong check digit or shape: say so before it reaches a bill (the server refuses it too).
+    if (info && !info.ok) { setMessage(t(`gstinCheck.${info.problem}`)); return }
     await api(`/v1/customers/${customer.id}/gstin`, 'PUT', { gstin: gstin.trim() || null })
-    setMessage(shownDone(t('trade.gstinSaved')))
+    setMessage(shownDone(info ? `${t('trade.gstinSaved')} · ${t('gstinCheck.ok', { state: info.state ?? info.stateCode, pan: info.pan, holder: t(`gstinCheck.holder.${info.holder}`) })}` : t('trade.gstinSaved')))
   })
 
   const openState = () => run(async () => {

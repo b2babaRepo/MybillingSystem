@@ -81,7 +81,7 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
   )
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4 lg:max-w-5xl">
+    <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4 lg:max-w-none">
       <h1 className="text-xl font-bold">{t('cheques.title')}</h1>
       {error && <p className="rounded-xl bg-due-soft p-3 text-sm text-red-800">{error}</p>}
       {(data?.postDatedCount ?? 0) > 0 && (

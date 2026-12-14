@@ -14,6 +14,7 @@ import { compareSizes } from '../lib/styles'
 import { TRADE_MENUS, tradeMenusFor } from '../lib/tradeMenus'
 import type { Product } from '../lib/types'
 import { PhotoCropper } from './PhotoCropper'
+import { useBackToClose } from '../lib/backClose'
 
 /** The shop's own photo of an item (thumbnail), if it has added one. */
 const photoOf = (p: Product) => imageUrl(getSession()?.shopId ?? '', p.id, p.imageAt, 'thumb')
@@ -65,6 +66,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   onAddBag?: (p: Product) => void
 }) {
   const { t, i18n } = useTranslation()
+  useBackToClose(!embedded, onClose)
   const lang = i18n.language
   const sellable = useMemo(() => products.filter((p) => (mode === 'order' ? !p.isService : !p.isService || p.sellingPrice > 0)), [products, mode])
   // The shop's own choices (hidden or renamed tiles) go on top of the platform's menu.

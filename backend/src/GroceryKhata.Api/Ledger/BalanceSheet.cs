@@ -71,7 +71,9 @@ public sealed record BalanceSheetDto(
     decimal SuppliersOwed, decimal CustomerAdvances, decimal TotalLiabilities,
     decimal Capital, int CustomersOwing, int SuppliersOwedCount, int UnvaluedItems,
     decimal FixedAssets = 0, decimal OtherAssets = 0, decimal Loans = 0, decimal OtherLiabilities = 0, decimal GstToPay = 0,
-    IReadOnlyList<BalanceItemDto>? Items = null, CapitalSplitDto? CapitalSplit = null);
+    IReadOnlyList<BalanceItemDto>? Items = null, CapitalSplitDto? CapitalSplit = null,
+    /// <summary>Input tax more than this month's output tax: credit the shop carries to next month, an asset.</summary>
+    decimal GstCredit = 0);
 
 public static class BalanceSheet
 {
@@ -209,17 +211,19 @@ public static class BalanceSheet
         // This month's GST still to pay (the GST page's working); earlier months are taken as paid on time.
         var gst = Value<GstMonthDto>(await GstExport.MonthAsync(day.ToString("yyyy-MM", CultureInfo.InvariantCulture), db, tenant, entitlements, clock, ct))?.Payable;
         var gstToPay = gst is null ? 0 : gst.PayCgst + gst.PaySgst + gst.PayIgst + (gst.CompositionTax ?? 0);
+        // Found by the four-entry books test: without this, a month that bought more than it sold left the ITC out of the books.
+        var gstCredit = gst is null ? 0 : gst.CarryCgst + gst.CarrySgst + gst.CarryIgst;
 
         var customersOwe = customers.Where(b => b > 0).Sum();
         var customerAdvances = -customers.Where(b => b < 0).Sum();
         var suppliersOwed = suppliers.Where(b => b > 0).Sum();
         var supplierAdvances = -suppliers.Where(b => b < 0).Sum();
 
-        var assets = cash + bank + (stock?.Value ?? 0) + customersOwe + supplierAdvances + Sum(BalanceItemKind.FixedAsset) + Sum(BalanceItemKind.OtherAsset);
+        var assets = cash + bank + (stock?.Value ?? 0) + customersOwe + supplierAdvances + Sum(BalanceItemKind.FixedAsset) + Sum(BalanceItemKind.OtherAsset) + gstCredit;
         var liabilities = suppliersOwed + customerAdvances + Sum(BalanceItemKind.Loan) + loanAccounts + Sum(BalanceItemKind.OtherLiability) + gstToPay;
         return new BalanceSheetDto(day, cash, bank, stock?.Value ?? 0, customersOwe, supplierAdvances, assets,
             suppliersOwed, customerAdvances, liabilities, assets - liabilities, customers.Count(b => b > 0), suppliers.Count(b => b > 0), stock?.Unvalued ?? 0,
-            Sum(BalanceItemKind.FixedAsset), Sum(BalanceItemKind.OtherAsset), Sum(BalanceItemKind.Loan) + loanAccounts, Sum(BalanceItemKind.OtherLiability), gstToPay, items);
+            Sum(BalanceItemKind.FixedAsset), Sum(BalanceItemKind.OtherAsset), Sum(BalanceItemKind.Loan) + loanAccounts, Sum(BalanceItemKind.OtherLiability), gstToPay, items, GstCredit: gstCredit);
     }
 
     private static T? Value<T>(IResult result) where T : class => result is IValueHttpResult { Value: T value } ? value : null;

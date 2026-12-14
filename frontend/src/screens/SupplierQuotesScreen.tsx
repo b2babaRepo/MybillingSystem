@@ -39,7 +39,7 @@ export function SupplierQuotesScreen({ shopId }: { shopId: string }) {
 
   const cell = 'h-11 rounded-xl border border-line bg-white px-3 text-sm'
   return (
-    <div className="flex flex-col gap-3 p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-none">
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h1 className="text-lg font-bold">{t('supplierQuote.title')}</h1>
         <p className="text-xs text-muted">{t('supplierQuote.hint')}</p>

@@ -37,14 +37,23 @@ public static class LedgerEndpoints
         group.MapGet("/bills/{id:guid}", async (Guid id, LedgerService ledger, CancellationToken ct) =>
             await ledger.GetBillAsync(id, ct) is { } bill ? Results.Ok(bill) : Results.NotFound());
 
-        group.MapPost("/khata-entries", async (KhataEntryRequest request, ClaimsPrincipal user, LedgerService ledger, CancellationToken ct) =>
-            (await ledger.AddKhataEntryAsync(request, user.UserId()!.Value, ct, IsOwner(user))).ToHttp($"/api/v1/customers/{request.CustomerId}/statement"));
+        group.MapPost("/khata-entries", async (KhataEntryRequest request, ClaimsPrincipal user, LedgerService ledger, ITenantContext tenant, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await ledger.AddKhataEntryAsync(request, user.UserId()!.Value, ct, IsOwner(user));
+            // A payment: a receipt goes on WhatsApp by itself if the shop switched it on.
+            if (result.Value is not null && !result.Replayed && request.Type == KhataEntryType.Payment)
+            {
+                Planner.AutoWhatsApp.Queue(http.RequestServices, new Planner.AutoWhatsAppJob(tenant.ShopId, "receipt", null, request.Id));
+            }
+
+            return result.ToHttp($"/api/v1/customers/{request.CustomerId}/statement");
+        });
 
         group.MapPost("/ledger-entries/{id:guid}/reverse",
             async (Guid id, ReverseRequest request, ClaimsPrincipal user, LedgerService ledger, CancellationToken ct) =>
                 (await ledger.ReverseAsync(id, request, user.UserId()!.Value, IsOwner(user), ct)).ToHttp($"/api/v1/ledger-entries/{request.Id}"));
 
-        group.MapPost("/bills", async (BillRequest request, ClaimsPrincipal user, LedgerService ledger, AppDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
+        group.MapPost("/bills", async (BillRequest request, ClaimsPrincipal user, LedgerService ledger, AppDbContext db, TimeProvider clock, HttpContext http, ITenantContext tenant, CancellationToken ct) =>
         {
             if (request.GodownId is null && await ShelfShortAsync(request, db, ct) is { } shelfProblem)
             {
@@ -63,6 +72,12 @@ public static class LedgerEndpoints
                 await Catalogue.Godowns.MoveForAsync(db, request.Id, godown, null, sold.Select(m => (m.ProductId, -m.Quantity)), "Sold from the godown on a bill", user.UserId()!.Value, clock.GetUtcNow(), ct);
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
+            }
+
+            // The bill goes to its customer on WhatsApp by itself if the shop switched it on.
+            if (result.Value is not null && !result.Replayed && request.CustomerId is not null)
+            {
+                Planner.AutoWhatsApp.Queue(http.RequestServices, new Planner.AutoWhatsAppJob(tenant.ShopId, "bill", request.Id, null));
             }
 
             return result.ToHttp($"/api/v1/bills/{request.Id}");

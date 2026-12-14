@@ -18,7 +18,7 @@ export function ExchangeSlipsScreen({ shopId }: { shopId: string }) {
   const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00` : iso).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
   const tag = { open: 'bg-brand-soft text-brand-deep', used: 'bg-line/60 text-muted', expired: 'bg-due-soft text-due', cancelled: 'bg-due-soft text-due' }
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <Card>
         <h1 className="text-lg font-extrabold">🎟 {t('slip.register')}</h1>
         <p className="mt-1 text-sm text-muted">{t('slip.registerHint')}</p>

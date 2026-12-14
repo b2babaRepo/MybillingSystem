@@ -43,7 +43,7 @@ export function PendingReportScreen({ only }: { only?: Kind } = {}) {
 
   const input = 'h-10 rounded-lg border border-line bg-white px-2 text-sm'
   return (
-    <div className="flex flex-col gap-3 p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-6xl">
+    <div className="flex flex-col gap-3 p-4 pb-24 lg:mx-auto lg:w-full lg:max-w-none">
       <h1 className="text-xl font-bold">{only ? t('pendingReport.challansTitle') : t('pendingReport.title')}</h1>
       <p className="text-sm text-muted">{only ? t('pendingReport.challansHint') : t('pendingReport.hint')}</p>
       <div className="flex flex-wrap gap-2">

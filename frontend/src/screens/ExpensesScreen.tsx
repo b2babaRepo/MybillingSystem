@@ -246,7 +246,7 @@ export function ExpensesScreen({ shopId, shopName, isOwner, month = false }: { s
   }
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:max-w-3xl xl:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:max-w-none xl:max-w-none">
       {viewSwitch}
       <div className="flex items-center justify-between rounded-card bg-white p-2 shadow-sm">
         <button onClick={() => setDay(shiftDay(day, -1))} aria-label={t('book.previous')} className="h-11 w-11 rounded-xl text-xl">‹</button>
