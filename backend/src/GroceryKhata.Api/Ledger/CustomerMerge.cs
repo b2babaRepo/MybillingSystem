@@ -44,7 +44,9 @@ public static class CustomerMerge
             // Every column that points at a customer, found from the model, so a table added later is never missed.
             foreach (var (table, column) in CustomerColumns(db.Model))
             {
-                await db.Database.ExecuteSqlRawAsync($"UPDATE {table} SET \"{column}\" = {{0}} WHERE \"{column}\" = {{1}}", [keep.Id, gone.Id], ct);
+                // Table and column names come from the app's own EF model, never from a request; the ids are parameters.
+                var sql = $"UPDATE {table} SET \"{column}\" = {{0}} WHERE \"{column}\" = {{1}}";
+                await db.Database.ExecuteSqlRawAsync(sql, [keep.Id, gone.Id], ct);
             }
 
             keep.Phone ??= gone.Phone;

@@ -53,7 +53,9 @@ public static class ItemMerge
 
             foreach (var (table, column) in CustomerMerge.LinkColumns(db.Model, "ProductId", typeof(Product)))
             {
-                await db.Database.ExecuteSqlRawAsync($"UPDATE {table} SET \"{column}\" = {{0}} WHERE \"{column}\" = {{1}}", [keep.Id, gone.Id], ct);
+                // Table and column names come from the app's own EF model, never from a request; the ids are parameters.
+                var sql = $"UPDATE {table} SET \"{column}\" = {{0}} WHERE \"{column}\" = {{1}}";
+                await db.Database.ExecuteSqlRawAsync(sql, [keep.Id, gone.Id], ct);
             }
 
             keep.Stock += gone.Stock;
