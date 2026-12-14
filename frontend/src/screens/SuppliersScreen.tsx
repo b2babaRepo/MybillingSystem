@@ -40,6 +40,8 @@ import { confirmAsk } from '../lib/ask'
 import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
 import { shownError } from '../lib/notify'
+import { SizeSheet } from '../components/SizeSheet'
+import { measure, sizedUnits, sizeFits, type LineSize } from '../lib/format'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; days0To15?: number; days16To30?: number; over30?: number; oldestDays?: number; gstin?: string | null; address?: string | null; paymentDays?: number | null; isActive?: boolean; givesClaims?: boolean; claimSteps?: string[] | null; claimPeriod?: string; defaultMarginPercent?: number | null; drugLicence?: string | null; drugLicenceExpiry?: string | null; drugLicenceCheckedOn?: string | null; creditLimit?: number | null; contact?: SupplierContact | null }
 
@@ -51,7 +53,9 @@ interface BillDetail { billNo: string | null; total: number; extra: number; line
 /** Medicines also carry batch, expiry month (yyyy-mm), MRP, free units (scheme) and trade discount %. */
 interface Row { text?: string; productId: string; quantity: string; unitCost: string; bags?: string; basis?: 'unit' | 'quintal' | 'bag' | 'kg'; batchNo: string; expiry: string; mrp: string; free: string; discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; barcode?: string; passOn?: boolean; gst: string; read?: string; problems?: string[]
   /** Serial numbers of the units, one per line (typed or scanned), for an item that keeps them. */
-  serials?: string }
+  serials?: string
+  /** Sheets or planks bought by size (📐): quantity is what they come to. */
+  size?: LineSize | null }
 
 /** What the AI read off a distributor's bill photo, matched and checked by the server. Nothing is saved from it directly. */
 export interface InvoiceDraft {
@@ -133,7 +137,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
           { to: '/purchase-uploads', label: t('upload.link'), d: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
           { to: '/reorder', label: t('reorder.link'), d: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
           { to: '/orders-placed', label: t('po.link'), d: 'M9 3h6v3H9zM6 5h3M15 5h3v16H6V5M9 13l2 2 4-4', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
-          { to: '/goods-to-come', label: t('gtc.link'), d: 'M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+          { to: '/goods-to-come', label: t('gtc.link'), d: 'M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
         ].map((x) => (
           <button key={x.to} onClick={() => navigate(x.to)} className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl px-3 text-left text-sm font-bold transition active:scale-[0.98] ${x.tone}`}>
             <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon(x.d)}</span>
@@ -442,6 +446,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       lines: valid.map((r) => ({
         productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null, rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
+        size: (() => { const unit = products.find((x) => x.id === r.productId)?.unit; return unit && sizeFits(unit, Number(r.quantity), r.size) ? r.size : null })(),
         // Only medicines keep batches. A batch read off a paint bill isn't on the screen, so it can't be asked about.
         ...(medical && r.batchNo.trim() ? { batchNo: r.batchNo.trim(), expiryMonth: r.expiry, mrp: Number(r.mrp) } : Number(r.mrp) > 0 ? { mrp: Number(r.mrp) } : {}),
         ...(r.barcode?.trim() ? { barcode: r.barcode.trim() } : {}),
@@ -513,6 +518,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setPanel(null)
   })
   const set = (i: number, key: keyof Row, value: string) => setRows(rows.map((r, x) => (x === i ? { ...r, [key]: value } : r)))
+  // The row whose sheet or plank size is being typed.
+  const [sizingRow, setSizingRow] = useState<number | null>(null)
   // Typed names find an item; only an exact name sets it, so a half-typed word can't land on the wrong one.
   const choosable = products.filter((p) => !p.isService)
   const rowNotes = (r: Row) => (
@@ -572,7 +579,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // Each job keeps its own colour; the one in use is filled, the rest a soft tint with the icon on a white dot.
   const ACTIONS = {
-    pay: { on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    pay: { on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     bill: { on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     upload: { on: 'bg-[#6d28d9] text-white shadow-lg shadow-[#6d28d9]/30', off: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
     order: { on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
@@ -883,6 +890,21 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
                 {p.bagSize ? <input aria-label={pack} placeholder={pack} value={r.bags ?? ''} onChange={(e) => { set(i, 'bags', e.target.value) }} inputMode="numeric" className={input} /> : <span />}
                 {p.bagSize && Number(r.bags) > 0 && Number(r.quantity) > 0 ? <div className="col-span-2"><BagCheck avg={Number(r.quantity) / Number(r.bags)} size={p.bagSize} bags={Number(r.bags)} unit={unit} /></div> : null}
               </>
+            )
+          })()}
+          {(() => {
+            const p = products.find((x) => x.id === r.productId)
+            if (!p || !sizedUnits.includes(p.unit)) return null
+            const fits = sizeFits(p.unit, Number(r.quantity), r.size)
+            return (
+              <div className="col-span-2 flex flex-wrap items-center gap-2">
+                {fits && r.size && <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-strong">📐 {t('ply.line', { pieces: r.size.pieces, size: measure(p.unit, r.size)?.label })}</span>}
+                <button type="button" onClick={() => setSizingRow(i)} className="min-h-11 text-sm font-semibold text-brand-strong underline">{t('ply.sizeButton')}</button>
+                {sizingRow === i && (
+                  <SizeSheet name={p.name} unit={p.unit} initial={fits ? r.size : null} onClose={() => setSizingRow(null)}
+                    onDone={(size, q) => { setRows(rows.map((x, k) => (k === i ? { ...x, size, quantity: String(q) } : x))); setSizingRow(null) }} />
+                )}
+              </div>
             )
           })()}
           {medical && (

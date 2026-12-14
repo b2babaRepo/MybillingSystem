@@ -56,7 +56,7 @@ public sealed class JewelleryPiece : Entity, ITenantOwned
 
     public decimal WastagePercent { get; set; }
 
-    /// <summary>per_gram, percent (of metal value) or per_piece.</summary>
+    /// <summary>per_gram (on net weight), per_gram_gross (on gross weight, stones included), percent (of metal value) or per_piece.</summary>
     public required string MakingType { get; set; }
 
     public decimal MakingValue { get; set; }
@@ -80,6 +80,12 @@ public sealed class JewelleryPiece : Entity, ITenantOwned
 
     /// <summary>When its tag was last printed. Null: no tag printed yet, so it shows under "Not printed yet".</summary>
     public DateTimeOffset? TagPrintedAt { get; set; }
+
+    /// <summary>The supplier lot it was tagged from (<see cref="JewelleryLot"/>). Null: added on its own.</summary>
+    public Guid? LotId { get; set; }
+
+    /// <summary>What the piece cost the shop before GST: its share of the lot's cost, by weight.</summary>
+    public decimal? Cost { get; set; }
 }
 
 /// <summary>A jewellery bill's own facts beside the ordinary bill: PAN, what was paid in money, and old metal taken.</summary>
@@ -103,6 +109,9 @@ public sealed class JewelleryBill : Entity, ITenantOwned
 
     /// <summary>The kharcha entry (stock bought) that records paying for the old metal, so the cash book nets out.</summary>
     public Guid? OldMetalExpenseId { get; set; }
+
+    /// <summary>Paid from the customer's gold (or silver) deposit on their metal account, at the day's pure rate.</summary>
+    public decimal DepositValue { get; set; }
 }
 
 /// <summary>One jewellery line of a bill as it was worked out: every number the printed bill shows.</summary>
@@ -203,12 +212,16 @@ public sealed record MetalRatesRequest(IReadOnlyList<MetalRateRequest> Rates);
 
 public sealed record JewelleryPieceRequest(
     string Name, string? Category, string Metal, int Purity, decimal Gross, decimal? Stone, decimal? WastagePercent, string? MakingType,
-    decimal? MakingValue, decimal? StoneValue, decimal? HallmarkCharge, string? Huid, decimal? FixedPrice, string? Tray = null, IReadOnlyList<StoneRequest>? Stones = null);
+    decimal? MakingValue, decimal? StoneValue, decimal? HallmarkCharge, string? Huid, decimal? FixedPrice, string? Tray = null, IReadOnlyList<StoneRequest>? Stones = null,
+    // What the piece cost the shop before GST (owner only). Null on an edit: leave it as it is.
+    decimal? Cost = null);
 
 public sealed record JewelleryPieceDto(
     Guid Id, int TagNo, string Name, string? Category, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal WastagePercent,
     string MakingType, decimal MakingValue, decimal StoneValue, decimal HallmarkCharge, string? Huid, decimal? FixedPrice, bool Sold, Guid? SoldBillId,
-    DateTimeOffset CreatedAt, bool OnApproval = false, string? Tray = null, IReadOnlyList<StoneDto>? Stones = null, DateTimeOffset? TagPrintedAt = null);
+    DateTimeOffset CreatedAt, bool OnApproval = false, string? Tray = null, IReadOnlyList<StoneDto>? Stones = null, DateTimeOffset? TagPrintedAt = null,
+    // The cost, shown to the owner only; a lot's tag keeps its share of the supplier's bill.
+    decimal? Cost = null, bool FromLot = false);
 
 public sealed record JewelleryLineRequest(
     Guid? PieceId, string? Name, string? Metal, int? Purity, decimal? Gross, decimal? Stone, decimal? WastagePercent, string? MakingType,
@@ -232,12 +245,14 @@ public sealed record JewelleryBillRequest(
     DateOnly? DueOn = null,
     // Made from an estimate: its pieces keep the estimate's locked rate.
     Guid? EstimateId = null,
-    bool WithoutGst = false);
+    bool WithoutGst = false,
+    // A wholesale customer pays part of the bill from fine metal they deposited on their metal account.
+    Guid? DepositPartyId = null, decimal? DepositFine = null, string? DepositMetal = null);
 
 public sealed record JewelleryLineDto(
     int LineNo, Guid? PieceId, int? TagNo, string Name, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal RatePerGram,
     decimal MetalValue, decimal WastagePercent, decimal WastageValue, string MakingType, decimal MakingValue, decimal MakingAmount, decimal StoneValue,
-    decimal HallmarkCharge, string? Huid, bool FixedPrice, decimal Taxable, decimal Gst);
+    decimal HallmarkCharge, string? Huid, bool FixedPrice, decimal Taxable, decimal Gst, bool Returned = false);
 
 public sealed record OldMetalDto(string? Description, string Metal, decimal Gross, decimal Reading, decimal Fine, decimal RatePerGram, decimal DeductionPercent, decimal Deduction, decimal Value,
     decimal LessWeight = 0, string? TestedBy = null, int? BuybackTag = null);
@@ -253,7 +268,7 @@ public sealed record JewelleryQuoteDto(
     // Gst: GST added to this bill. Registered: the shop has a GSTIN and is not on composition, so it may choose.
     bool GstCharged = true, bool GstRegistered = true);
 
-public sealed record JewelleryBillDto(Guid BillId, string? Pan, decimal MoneyPaid, PaymentMode Mode, decimal OldMetalValue, IReadOnlyList<JewelleryLineDto> Lines, IReadOnlyList<OldMetalDto> OldMetal);
+public sealed record JewelleryBillDto(Guid BillId, string? Pan, decimal MoneyPaid, PaymentMode Mode, decimal OldMetalValue, IReadOnlyList<JewelleryLineDto> Lines, IReadOnlyList<OldMetalDto> OldMetal, decimal DepositValue = 0);
 
 /// <summary>The arithmetic, kept apart so it can be checked against worked bills.</summary>
 public static class JewelleryMath
@@ -295,7 +310,7 @@ public static class JewelleryMath
     /// <summary>The silver grades of IS 2112:2025 (BIS); a hallmarked silver piece carries a HUID like gold.</summary>
     public static readonly int[] SilverPurities = [999, 990, 970, 958, 925, 900, 800];
 
-    public static readonly string[] MakingTypes = ["per_gram", "percent", "per_piece"];
+    public static readonly string[] MakingTypes = ["per_gram", "per_gram_gross", "percent", "per_piece"];
 
     public static bool ValidPurity(string metal, int purity) => metal switch
     {
@@ -328,6 +343,8 @@ public static class JewelleryMath
             making = makingType switch
             {
                 "per_gram" => decimal.Round(net * makingValue, 2),
+                // Some shops charge making on the whole piece's weight, stones and all.
+                "per_gram_gross" => decimal.Round(Grams(gross) * makingValue, 2),
                 "percent" => decimal.Round(metalValue * makingValue / 100m, 2),
                 _ => decimal.Round(makingValue, 2),
             };
@@ -390,6 +407,8 @@ public static class JewelleryEndpoints
         group.MapGet("/bills/{billId:guid}", BillDetailAsync);
         OldMetalVoucherEndpoints.Map(group);
         JewelleryEstimateEndpoints.Map(group);
+        JewelleryReturnEndpoints.Map(group);
+        JewelleryLotEndpoints.Map(group);
         group.MapGet("/settings", async (AppDbContext db, CancellationToken ct) =>
             TypedResults.Ok(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new JewellerySettingsDto(s.JewelleryMaxOffPercent, s.JewelleryShowOnline, s.JewelleryPriceCode, s.JewelleryBuybackGold, s.JewelleryBuybackSilver, s.JewelleryOutsideOldDeduction)).SingleAsync(ct)));
         group.MapPut("/settings/show-online", async (JewelleryShowOnlineRequest r, AppDbContext db, CancellationToken ct) =>
@@ -529,9 +548,14 @@ public static class JewelleryEndpoints
 
     private static JewelleryPieceDto ToDto(JewelleryPiece p) => new(
         p.Id, p.TagNo, p.Name, p.Category, p.Metal, p.Purity, p.Gross, p.Stone, JewelleryMath.Grams(p.Gross - p.Stone), p.WastagePercent, p.MakingType,
-        p.MakingValue, p.StoneValue, p.HallmarkCharge, p.Huid, p.FixedPrice, p.SoldBillId is not null, p.SoldBillId, p.CreatedAt, Tray: p.Tray, TagPrintedAt: p.TagPrintedAt);
+        p.MakingValue, p.StoneValue, p.HallmarkCharge, p.Huid, p.FixedPrice, p.SoldBillId is not null, p.SoldBillId, p.CreatedAt, Tray: p.Tray, TagPrintedAt: p.TagPrintedAt, Cost: p.Cost, FromLot: p.LotId is not null);
 
-    private static async Task<IResult> PiecesAsync(string? status, string? q, AppDbContext db, CancellationToken ct)
+    /// <summary>Cost is the owner's to see: staff get the piece without it.</summary>
+    private static JewelleryPieceDto ForUser(JewelleryPieceDto d, ClaimsPrincipal user) => LedgerEndpoints.IsOwner(user) ? d : d with { Cost = null };
+
+    private static string? CheckCost(decimal? cost) => cost is < 0 or > 100_000_000 ? "Cost is zero or more." : null;
+
+    private static async Task<IResult> PiecesAsync(string? status, string? q, ClaimsPrincipal user, AppDbContext db, CancellationToken ct)
     {
         var query = db.JewelleryPieces.AsNoTracking();
         query = status switch
@@ -560,24 +584,24 @@ public static class JewelleryEndpoints
         var ids = list.Select(p => p.Id).ToList();
         var out_ = (await db.ApprovalItems.AsNoTracking().Where(i => ids.Contains(i.PieceId) && i.ReturnedAt == null && i.SoldBillId == null).Select(i => i.PieceId).ToListAsync(ct)).ToHashSet();
         var stones = (await db.PieceStones.AsNoTracking().Where(s => ids.Contains(s.PieceId)).OrderBy(s => s.CreatedAt).ToListAsync(ct)).ToLookup(s => s.PieceId);
-        return TypedResults.Ok(list.Select(p => ToDto(p) with { OnApproval = out_.Contains(p.Id), Stones = stones[p.Id].Select(JewelleryWorkshopEndpoints.ToDto).ToList() }));
+        return TypedResults.Ok(list.Select(p => ForUser(ToDto(p) with { OnApproval = out_.Contains(p.Id), Stones = stones[p.Id].Select(JewelleryWorkshopEndpoints.ToDto).ToList() }, user)));
     }
 
-    private static string? CheckPiece(JewelleryPieceRequest r)
+    internal static string? CheckPiece(JewelleryPieceRequest r)
     {
         if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Trim().Length > 80) return "Name the piece (up to 80 letters).";
         if (!JewelleryMath.ValidPurity(r.Metal, r.Purity)) return "Choose gold or silver and its purity.";
         if (r.Gross <= 0 || r.Gross > 10_000) return "Enter the gross weight in grams.";
         if (r.Stone is < 0 || (r.Stone ?? 0) >= r.Gross) return "Stone weight must be less than the gross weight.";
         if (r.WastagePercent is < 0 or > 50) return "Wastage is a percentage from 0 to 50.";
-        if (r.MakingType is not null && !JewelleryMath.MakingTypes.Contains(r.MakingType)) return "Making is per gram, a percent, or per piece.";
+        if (r.MakingType is not null && !JewelleryMath.MakingTypes.Contains(r.MakingType)) return "Making is per gram (net or gross), a percent, or per piece.";
         if (r.MakingValue is < 0 or > 10_000_000 || r.StoneValue is < 0 or > 100_000_000 || r.HallmarkCharge is < 0 or > 10_000 || r.FixedPrice is <= 0 or > 100_000_000) return "Enter amounts of zero or more.";
         if (!string.IsNullOrWhiteSpace(r.Huid) && !HuidPattern.IsMatch(r.Huid.Trim().ToUpperInvariant())) return "HUID is 6 letters and numbers.";
         if (r.Tray is { Length: > 30 }) return "Tray name is up to 30 letters.";
         return JewelleryWorkshopEndpoints.CheckStones(r.Stones);
     }
 
-    private static void Apply(JewelleryPiece p, JewelleryPieceRequest r)
+    internal static void Apply(JewelleryPiece p, JewelleryPieceRequest r)
     {
         p.Name = r.Name.Trim();
         p.Category = string.IsNullOrWhiteSpace(r.Category) ? null : r.Category.Trim();
@@ -595,9 +619,9 @@ public static class JewelleryEndpoints
         p.Tray = string.IsNullOrWhiteSpace(r.Tray) ? null : r.Tray.Trim();
     }
 
-    private static async Task<IResult> AddPieceAsync(JewelleryPieceRequest request, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> AddPieceAsync(JewelleryPieceRequest request, ClaimsPrincipal user, AppDbContext db, CancellationToken ct)
     {
-        if (CheckPiece(request) is { } problem) return Invalid("Piece", problem);
+        if ((CheckPiece(request) ?? CheckCost(request.Cost)) is { } problem) return Invalid("Piece", problem);
         if (!string.IsNullOrWhiteSpace(request.Huid))
         {
             var huid = request.Huid.Trim().ToUpperInvariant();
@@ -607,23 +631,29 @@ public static class JewelleryEndpoints
         var next = (await db.JewelleryPieces.MaxAsync(p => (int?)p.TagNo, ct) ?? 0) + 1;
         var piece = new JewelleryPiece { Name = "", Metal = request.Metal, MakingType = "per_gram", TagNo = next };
         Apply(piece, request);
+        if (LedgerEndpoints.IsOwner(user) && request.Cost is { } cost) piece.Cost = decimal.Round(cost, 2);
         db.JewelleryPieces.Add(piece);
         await JewelleryWorkshopEndpoints.SetStonesAsync(db, piece, request.Stones, ct);
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(await WithStonesAsync(db, piece, ct));
+        return TypedResults.Ok(ForUser(await WithStonesAsync(db, piece, ct), user));
     }
 
-    private static async Task<IResult> EditPieceAsync(Guid id, JewelleryPieceRequest request, AppDbContext db, CancellationToken ct)
+    private static async Task<IResult> EditPieceAsync(Guid id, JewelleryPieceRequest request, ClaimsPrincipal user, AppDbContext db, CancellationToken ct)
     {
         if (await db.JewelleryPieces.SingleOrDefaultAsync(p => p.Id == id, ct) is not { } piece) return TypedResults.NotFound();
         if (piece.SoldBillId is not null) return Invalid("Piece", "This piece is sold: its bill keeps what it was sold as.");
-        if (CheckPiece(request) is { } problem) return Invalid("Piece", problem);
+        if ((CheckPiece(request) ?? CheckCost(request.Cost)) is { } problem) return Invalid("Piece", problem);
+        // A tag cut from a supplier lot keeps the lot's metal and purity, and its weight: the lot's tags add up to its bill.
+        if (piece.LotId is not null && (request.Metal != piece.Metal || request.Purity != piece.Purity || JewelleryMath.Grams(request.Gross) != piece.Gross))
+            return Invalid("Piece", "This tag came from a supplier lot: its weight, metal and purity stay as on the supplier's bill.");
         var huid = request.Huid?.Trim().ToUpperInvariant();
         if (!string.IsNullOrEmpty(huid) && await db.JewelleryPieces.AnyAsync(p => p.Huid == huid && p.Id != id, ct)) return Invalid("Huid", $"HUID {huid} is already on another piece.");
         Apply(piece, request);
+        // The owner sets the cost of a piece added by hand; a lot's tag keeps its share of the supplier's bill.
+        if (LedgerEndpoints.IsOwner(user) && piece.LotId is null && request.Cost is { } cost) piece.Cost = decimal.Round(cost, 2);
         await JewelleryWorkshopEndpoints.SetStonesAsync(db, piece, request.Stones, ct);
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(await WithStonesAsync(db, piece, ct));
+        return TypedResults.Ok(ForUser(await WithStonesAsync(db, piece, ct), user));
     }
 
     private static async Task<JewelleryPieceDto> WithStonesAsync(AppDbContext db, JewelleryPiece piece, CancellationToken ct) =>
@@ -634,6 +664,7 @@ public static class JewelleryEndpoints
         if (!LedgerEndpoints.IsOwner(user)) return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Only the owner removes a piece.");
         if (await db.JewelleryPieces.SingleOrDefaultAsync(p => p.Id == id, ct) is not { } piece) return TypedResults.NotFound();
         if (piece.SoldBillId is not null) return Invalid("Piece", "A sold piece stays with its bill.");
+        if (piece.LotId is not null) return Invalid("Piece", "This tag came from a supplier lot and stays with it: its cost is on the supplier's bill.");
         db.JewelleryPieces.Remove(piece);
         await db.SaveChangesAsync(ct);
         return TypedResults.NoContent();
@@ -724,7 +755,7 @@ public static class JewelleryEndpoints
                 if (stone < 0 || stone >= gross) return (null, $"{name}: stone weight must be less than gross.");
             }
 
-            if (!JewelleryMath.MakingTypes.Contains(makingType)) return (null, $"{name}: making is per gram, a percent, or per piece.");
+            if (!JewelleryMath.MakingTypes.Contains(makingType)) return (null, $"{name}: making is per gram (net or gross), a percent, or per piece.");
             if (wastage is < 0 or > 50 || making < 0 || stoneValue < 0 || hallmark < 0) return (null, $"{name}: amounts must be zero or more.");
             var rate = l.RatePerGram ?? (rates.TryGetValue((metal, purity), out var r) ? r.SellPerGram : 0);
             if (l.RatePerGram is null && fixedPrice is null && booked.FirstOrDefault(b => (b.Metal ?? "gold") == metal && (b.Purity ?? purity) == purity) is { } b)
@@ -913,13 +944,19 @@ public static class JewelleryEndpoints
             return Invalid("MoneyPaid", $"Cash of the shop's limit or more from one person in a day is not allowed (s.269ST). Take at most ₹{q.CashLimit:N0} in cash today; the rest by UPI or card.");
         }
 
+        // Fine metal the customer deposited on their metal account pays part of the bill, at today's pure (999) rate.
+        var (deposit, depositProblem) = await JewelleryWorkshopEndpoints.DepositAsync(request, db, clock, ct);
+        if (depositProblem is not null) return Invalid("DepositFine", depositProblem);
+        var depositValue = deposit?.Value ?? 0;
+        if (depositValue > Math.Max(0, q.Total - q.OldMetalValue)) return Invalid("DepositFine", $"The deposit used is worth more than is left to pay (₹{Math.Max(0, q.Total - q.OldMetalValue):N0}): use less of it.");
+
         // Old metal covers part of the bill; more old metal than the bill means the shop pays the difference.
-        var covered = Math.Min(q.Total, request.MoneyPaid + q.OldMetalValue);
+        var covered = Math.Min(q.Total, request.MoneyPaid + q.OldMetalValue + depositValue);
         if (q.OldMetalValue > q.Total && request.MoneyPaid > 0) return Invalid("MoneyPaid", "The old metal is worth more than the bill: the shop pays the customer the difference.");
         // Money received is what the bill takes, never the note handed over: it counts toward the day's cash limit and the
         // cash report, so change given back must not.
-        if (request.MoneyPaid > Math.Max(0, q.Total - q.OldMetalValue))
-            return Invalid("MoneyPaid", $"At most ₹{Math.Max(0, q.Total - q.OldMetalValue):N0} is left to pay. Enter what the bill takes, not the note given (give the rest back as change).");
+        if (request.MoneyPaid > Math.Max(0, q.Total - q.OldMetalValue - depositValue))
+            return Invalid("MoneyPaid", $"At most ₹{Math.Max(0, q.Total - q.OldMetalValue - depositValue):N0} is left to pay. Enter what the bill takes, not the note given (give the rest back as change).");
         if (request.CustomerId is null && covered < q.Total) return Invalid("MoneyPaid", "Choose the customer to leave part of the bill on their khata.");
 
         // The bill: one line per piece at its GST-inclusive value; the rupee round-off rides on the last line.
@@ -947,7 +984,19 @@ public static class JewelleryEndpoints
             expenseId = expense.Id;
         }
 
-        db.JewelleryBills.Add(new JewelleryBill { BillId = bill.Id, Pan = string.IsNullOrEmpty(pan) ? null : pan, MoneyPaid = request.MoneyPaid, Mode = mode, CustomerId = request.CustomerId, OldMetalValue = q.OldMetalValue, OldMetalExpenseId = expenseId });
+        if (deposit is { } d)
+        {
+            // As with old metal: the deposit is booked as stock bought in the bill's mode, so the cash book nets to the
+            // money that changed hands; the customer's metal account comes down by the fine used.
+            db.Expenses.Add(new Expense { Amount = d.Value, Category = ExpenseCategory.Purchase, Mode = mode, Note = $"Metal deposit used on a bill: {d.Fine:0.000} g fine {d.Metal} ({d.Party.Name})", CreatedByUserId = user.UserId()!.Value, OccurredAt = clock.GetUtcNow() });
+            db.MetalMoves.Add(new MetalMove
+            {
+                Number = await db.NextNumberAsync<MetalMove>(ct), PartyId = d.Party.Id, Kind = "on_bill", Metal = d.Metal, Fine = d.Fine, RatePerGram = d.Rate, BalanceEffect = d.Fine,
+                BillId = bill.Id, Note = $"Paid {bill.BillNo} from deposit", At = clock.GetUtcNow(), ByUserId = user.UserId()!.Value,
+            });
+        }
+
+        db.JewelleryBills.Add(new JewelleryBill { BillId = bill.Id, Pan = string.IsNullOrEmpty(pan) ? null : pan, MoneyPaid = request.MoneyPaid, Mode = mode, CustomerId = request.CustomerId, OldMetalValue = q.OldMetalValue, OldMetalExpenseId = expenseId, DepositValue = depositValue });
         foreach (var l in q.Lines)
         {
             db.JewelleryBillLines.Add(new JewelleryBillLine
@@ -994,9 +1043,11 @@ public static class JewelleryEndpoints
         if (await db.JewelleryBills.AsNoTracking().SingleOrDefaultAsync(b => b.BillId == billId, ct) is not { } jb) return TypedResults.NotFound();
         var lines = await db.JewelleryBillLines.AsNoTracking().Where(l => l.BillId == billId).OrderBy(l => l.LineNo).ToListAsync(ct);
         var olds = await db.OldMetalPurchases.AsNoTracking().Where(o => o.BillId == billId).OrderBy(o => o.CreatedAt).ToListAsync(ct);
+        // Lines taken back by a credit note (a piece returned): shown as returned, the piece is back in stock.
+        var back = (await db.CreditNoteLines.AsNoTracking().Where(l => db.CreditNotes.Any(n => n.Id == l.CreditNoteId && n.BillId == billId)).Select(l => l.BillLineNo).ToListAsync(ct)).ToHashSet();
         return TypedResults.Ok(new JewelleryBillDto(billId, jb.Pan, jb.MoneyPaid, jb.Mode, jb.OldMetalValue,
             lines.Select(l => new JewelleryLineDto(l.LineNo, l.PieceId, l.TagNo, l.Name, l.Metal, l.Purity, l.Gross, l.Stone, l.Net, l.RatePerGram, l.MetalValue, l.WastagePercent,
-                l.WastageValue, l.MakingType, l.MakingValue, l.MakingAmount, l.StoneValue, l.HallmarkCharge, l.Huid, l.FixedPrice, l.Taxable, l.Gst)).ToList(),
-            olds.Select(o => new OldMetalDto(o.Description, o.Metal, o.Gross, o.Reading, o.Fine, o.RatePerGram, o.DeductionPercent, decimal.Round(o.Fine * o.RatePerGram, 2) - o.Value, o.Value)).ToList()));
+                l.WastageValue, l.MakingType, l.MakingValue, l.MakingAmount, l.StoneValue, l.HallmarkCharge, l.Huid, l.FixedPrice, l.Taxable, l.Gst, back.Contains(l.LineNo))).ToList(),
+            olds.Select(o => new OldMetalDto(o.Description, o.Metal, o.Gross, o.Reading, o.Fine, o.RatePerGram, o.DeductionPercent, decimal.Round(o.Fine * o.RatePerGram, 2) - o.Value, o.Value)).ToList(), jb.DepositValue));
     }
 }

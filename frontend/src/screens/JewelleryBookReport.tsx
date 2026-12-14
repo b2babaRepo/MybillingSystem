@@ -58,7 +58,7 @@ export function JewelleryBookReport({ shopId }: { shopId: string }) {
             {girvi.some((g) => g.overdue) && <span className="text-xs">{t('jwl5.overdueLoans', { count: girvi.filter((g) => g.overdue).length })}</span>}</div>
           <div className={`${card} bg-[#edf2f1]`}><span className="text-[13px] font-bold">{t('jwl5.lent')}</span><b className="text-xl">{formatRupees(girvi.reduce((s, g) => s + g.principalLeft, 0))}</b></div>
           <div className={`${card} bg-[#fdf1e3] text-[#a1460a]`}><span className="text-[13px] font-bold">{t('jwl5.interestDue')}</span><b className="text-xl">{formatRupees(girvi.reduce((s, g) => s + g.interestDue, 0))}</b></div>
-          <div className={`${card} bg-[#e3f2ee] text-[#0b5e4f]`}><span className="text-[13px] font-bold">{t('jwl5.fineHeld')}</span><b className="text-xl">{grams(girvi.filter((g) => g.metal === 'gold').reduce((s, g) => s + g.fine, 0))}</b></div>
+          <div className={`${card} bg-[#e3f2ee] text-brand-strong`}><span className="text-[13px] font-bold">{t('jwl5.fineHeld')}</span><b className="text-xl">{grams(girvi.filter((g) => g.metal === 'gold').reduce((s, g) => s + g.fine, 0))}</b></div>
         </div>
       </section>
 
@@ -66,7 +66,7 @@ export function JewelleryBookReport({ shopId }: { shopId: string }) {
         <h2 className="font-extrabold">{t('jwl5.schemeTitle')}</h2>
         <div className="grid grid-cols-3 gap-2">
           <div className={`${card} bg-[#edf2f1]`}><span className="text-[13px] font-bold">{t('jwl5.members')}</span><b className="text-xl">{scheme.running}</b></div>
-          <div className={`${card} bg-[#e3f2ee] text-[#0b5e4f]`}><span className="text-[13px] font-bold">{t('jwl5.collected')}</span><b className="text-xl">{formatRupees(scheme.collected)}</b></div>
+          <div className={`${card} bg-[#e3f2ee] text-brand-strong`}><span className="text-[13px] font-bold">{t('jwl5.collected')}</span><b className="text-xl">{formatRupees(scheme.collected)}</b></div>
           <div className={`${card} bg-[#fdf1e3] text-[#a1460a]`}><span className="text-[13px] font-bold">{t('jwl5.bonusDue')}</span><b className="text-xl">{formatRupees(scheme.bonus)}</b></div>
         </div>
         {scheme.running > 0 && <p className="text-sm font-semibold">{t('jwl5.schemeOwes', { amount: formatRupees(scheme.owed) })}</p>}

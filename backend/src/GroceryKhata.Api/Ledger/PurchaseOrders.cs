@@ -424,7 +424,8 @@ public static class PurchaseOrders
         var today = IndiaTime.Today(clock);
         var (year, m) = IndiaTime.ParseMonth(month) ?? (today.Year, today.Month);
         var (start, end) = IndiaTime.Month(year, m);
-        var bills = await db.Purchases.AsNoTracking().Include(p => p.Lines).Where(p => p.OccurredAt >= start && p.OccurredAt < end).OrderBy(p => p.OccurredAt).ToListAsync(ct);
+        var bills = (await db.Purchases.AsNoTracking().Include(p => p.Lines).Where(p => p.OccurredAt >= start && p.OccurredAt < end).ToListAsync(ct))
+            .Concat(await JewelleryLotEndpoints.AsPurchasesAsync(db, start, end, ct)).OrderBy(p => p.OccurredAt).ToList();
         var supplierIds = bills.Select(b => b.SupplierId).Distinct().ToList();
         var suppliers = await db.Suppliers.AsNoTracking().Where(s => supplierIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => new { s.Name, s.Gstin }, ct);
         static string Cell(string? text) => CsvCell.Text(text);

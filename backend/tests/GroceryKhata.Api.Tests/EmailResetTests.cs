@@ -25,6 +25,27 @@ public sealed class EmailResetTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task An_email_given_at_sign_up_is_saved_unconfirmed_and_gets_a_confirm_code()
+    {
+        var email = NewEmail();
+        var anon = api.CreateClient();
+        Assert.Equal(HttpStatusCode.BadRequest, (await anon.PostJsonAsync("/api/v1/auth/sign-up",
+            new { shopName = "Jevar House", fullName = "Vivek Kumar", phone = ApiFactory.NewPhone(), password = "secret123", language = "hi", email = "not-an-email" })).StatusCode);
+
+        var signedUp = await (await anon.PostJsonAsync("/api/v1/auth/sign-up",
+            new { shopName = "Jevar House", fullName = "Vivek Kumar", phone = ApiFactory.NewPhone(), password = "secret123", language = "hi", email = email.ToUpperInvariant() })).ReadAsync<AuthResponse>();
+        var client = api.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", signedUp.AccessToken);
+        var profile = await client.GetJsonAsync<ProfileDto>("/api/v1/profile");
+        Assert.Equal((email, false), (profile.Email, profile.EmailVerified));
+
+        var code = Mail.LastCodeFor(email);
+        Assert.NotNull(code);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostJsonAsync("/api/v1/profile/email/verify", new { code })).StatusCode);
+        Assert.True((await client.GetJsonAsync<ProfileDto>("/api/v1/profile")).EmailVerified);
+    }
+
+    [Fact]
     public async Task A_verified_email_resets_the_password_and_ends_other_sign_ins()
     {
         var (client, phone, email) = await VerifiedAsync();

@@ -16,7 +16,8 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
-import { BillTabs } from './components/BillTabs'
+// Only on bill screens, so it loads with them rather than with the app.
+const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
 const PartyHeader = lazy(() => import('./components/PartyHeader').then((module) => ({ default: module.PartyHeader })))
 const BILL_TAB_PATHS = ['/counter', '/estimates', '/sale-orders', '/challans', '/purchase', '/suppliers', '/returns/customer', '/medical/returns']
@@ -134,6 +135,7 @@ const MedicineStockScreen = lazy(() => import('./screens/MedicineStockScreen').t
 const MedicalSetupScreen = lazy(() => import('./screens/MedicalScreen').then((module) => ({ default: module.MedicalSetupScreen })))
 const SalonSetupScreen = lazy(() => import('./screens/SalonSetupScreen').then((module) => ({ default: module.SalonSetupScreen })))
 const RoomsScreen = lazy(() => import('./screens/RoomsScreen').then((module) => ({ default: module.RoomsScreen })))
+const RunningTablesScreen = lazy(() => import('./screens/RunningTablesScreen').then((module) => ({ default: module.RunningTablesScreen })))
 const TableBookingsScreen = lazy(() => import('./screens/TableBookingsScreen').then((module) => ({ default: module.TableBookingsScreen })))
 const BookingsScreen = lazy(() => import('./screens/BookingsScreen').then((module) => ({ default: module.BookingsScreen })))
 const JobsScreen = lazy(() => import('./screens/JobsScreen').then((module) => ({ default: module.JobsScreen })))
@@ -189,18 +191,11 @@ export default function App() {
     )
   }
   // A supplier's bill photo from the shop's phone, through the QR on Uploaded bills: no sign-in.
-  if (path.startsWith('/up/')) {
+  // A phone photo upload, or the unsubscribe link in an offer email: no sign-in.
+  if (path.startsWith('/up/') || path.startsWith('/stop/')) {
     return (
       <Suspense fallback={<Loading />}>
-        <PhoneUploadPage path={path} />
-      </Suspense>
-    )
-  }
-  // The unsubscribe link in an offer email: no sign-in.
-  if (path.startsWith('/stop/')) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <OfferStopPage path={path} />
+        {path[1] === 'u' ? <PhoneUploadPage path={path} /> : <OfferStopPage path={path} />}
       </Suspense>
     )
   }
@@ -380,7 +375,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/dues', label: t('side.dues') },
       { path: '/receipts', label: t('side.receipts') },
       { path: '/reminders', label: t('menu.reminders') },
-      ...(isOwner ? [{ path: '/offer-messages', label: t('offerMsg.menu', 'Send offers on WhatsApp') }] : []),
+      ...(isOwner ? [{ path: '/offer-messages', label: t('offerMsg.menu') }] : []),
       { path: '/wa-inbox', label: t('waInbox.link') },
       { path: '/disputes', label: t('menu.disputes') },
     ] },
@@ -461,12 +456,9 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   return (
     <div className={`mx-auto min-h-dvh pb-20 lg:max-w-none lg:pb-6 ${path === '/bill' ? 'max-w-none' : 'max-w-xl'}`}>
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-brand px-4 py-3 text-white lg:h-16 lg:py-0 print:hidden">
-        <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={t('a11y.menu')} aria-expanded={menuOpen} className="-ml-2 hidden h-10 w-10 items-center justify-center rounded-lg border border-white/50 lg:flex">
-          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></svg>
-        </button>
         <img src="/favicon.svg" alt="" className="hidden h-9 w-9 lg:block" />
         {!isTab && (
-          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || customerMatch || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
+          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
             <BackIcon />
           </button>
         )}
@@ -507,11 +499,11 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:max-w-none`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
-        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><Suspense fallback={null}><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense></>}
+        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <Suspense fallback={null}><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
         {customerMatch ? (
-          <ListDetail hasDetail list={<CustomersScreen shopId={shopId} isOwner={isOwner} selectedId={customerMatch[1]} />} detail={<CustomerScreen shopId={shopId} shopName={shopName} customerId={customerMatch[1]} focusEntryId={customerMatch[2]} isOwner={isOwner} userName={userName} />} />
+          <CustomerScreen shopId={shopId} shopName={shopName} customerId={customerMatch[1]} focusEntryId={customerMatch[2]} isOwner={isOwner} userName={userName} />
         ) : path === '/dues' ? (
           <DuesScreen shopId={shopId} shopName={shopName} />
         ) : path === '/reports' ? (
@@ -644,6 +636,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <SalonSetupScreen shopId={shopId} />
         ) : path === '/rooms' ? (
           <RoomsScreen shopId={shopId} isOwner={isOwner} />
+        ) : path === '/running-tables' ? (
+          <RunningTablesScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/tables' ? (
           <TableBookingsScreen shopId={shopId} shopName={shopName} />
         ) : path === '/bookings' ? (
@@ -741,7 +735,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/inbox' ? (
           <ListDetail hasDetail={false} list={<InboxScreen shopId={shopId} />} detail={null} placeholder={t('inboxPick')} />
         ) : path === '/khata' ? (
-          <ListDetail hasDetail={false} list={<CustomersScreen shopId={shopId} isOwner={isOwner} />} detail={null} placeholder={t('khataPick')} />
+          <CustomersScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/disputes' ? (
           <DisputesScreen isOwner={isOwner} />
         ) : path === '/bill' ? (
@@ -759,6 +753,13 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <Suspense fallback={null}><AppBanners /></Suspense>
 
       <nav className={`fixed inset-x-0 bottom-0 z-10 mx-auto grid h-[68px] ${path === '/bill' ? 'max-w-none' : 'max-w-xl'} grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:top-16 lg:bottom-0 lg:right-auto lg:z-20 print:hidden lg:mx-0 lg:h-auto ${menuOpen ? 'lg:w-60' : 'lg:w-16 lg:px-2'} lg:max-w-none lg:auto-rows-auto lg:grid-cols-1 lg:content-start lg:gap-1 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:px-3 lg:pt-3 lg:pb-6 lg:[scrollbar-width:thin] lg:[&>button]:min-h-12`}>
+        {/* « hides the menu down to icons, » shows it again (desktop only; the header button does the same). */}
+        <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={t('a11y.menu')} aria-expanded={menuOpen} title={t('a11y.menu')}
+          className={`hidden h-9 !min-h-9 w-9 items-center justify-center rounded-lg bg-ground text-muted hover:bg-brand-soft hover:text-brand lg:flex ${menuOpen ? 'justify-self-end' : 'justify-self-center'}`}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d={menuOpen ? 'M11 17l-5-5 5-5M18 17l-5-5 5-5' : 'M13 17l5-5-5-5M6 17l5-5-5-5'} />
+          </svg>
+        </button>
         {tabs.map((tab) => (
           <button
             key={tab.path}

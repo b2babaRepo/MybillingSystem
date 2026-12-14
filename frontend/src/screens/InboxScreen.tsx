@@ -29,7 +29,7 @@ export function InboxScreen({ shopId, selectedId }: { shopId: string; selectedId
   const orders = status === 'placed' ? placed : status === 'packed' ? packed : delivered
 
   const stages = [
-    { status: 'placed' as const, label: t('inbox.new'), count: placed.data?.length, d: 'M3 13l3-9h12l3 9v7H3zM3 13h5l1 3h6l1-3h5', on: 'bg-[#0b5e4f] text-white shadow-lg shadow-[#0b5e4f]/30', off: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
+    { status: 'placed' as const, label: t('inbox.new'), count: placed.data?.length, d: 'M3 13l3-9h12l3 9v7H3zM3 13h5l1 3h6l1-3h5', on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     { status: 'packed' as const, label: t('inbox.packed'), count: packed.data?.length, d: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
     { status: 'delivered' as const, label: t('inbox.done'), count: delivered.data?.length, d: 'M4 12l5 5L20 6', on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
   ]
@@ -86,7 +86,7 @@ export function InboxScreen({ shopId, selectedId }: { shopId: string; selectedId
                   <span>{order.payment === 'khata' ? t('plan.onKhata') : t(order.payment)}</span>
                 </span>
               </span>
-              <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${order.source === 'store' ? 'bg-[#fde8ec] text-[#be123c]' : order.listKind === 'monthly' ? 'bg-[#e3f2ee] text-[#0b5e4f]' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>
+              <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold ${order.source === 'store' ? 'bg-[#fde8ec] text-[#be123c]' : order.listKind === 'monthly' ? 'bg-[#e3f2ee] text-brand-strong' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>
                 {order.source === 'store' ? t('myStore.online') : t(`plan.${order.listKind}List`)}
               </span>
             </div>

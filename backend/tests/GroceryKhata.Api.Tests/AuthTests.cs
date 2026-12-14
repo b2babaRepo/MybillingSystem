@@ -65,7 +65,22 @@ public sealed class AuthTests(ApiFactory api)
         var response = await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-up",
             new { shopName = "Takeover", fullName = "Someone", phone, password = "wrong-password" });
 
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        // Said plainly, so the person signs in or resets the password instead of thinking sign-up is broken.
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("account-exists", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Registering_a_number_that_has_an_account_says_so()
+    {
+        var phone = ApiFactory.NewPhone();
+        await api.SignUpAsync(phone: phone);
+
+        var response = await api.CreateClient().PostJsonAsync("/api/v1/auth/register",
+            new { fullName = "Someone", phone, password = "wrong-password" });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("account-exists", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

@@ -212,7 +212,7 @@ function PlatformHome() {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
               {tiles.map((x) => {
                 const body = <><div className="text-[28px] leading-none font-extrabold tabular-nums">{x.value ?? '–'}</div><div className="text-[13px] font-bold">{x.label}</div></>
-                const tones = ['bg-[#e3f2ee] text-[#0b5e4f]', 'bg-[#fde8ec] text-[#be123c]', 'bg-[#e8effd] text-[#1d4ed8]', 'bg-[#f1eafd] text-[#6d28d9]', 'bg-[#e0f2fe] text-[#0369a1]']
+                const tones = ['bg-[#e3f2ee] text-brand-strong', 'bg-[#fde8ec] text-[#be123c]', 'bg-[#e8effd] text-[#1d4ed8]', 'bg-[#f1eafd] text-[#6d28d9]', 'bg-[#e0f2fe] text-[#0369a1]']
                 const style = `flex min-h-[84px] flex-col-reverse justify-between rounded-[18px] p-3 text-left transition ${x.urgent ? 'bg-[#b45309] text-white shadow-lg shadow-[#b45309]/30' : tones[Math.max(0, tiles.indexOf(x) - 1) % tones.length]}`
                 return x.onClick ? <button key={x.label} onClick={x.onClick} className={style}>{body}</button> : <div key={x.label} className={style}>{body}</div>
               })}
@@ -618,7 +618,7 @@ function MarketsPanel() {
         {message && <p className="text-sm text-due">{message}</p>}
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {markets.map((m, i) => {
-            const tone = [['bg-[#e3f2ee]', 'text-[#0b5e4f]'], ['bg-[#e8effd]', 'text-[#1d4ed8]'], ['bg-[#fdf1e3]', 'text-[#a1460a]'], ['bg-[#f1eafd]', 'text-[#6d28d9]']][i % 4]
+            const tone = [['bg-[#e3f2ee]', 'text-brand-strong'], ['bg-[#e8effd]', 'text-[#1d4ed8]'], ['bg-[#fdf1e3]', 'text-[#a1460a]'], ['bg-[#f1eafd]', 'text-[#6d28d9]']][i % 4]
             return (
               <li key={m.id} className={`flex flex-col gap-3 rounded-[18px] border border-line bg-white p-4 shadow-sm ${m.isActive ? '' : 'opacity-60'}`}>
                 <span className="flex items-center gap-3">
@@ -679,7 +679,7 @@ function ManageAdmins() {
       {/* What each role may do, as coloured cards, so choosing one below needs no guessing. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {ROLES.map((r, i) => (
-          <div key={r} className={`flex min-h-[76px] flex-col gap-1 rounded-2xl p-3 ${['bg-[#13241f] text-white', 'bg-[#e3f2ee] text-[#0b5e4f]', 'bg-[#e8effd] text-[#1d4ed8]', 'bg-[#fdf1e3] text-[#a1460a]', 'bg-[#f1eafd] text-[#6d28d9]'][i % 5]}`}>
+          <div key={r} className={`flex min-h-[76px] flex-col gap-1 rounded-2xl p-3 ${['bg-[#13241f] text-white', 'bg-[#e3f2ee] text-brand-strong', 'bg-[#e8effd] text-[#1d4ed8]', 'bg-[#fdf1e3] text-[#a1460a]', 'bg-[#f1eafd] text-[#6d28d9]'][i % 5]}`}>
             <b className="text-sm">{t(`admins.roles.${r}`)}</b><span className="text-xs leading-snug opacity-90">{t(`admins.can.${r}`)}</span>
           </div>
         ))}

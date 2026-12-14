@@ -34,6 +34,10 @@ export interface AuthResponse {
 
 export interface Customer {
   id: string
+  /** Khata register totals from the list: all udhaar given, all jama received, and when the last entry was made. */
+  totalCredit?: number | null
+  totalPaid?: number | null
+  lastEntryAt?: string | null
   name: string
   phone: string | null
   /** WhatsApp number when it isn't the mobile; messages and reminders go here. */
@@ -305,6 +309,9 @@ export interface BillLineView {
   printName?: string | null
   /** Whole bags sold on this line. */
   bags?: number | null
+  /** Sold by size: each piece's size ("8×4") and how many pieces. */
+  size?: string | null
+  pieces?: number | null
   /** Units given free under a scheme. */
   freeQuantity?: number | null
 }
@@ -324,7 +331,7 @@ export const billParts: BillPart[] = ['logo', 'address', 'ids', 'buyer', 'words'
 /** Bill colours to pick from (null: each format's own). */
 export const billAccents = ['#0f766e', '#1d4ed8', '#6b1423', '#7c5a1e', '#be123c', '#6d28d9', '#111827']
 
-export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null; hide?: BillPart[]; accent?: string | null }
+export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; fssaiNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null; hide?: BillPart[]; accent?: string | null }
 
 export interface BillView {
   bill: {
@@ -366,6 +373,9 @@ export interface BillView {
     oldMetalMode?: PaymentMode | null
     /** A medical shop's drug licence numbers and pharmacist, printed under the GSTIN. */
     drugLicence?: string | null
+    /** Swiggy, Zomato or another app that pays this bill's GST under section 9(5), and its GSTIN. */
+    ecoOperator?: string | null
+    ecoGstin?: string | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */

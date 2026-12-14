@@ -162,6 +162,38 @@ public sealed partial class AppDbContext
             b.HasIndex(x => new { x.ShopId, x.Date });
         });
 
+        modelBuilder.Entity<TableOrder>(b =>
+        {
+            b.ToTable("table_orders");
+            b.HasTenantKey();
+            b.Property(o => o.Table).HasMaxLength(30);
+            b.Property(o => o.Waiter).HasMaxLength(40);
+            b.Property(o => o.CancelReason).HasMaxLength(100);
+            b.HasMany(o => o.Kots).WithOne().HasForeignKey(k => k.TableOrderId);
+            b.HasIndex(o => new { o.ShopId, o.Number }).IsUnique();
+            b.HasIndex(o => new { o.ShopId, o.Status });
+        });
+
+        modelBuilder.Entity<Kot>(b =>
+        {
+            b.ToTable("kots");
+            b.HasTenantKey();
+            b.HasMany(k => k.Lines).WithOne().HasForeignKey(l => l.KotId);
+            b.HasIndex(k => new { k.ShopId, k.Number }).IsUnique();
+        });
+
+        modelBuilder.Entity<KotLine>(b =>
+        {
+            b.ToTable("kot_lines");
+            b.HasTenantKey();
+            b.Property(l => l.Name).HasMaxLength(80);
+            b.Property(l => l.Note).HasMaxLength(80);
+            b.Property(l => l.VoidReason).HasMaxLength(200);
+            b.Property(l => l.Quantity).HasPrecision(12, 3);
+            b.Property(l => l.VoidQuantity).HasPrecision(12, 3);
+            b.Property(l => l.UnitPrice).HasPrecision(12, 2);
+        });
+
         modelBuilder.Entity<Room>(b =>
         {
             b.ToTable("rooms");
@@ -171,6 +203,7 @@ public sealed partial class AppDbContext
             b.Property(r => r.Rate).HasPrecision(12, 2);
             b.Property(r => r.IcalImportUrl).HasMaxLength(500);
             b.Property(r => r.IcalToken).HasMaxLength(40);
+            b.Property(r => r.HousekeepingNote).HasMaxLength(60);
             b.HasIndex(r => r.IcalToken).IsUnique();
         });
 
@@ -197,6 +230,7 @@ public sealed partial class AppDbContext
             b.Property(s => s.RoomCharge).HasPrecision(12, 2);
             b.HasIndex(s => s.BookingId);
             b.HasMany(s => s.Charges).WithOne().HasForeignKey(c => c.StayId);
+            b.HasMany(s => s.Others).WithOne().HasForeignKey(g => g.StayId);
             b.HasIndex(s => new { s.ShopId, s.Number }).IsUnique();
             b.HasIndex(s => new { s.ShopId, s.RoomId, s.CheckIn });
         });
@@ -207,6 +241,47 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(c => c.Name).HasMaxLength(60);
             b.Property(c => c.Amount).HasPrecision(12, 2);
+            b.Property(c => c.Quantity).HasPrecision(12, 3).HasDefaultValue(1m);
+            b.Property(c => c.GstRate).HasPrecision(5, 2);
+            b.Property(c => c.HsnCode).HasMaxLength(8);
+        });
+
+        modelBuilder.Entity<StayMove>(b =>
+        {
+            b.ToTable("stay_moves");
+            b.HasTenantKey();
+            b.HasIndex(m => m.StayId);
+        });
+
+        modelBuilder.Entity<SheetMove>(b =>
+        {
+            b.ToTable("sheet_moves");
+            b.HasTenantKey();
+            b.Property(m => m.Size).HasMaxLength(30);
+            b.Property(m => m.Pieces).HasPrecision(12, 3);
+            b.Property(m => m.RefType).HasMaxLength(20);
+            b.HasIndex(m => new { m.ShopId, m.ProductId, m.Size });
+            b.HasIndex(m => m.RefId);
+        });
+
+        modelBuilder.Entity<AppPayout>(b =>
+        {
+            b.ToTable("app_payouts");
+            b.HasTenantKey();
+            b.Property(p => p.Received).HasPrecision(12, 2);
+            b.Property(p => p.CommissionPercent).HasPrecision(5, 2);
+            b.Property(p => p.Reference).HasMaxLength(40);
+            b.HasIndex(p => new { p.ShopId, p.App, p.To });
+        });
+
+        modelBuilder.Entity<StayGuest>(b =>
+        {
+            b.ToTable("stay_guests");
+            b.HasTenantKey();
+            b.Property(g => g.Name).HasMaxLength(80);
+            b.Property(g => g.IdType).HasMaxLength(30);
+            b.Property(g => g.IdLast4).HasMaxLength(4);
+            b.HasIndex(g => g.StayId);
         });
 
         modelBuilder.Entity<Appointment>(b =>

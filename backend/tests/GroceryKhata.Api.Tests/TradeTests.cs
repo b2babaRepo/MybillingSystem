@@ -405,7 +405,7 @@ public sealed class TradeTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/products", new { id = med, name = "Paracip 500", unit = "piece", sellingPrice = 38m, gstRate = 12m, hsnCode = "3004" })).EnsureSuccessStatusCode();
         var supplier = Guid.CreateVersion7();
         (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "UP Pharma" })).EnsureSuccessStatusCode();
-        var expiry = DateTime.Today.AddYears(2).ToString("yyyy-MM");
+        var expiry = IndiaClock.Today.AddYears(2).ToString("yyyy-MM");
         object Purchase(decimal rateB) => new
         {
             id = Guid.CreateVersion7(), supplierId = supplier, billNo = "TP-101", paidAmount = 0m, paymentMode = "cash",
@@ -441,7 +441,7 @@ public sealed class TradeTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/suppliers/purchases", new
         {
             id = Guid.CreateVersion7(), supplierId = supplier, billNo = "TP-201", paidAmount = 0m, paymentMode = "cash",
-            lines = new object[] { new { productId = med, quantity = 20m, unitCost = 22m, batchNo = "FR01", expiryMonth = DateTime.Today.AddYears(2).ToString("yyyy-MM"), mrp = 45m, gstRate = 12m } },
+            lines = new object[] { new { productId = med, quantity = 20m, unitCost = 22m, batchNo = "FR01", expiryMonth = IndiaClock.Today.AddYears(2).ToString("yyyy-MM"), mrp = 45m, gstRate = 12m } },
         })).EnsureSuccessStatusCode();
 
         // 10 + 1 free: the bill is 10 x 38, the batch gives 11, and the cost per paid strip carries the free one.

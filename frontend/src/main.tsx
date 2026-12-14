@@ -7,6 +7,7 @@ import { Toaster } from './components/Toaster'
 import { AppLockGate } from './components/AppLock'
 import { i18nReady } from './i18n'
 import './index.css'
+import { getLook, setLook } from './lib/look'
 import { installSyncHandler } from './lib/data'
 import { installOutboxNotices } from './lib/outboxNotices'
 import { getSession, subscribeSession } from './lib/session'
@@ -56,3 +57,6 @@ void i18nReady.then(() => createRoot(document.getElementById('root')!).render(
 
 // The counter's main screen isn't in the first download, but it mustn't make anyone wait: fetch it once the app is up.
 void i18nReady.then(() => setTimeout(() => void import('./screens/BillScreen'), 500))
+
+// The look picked in Shop settings (kept on this device).
+setLook(getLook())

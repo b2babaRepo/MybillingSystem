@@ -105,7 +105,7 @@ export function MasterItemsPanel() {
       </div>
       {/* What needs work in this trade's list, at a glance. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="flex min-h-[76px] flex-col justify-between rounded-[18px] bg-[#e3f2ee] p-3 text-[#0b5e4f]"><span className="text-[13px] font-bold">{t('plat5.items')}</span><b className="text-2xl">{rows.length}</b></div>
+        <div className="flex min-h-[76px] flex-col justify-between rounded-[18px] bg-[#e3f2ee] p-3 text-brand-strong"><span className="text-[13px] font-bold">{t('plat5.items')}</span><b className="text-2xl">{rows.length}</b></div>
         <div className="flex min-h-[76px] flex-col justify-between rounded-[18px] bg-[#fdf1e3] p-3 text-[#a1460a]"><span className="text-[13px] font-bold">{t('plat5.noPhoto')}</span><b className="text-2xl">{rows.filter((r) => !r.imageAt).length}</b></div>
         <div className="flex min-h-[76px] flex-col justify-between rounded-[18px] bg-[#e8effd] p-3 text-[#1d4ed8]"><span className="text-[13px] font-bold">{t('plat5.noGst')}</span><b className="text-2xl">{rows.filter((r) => r.gstRate == null || !r.hsnCode).length}</b></div>
         <div className="flex min-h-[76px] flex-col justify-between rounded-[18px] bg-[#edf2f1] p-3 text-[#33423d]"><span className="text-[13px] font-bold">{t('plat5.off')}</span><b className="text-2xl">{rows.filter((r) => !r.isActive).length}</b></div>

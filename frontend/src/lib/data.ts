@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { api, NetworkError } from './api'
 import { readCache, writeCache } from './db'
 import { uuidv7 } from './ids'
+import type { LineSize } from './format'
 import { mergeCustomers, mergeProducts, mergeStatement, mergeToday, round2, type LocalCustomer } from './local'
 import { cancelPending, enqueue, getSyncState, listOps, setSyncedHandler, subscribeOutbox, type OutboxOp } from './outbox'
 import { getSession, subscribeSession } from './session'
@@ -221,6 +222,8 @@ export interface CartLine {
   batchLabel?: string | null
   /** More about the item for an estimate ("2 GB RAM, 512 GB SSD"): printed under its name. */
   description?: string | null
+  /** Sold by size: pieces of L×W (sheets) or L×W×T (timber); quantity is what they come to. */
+  size?: LineSize | null
 }
 
 /** A charge added to a sale bill: freight, packing, loading, or another one named by the shop. GST-inclusive. */

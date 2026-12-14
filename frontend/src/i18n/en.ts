@@ -8,6 +8,7 @@ export const en = {
   password: 'Password or PIN',
   shopName: 'Shop name',
   yourName: 'Your name',
+  signupEmail: { label: 'Email (optional)', hint: 'We send a code to confirm it. Then you can reset your password by email too.', adminHint: 'Optional. The owner gets a code to confirm it, so they can reset their password by email.' },
   haveAccount: 'Already have an account? Sign in',
   newShop: 'New here? Open your shop',
   pickShop: 'Choose a shop',

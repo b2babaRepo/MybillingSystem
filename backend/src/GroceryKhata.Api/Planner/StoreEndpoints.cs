@@ -127,8 +127,9 @@ public static class StoreEndpoints
         var row = await db.Shops.AsNoTracking().SingleAsync(s => s.Id == shop.Id, ct);
         // A jewellery shop's rates of the day, as customers check them before coming in: 24K, 22K, 18K and silver.
         // Only on a jewellery shop's page: a grocery that once tried the jewellery screens shows no gold rate.
+        var jewellery = row.Type == Shops.ShopType.Jewellery || row.ExtraTypes.Contains(Shops.ShopTypes.Name(Shops.ShopType.Jewellery));
         IReadOnlyList<StoreRateDto>? rates = null;
-        if (row.Type == Shops.ShopType.Jewellery && await db.MetalRates.AnyAsync(ct))
+        if (jewellery && await db.MetalRates.AnyAsync(ct))
         {
             var shown = new[] { ("gold", 999), ("gold", 916), ("gold", 750), ("silver", 999) };
             rates = (await Ledger.JewelleryEndpoints.CurrentRatesAsync(db, clock, ct)).Current
@@ -138,7 +139,7 @@ public static class StoreEndpoints
 
         // Tagged pieces, when the owner shows them online: priced at today's rate exactly as a bill works them out.
         IReadOnlyList<StorePieceDto>? pieces = null;
-        if (row.Type == Shops.ShopType.Jewellery && row.JewelleryShowOnline)
+        if (jewellery && row.JewelleryShowOnline)
         {
             var current = (await Ledger.JewelleryEndpoints.CurrentRatesAsync(db, clock, ct)).Current.ToDictionary(r => (r.Metal, r.Purity), r => r.SellPerGram);
             var onApproval = await db.ApprovalItems.AsNoTracking().Where(i => i.ReturnedAt == null && i.SoldBillId == null).Select(i => i.PieceId).ToListAsync(ct);

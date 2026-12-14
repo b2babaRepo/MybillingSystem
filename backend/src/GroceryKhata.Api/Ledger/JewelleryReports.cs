@@ -18,6 +18,12 @@ public sealed record SalesReportDto(int Fy, DateOnly From, DateOnly To, IReadOnl
 public sealed record CashCustomerDto(
     Guid? CustomerId, string Name, string? Phone, string? Pan, int Bills, decimal BillsCash, decimal KhataCash, decimal GirviCash, decimal Total,
     IReadOnlyList<decimal> Months, bool PmlaMonth, bool PmlaYear, bool Sft);
+/// <summary>One lot of old metal bought: on a sale bill (<see cref="Source"/> "bill") or a purchase voucher ("voucher").</summary>
+public sealed record OldMetalRowDto(
+    DateTimeOffset At, string Source, string Ref, Guid? BillId, string Name, string? Pan, string? Description, string Metal,
+    decimal Gross, decimal Reading, decimal Fine, decimal RatePerGram, decimal DeductionPercent, decimal Value);
+public sealed record OldMetalTotalsDto(string Metal, int Lots, decimal Gross, decimal Fine, decimal Value, decimal OnBills, decimal OnVouchers);
+public sealed record OldMetalRegisterDto(int Fy, DateOnly From, DateOnly To, IReadOnlyList<OldMetalRowDto> Rows, IReadOnlyList<OldMetalTotalsDto> Totals);
 public sealed record CashReportDto(int Fy, DateOnly From, DateOnly To, decimal PmlaLimit, decimal SftLimit, IReadOnlyList<CashCustomerDto> Customers, decimal WalkInCash);
 
 public static class JewelleryReportEndpoints
@@ -49,6 +55,8 @@ public static class JewelleryReportEndpoints
         g.MapGet("/sales", SalesAsync);
         // Each customer's yearly cash and PAN: the owner's to see, not the counter staff's.
         g.MapGet("/cash", CashAsync).RequireAuthorization(AppPolicies.ShopOwner);
+        // Names and PANs of sellers: the owner's register.
+        g.MapGet("/old-metal", OldMetalAsync).RequireAuthorization(AppPolicies.ShopOwner);
         return app;
     }
 
@@ -80,7 +88,7 @@ public static class JewelleryReportEndpoints
         return TypedResults.Ok(new StockReportDto(lines, totals, lines.Any(l => l.RatePerGram is null)));
     }
 
-    /// <summary>Jewellery sold in a financial year by metal and purity (cancelled bills left out), and the old metal bought in.</summary>
+    /// <summary>Jewellery sold in a financial year by metal and purity (cancelled bills and pieces taken back left out), and the old metal bought in.</summary>
     private static async Task<IResult> SalesAsync(int? fy, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var (year, from, to) = Year(fy, clock);
@@ -89,11 +97,57 @@ public static class JewelleryReportEndpoints
         var sold = await (from l in db.JewelleryBillLines.AsNoTracking()
                           join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
                           where b.CancelledAt == null && b.CreatedAt >= start && b.CreatedAt < end
+                              // A piece taken back (credit note on its line) is no longer sold.
+                              && !db.CreditNoteLines.Any(c => c.BillLineNo == l.LineNo && db.CreditNotes.Any(n => n.Id == c.CreditNoteId && n.BillId == l.BillId))
                           select new { l.Metal, l.Purity, l.Gross, l.Net, l.Taxable, l.Gst }).ToListAsync(ct);
         var lines = sold.GroupBy(l => (l.Metal, l.Purity)).OrderBy(x => x.Key.Metal).ThenByDescending(x => x.Key.Purity)
             .Select(x => new SalesByKaratDto(x.Key.Metal, x.Key.Purity, x.Count(), x.Sum(l => l.Gross), x.Sum(l => l.Net), Fine(x.Sum(l => l.Net), x.Key.Purity), x.Sum(l => l.Taxable), x.Sum(l => l.Gst))).ToList();
         var old = await db.OldMetalPurchases.AsNoTracking().Where(o => o.CreatedAt >= start && o.CreatedAt < end).ToListAsync(ct);
         return TypedResults.Ok(new SalesReportDto(year, from, to, lines, old.Sum(o => o.Value), JewelleryMath.Grams(old.Where(o => o.Metal == "gold").Sum(o => o.Fine))));
+    }
+
+    /// <summary>
+    /// The old gold register: every lot of old gold and silver bought in a financial year, on sale bills and on purchase
+    /// vouchers, newest first, with who sold it, their PAN, the test reading, fine weight, rate and value, and totals by
+    /// metal. Old metal on a cancelled bill is left out (it was handed back).
+    /// </summary>
+    private static async Task<IResult> OldMetalAsync(int? fy, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var (year, from, to) = Year(fy, clock);
+        var start = IndiaTime.Day(from).Start;
+        var end = IndiaTime.Day(to).End;
+        var old = await db.OldMetalPurchases.AsNoTracking().Where(o => o.CreatedAt >= start && o.CreatedAt < end).OrderByDescending(o => o.CreatedAt).ToListAsync(ct);
+
+        var billIds = old.Where(o => o.BillId != null).Select(o => o.BillId!.Value).Distinct().ToList();
+        var bills = await (from b in db.Bills.AsNoTracking()
+                           join j in db.JewelleryBills.AsNoTracking() on b.Id equals j.BillId into jb
+                           from j in jb.DefaultIfEmpty()
+                           where billIds.Contains(b.Id)
+                           select new { b.Id, b.Prefix, b.FinancialYear, b.Number, b.CancelledAt, b.CustomerId, Pan = j == null ? null : j.Pan }).ToDictionaryAsync(b => b.Id, ct);
+        var voucherIds = old.Where(o => o.VoucherId != null).Select(o => o.VoucherId!.Value).Distinct().ToList();
+        var vouchers = await db.OldMetalVouchers.AsNoTracking().Where(v => voucherIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, ct);
+        var customerIds = old.Select(o => o.CustomerId).Concat(bills.Values.Select(b => b.CustomerId)).Where(c => c != null).Select(c => c!.Value).Distinct().ToList();
+        var names = await db.Customers.AsNoTracking().Where(c => customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+
+        var rows = new List<OldMetalRowDto>();
+        foreach (var o in old)
+        {
+            if (o.BillId is { } billId)
+            {
+                if (!bills.TryGetValue(billId, out var b) || b.CancelledAt is not null) continue;
+                var who = (o.CustomerId ?? b.CustomerId) is { } c && names.TryGetValue(c, out var n) ? n : "Walk-in";
+                rows.Add(Row(o, "bill", Bill.No(b.Prefix, b.FinancialYear, b.Number), billId, who, b.Pan));
+            }
+            else if (o.VoucherId is { } voucherId && vouchers.TryGetValue(voucherId, out var v))
+                rows.Add(Row(o, "voucher", $"V-{v.Number}", null, v.SellerName, v.Pan));
+        }
+
+        var totals = rows.GroupBy(r => r.Metal).OrderBy(x => x.Key).Select(x => new OldMetalTotalsDto(x.Key, x.Count(), JewelleryMath.Grams(x.Sum(r => r.Gross)), JewelleryMath.Grams(x.Sum(r => r.Fine)),
+            x.Sum(r => r.Value), x.Where(r => r.Source == "bill").Sum(r => r.Value), x.Where(r => r.Source == "voucher").Sum(r => r.Value))).ToList();
+        return TypedResults.Ok(new OldMetalRegisterDto(year, from, to, rows, totals));
+
+        static OldMetalRowDto Row(OldMetalPurchase o, string source, string reference, Guid? billId, string name, string? pan) =>
+            new(o.CreatedAt, source, reference, billId, name, pan, o.Description, o.Metal, o.Gross, o.Reading, o.Fine, o.RatePerGram, o.DeductionPercent, o.Value);
     }
 
     /// <summary>
