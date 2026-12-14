@@ -47,6 +47,9 @@ public sealed class ShopWhatsAppMessage : Entity, ITenantOwned
 
     /// <summary>The bill a "bill" message was about.</summary>
     public Guid? BillId { get; set; }
+
+    /// <summary>The khata payment a "receipt" message was about.</summary>
+    public Guid? EntryId { get; set; }
 }
 
 /// <summary>One of the shop's message templates, as Meta knows it.</summary>
@@ -55,7 +58,7 @@ public sealed record WaTemplateStatus(string Key, string Name, string Status, st
 public sealed record WaTemplatesDto(bool CanCreate, IReadOnlyList<WaTemplateStatus> Templates);
 
 /// <summary>Send a template: a bill (BillId), a payment reminder or a khata statement (CustomerId).</summary>
-public sealed record WaSendRequest(string? Kind, Guid? BillId, Guid? CustomerId);
+public sealed record WaSendRequest(string? Kind, Guid? BillId, Guid? CustomerId, Guid? EntryId = null);
 
 public sealed record WaMessageDto(Guid Id, WaDirection Direction, string Kind, string Body, string Status, string? Error, DateTimeOffset At);
 
@@ -67,7 +70,7 @@ public sealed record WaThreadDto(string Phone, Guid? CustomerId, string? Name, b
 public sealed record WaReplyRequest(string? Text);
 
 /// <summary>A template Apna Kaarobar asks Meta to approve for each shop.</summary>
-public sealed record WaTemplateDef(string Key, string Name, string Body, string[] Examples, string? ButtonText);
+public sealed record WaTemplateDef(string Key, string Name, string Body, string[] Examples, string? ButtonText, string Category = "UTILITY", string Language = "en");
 
 /// <summary>
 /// Bills, payment reminders and khata statements sent from the shop's own WhatsApp number through Meta's Cloud API,
@@ -81,7 +84,7 @@ public static class WhatsAppShopMessages
     public static readonly TimeSpan ReplyWindow = TimeSpan.FromHours(24);
 
     /// <summary>The three templates: utility messages, English, each with a button to the bill or khata link.</summary>
-    public static readonly WaTemplateDef[] Templates =
+    private static readonly WaTemplateDef[] English =
     [
         new("bill", "gk_bill_v1",
             "Namaste {{1}}, thank you for shopping at {{2}}. Your bill {{3}} is ₹{{4}}. Amount due on it: ₹{{5}}.",
@@ -92,10 +95,102 @@ public static class WhatsAppShopMessages
         new("statement", "gk_khata_statement_v1",
             "Namaste {{1}}, here is your khata with {{2}}. Balance today: ₹{{3}}. Tap below to see every entry.",
             ["Ramesh", "Sharma Kirana", "2,400.00"], "View khata"),
+        new("receipt", "gk_payment_receipt_v1",
+            "Namaste {{1}}, {{2}} received ₹{{3}} from you on {{4}}. Balance on your khata now: ₹{{5}}. Thank you!",
+            ["Ramesh", "Sharma Kirana", "1,000.00", "14 Dec 2026", "1,400.00"], "View khata"),
         new("order", "gk_order_update_v1",
             "Namaste {{1}}, your order {{2}} at {{3}} is now {{4}}.",
             ["Ramesh", "#4F2A", "Sharma Kirana", "out for delivery"], "View order"),
+        // Marketing, billed by Meta at the higher rate, and sent only to customers who agreed to offers.
+        new("offer", "gk_offer_v1",
+            "Namaste {{1}}, news from {{2}}: {{3}} Reply STOP to stop these offers.",
+            ["Ramesh", "Sharma Kirana", "Fresh Alphonso mangoes are in, ₹450 a dozen this week."], null, "MARKETING"),
     ];
+
+    /// <summary>
+    /// Hindi and Gujarati versions of the same templates: the same {{n}} in the same order, so one set of values fills
+    /// any of them. Each is its own template at Meta ("gk_bill_v1_hi"), approved on its own.
+    /// </summary>
+    private static readonly Dictionary<(string Key, string Language), (string Body, string? Button)> Translated = new()
+    {
+        [("bill", "hi")] = ("नमस्ते {{1}}, {{2}} से ख़रीदारी के लिए धन्यवाद। आपका बिल {{3}} ₹{{4}} का है। इस पर बाक़ी: ₹{{5}}।", "बिल देखें"),
+        [("reminder", "hi")] = ("नमस्ते {{1}}, आपके खाते पर ₹{{2}} बाक़ी है ({{3}})। सुविधा अनुसार भुगतान करें। UPI: {{4}}। धन्यवाद!", "खाता देखें"),
+        [("statement", "hi")] = ("नमस्ते {{1}}, {{2}} के साथ आपका खाता। आज की बाक़ी: ₹{{3}}। हर एंट्री देखने के लिए नीचे दबाएँ।", "खाता देखें"),
+        [("receipt", "hi")] = ("नमस्ते {{1}}, {{2}} को आपसे ₹{{3}} मिले, तारीख़ {{4}}। आपके खाते में अब बाक़ी: ₹{{5}}। धन्यवाद!", "खाता देखें"),
+        [("order", "hi")] = ("नमस्ते {{1}}, आपका ऑर्डर {{2}} ({{3}}) अब {{4}}।", "ऑर्डर देखें"),
+        [("order", "gu")] = ("નમસ્તે {{1}}, તમારો ઓર્ડર {{2}} ({{3}}) હવે {{4}}.", "ઓર્ડર જુઓ"),
+        [("offer", "hi")] = ("नमस्ते {{1}}, {{2}} से ख़बर: {{3}} ये ऑफ़र बंद करने के लिए STOP लिखें।", null),
+        [("bill", "gu")] = ("નમસ્તે {{1}}, {{2}} માંથી ખરીદી બદલ આભાર. તમારું બિલ {{3}} ₹{{4}} નું છે. તેના પર બાકી: ₹{{5}}.", "બિલ જુઓ"),
+        [("reminder", "gu")] = ("નમસ્તે {{1}}, તમારા ખાતા પર ₹{{2}} બાકી છે ({{3}}). અનુકૂળતાએ ચૂકવો. UPI: {{4}}. આભાર!", "ખાતું જુઓ"),
+        [("statement", "gu")] = ("નમસ્તે {{1}}, {{2}} સાથે તમારું ખાતું. આજની બાકી: ₹{{3}}. દરેક એન્ટ્રી જોવા નીચે દબાવો.", "ખાતું જુઓ"),
+        [("receipt", "gu")] = ("નમસ્તે {{1}}, {{2}} ને તમારી પાસેથી ₹{{3}} મળ્યા, તારીખ {{4}}. તમારા ખાતામાં હવે બાકી: ₹{{5}}. આભાર!", "ખાતું જુઓ"),
+        [("offer", "gu")] = ("નમસ્તે {{1}}, {{2}} તરફથી સમાચાર: {{3}} આ ઓફર બંધ કરવા STOP લખો.", null),
+    };
+
+    /// <summary>Message languages a shop or customer can choose.</summary>
+    public static readonly string[] Languages = ["en", "hi", "gu"];
+
+    /// <summary>Every template Apna Kaarobar asks Meta for: the English ones first, then each translation.</summary>
+    public static readonly WaTemplateDef[] Templates =
+    [
+        .. English,
+        .. Translated.Select(x => English.Single(e => e.Key == x.Key.Key) is var e
+            ? e with { Name = $"{e.Name}_{x.Key.Language}", Body = x.Value.Body, ButtonText = x.Value.Button, Language = x.Key.Language }
+            : null!),
+    ];
+
+    /// <summary>The template for a kind in a language, or the English one when there is no translation.</summary>
+    public static WaTemplateDef Template(string key, string? language) =>
+        Templates.FirstOrDefault(t => t.Key == key && t.Language == language) ?? English.Single(t => t.Key == key);
+
+    /// <summary>
+    /// Sends in the chosen language; if Meta refuses that one (not approved yet), sends the English one instead.
+    /// Returns Meta's message id and the template that went.
+    /// </summary>
+    private static async Task<string> SendInLanguageAsync(Connection c, string to, WaTemplateDef def, string[] parameters, string? link, Action<WaTemplateDef> sent, CancellationToken ct, string[]? englishParameters = null)
+    {
+        try
+        {
+            var id = await c.Meta.SendTemplateAsync(c.Row.PhoneNumberId, c.Token, to, def.Name, def.Language, parameters, link, ct);
+            sent(def);
+            return id;
+        }
+        catch (HttpRequestException) when (def.Language != "en")
+        {
+            var english = Template(def.Key, "en");
+            var id = await c.Meta.SendTemplateAsync(c.Row.PhoneNumberId, c.Token, to, english.Name, "en", englishParameters ?? parameters, link, ct);
+            sent(english);
+            return id;
+        }
+    }
+
+    private static string Fill(WaTemplateDef def, string[] parameters) =>
+        parameters.Select((p, i) => (p, i)).Aggregate(def.Body, (s, x) => s.Replace($"{{{{{x.i + 1}}}}}", x.p));
+
+    /// <summary>The language for a customer's messages: their own choice, else the shop's, else English.</summary>
+    private static string LanguageFor(Customer? customer, ShopWhatsApp row) => customer?.MessageLanguage ?? row.MessageLanguage ?? "en";
+
+    /// <summary>Words a customer can reply with to stop offers (any case).</summary>
+    public static readonly string[] StopWords = ["STOP", "STOP OFFERS", "UNSUBSCRIBE", "BAND", "बंद", "बंद करो"];
+
+    /// <summary>
+    /// One offer to one customer who agreed to offers, from the shop's number. False when the shop isn't connected or
+    /// the customer has no number; a Meta failure is logged with the message.
+    /// </summary>
+    internal static async Task<bool> SendOfferAsync(AppDbContext db, IServiceProvider services, Customer customer, string shopName, string text, CancellationToken ct)
+    {
+        if (await ConnectionAsync(db, services, services.GetRequiredService<IDataProtectionProvider>(), ct) is not { } c || WaPhone(customer.WhatsApp ?? customer.Phone) is not { } to)
+        {
+            return false;
+        }
+
+        var def = Template("offer", LanguageFor(customer, c.Row));
+        string[] parameters = [customer.Name, shopName, text];
+        var used = def;
+        var result = await DeliverAsync(c, db, to, customer.Id, def.Key, Fill(def, parameters), null, services.GetRequiredService<TimeProvider>(), null,
+            () => SendInLanguageAsync(c, to, def, parameters, null, d => used = d, ct), ct, () => Fill(used, parameters));
+        return result is IStatusCodeHttpResult { StatusCode: 200 };
+    }
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
 
@@ -179,7 +274,7 @@ public static class WhatsAppShopMessages
     /// <summary>The customer's WhatsApp number from the khata phone ("+919876543210" → "919876543210").</summary>
     private static string? WaPhone(string? phone) => PhoneNumber.Normalize(phone)?.TrimStart('+');
 
-    private static async Task<IResult> SendAsync(
+    internal static async Task<IResult> SendAsync(
         WaSendRequest request, AppDbContext db, ITenantContext tenant, IServiceProvider services, IDataProtectionProvider protection,
         IOptions<Billing.BillingOptions> billing, TimeProvider clock, CancellationToken ct)
     {
@@ -224,45 +319,70 @@ public static class WhatsAppShopMessages
                     : [customer.Name, shop.Name, Rupees(customer.Balance)];
                 link = $"k/{shop.Slug}/{customer.Id}?t={khataToken}";
                 break;
+            case "receipt":
+                var entry = await db.LedgerEntries.AsNoTracking().SingleOrDefaultAsync(e => e.Id == request.EntryId && e.Kind == LedgerEntryKind.Payment, ct);
+                customer = entry is null ? null : await db.Customers.SingleOrDefaultAsync(x => x.Id == entry.CustomerId, ct);
+                if (entry is null || customer is null)
+                {
+                    return TypedResults.NotFound();
+                }
+
+                var receiptToken = KhataViewEndpoints.CurrentLinkToken(customer, billing.Value.BillLinkKey, clock.GetUtcNow());
+                await db.SaveChangesAsync(ct);
+                parameters = [customer.Name, shop.Name, Rupees(Math.Abs(entry.Amount)), entry.OccurredAt.ToOffset(IndiaTime.Offset).ToString("d MMM yyyy", India), Rupees(customer.Balance)];
+                link = $"k/{shop.Slug}/{customer.Id}?t={receiptToken}";
+                break;
             default:
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Kind"] = ["Send a bill, reminder or statement."] });
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Kind"] = ["Send a bill, reminder, receipt or statement."] });
         }
 
-        if (WaPhone(customer?.Phone) is not { } to)
+        // The customer's WhatsApp number when it isn't their mobile.
+        if (WaPhone(customer?.WhatsApp ?? customer?.Phone) is not { } to)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Phone"] = ["Add this customer's mobile number first."] });
         }
 
-        var body = parameters.Select((p, i) => (p, i)).Aggregate(def.Body, (text, x) => text.Replace($"{{{{{x.i + 1}}}}}", x.p));
-        return await DeliverAsync(c, db, to, customer!.Id, def.Key, body, billId, clock, () => c.Meta.SendTemplateAsync(c.Row.PhoneNumberId, c.Token, to, def.Name, "en", parameters, link, ct), ct);
+        // In the customer's language when the shop or customer chose one; English if that template isn't approved yet.
+        var chosen = Template(def.Key, LanguageFor(customer, c.Row));
+        var used = chosen;
+        return await DeliverAsync(c, db, to, customer!.Id, def.Key, Fill(chosen, parameters), billId, clock, request.EntryId,
+            () => SendInLanguageAsync(c, to, chosen, parameters, link, d => used = d, ct), ct, () => Fill(used, parameters));
     }
 
     /// <summary>
     /// An order step to a customer who asked for WhatsApp updates, from the shop's own number. Quietly does nothing
     /// when the shop hasn't connected WhatsApp; a failure is logged with the message like any other.
     /// </summary>
-    internal static async Task SendOrderUpdateAsync(AppDbContext db, IServiceProvider services, string phone, string[] parameters, string link, CancellationToken ct)
+    internal static async Task SendOrderUpdateAsync(AppDbContext db, IServiceProvider services, string phone, Func<string, string[]> parametersIn, string link, CancellationToken ct)
     {
         if (await ConnectionAsync(db, services, services.GetRequiredService<IDataProtectionProvider>(), ct) is not { } c || WaPhone(phone) is not { } to)
         {
             return;
         }
 
-        var def = Templates.Single(t => t.Key == "order");
-        var body = parameters.Select((p, i) => (p, i)).Aggregate(def.Body, (text, x) => text.Replace($"{{{{{x.i + 1}}}}}", x.p));
-        var customerId = await db.Customers.AsNoTracking().Where(x => x.Phone == phone).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
-        await DeliverAsync(c, db, to, customerId, def.Key, body, null, services.GetRequiredService<TimeProvider>(),
-            () => c.Meta.SendTemplateAsync(c.Row.PhoneNumberId, c.Token, to, def.Name, "en", parameters, link, ct), ct);
+        // The order step is a word in the message ("packed"), so the values change with the language too: an English
+        // fallback gets the English words.
+        // Same rule as bills and reminders: the khata customer's own language, else the shop's, else English.
+        var customerId = (await CustomersByPhoneAsync(db, [to], ct)).GetValueOrDefault(to).Id is { } known && known != Guid.Empty ? known : (Guid?)null;
+        var customer = customerId is null ? null : await db.Customers.AsNoTracking().SingleOrDefaultAsync(x => x.Id == customerId, ct);
+        var def = Template("order", LanguageFor(customer, c.Row));
+        var parameters = parametersIn(def.Language);
+        var english = parametersIn("en");
+        var used = def;
+        await DeliverAsync(c, db, to, customerId, def.Key, Fill(def, parameters), null, services.GetRequiredService<TimeProvider>(), null,
+            () => SendInLanguageAsync(c, to, def, parameters, link, d => used = d, ct, english), ct, () => used.Language == def.Language ? Fill(def, parameters) : Fill(used, english));
     }
 
     /// <summary>Sends, logs the message (sent or failed, with Meta's reason) and answers with the logged message.</summary>
     private static async Task<IResult> DeliverAsync(
-        Connection c, AppDbContext db, string to, Guid? customerId, string kind, string body, Guid? billId, TimeProvider clock, Func<Task<string>> send, CancellationToken ct)
+        Connection c, AppDbContext db, string to, Guid? customerId, string kind, string body, Guid? billId, TimeProvider clock, Guid? entryId, Func<Task<string>> send, CancellationToken ct, Func<string>? sentBody = null)
     {
-        var row = new ShopWhatsAppMessage { Phone = to, CustomerId = customerId, Direction = WaDirection.Out, Kind = kind, Body = body, Status = "sent", At = clock.GetUtcNow(), BillId = billId };
+        var row = new ShopWhatsAppMessage { Phone = to, CustomerId = customerId, Direction = WaDirection.Out, Kind = kind, Body = body, Status = "sent", At = clock.GetUtcNow(), BillId = billId, EntryId = entryId };
         try
         {
             row.MetaMessageId = await send();
+            // What actually went: the English text when the chosen language fell back to English.
+            row.Body = sentBody?.Invoke() ?? row.Body;
         }
         catch (HttpRequestException e)
         {
@@ -279,9 +399,25 @@ public static class WhatsAppShopMessages
 
     private static async Task<Dictionary<string, (Guid Id, string Name)>> CustomersByPhoneAsync(AppDbContext db, IEnumerable<string> phones, CancellationToken ct)
     {
-        var wanted = phones.Select(p => "+" + p).ToList();
-        return (await db.Customers.AsNoTracking().Where(c => c.Phone != null && wanted.Contains(c.Phone)).Select(c => new { c.Id, c.Name, c.Phone }).ToListAsync(ct))
-            .GroupBy(c => c.Phone!.TrimStart('+')).ToDictionary(g => g.Key, g => (g.First().Id, g.First().Name));
+        // WhatsApp gives "919876543210". A customer matches by their mobile ("+919876543210") or by a separate WhatsApp
+        // number, kept as the 10 digits; the WhatsApp number wins when both match different customers.
+        var list = phones.ToList();
+        var wanted = list.Select(p => "+" + p).ToList();
+        var local = list.Where(p => p.Length == 12 && p.StartsWith("91", StringComparison.Ordinal)).Select(p => p[2..]).ToList();
+        var rows = await db.Customers.AsNoTracking().Where(c => (c.Phone != null && wanted.Contains(c.Phone)) || (c.WhatsApp != null && local.Contains(c.WhatsApp)))
+            .Select(c => new { c.Id, c.Name, c.Phone, c.WhatsApp }).ToListAsync(ct);
+        var found = new Dictionary<string, (Guid Id, string Name)>();
+        foreach (var c in rows.Where(c => c.Phone != null && wanted.Contains(c.Phone)))
+        {
+            found.TryAdd(c.Phone!.TrimStart('+'), (c.Id, c.Name));
+        }
+
+        foreach (var c in rows.Where(c => c.WhatsApp != null && local.Contains(c.WhatsApp)))
+        {
+            found["91" + c.WhatsApp] = (c.Id, c.Name);
+        }
+
+        return found;
     }
 
     private static async Task<IResult> InboxAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
@@ -335,7 +471,7 @@ public static class WhatsAppShopMessages
         }
 
         var customer = (await CustomersByPhoneAsync(db, [phone], ct)).GetValueOrDefault(phone);
-        return await DeliverAsync(c, db, phone, customer.Id == Guid.Empty ? null : customer.Id, "reply", text, null, clock, () => c.Meta.SendTextAsync(c.Row.PhoneNumberId, c.Token, phone, text, ct), ct);
+        return await DeliverAsync(c, db, phone, customer.Id == Guid.Empty ? null : customer.Id, "reply", text, null, clock, null, () => c.Meta.SendTextAsync(c.Row.PhoneNumberId, c.Token, phone, text, ct), ct);
     }
 
     /// <summary>"Send my last bill": the customer's latest bill, as the bill template.</summary>
@@ -401,6 +537,11 @@ public static class WhatsAppShopMessages
 
                         var from = m.GetProperty("from").GetString()!;
                         var who = names.GetValueOrDefault(from);
+                        if (m.TryGetProperty("text", out var said) && said.TryGetProperty("body", out var saidBody)
+                            && StopWords.Contains(saidBody.GetString()?.Trim().TrimEnd('.', '!'), StringComparer.OrdinalIgnoreCase))
+                        {
+                            await Planner.Offers.StopAsync(db, from, clock.GetUtcNow(), ct);
+                        }
                         db.ShopWhatsAppMessages.Add(new ShopWhatsAppMessage
                         {
                             Phone = from, CustomerId = who.Id == Guid.Empty ? null : who.Id, Direction = WaDirection.In, Kind = "text", Body = Describe(m),

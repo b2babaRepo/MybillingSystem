@@ -68,6 +68,7 @@ public static class YearReports
         Dr("stock", "assets", sheet.Stock);
         Dr("debtors", "assets", sheet.CustomersOwe);
         Dr("supplierAdvances", "assets", sheet.SupplierAdvances);
+        Dr("gstCredit", "assets", sheet.GstCredit);
         Dr("fixedAssets", "assets", sheet.FixedAssets);
         Dr("otherAssets", "assets", sheet.OtherAssets);
         // What it owes.

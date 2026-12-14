@@ -54,7 +54,7 @@ export function OrdersPlacedScreen({ shopId }: { shopId: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold">🧾 {t('po.title')}</h1>

@@ -9,6 +9,7 @@ import type { Unit } from '../lib/types'
 import { confirmAsk } from '../lib/ask'
 import { btn } from '../lib/buttonStyles'
 import { shownError } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 interface PlanItem { id: string; name: string; unit: Unit; price: number }
 
@@ -19,6 +20,7 @@ const dayLabel = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(sh
 /** Start a daily delivery from a shop's page: item, how much, which days, from when, where. */
 export function StartDeliverySheet({ shopId, shopName, items, onClose }: { shopId: string; shopName: string; items: PlanItem[]; onClose: () => void }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const queryClient = useQueryClient()
   const home = useQuery({ queryKey: ['addresses'], queryFn: () => api<{ text: string; landmark: string | null }[]>('/v1/addresses'), retry: false }).data?.[0]
   const [productId, setProductId] = useState(items[0]?.id ?? '')

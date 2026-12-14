@@ -19,7 +19,7 @@ interface BalanceSheet {
   cash: number; bank: number; stock: number; customersOwe: number; supplierAdvances: number; totalAssets: number
   suppliersOwed: number; customerAdvances: number; totalLiabilities: number
   capital: number; customersOwing: number; suppliersOwedCount: number; unvaluedItems: number
-  fixedAssets: number; otherAssets: number; loans: number; otherLiabilities: number; gstToPay: number
+  fixedAssets: number; otherAssets: number; loans: number; otherLiabilities: number; gstToPay: number; gstCredit?: number
   items: Item[]; capitalSplit: CapitalSplit | null
 }
 
@@ -76,7 +76,7 @@ export function BalanceSheetScreen({ shopId }: { shopId: string }) {
   return (
     <ReportShell page="balance" title={t('bs.title')} isOwner view={view} onView={setView}
       ticks={sheet ? [{ label: t('bs.assets'), value: formatRupees(sheet.totalAssets) }, { label: t('bs.liabilities'), value: formatRupees(sheet.totalLiabilities) }, { label: t('bs.capital'), value: formatRupees(sheet.capital) }] : []}>
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4 lg:max-w-5xl">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-4 lg:max-w-none">
         <label className="flex flex-col gap-1 text-sm font-semibold text-muted">{t('bs.on')}
           <Input type="date" value={on} max={indiaToday()} onChange={(e) => e.target.value && setOn(e.target.value)} className="text-base text-ink" />
         </label>
@@ -101,6 +101,7 @@ export function BalanceSheetScreen({ shopId }: { shopId: string }) {
                 lineFor(t('bs.stock'), sheet.stock, '/stock-statement', sheet.unvaluedItems > 0 ? t('bs.unvalued', { count: sheet.unvaluedItems }) : t('bs.atCost')),
                 lineFor(t('bs.customersOwe'), sheet.customersOwe, '/dues', t('bs.people', { count: sheet.customersOwing })),
                 ...(sheet.supplierAdvances > 0 ? [lineFor(t('bs.supplierAdvances'), sheet.supplierAdvances, '/suppliers')] : []),
+                ...((sheet.gstCredit ?? 0) > 0 ? [lineFor(t('bs.gstCredit'), sheet.gstCredit!, '/gst')] : []),
                 ...sheet.items.filter((i) => isAsset(i.kind)).map(itemLine),
               ]
               const rows = Math.max(left.length, right.length)
@@ -140,6 +141,7 @@ export function BalanceSheetScreen({ shopId }: { shopId: string }) {
               {row(t('bs.stock'), sheet.stock, '/stock-statement', sheet.unvaluedItems > 0 ? t('bs.unvalued', { count: sheet.unvaluedItems }) : t('bs.atCost'))}
               {row(t('bs.customersOwe'), sheet.customersOwe, '/dues', t('bs.people', { count: sheet.customersOwing }))}
               {sheet.supplierAdvances > 0 && row(t('bs.supplierAdvances'), sheet.supplierAdvances, '/suppliers')}
+              {(sheet.gstCredit ?? 0) > 0 && row(t('bs.gstCredit'), sheet.gstCredit!, '/gst', t('bs.gstCreditHint'))}
               {sheet.items.filter((i) => isAsset(i.kind)).map(itemRow)}
             </Card>
             <Card className="lg:hidden">

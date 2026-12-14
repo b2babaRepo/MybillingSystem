@@ -233,11 +233,11 @@ export async function saveBill(
   paidAmount: number,
   paymentMode: PaymentMode,
   /** Other trades: the site, the vehicle, the painter. */
-  extras: { withoutGst?: boolean; payments?: { mode: PaymentMode; amount: number; reference?: string | null }[]; site?: string | null; vehicleNumber?: string | null; painterId?: string | null; prescription?: { doctorName: string; doctorAddress: string | null; doctorRegNo: string | null; patientName: string; patientAddress: string | null; prescribedOn?: string | null } | null; serials?: { productId: string; serialNo: string }[]; exchangeNoteId?: string | null; exchangeCredit?: number; placeOfSupply?: string | null; taxExclusive?: boolean; entrySeconds?: number | null; godownId?: string | null; fields?: { label: string; value: string }[]; dueOn?: string | null; billOfferId?: string | null; loyaltyPoints?: number | null; loyaltyCode?: string | null; supervisorPin?: string | null; discountReason?: string | null; creditReason?: string; occurredAt?: string; charges?: BillCharge[] } = {},
+  extras: { withoutGst?: boolean; payments?: { mode: PaymentMode; amount: number; reference?: string | null }[]; site?: string | null; vehicleNumber?: string | null; painterId?: string | null; prescription?: { doctorName: string; doctorAddress: string | null; doctorRegNo: string | null; patientName: string; patientAddress: string | null; prescribedOn?: string | null } | null; serials?: { productId: string; serialNo: string }[]; exchangeNoteId?: string | null; exchangeCredit?: number; placeOfSupply?: string | null; taxExclusive?: boolean; entrySeconds?: number | null; godownId?: string | null; fields?: { label: string; value: string }[]; dueOn?: string | null; billOfferId?: string | null; loyaltyPoints?: number | null; loyaltyCode?: string | null; supervisorPin?: string | null; discountReason?: string | null; creditReason?: string; occurredAt?: string; charges?: BillCharge[]; roundOff?: number } = {},
 ) {
   const id = uuidv7()
   // Freight, packing and the like are lines the server adds: they count in the total (and the khata) here too.
-  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0) + (extras.charges ?? []).reduce((sum, c) => sum + c.amount, 0))
+  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0) + (extras.charges ?? []).reduce((sum, c) => sum + c.amount, 0) + (extras.roundOff ?? 0))
   await enqueue({
     id,
     shopId,

@@ -1,3 +1,4 @@
+import { GstinCheck } from '../components/GstinCheck'
 import { LoyaltySlabs } from '../components/LoyaltySlabs'
 import { isTrade } from '../lib/reports'
 import { useQueryClient } from '@tanstack/react-query'
@@ -117,6 +118,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
     gstin: initial.gstin ?? '',
     gstComposition: initial.gstComposition ? 'yes' : '',
     deliversGoods: initial.deliversGoods ?? sendsToSites(initial.type ?? 'kirana') ? 'yes' : '',
+    roundBills: initial.roundBills ? 'yes' : '',
     staffMaxDiscountPercent: String(initial.staffMaxDiscountPercent ?? 10),
     staffMaxWriteOff: String(initial.staffMaxWriteOff ?? 1000),
     exchangeSlipDays: String(initial.exchangeSlipDays ?? 90),
@@ -143,7 +145,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
   async function save() {
     setMessage('')
     try {
-      const saved = await api<ShopSettings>('/v1/shop', 'PUT', { ...form, gstComposition: !!form.gstComposition, deliversGoods: !!form.deliversGoods, staffMaxDiscountPercent: Number(form.staffMaxDiscountPercent) || 0, staffMaxWriteOff: Number(form.staffMaxWriteOff) || 0, exchangeSlipDays: Number(form.exchangeSlipDays) || 90, exchangeSlipHelperMax: Number(form.exchangeSlipHelperMax) || 0, cashReceiptLimit: Number(form.cashReceiptLimit) || 200000, panFrom: Number(form.panFrom) || 200000, cashPayoutLimit: Number(form.cashPayoutLimit) || 0, girviState: form.girviState, girviLicence: form.girviLicence, girviMaxYearlyRate: Number(form.girviMaxYearlyRate) || 0, girviNoticeDays: Number(form.girviNoticeDays) || 0, contractorDiscountPercent: Number(form.contractorDiscountPercent) || 0, dealerDiscountPercent: Number(form.dealerDiscountPercent) || 0, scaleLabel: form.scaleLabel.trim(), loyaltyEarnPer: Number(form.loyaltyEarnPer) || 0, loyaltyPointValue: Number(form.loyaltyPointValue) || 1, billPrefix: form.billPrefix.trim(), billFields: form.billFields.map((f) => f.trim()).filter(Boolean), extraTypes: extra.filter((x) => x !== form.type) })
+      const saved = await api<ShopSettings>('/v1/shop', 'PUT', { ...form, gstComposition: !!form.gstComposition, deliversGoods: !!form.deliversGoods, roundBills: !!form.roundBills, staffMaxDiscountPercent: Number(form.staffMaxDiscountPercent) || 0, staffMaxWriteOff: Number(form.staffMaxWriteOff) || 0, exchangeSlipDays: Number(form.exchangeSlipDays) || 90, exchangeSlipHelperMax: Number(form.exchangeSlipHelperMax) || 0, cashReceiptLimit: Number(form.cashReceiptLimit) || 200000, panFrom: Number(form.panFrom) || 200000, cashPayoutLimit: Number(form.cashPayoutLimit) || 0, girviState: form.girviState, girviLicence: form.girviLicence, girviMaxYearlyRate: Number(form.girviMaxYearlyRate) || 0, girviNoticeDays: Number(form.girviNoticeDays) || 0, contractorDiscountPercent: Number(form.contractorDiscountPercent) || 0, dealerDiscountPercent: Number(form.dealerDiscountPercent) || 0, scaleLabel: form.scaleLabel.trim(), loyaltyEarnPer: Number(form.loyaltyEarnPer) || 0, loyaltyPointValue: Number(form.loyaltyPointValue) || 1, billPrefix: form.billPrefix.trim(), billFields: form.billFields.map((f) => f.trim()).filter(Boolean), extraTypes: extra.filter((x) => x !== form.type) })
       queryClient.setQueryData([shopId, 'settings'], saved)
       setMessage(shownDone(t('settings.saved')))
     } catch (err) {
@@ -216,6 +218,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
         <Field label={t('settings.shopName')} value={form.name} onChange={set('name')} />
         <ShopTrades shopId={shopId} isOwner={isOwner} type={form.type as ShopType} extra={extra} requested={initial.requestedTypes ?? null} />
         <Field label={t('settings.gstin')} value={form.gstin} onChange={set('gstin')} maxLength={15} autoCapitalize="characters" placeholder="08ABCDE1234F1Z0" />
+        <GstinCheck gstin={form.gstin} />
         {form.gstin.trim() && (
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.gstComposition} onChange={(e) => setForm({ ...form, gstComposition: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />
             <span>{t('settings.composition')}</span></label>
@@ -224,6 +227,8 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.deliversGoods} onChange={(e) => setForm({ ...form, deliversGoods: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />
             <span>{t('settings.delivers')}</span></label>
         )}
+        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.roundBills} onChange={(e) => setForm({ ...form, roundBills: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />
+          <span>{t('settings.roundBills')}</span></label>
         <Field label={t('settings.area')} value={form.area} onChange={set('area')} />
         <Field label={t('settings.address')} value={form.address} onChange={set('address')} />
         <div>

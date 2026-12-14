@@ -88,7 +88,7 @@ export function GoodsToComeScreen({ shopId, shopName }: { shopId: string; shopNa
 
   const input = 'h-11 min-w-0 rounded-xl border border-line bg-white px-3'
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <h1 className="text-xl font-bold">⏳ {t('gtc.title')}</h1>
         <p className="text-sm text-muted">{t('gtc.hint')}</p>

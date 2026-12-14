@@ -54,7 +54,7 @@ export function RemindersScreen({ shopId, shopName }: { shopId: string; shopName
   const reasons = ['noConsent', 'moneyWaiting', 'notDue', 'recent', 'tooNew', 'noPhone'] as const
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <h1 className="text-lg font-bold">{t('reminders.title')}</h1>
       <p className="text-sm text-muted">{t('reminders.hint')}</p>
       {message && <p className="text-sm font-semibold text-due">{message}</p>}

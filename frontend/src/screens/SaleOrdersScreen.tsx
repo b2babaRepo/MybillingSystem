@@ -57,7 +57,7 @@ export function SaleOrdersScreen() {
   const data = orders.data ?? []
   const shortOrders = data.filter((o) => o.lines.some((l) => l.shortBy > 0)).length
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <h1 className="text-xl font-bold">📦 {t('saleOrder.title')}</h1>
         <p className="text-sm text-muted">{t('saleOrder.hint')}</p>

@@ -6,6 +6,7 @@ import { itemArt } from '../lib/itemArt'
 import { dataSaver } from '../lib/search'
 import type { Unit } from '../lib/types'
 import { btn } from '../lib/buttonStyles'
+import { useBackToClose } from '../lib/backClose'
 
 // Customer app phase 3: the product page. A half-sheet for groceries, a full page for clothes and jewellery (where
 // the photo matters most). Swipeable, zoomable photos with a 1/5 counter and no auto-slide; each option with its own
@@ -52,6 +53,7 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
   onDemo?: () => void
 }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const saver = dataSaver()
   const photos = allPhotos(shopId, item)
   const strip = useRef<HTMLDivElement>(null)

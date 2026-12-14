@@ -375,6 +375,32 @@ public static class OrderUpdates
         };
     }
 
+    /// <summary>The order step as the WhatsApp message says it, in the customer's language.</summary>
+    public static string WhatsAppStep(string kind, string language) => language switch
+    {
+        "hi" => kind switch
+        {
+            "accepted" => "दुकान ने मान लिया है",
+            "updated" => "दुकान ने बदला है। ऐप में बदलाव ठीक करें",
+            "packed" => "पैक हो गया है",
+            "ready" => "लेने के लिए तैयार है",
+            "out" => "रास्ते में है",
+            "delivered" => "पहुँच गया है",
+            _ => "रद्द हो गया है",
+        },
+        "gu" => kind switch
+        {
+            "accepted" => "દુકાને સ્વીકાર્યો છે",
+            "updated" => "દુકાને બદલ્યો છે. એપમાં ફેરફાર મંજૂર કરો",
+            "packed" => "પેક થઈ ગયો છે",
+            "ready" => "લેવા માટે તૈયાર છે",
+            "out" => "રસ્તામાં છે",
+            "delivered" => "પહોંચી ગયો છે",
+            _ => "રદ થયો છે",
+        },
+        _ => WhatsAppStep(kind),
+    };
+
     private static string WhatsAppStep(string kind) => kind switch
     {
         "accepted" => "accepted by the shop",
@@ -432,7 +458,9 @@ public static class OrderUpdates
             var wants = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.OrderWhatsApp, u.FullName }).SingleOrDefaultAsync(ct);
             if (wants is { OrderWhatsApp: true })
             {
-                await WhatsAppShopMessages.SendOrderUpdateAsync(db, services, order.CustomerPhone, [wants.FullName, code, shop, WhatsAppStep(kind)], $"orders/{order.Id}", ct);
+                // The step word follows the message's language (see SendOrderUpdateAsync).
+                await WhatsAppShopMessages.SendOrderUpdateAsync(db, services, order.CustomerPhone,
+                    lang => [wants.FullName, code, shop, WhatsAppStep(kind, lang)], $"orders/{order.Id}", ct);
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)

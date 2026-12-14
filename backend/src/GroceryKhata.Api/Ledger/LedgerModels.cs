@@ -9,7 +9,8 @@ public sealed record CustomerRequest(Guid Id, string? Name, string? Phone, bool 
 public sealed record AttachCustomerRequest(Guid CustomerId, string? Reason);
 
 public sealed record CustomerDto(Guid Id, string Name, string? Phone, decimal Balance, decimal? CreditLimit = null, bool NameLater = false, int? CreditDays = null, string? PriceGroup = null, string CreditLimitMode = "staff", decimal? DiscountPercent = null, string? Route = null,
-    int? CreditLimitBills = null, int? CreditLimitDays = null, DateOnly? Birthday = null, DateOnly? Anniversary = null);
+    int? CreditLimitBills = null, int? CreditLimitDays = null, DateOnly? Birthday = null, DateOnly? Anniversary = null,
+    string? WhatsApp = null, string? Email = null);
 
 /// <summary>
 /// The fast path: "Ramesh, ₹340, udhaar" with no items. <see cref="Amount"/> is always positive;
@@ -94,7 +95,9 @@ public sealed record BillRequest(
     // The owner's reason for billing on credit past the customer's limit (rupees, bills or days): kept in the audit log.
     string? CreditReason = null,
     // Freight, packing, loading and the like added to the bill: each becomes a line (no item, no stock) taxed as the goods.
-    IReadOnlyList<BillChargeRequest>? Charges = null);
+    IReadOnlyList<BillChargeRequest>? Charges = null,
+    // Round to the rupee: what the app added (−0.50 to +0.50) so the total is whole. Checked, never trusted blindly.
+    decimal? RoundOff = null);
 
 /// <summary>A charge on a sale bill: its kind names it ("Freight"), or <see cref="Name"/> for "other". GST-inclusive, or before GST on a "rate + GST" bill.</summary>
 public sealed record BillChargeRequest(BillChargeKind Kind, decimal Amount, string? Name = null);
@@ -168,7 +171,8 @@ public sealed record BillDto(
     decimal OldMetalValue = 0,
     PaymentMode? OldMetalMode = null,
     // A medical shop's drug licence numbers and pharmacist, printed under the GSTIN (Drugs Rules: on every retail memo).
-    string? DrugLicence = null);
+    string? DrugLicence = null,
+    decimal RoundOff = 0);
 
 public sealed record CancelBillRequest(string? Reason);
 

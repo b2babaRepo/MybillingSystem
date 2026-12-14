@@ -58,6 +58,31 @@ public sealed class Supplier : Entity, ITenantOwned
     /// </summary>
     public DateOnly? DrugLicenceCheckedOn { get; set; }
 
+    /// <summary>WhatsApp number when it isn't the mobile number. Null: the mobile is on WhatsApp. Reminders and messages go here.</summary>
+    public string? WhatsApp { get; set; }
+
+    /// <summary>The person to talk to at the supplier (salesman, accountant).</summary>
+    public string? ContactPerson { get; set; }
+
+    public string? Email { get; set; }
+
+    public string? City { get; set; }
+
+    public string? Pincode { get; set; }
+
+    /// <summary>GST state code ("08") for an unregistered supplier; a registered one's comes from the GSTIN.</summary>
+    public string? StateCode { get; set; }
+
+    /// <summary>PAN, for an unregistered supplier or TDS; a registered one's is in the GSTIN.</summary>
+    public string? Pan { get; set; }
+
+    /// <summary>The supplier's bank account, to pay them by NEFT/RTGS.</summary>
+    public string? BankName { get; set; }
+
+    public string? BankAccount { get; set; }
+
+    public string? BankIfsc { get; set; }
+
     /// <summary>How sales go into this company's portal: its address, and the fixed header values (see <see cref="PortalSettings"/>), as JSON. Null: not set.</summary>
     public string? PortalSettings { get; set; }
 }
@@ -193,7 +218,14 @@ public sealed class SupplierEntry : Entity, ITenantOwned
 /// <summary>On a change, null keeps a detail and an empty value clears it.</summary>
 public sealed record SupplierRequest(Guid Id, string? Name, string? Phone, string? Gstin = null, string? Address = null, int? PaymentDays = null, bool? IsActive = null,
     bool? GivesClaims = null, string[]? ClaimSteps = null, string? ClaimPeriod = null, decimal? DefaultMarginPercent = null,
-    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, bool LicenceChecked = false, decimal? CreditLimit = null);
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, bool LicenceChecked = false, decimal? CreditLimit = null, SupplierContact? Contact = null);
+
+/// <summary>The rest of a supplier's card, as Marg and Busy keep it: contact, place and bank.</summary>
+public sealed record SupplierContact(string? ContactPerson = null, string? WhatsApp = null, string? Email = null, string? City = null, string? Pincode = null,
+    string? StateCode = null, string? Pan = null, string? BankName = null, string? BankAccount = null, string? BankIfsc = null)
+{
+    public static SupplierContact Of(Supplier s) => new(s.ContactPerson, s.WhatsApp, s.Email, s.City, s.Pincode, s.StateCode, s.Pan, s.BankName, s.BankAccount, s.BankIfsc);
+}
 
 /// <summary>
 /// A supplier and what the shop owes them, split by how old the unpaid bills are: payments clear the oldest bills
@@ -203,7 +235,7 @@ public sealed record SupplierDto(Guid Id, string Name, string? Phone, decimal Du
     decimal Days0To15 = 0, decimal Days16To30 = 0, decimal Over30 = 0, int OldestDays = 0,
     string? Gstin = null, string? Address = null, int? PaymentDays = null, bool IsActive = true,
     bool GivesClaims = false, IReadOnlyList<string>? ClaimSteps = null, string ClaimPeriod = "month", decimal? DefaultMarginPercent = null,
-    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, DateOnly? DrugLicenceCheckedOn = null, decimal? CreditLimit = null);
+    string? DrugLicence = null, DateOnly? DrugLicenceExpiry = null, DateOnly? DrugLicenceCheckedOn = null, decimal? CreditLimit = null, SupplierContact? Contact = null);
 
 /// <summary><see cref="Balance"/>: what was owed after this line, oldest line first.</summary>
 public sealed record SupplierEntryDto(
@@ -435,7 +467,7 @@ public static class SupplierEndpoints
         }).Reverse().ToList();
         return TypedResults.Ok(new SupplierDetail(new SupplierDto(id, supplier.Name, supplier.Phone, running, Gstin: supplier.Gstin, Address: supplier.Address, PaymentDays: supplier.PaymentDays, CreditLimit: supplier.CreditLimit, IsActive: supplier.IsActive,
             GivesClaims: supplier.GivesClaims, ClaimSteps: supplier.ClaimSteps, ClaimPeriod: supplier.ClaimPeriod,
-            DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry, DrugLicenceCheckedOn: supplier.DrugLicenceCheckedOn), entries));
+            DefaultMarginPercent: supplier.DefaultMarginPercent, DrugLicence: supplier.DrugLicence, DrugLicenceExpiry: supplier.DrugLicenceExpiry, DrugLicenceCheckedOn: supplier.DrugLicenceCheckedOn, Contact: SupplierContact.Of(supplier)), entries));
     }
 
     /// <summary>A bill as it was entered, so it can be opened and checked later.</summary>
@@ -824,6 +856,20 @@ public static class SupplierEndpoints
             return Invalid("CreditLimit", "Enter the supplier's credit limit in rupees, or 0 for none.");
         }
 
+        if (request.Contact is { } c)
+        {
+            if (!string.IsNullOrWhiteSpace(c.WhatsApp) && !System.Text.RegularExpressions.Regex.IsMatch(c.WhatsApp.Trim(), @"^[6-9]\d{9}$")) return Invalid("WhatsApp", "Enter a 10-digit WhatsApp number.");
+            if (c.ContactPerson?.Trim().Length > 80) return Invalid("ContactPerson", "Keep the contact name under 80 letters.");
+            if (!string.IsNullOrWhiteSpace(c.Email) && (c.Email.Trim().Length > 120 || !System.Text.RegularExpressions.Regex.IsMatch(c.Email.Trim(), @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))) return Invalid("Email", "Enter a valid email address.");
+            if (c.City?.Trim().Length > 60) return Invalid("City", "Keep the city under 60 letters.");
+            if (!string.IsNullOrWhiteSpace(c.Pincode) && !System.Text.RegularExpressions.Regex.IsMatch(c.Pincode.Trim(), @"^[1-9]\d{5}$")) return Invalid("Pincode", "A PIN code has 6 digits.");
+            if (!string.IsNullOrWhiteSpace(c.StateCode) && !System.Text.RegularExpressions.Regex.IsMatch(c.StateCode.Trim(), @"^\d{2}$")) return Invalid("StateCode", "Pick the supplier's state.");
+            if (!string.IsNullOrWhiteSpace(c.Pan) && !System.Text.RegularExpressions.Regex.IsMatch(c.Pan.Trim().ToUpperInvariant(), @"^[A-Z]{5}\d{4}[A-Z]$")) return Invalid("Pan", "A PAN looks like ABCDE1234F.");
+            if (c.BankName?.Trim().Length > 80) return Invalid("BankName", "Keep the bank name under 80 letters.");
+            if (!string.IsNullOrWhiteSpace(c.BankAccount) && !System.Text.RegularExpressions.Regex.IsMatch(c.BankAccount.Trim(), @"^\d{6,18}$")) return Invalid("BankAccount", "A bank account number has 6 to 18 digits.");
+            if (!string.IsNullOrWhiteSpace(c.BankIfsc) && !System.Text.RegularExpressions.Regex.IsMatch(c.BankIfsc.Trim().ToUpperInvariant(), @"^[A-Z]{4}0[A-Z0-9]{6}$")) return Invalid("BankIfsc", "An IFSC looks like SBIN0001234.");
+        }
+
         return request.PaymentDays is < 0 or > 365 ? Invalid("PaymentDays", "Enter the days to pay, from 0 to 365.") : null;
     }
 
@@ -836,6 +882,19 @@ public static class SupplierEndpoints
         static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
         supplier.Gstin = request.Gstin is null ? supplier.Gstin : Clean(request.Gstin)?.ToUpperInvariant();
         supplier.Address = request.Address is null ? supplier.Address : Clean(request.Address);
+        if (request.Contact is { } c)
+        {
+            supplier.ContactPerson = Clean(c.ContactPerson);
+            supplier.WhatsApp = Clean(c.WhatsApp);
+            supplier.Email = Clean(c.Email);
+            supplier.City = Clean(c.City);
+            supplier.Pincode = Clean(c.Pincode);
+            supplier.StateCode = Clean(c.StateCode);
+            supplier.Pan = Clean(c.Pan)?.ToUpperInvariant();
+            supplier.BankName = Clean(c.BankName);
+            supplier.BankAccount = Clean(c.BankAccount);
+            supplier.BankIfsc = Clean(c.BankIfsc)?.ToUpperInvariant();
+        }
         supplier.PaymentDays = request.PaymentDays is null ? supplier.PaymentDays : request.PaymentDays == 0 ? null : request.PaymentDays;
         supplier.CreditLimit = request.CreditLimit is null ? supplier.CreditLimit : request.CreditLimit == 0 ? null : request.CreditLimit;
         supplier.IsActive = request.IsActive ?? supplier.IsActive;

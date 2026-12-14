@@ -42,6 +42,7 @@ import { festive } from '../../lib/festive'
 import type { Fulfilment, OrderPayment } from '../../lib/planner'
 import { useNow } from '../../lib/useNow'
 import { shownError } from '../../lib/notify'
+import { useBackToClose } from '../../lib/backClose'
 
 // The shop's public online store at #/s/{slug}: no account, no app install. Guests browse, fill a cart, check
 // out with name, phone and (for delivery) an address, then follow the order by its private link.
@@ -185,7 +186,7 @@ function Header({ title, subtitle, shopId, theme }: { title: string; subtitle?: 
         {t('store.home')}
       </button>
       <div className="flex min-w-0 flex-1 flex-col">
-        <h1 className="truncate text-xl font-bold">{festive(theme) ? `${festive(theme)!.emoji} ` : ''}{title}</h1>
+        <h1 className="line-clamp-2 text-lg leading-tight font-bold [overflow-wrap:anywhere] sm:text-xl">{festive(theme) ? `${festive(theme)!.emoji} ` : ''}{title}</h1>
         {subtitle && <span className="truncate text-sm opacity-85">{subtitle}</span>}
       </div>
       {signedIn && shopId && (
@@ -490,27 +491,27 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           ))}
         </nav>
       )}
-      <ul className={`mx-3 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 ${kirana ? 'lg:grid-cols-4' : 'lg:grid-cols-5'}`}>
+      <ul className={`mx-3 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 ${kirana ? 'lg:grid-cols-5 xl:grid-cols-6' : 'lg:grid-cols-5 xl:grid-cols-6'}`}>
         {shown.map((item) => {
           const inCart = cart[item.id] ?? 0
           const out = item.available <= 0
           return (
             <li key={item.id} className="item-card">
-              <ItemCard item={item} square imageUrl={imageUrl(data.shopId, item.id, item.imageAt, 'thumb')} title={item.name} badge={inCart > 0 ? inCart : undefined} selected={inCart > 0}
+              <ItemCard item={item} square short imageUrl={imageUrl(data.shopId, item.id, item.imageAt, 'thumb')} title={item.name} badge={inCart > 0 ? inCart : undefined} selected={inCart > 0}
                 photos={allPhotos(data.shopId, item).map((p) => p.thumb)} onPhotoClick={() => setOpen(item)}>
-              <div className="mt-0.5 text-[11px] text-muted">{item.packSize && item.packUnit ? `${item.packSize} ${t(`units.${item.packUnit}`, { count: item.packSize })}` : `/${t(`units.${item.unit}`)}`}</div>
+              <div className="mt-0.5 text-xs text-ink/70">{item.packSize && item.packUnit ? `${item.packSize} ${t(`units.${item.packUnit}`, { count: item.packSize })}` : `/${t(`units.${item.unit}`)}`}</div>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
                 <span className="text-[15px] font-bold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
                 {signedIn && <button onClick={() => toggleHeart(item.id)} aria-pressed={hearted(item.id)} aria-label={t(hearted(item.id) ? 'cust4.unheart' : 'cust4.heart')} className={`ml-auto h-8 w-8 rounded-full text-lg ${hearted(item.id) ? 'text-due' : 'text-muted'}`}>{hearted(item.id) ? '♥' : '♡'}</button>}
                 {item.regularPrice != null && item.regularPrice > item.price ? (
                   <>
-                    <span className="text-[11px] text-muted line-through">{formatRupees(item.regularPrice)}</span>
+                    <span className="text-xs text-ink/60 line-through">{formatRupees(item.regularPrice)}</span>
                     <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-warn-ink">🏷 {item.offerName} · {Math.round((1 - item.price / item.regularPrice) * 100)}%</span>
                   </>
                 ) : item.mrp != null && item.mrp > item.price && (
                   <>
-                    <span className="text-[11px] text-muted line-through">{formatRupees(item.mrp)}</span>
-                    <span className="text-[11px] font-semibold text-green-700">{t('store.off', { percent: Math.round((1 - item.price / item.mrp) * 100) })}</span>
+                    <span className="text-xs text-ink/60 line-through">{formatRupees(item.mrp)}</span>
+                    <span className="text-xs font-semibold text-green-700">{t('store.off', { percent: Math.round((1 - item.price / item.mrp) * 100) })}</span>
                   </>
                 )}
               </div>
@@ -648,6 +649,7 @@ function Checkout({ store, lines, onClose, onPlaced, onStep, onSet, onRemove }: 
   onPlaced: (placed: Placed) => void
 }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   // Signed in: their own name and mobile to start with; a guest gets what they typed last time.
   const me = getSession()?.user
   const customerKey = `store.customer.${me?.id ?? 'guest'}`
@@ -837,13 +839,15 @@ function ShopTerms({ settings, khata }: { settings: StoreSettings; khata: KhataA
   ]
   if (khata?.allowed) boxes.push([t('cust5.khataOk'), khata.limit ? t('cust5.khataLimit', { amount: formatRupees(khata.limit) }) : t('cust5.khataOpen')])
   return (
-    <div className="mx-4 mt-3 grid gap-2" style={{ gridTemplateColumns: `repeat(${boxes.length}, minmax(0, 1fr))` }}>
+    // One row of small badges: on a wide screen, big half-width boxes left the page looking empty.
+    <ul className="mx-4 mt-3 flex flex-wrap gap-2" aria-label={t('cust5.termsLabel', 'Shop terms')}>
       {boxes.map(([title, hint]) => (
-        <span key={title} className="flex flex-col rounded-xl bg-white px-2.5 py-2 text-xs leading-snug text-muted shadow-[0_1px_4px_rgba(16,32,29,0.06)]">
-          <b className="text-[13px] text-ink">{title}</b>{hint}
-        </span>
+        <li key={title} title={hint} className="flex min-h-10 items-center gap-1.5 rounded-full border border-brand-line/40 bg-white px-3 py-1.5 text-[13px] leading-tight text-ink/75">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-brand"><path d="M20 6 9 17l-5-5" /></svg>
+          <span><b className="font-semibold text-ink">{title}</b><span className="hidden sm:inline"> · {hint}</span></span>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 

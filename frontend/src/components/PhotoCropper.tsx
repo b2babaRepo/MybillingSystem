@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useBackToClose } from '../lib/backClose'
 
 const FRAME = 280
 
@@ -9,6 +10,7 @@ const FRAME = 280
  */
 export function PhotoCropper({ file, onDone, onCancel }: { file: File; onDone: (crop: { x: number; y: number; side: number }) => void; onCancel: () => void }) {
   const { t } = useTranslation()
+  useBackToClose(true, onCancel)
   const [url, setUrl] = useState('')
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [zoom, setZoom] = useState(1)

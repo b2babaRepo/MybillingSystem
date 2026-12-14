@@ -69,7 +69,7 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
   const lines = [...perBatch].map(([batchId, quantity]) => ({ batchId, quantity }))
 
   return (
-    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-5xl">
+    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-none">
       {message && <p className="rounded-xl bg-brand-soft p-3 text-sm font-semibold text-brand-deep">{message}</p>}
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold">{t('returns.title')}</h3>

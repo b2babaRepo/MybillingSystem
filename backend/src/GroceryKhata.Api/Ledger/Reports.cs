@@ -445,7 +445,8 @@ public static class ReportEndpoints
                            join p in db.Products.AsNoTracking() on m.ProductId equals p.Id
                            select new { m.Quantity, Cost = m.CostPrice ?? p.CostPrice }).ToListAsync(ct);
         var stockLoss = moved.Where(m => m.Cost != null).Sum(m => decimal.Round(-m.Quantity * m.Cost!.Value, 2));
-        var profit = costed.Sum(l => WithoutGst(l) - Money.LineAmount(l.Quantity, Cost(l)!.Value)) - returns - stockLoss;
+        // Round-off to the rupee is the shop's own small income (or cost): not taxed, but it is money, so it counts.
+        var profit = costed.Sum(l => WithoutGst(l) - Money.LineAmount(l.Quantity, Cost(l)!.Value)) - returns - stockLoss + bills.Sum(b => b.RoundOff);
         var sales = bills.Sum(b => b.Total);
 
         var days = Enumerable.Range(0, DateTime.DaysInMonth(period.Year, period.Month)).Select(i =>

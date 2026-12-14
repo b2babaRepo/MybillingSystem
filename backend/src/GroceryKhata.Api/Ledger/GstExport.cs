@@ -102,7 +102,8 @@ public static class GstExport
     /// B2CL: an invoice to an unregistered buyer in another state above this value is reported invoice by invoice
     /// (₹1 lakh since 1 Aug 2024; it was ₹2.5 lakh). Below it, B2C sales go in B2CS, summed by state and rate.
     /// </summary>
-    private const decimal B2clLimit = 100_000m;
+    /// <summary>B2CL: an unregistered buyer in another state above ₹1 lakh for bills from 1 Aug 2024 (₹2.5 lakh before).</summary>
+    private static decimal B2clLimitOn(DateTimeOffset at) => at < new DateTimeOffset(2024, 8, 1, 0, 0, 0, IndiaTime.Offset) ? 250_000m : 100_000m;
 
     /// <summary>
     /// GSTR-1 as the JSON the GST portal's offline tool imports: B2B invoice by invoice, B2CL, B2CS (net of the month's
@@ -149,7 +150,7 @@ public static class GstExport
                 ["inum"] = b.BillNo, ["idt"] = Day(b.OccurredAt), ["val"] = R(b.Total), ["pos"] = Pos(b), ["rchrg"] = "N", ["inv_typ"] = "R", ["itms"] = Items(b, Pos(b) != home),
             }).ToList(),
         }).ToList();
-        var large = taxed.Where(b => !Registered(b) && Pos(b) != home && b.Total > B2clLimit).ToList();
+        var large = taxed.Where(b => !Registered(b) && Pos(b) != home && b.Total > B2clLimitOn(b.OccurredAt)).ToList();
         var b2cl = large.GroupBy(Pos).OrderBy(g => g.Key).Select(g => new Dictionary<string, object>
         {
             ["pos"] = g.Key,
@@ -158,7 +159,7 @@ public static class GstExport
 
         // B2CS: the rest of the unregistered sales, by state and rate, less the month's credit notes on such bills.
         var small = taxed.Where(b => !Registered(b) && !large.Contains(b)).SelectMany(b => b.Lines.Select(l => (Pos: Pos(b), Rate: l.GstRate ?? 0, Tax: LineTax(l), Sign: 1m)));
-        var smallReturns = d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && !Registered(nb) && !(Pos(nb) != home && nb.Total > B2clLimit))
+        var smallReturns = d.Notes.Where(n => d.NoteBills.TryGetValue(n.BillId, out var nb) && nb.Gstin != null && !nb.BillOfSupply && !Registered(nb) && !(Pos(nb) != home && nb.Total > B2clLimitOn(nb.OccurredAt)))
             .SelectMany(n => n.Lines.Select(l => (Pos: Pos(d.NoteBills[n.BillId]), Rate: l.GstRate ?? 0, Tax: (l.TaxableValue, l.Cgst, l.Sgst, l.Igst), Sign: -1m)));
         var b2cs = small.Concat(smallReturns).GroupBy(x => (x.Pos, x.Rate)).OrderBy(g => g.Key.Pos).ThenBy(g => g.Key.Rate).Select(g =>
         {
@@ -204,7 +205,7 @@ public static class GstExport
             }).ToList(),
         }).ToList();
         // CDNUR: notes on an unregistered buyer's B2CL bill (other state, above the limit); smaller ones are in B2CS.
-        var cdnur = taxedNotes.Where(n => d.NoteBills[n.BillId] is var nb && !Registered(nb) && Pos(nb) != home && nb.Total > B2clLimit).Select(n => new Dictionary<string, object>
+        var cdnur = taxedNotes.Where(n => d.NoteBills[n.BillId] is var nb && !Registered(nb) && Pos(nb) != home && nb.Total > B2clLimitOn(nb.OccurredAt)).Select(n => new Dictionary<string, object>
         {
             ["typ"] = "B2CL", ["ntty"] = "C", ["nt_num"] = n.NoteNo, ["nt_dt"] = Day(n.OccurredAt), ["val"] = R(n.Total), ["pos"] = Pos(d.NoteBills[n.BillId]), ["itms"] = NoteItems(n, true),
         }).ToList();
@@ -343,6 +344,29 @@ public static class GstExport
             : b.Lines.Select(LineTax).Aggregate((Taxable: 0m, Cgst: 0m, Sgst: 0m, Igst: 0m), (t, l) => (t.Taxable + l.Taxable, t.Cgst + l.Cgst, t.Sgst + l.Sgst, t.Igst + l.Igst));
 
     /// <summary>A line's tax as kept when billed; lines from before tax was kept are worked out from their rate (within the state).</summary>
+    /// <summary>GST rates in law (goods): nil to 28%, the 40% slab and the special 0.1/0.25/1.5/3/6/7.5 rates.</summary>
+    private static readonly HashSet<decimal> ValidRates = [0m, 0.1m, 0.25m, 1m, 1.5m, 3m, 5m, 6m, 7.5m, 12m, 18m, 28m, 40m];
+
+    /// <summary>From 22 Sep 2025 most goods moved to 5/18/40%: 40% before that date, or 12% after it, needs a second look.</summary>
+    private static readonly DateTimeOffset RateReform = new(2025, 9, 22, 0, 0, 0, IndiaTime.Offset);
+
+    private static bool SlabOff(decimal rate, DateTimeOffset at) => (rate == 40m && at < RateReform) || (rate == 12m && at >= RateReform);
+
+    /// <summary>The portal takes an invoice number of up to 16 letters, digits, / and -.</summary>
+    internal static bool InvoiceNoOk(string no) => no.Length is > 0 and <= 16 && no.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-');
+
+    /// <summary>HSN is 4, 6 or 8 digits (4 is enough up to ₹5 crore turnover); services (SAC) start with 99.</summary>
+    internal static bool HsnOk(string hsn) => hsn.Length is 4 or 6 or 8 && hsn.All(char.IsAsciiDigit);
+
+    /// <summary>IGST within the shop's state, or CGST+SGST to another state.</summary>
+    private static bool WrongTaxType(Bill b, string? shopGstin)
+    {
+        if (shopGstin is not { Length: >= 2 }) return false;
+        var pos = b.PlaceOfSupply is { Length: 2 } p ? p : b.BuyerGstin is { Length: >= 2 } g && IsValidGstin(g) ? g[..2] : shopGstin[..2];
+        var t = b.Lines.Select(LineTax).ToList();
+        return pos == shopGstin[..2] ? t.Any(x => x.Igst != 0) : t.Any(x => x.Cgst != 0 || x.Sgst != 0);
+    }
+
     public static (decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst) LineTax(BillLine l)
     {
         if (l.TaxableValue is { } kept)
@@ -380,6 +404,13 @@ public static class GstExport
             // A bill dated earlier than one numbered before it (a backdated bill takes the next number): the CA should know.
             new("outOfOrder", d.Bills.Concat(d.Cancelled).OrderBy(b => b.FinancialYear).ThenBy(b => b.Number)
                 .Aggregate((Latest: DateTimeOffset.MinValue, Count: 0), (acc, b) => b.OccurredAt < acc.Latest ? (acc.Latest, acc.Count + 1) : (b.OccurredAt, acc.Count)).Count),
+            // Stricter checks before GSTR-1, the ones the portal's offline tool rejects or a CA would query.
+            new("badInvoiceNo", d.Bills.Count(b => !InvoiceNoOk(b.BillNo))),
+            new("wrongTaxType", d.Bills.Count(b => b.Gstin != null && !b.BillOfSupply && WrongTaxType(b, d.ShopGstin))),
+            new("rateNotValid", lines.Count(l => l.GstRate is { } r && !ValidRates.Contains(r))),
+            new("oldSlab", d.Bills.Where(b => b.Gstin != null && !b.BillOfSupply).Sum(b => b.Lines.Count(l => l.GstRate is { } r && SlabOff(r, b.OccurredAt)))),
+            new("shortHsn", lines.Count(l => !string.IsNullOrEmpty(l.HsnCode) && !HsnOk(l.HsnCode))),
+            new("taxMath", lines.Count(l => l.GstRate is { } r && l.TaxableValue is { } tv && Math.Abs(LineTax(l) is var x ? x.Cgst + x.Sgst + x.Igst - tv * r / 100m : 0) > 1m)),
         }.Where(c => c.Count > 0).ToList();
         var taxes = d.Bills.Select(Tax).ToList();
         var (saleLines, returnLines) = (SaleLines(d), ReturnLines(d));

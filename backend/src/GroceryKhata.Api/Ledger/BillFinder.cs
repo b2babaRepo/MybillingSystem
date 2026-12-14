@@ -6,7 +6,7 @@ namespace GroceryKhata.Api.Ledger;
 
 /// <summary>One bill in the search: enough to recognise it before opening it to cancel, return or exchange.</summary>
 public sealed record FoundBill(Guid Id, string BillNo, DateTimeOffset OccurredAt, decimal Total, string? CustomerName, string? CustomerPhone,
-    int Lines, string Items, bool Cancelled, decimal Due = 0, string Status = "paid");
+    int Lines, string Items, bool Cancelled, decimal Due = 0, string Status = "paid", string Sale = "cash", string? Mode = null);
 
 /// <summary>A bill with money still due on it, for a payment against chosen bills.</summary>
 public sealed record UnpaidBill(Guid Id, string BillNo, DateTimeOffset OccurredAt, decimal Total, decimal Due);
@@ -15,7 +15,9 @@ public sealed record UnpaidBill(Guid Id, string BillNo, DateTimeOffset OccurredA
 /// The bills of a period with what came in and what is still due on them: <see cref="Received"/> + <see cref="Due"/> =
 /// <see cref="Total"/> (cancelled bills left out). <see cref="Bills"/> is newest first, at most 200.
 /// </summary>
-public sealed record BillList(decimal Total, decimal Received, decimal Due, int Count, int PaidCount, int PartialCount, int DueCount, int CancelledCount, IReadOnlyList<FoundBill> Bills);
+/// <see cref="CashCount"/> and <see cref="CreditCount"/>: bills paid in full at the counter, and bills that put something on the khata.
+public sealed record BillList(decimal Total, decimal Received, decimal Due, int Count, int PaidCount, int PartialCount, int DueCount, int CancelledCount, IReadOnlyList<FoundBill> Bills,
+    int CashCount = 0, int CreditCount = 0, decimal CashTotal = 0, decimal CreditTotal = 0);
 
 /// <summary>
 /// Find an old bill when a customer comes back: by bill number, customer name or mobile, or an item on the bill,
@@ -48,13 +50,15 @@ public static class BillFinder
     /// unpaid of its khata part, khata payments settling the oldest udhaar first (the same rule as dues by age), so a
     /// bill paid off later through the khata shows Paid. Walk-in bills are paid at the counter.
     /// </summary>
-    private static async Task<BillList> ListAsync(string? q, DateOnly? from, DateOnly? to, string? status, AppDbContext db, CancellationToken ct)
+    /// <param name="sale">"cash": paid in full when sold; "credit": part or all went on the khata (a credit sale).</param>
+    private static async Task<BillList> ListAsync(string? q, DateOnly? from, DateOnly? to, string? status, string? sale, AppDbContext db, CancellationToken ct)
     {
         var bills = Filter(db, q, from, to);
         var rows = await bills.OrderByDescending(b => b.OccurredAt)
             .Select(b => new
             {
                 b.Id, b.Prefix, b.FinancialYear, b.Number, b.OccurredAt, b.Total, b.CustomerId, Cancelled = b.CancelledAt != null,
+                b.PaidAmount, b.ExchangeCredit, b.PaymentMode, Split = b.Payments != null,
                 Customer = db.Customers.Where(c => c.Id == b.CustomerId).Select(c => new { c.Name, c.Phone }).FirstOrDefault(),
                 Lines = b.Lines.Count,
                 Names = b.Lines.OrderBy(l => l.LineNo).Select(l => l.Name).Take(3).ToList(),
@@ -65,16 +69,25 @@ public static class BillFinder
         {
             var due = b.Cancelled ? 0 : dueOf.GetValueOrDefault(b.Id);
             var state = b.Cancelled ? "cancelled" : due <= 0 ? "paid" : due < b.Total ? "partial" : "due";
+            // A walk-in bill is always paid at the counter; a customer's bill is a credit sale when less than its total was paid then.
+            var credit = b.CustomerId != null && b.PaidAmount + b.ExchangeCredit < b.Total;
+            var mode = b.Split ? "split" : b.PaidAmount > 0 || b.CustomerId == null ? (b.PaymentMode ?? PaymentMode.Cash).ToString().ToLowerInvariant() : null;
             return new FoundBill(b.Id, Bill.No(b.Prefix, b.FinancialYear, b.Number), b.OccurredAt, b.Total, b.Customer?.Name, b.Customer?.Phone,
-                b.Lines, string.Join(", ", b.Names) + (b.Lines > 3 ? $" +{b.Lines - 3}" : ""), b.Cancelled, due, state);
+                b.Lines, string.Join(", ", b.Names) + (b.Lines > 3 ? $" +{b.Lines - 3}" : ""), b.Cancelled, due, state, credit ? "credit" : "cash", mode);
         }).ToList();
 
         var live = found.Where(b => !b.Cancelled).ToList();
         var total = live.Sum(b => b.Total);
         var dueTotal = live.Sum(b => b.Due);
         var shown = string.IsNullOrEmpty(status) || status == "all" ? found : found.Where(b => b.Status == status).ToList();
+        if (sale is "cash" or "credit")
+        {
+            shown = shown.Where(b => b.Sale == sale).ToList();
+        }
+
         return new BillList(total, total - dueTotal, dueTotal, live.Count, found.Count(b => b.Status == "paid"), found.Count(b => b.Status == "partial"),
-            found.Count(b => b.Status == "due"), found.Count(b => b.Cancelled), shown.Take(200).ToList());
+            found.Count(b => b.Status == "due"), found.Count(b => b.Cancelled), shown.Take(200).ToList(),
+            live.Count(b => b.Sale == "cash"), live.Count(b => b.Sale == "credit"), live.Where(b => b.Sale == "cash").Sum(b => b.Total), live.Where(b => b.Sale == "credit").Sum(b => b.Total));
     }
 
     /// <summary>

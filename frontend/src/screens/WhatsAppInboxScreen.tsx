@@ -59,7 +59,7 @@ export function WhatsAppInboxScreen({ shopId }: { shopId: string }) {
 
   const t0 = thread.data
   return (
-    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-6xl">
+    <div className="flex flex-col gap-3 p-4 lg:mx-auto lg:w-full lg:max-w-none">
       <h1 className="text-lg font-extrabold">{t('waInbox.title')}</h1>
       <div className="grid gap-3 lg:grid-cols-[360px_1fr]">
         <ul className={`flex-col divide-y divide-line self-start rounded-card bg-white shadow-sm ${open ? 'hidden lg:flex' : 'flex'}`}>

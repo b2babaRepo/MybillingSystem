@@ -650,8 +650,10 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     if (gst.length > 0) {
       const off = Math.round((bill.total - gst.reduce((s, g) => s + g.taxable + g.cgst + g.sgst + g.igst, 0)) * 100) / 100
       if (off !== 0 && Math.abs(off) < 1) rows.push({ left: t('billFormat.roundOff'), right: formatRupees(off) })
-    }
+    } else if (bill.roundOff) rows.push({ left: t('billFormat.roundOff'), right: formatRupees(bill.roundOff) })
     rows.push({ left: t('roll.netPayable'), right: formatRupees(bill.total), big: true })
+    const savedOnRoll = Math.round(bill.lines.reduce((sum, l) => sum + (l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0), 0) * 100) / 100
+    if (savedOnRoll > 0) rows.push({ left: t('discount.saved'), right: formatRupees(savedOnRoll), bold: true })
     if ((bill.exchangeCredit ?? 0) > 0) rows.push({ left: t('exchange.credit', { note: bill.exchangeNoteNo ?? '' }), right: `− ${formatRupees(bill.exchangeCredit!)}` })
     for (const p of paidParts) rows.push({ left: `${t('print.paid')}${p.label ? `: ${p.label}` : ''}`, right: formatRupees(p.amount) })
     if (bill.onKhata > 0) rows.push({ left: `${t('print.balanceDue')}${bill.dueOn ? ` · ${t('print.dueBy')} ${new Date(`${bill.dueOn}T00:00:00`).toLocaleDateString('en-GB').replace(/\//g, '-')}` : ''}`, right: formatRupees(bill.onKhata), bold: true })
@@ -781,6 +783,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
             const saved = Math.round(bill.lines.reduce((sum, l) => sum + (l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0), 0) * 100) / 100
             return saved > 0 ? <p className="flex justify-between text-sm font-semibold"><span>{t('discount.saved')}</span><span>{formatRupees(saved)}</span></p> : null
           })()}
+          {!!bill.roundOff && <p className="flex justify-between text-sm"><span>{t('billFormat.roundOff')}</span><span>{formatRupees(bill.roundOff)}</span></p>}
           <p className="print-total flex justify-between rounded-md bg-[#e6f2f0] px-2 py-1 text-xl font-extrabold"><span>{t('print.total')}</span><span>{formatRupees(bill.total)}</span></p>
           {(bill.exchangeCredit ?? 0) > 0 && <p className="flex justify-between text-sm font-semibold"><span>{t('exchange.credit', { note: bill.exchangeNoteNo ?? '' })}</span><span>− {formatRupees(bill.exchangeCredit!)}</span></p>}
           {paidParts.map((p, i) => <p key={i} className="flex justify-between"><span>{t('print.paid')}{p.label && ` (${p.label})`}</span><span>{formatRupees(p.amount)}</span></p>)}

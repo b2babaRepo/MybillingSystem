@@ -178,6 +178,9 @@ public sealed class Shop : Entity
     /// <summary>The shop sends goods out, so its bills offer delivery. Null: not chosen yet, its trade decides.</summary>
     public bool? DeliversGoods { get; set; }
 
+    /// <summary>Bills rounded to the nearest rupee, with a round-off line (from the VedBill review).</summary>
+    public bool RoundBills { get; set; }
+
     /// <summary>Other trades the shop also works in ("kirana" plus "sweets"). The <see cref="Type"/> is its main one.</summary>
     public string[] ExtraTypes { get; set; } = [];
 

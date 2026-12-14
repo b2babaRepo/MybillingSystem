@@ -124,6 +124,7 @@ export function WhatsAppBusinessPanel() {
             <button onClick={() => void disconnect()} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('waBiz.disconnect')}</button>
           </div>
           <Templates />
+          <AutoSend />
         </div>
       ) : config.enabled ? (
         <>
@@ -182,6 +183,61 @@ function Templates() {
         : <p className="text-xs text-muted">{t('waBiz.noPublicUrl')}</p>)}
       {data && !missing && data.templates.some((x) => x.status === 'PENDING') && <p className="text-xs text-muted">{t('waBiz.pendingHint')}</p>}
       {error && <p className="text-xs text-due">{error}</p>}
+    </div>
+  )
+}
+
+interface AutoSettings { autoBill: boolean; autoReceipt: boolean; autoReminders: boolean; messageLanguage?: string | null }
+
+/**
+ * What goes out by itself from the shop's number: each bill when saved, a receipt when a customer pays, and the
+ * morning's payment reminders. Only to customers who agreed to WhatsApp messages (asked on their khata page).
+ */
+function AutoSend() {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const settings = useQuery({ queryKey: ['wa-auto'], queryFn: () => api<AutoSettings>('/v1/whatsapp/business/auto'), retry: false })
+  const [saving, setSaving] = useState(false)
+  const s = settings.data
+  if (!s) return null
+
+  async function save(change: Partial<AutoSettings>) {
+    setSaving(true)
+    try {
+      await api('/v1/whatsapp/business/auto', 'PUT', { ...s, ...change })
+      await queryClient.invalidateQueries({ queryKey: ['wa-auto'] })
+    } catch (e) {
+      shownError(e)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const rows: { key: 'autoBill' | 'autoReceipt' | 'autoReminders'; title: string; hint: string }[] = [
+    { key: 'autoBill', title: t('waAuto.bill', 'Send each bill on WhatsApp when it is saved'), hint: t('waAuto.billHint', 'With a link to the bill and what is still due on it.') },
+    { key: 'autoReceipt', title: t('waAuto.receipt', 'Send a receipt when a customer pays'), hint: t('waAuto.receiptHint', 'Amount received, date and the balance left on their khata.') },
+    { key: 'autoReminders', title: t('waAuto.reminders', 'Send payment reminders by themselves every morning at 10'), hint: t('waAuto.remindersHint', 'The Reminders page list: at most once a week per customer, and never while their payment is waiting to be matched.') },
+  ]
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3">
+      <p className="text-sm font-bold">{t('waAuto.title', 'Send by itself')}</p>
+      {rows.map((r) => (
+        <label key={r.key} className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl bg-white p-3 ring-1 ring-line">
+          <input type="checkbox" checked={s[r.key]} disabled={saving} onChange={() => void save({ [r.key]: !s[r.key] })} className="mt-0.5 h-5 w-5 shrink-0 accent-[#15803d]" />
+          <span className="flex flex-col"><span className="font-semibold">{r.title}</span><span className="text-xs text-muted">{r.hint}</span></span>
+        </label>
+      ))}
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-semibold">{t('waAuto.language', 'Language of messages')}</span>
+        <select value={s.messageLanguage ?? 'en'} disabled={saving} onChange={(e) => void save({ messageLanguage: e.target.value === 'en' ? null : e.target.value })}
+          className="min-h-11 rounded-xl border border-line bg-white px-3">
+          <option value="en">English</option>
+          <option value="hi">हिंदी</option>
+          <option value="gu">ગુજરાતી</option>
+        </select>
+        <span className="text-xs text-muted">{t('waAuto.languageHint', 'A customer can have their own language in their details. Until Meta approves the Hindi or Gujarati templates, messages go in English.')}</span>
+      </label>
+      <p className="text-xs text-muted">{t('waAuto.consent', 'Only customers who agreed to WhatsApp messages get these. Each message is charged by Meta (about ₹0.12–0.15 for a bill, receipt or reminder).')}</p>
     </div>
   )
 }

@@ -33,6 +33,8 @@ const CommonListScreen = lazy(() => import('./screens/CommonListScreen').then((m
 const BackupScreen = lazy(() => import('./screens/BackupScreen').then((module) => ({ default: module.BackupScreen })))
 const CustomerImportScreen = lazy(() => import('./screens/CustomerImportScreen').then((module) => ({ default: module.CustomerImportScreen })))
 const ReceiptsScreen = lazy(() => import('./screens/ReceiptsScreen').then((module) => ({ default: module.ReceiptsScreen })))
+const OfferStopPage = lazy(() => import('./screens/OfferStopPage').then((module) => ({ default: module.OfferStopPage })))
+const OfferMessagesScreen = lazy(() => import('./screens/OfferMessagesScreen').then((module) => ({ default: module.OfferMessagesScreen })))
 const RemindersScreen = lazy(() => import('./screens/RemindersScreen').then((module) => ({ default: module.RemindersScreen })))
 const CustomersScreen = lazy(() => import('./screens/CustomersScreen').then((module) => ({ default: module.CustomersScreen })))
 const HomeScreen = lazy(() => import('./screens/HomeScreen').then((module) => ({ default: module.HomeScreen })))
@@ -107,6 +109,7 @@ const DataCheckScreen = lazy(() => import('./screens/DataCheckScreen').then((mod
 const TrialBalanceScreen = lazy(() => import('./screens/YearReportsScreen').then((module) => ({ default: module.TrialBalanceScreen })))
 const GstAnnualScreen = lazy(() => import('./screens/YearReportsScreen').then((module) => ({ default: module.GstAnnualScreen })))
 const TdsReceivedScreen = lazy(() => import('./screens/YearReportsScreen').then((module) => ({ default: module.TdsReceivedScreen })))
+const ReportsCenterScreen = lazy(() => import('./screens/ReportsCenterScreen').then((module) => ({ default: module.ReportsCenterScreen })))
 const BalanceSheetScreen = lazy(() => import('./screens/BalanceSheetScreen').then((module) => ({ default: module.BalanceSheetScreen })))
 const ClientCardsScreen = lazy(() => import('./screens/ClientCardsScreen').then((module) => ({ default: module.ClientCardsScreen })))
 const BridalScreen = lazy(() => import('./screens/BridalScreen').then((module) => ({ default: module.BridalScreen })))
@@ -190,6 +193,14 @@ export default function App() {
     return (
       <Suspense fallback={<Loading />}>
         <PhoneUploadPage path={path} />
+      </Suspense>
+    )
+  }
+  // The unsubscribe link in an offer email: no sign-in.
+  if (path.startsWith('/stop/')) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <OfferStopPage path={path} />
       </Suspense>
     )
   }
@@ -369,6 +380,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/dues', label: t('side.dues') },
       { path: '/receipts', label: t('side.receipts') },
       { path: '/reminders', label: t('menu.reminders') },
+      ...(isOwner ? [{ path: '/offer-messages', label: t('offerMsg.menu', 'Send offers on WhatsApp') }] : []),
       { path: '/wa-inbox', label: t('waInbox.link') },
       { path: '/disputes', label: t('menu.disputes') },
     ] },
@@ -406,6 +418,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       ...(isOwner ? [{ path: '/categories', label: t('cat.title') }, { path: '/rates', label: t('bulk.menu') }] : []),
     ] },
     { key: 'reports', title: t('menu.reports'), links: [
+      { path: '/reports/all', label: t('rc.link') },
       { path: '/reports', label: t('side.reports') },
       { path: '/sales-by', label: t('sl.salesByShort') },
       ...(isOwner ? [{ path: '/pnl', label: t('side.pnl') }, { path: '/balance-sheet', label: t('rv.balance') }, { path: '/trial-balance', label: t('yearRep.tbLink') }, { path: '/gst', label: 'GST' }, { path: '/gst-annual', label: t('yearRep.gstLink') }, { path: '/tds-received', label: t('tdsIn.link') }, { path: '/verify-data', label: t('dataCheck.link') }, { path: '/discounts', label: t('disc.title') }] : []),
@@ -491,7 +504,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       </header>
 
       {/* Desktop width: billing and the item list use the room; the other pages stay a readable width. */}
-      <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:mx-auto ${path === '/bill' || path === '/counter' || path === '/items' || path === '/items/pick' || path === '/khata' || path === '/dues' || path === '/inbox' || path === '/suppliers' || path === '/purchase' || path === '/settings' || path === '/settings/staff' || customerMatch || orderMatch ? (path === '/counter' ? 'lg:max-w-none' : 'lg:max-w-6xl 2xl:max-w-[1500px]') : 'lg:max-w-4xl xl:max-w-5xl'}`}>
+      <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:max-w-none`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
         {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><Suspense fallback={null}><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense></>}
@@ -573,6 +586,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <GstAnnualScreen shopId={shopId} />
         ) : path === '/tds-received' && isOwner ? (
           <TdsReceivedScreen shopId={shopId} />
+        ) : path === '/reports/all' ? (
+          <ReportsCenterScreen isOwner={isOwner} />
         ) : path === '/balance-sheet' && isOwner ? (
           <BalanceSheetScreen shopId={shopId} />
         ) : path === '/client-cards' ? (
@@ -711,6 +726,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <CommonListScreen shopId={shopId} />
         ) : path === '/receipts' ? (
           <ReceiptsScreen shopId={shopId} isOwner={isOwner} />
+        ) : path === '/offer-messages' && isOwner ? (
+          <OfferMessagesScreen shopId={shopId} shopName={shopName} />
         ) : path === '/reminders' ? (
           <RemindersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/backup' && isOwner ? (

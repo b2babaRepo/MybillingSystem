@@ -423,6 +423,16 @@ public sealed partial class AppDbContext
         modelBuilder.Entity<Customer>(b =>
         {
             b.ToTable("customers");
+            b.Property(c => c.WhatsApp).HasMaxLength(10);
+            b.Property(c => c.ContactPerson).HasMaxLength(80);
+            b.Property(c => c.Email).HasMaxLength(120);
+            b.Property(c => c.City).HasMaxLength(60);
+            b.Property(c => c.Pincode).HasMaxLength(6);
+            b.Property(c => c.Pan).HasMaxLength(10);
+            b.Property(c => c.BankName).HasMaxLength(80);
+            b.Property(c => c.BankAccount).HasMaxLength(18);
+            b.Property(c => c.BankIfsc).HasMaxLength(11);
+            b.Property(c => c.MessageLanguage).HasMaxLength(5);
             b.HasTenantKey();
             b.Property(c => c.PriceGroup).HasMaxLength(12);
             b.Property(c => c.CreditLimitMode).HasMaxLength(5).HasDefaultValue("staff");
@@ -440,6 +450,7 @@ public sealed partial class AppDbContext
 
         modelBuilder.Entity<Bill>(b =>
         {
+            b.Property(x => x.RoundOff).HasPrecision(6, 2);
             b.Property(x => x.DiscountReason).HasMaxLength(200);
             b.ToTable("bills");
             b.Property(x => x.Payments).HasColumnType("jsonb");
@@ -537,6 +548,8 @@ public sealed partial class AppDbContext
         modelBuilder.Entity<Ledger.CustomerConsent>(b =>
         {
             b.ToTable("customer_consents");
+            b.Property(c => c.Purpose).HasMaxLength(20).HasDefaultValue("reminders");
+            b.Property(c => c.Source).HasMaxLength(20).HasDefaultValue("shop");
             b.HasTenantKey();
             b.HasIndex(c => new { c.ShopId, c.CustomerId, c.RecordedAt });
             b.HasTenantForeignKey<Ledger.CustomerConsent, Customer>(nameof(Ledger.CustomerConsent.CustomerId));

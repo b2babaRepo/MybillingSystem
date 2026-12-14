@@ -19,7 +19,7 @@ export function XRegisterScreen({ shopId, shopName, ndps = false }: { shopId: st
   const kind = ndps ? 'ndps-register' : 'x-register'
   const pages = useQuery({ queryKey: [shopId, kind], queryFn: () => api<Page[]>(`/v1/pharmacy/${kind}`) }).data ?? []
   return (
-    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-6xl print:max-w-none print:p-0">
+    <div className="flex flex-col gap-3 p-4 pb-28 lg:mx-auto lg:w-full lg:max-w-none print:max-w-none print:p-0">
       <div className="flex items-center justify-between gap-2 print:hidden">
         <h2 className="text-lg font-bold">{ndps ? t('ndps.title') : t('xRegister.title')}</h2>
         <Button tone="plain" className="h-11 px-3" onClick={() => window.print()}>{t('rx.printRegister')}</Button>

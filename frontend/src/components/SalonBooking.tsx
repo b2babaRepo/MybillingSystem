@@ -6,6 +6,7 @@ import { formatRupees } from '../lib/format'
 import { bookVisit } from '../lib/salon'
 import { btn } from '../lib/buttonStyles'
 import { shownError } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 export interface SalonService { id: string; name: string; price: number; minutes: number }
 
@@ -19,6 +20,7 @@ export function SalonBooking({ shopId, shopName, services, preselect, onClose }:
   shopId: string; shopName: string; services: SalonService[]; preselect?: string[] | null; onClose: () => void
 }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const queryClient = useQueryClient()
   const now = indiaNow()
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(now); d.setDate(d.getDate() + i); return d })

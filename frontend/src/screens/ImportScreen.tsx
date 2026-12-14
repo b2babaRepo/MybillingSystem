@@ -5,7 +5,8 @@ import { useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../components/ui'
 import { api } from '../lib/api'
-import { parseCsv, STARTER_CATALOGUE, type ImportRow } from '../lib/catalogue'
+import { STARTER_CATALOGUE, type ImportRow } from '../lib/catalogue'
+import { checkRows, IMPORT_FIELDS, readGrid, type ImportField, type ItemRow, type Mapping } from '../lib/itemImport'
 import { shownError } from '../lib/notify'
 
 /**
@@ -40,11 +41,20 @@ export function ImportScreen({ shopId }: { shopId: string }) {
   const [text, setText] = useState('')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const parsed = parseCsv(text)
+  // Columns matched by their headers (Vyapar, VedBill, Tally, Marg or a hand-made sheet); the shop can change any match.
+  const grid = readGrid(text)
+  const [override, setOverride] = useState<{ text: string; mapping: Mapping } | null>(null)
+  const mapping = override?.text === text ? override.mapping : grid.mapping
+  const checked = checkRows(grid, mapping)
+  const good = checked.flatMap((c) => (c.row ? [c.row] : []))
+  const bad = checked.filter((c) => !c.row)
+  const setColumn = (i: number, field: ImportField | null) =>
+    setOverride({ text, mapping: mapping.map((f, k) => (k === i ? field : f === field && field ? null : f)) })
+  const toServer = (r: ItemRow) => ({ ...r })
   const type = useShopSettings(shopId).data?.type ?? 'kirana'
   const hasTradeList = type !== 'kirana' && STARTER_TYPES.includes(type)
 
-  async function upload(rows: ImportRow[]) {
+  async function upload(rows: (ImportRow | ReturnType<typeof toServer>)[]) {
     setBusy(true)
     setMessage('')
     try {
@@ -104,7 +114,7 @@ export function ImportScreen({ shopId }: { shopId: string }) {
         <p className="text-sm text-muted">{t('stock.importHint')}</p>
         <label className="flex min-h-12 cursor-pointer items-center justify-center rounded-2xl border border-dashed border-line font-semibold text-brand">
           {t('stock.chooseFile')}
-          <input type="file" accept=".csv,text/csv,text/plain" onChange={readFile} className="sr-only" />
+          <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" onChange={readFile} className="sr-only" />
         </label>
         <textarea
           value={text}
@@ -114,15 +124,51 @@ export function ImportScreen({ shopId }: { shopId: string }) {
           placeholder={PLACEHOLDER[type] ?? 'Aashirvaad Atta 5kg, pkt, 245, 230, Atta & rice, 12, 4\nचीनी, किलो, 48'}
           className="rounded-[14px] border border-line p-3 font-mono text-sm"
         />
-        {parsed.errors.map((e) => (
-          <p key={e.row} className="text-sm text-due">{t('stock.badUnit', { row: e.row, unit: e.unit })}</p>
-        ))}
-        {parsed.rows.length > 0 && <p className="text-sm font-semibold">{t('stock.rowsReady', { count: parsed.rows.length })}</p>}
+        {grid.cells.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-semibold">{grid.hasHeader ? t('itemImport.matched') : t('itemImport.noHeader')}</p>
+            <div className="overflow-x-auto rounded-xl border border-line">
+              <table className="min-w-full text-xs">
+                <thead>
+                  <tr className="bg-brand-soft">
+                    {(grid.cells[0] ?? []).map((head, i) => (
+                      <th key={i} className="p-1 text-left align-top">
+                        {grid.hasHeader && <span className="block truncate font-normal text-muted">{head}</span>}
+                        <select value={mapping[i] ?? ''} onChange={(e) => setColumn(i, (e.target.value || null) as ImportField | null)} aria-label={t('itemImport.columnOf', { n: i + 1 })} className="h-9 rounded-lg border border-line bg-white px-1 text-xs font-semibold">
+                          <option value="">{t('itemImport.skip')}</option>
+                          {IMPORT_FIELDS.map((f) => <option key={f} value={f}>{t(`itemImport.field.${f}`)}</option>)}
+                        </select>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {grid.cells.slice(grid.hasHeader ? 1 : 0, (grid.hasHeader ? 1 : 0) + 6).map((row, r) => (
+                    <tr key={r} className="border-t border-line">{row.map((c, k) => <td key={k} className={`p-1 ${mapping[k] ? '' : 'text-muted line-through'}`}>{c}</td>)}</tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {!mapping.includes('name') && <p className="text-sm text-due">{t('itemImport.needName')}</p>}
+            {bad.length > 0 && (
+              <div role="alert" className="rounded-xl bg-red-50 p-2 text-sm text-due">
+                <p className="font-semibold">{t('itemImport.badRows', { count: bad.length })}</p>
+                <ul className="list-disc pl-5">
+                  {bad.slice(0, 15).map((b) => (
+                    <li key={b.line}>{t('itemImport.row', { n: b.line })}: {b.problems.map((p) => t(`itemImport.problem.${p.problem}`, { value: p.value ?? '' })).join('; ')}</li>
+                  ))}
+                </ul>
+                {bad.length > 15 && <p>{t('itemImport.more', { count: bad.length - 15 })}</p>}
+              </div>
+            )}
+            {good.length > 0 && <p className="text-sm font-semibold">{t('stock.rowsReady', { count: good.length })}</p>}
+          </div>
+        )}
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           {/* Leave without importing: back to the items list, nothing saved. */}
           <Button tone="plain" disabled={busy} onClick={() => navigate('/items')}>{t('cancel')}</Button>
-          <Button disabled={busy || parsed.rows.length === 0 || parsed.errors.length > 0} onClick={() => upload(parsed.rows)}>
-            {t('stock.importNow', { count: parsed.rows.length })}
+          <Button disabled={busy || good.length === 0 || !mapping.includes('name')} onClick={() => upload(good.map(toServer))}>
+            {t('stock.importNow', { count: good.length })}
           </Button>
         </div>
       </section>

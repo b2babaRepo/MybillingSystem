@@ -7,6 +7,7 @@ import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
 import { formatPhone } from '../lib/format'
 import { shownError, shownDone } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 interface Profile { fullName: string; phone: string; preferredLanguage: string; email: string | null; address: string | null; city: string | null; pincode: string | null; hasPassword?: boolean; gstin?: string | null; emailVerified?: boolean }
 
@@ -169,6 +170,7 @@ function ProfileForm({ initial, customer }: { initial: Profile; customer: boolea
  */
 function PhoneChangeSheet({ hasPassword, onClose }: { hasPassword: boolean; onClose: () => void }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const queryClient = useQueryClient()
   const [phone, setPhone] = useState('')
   const [sent, setSent] = useState(false)

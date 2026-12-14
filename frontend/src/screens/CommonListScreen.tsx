@@ -12,6 +12,7 @@ import type { CatalogueItem } from '../lib/planner'
 import type { Product, Unit } from '../lib/types'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
+import { useBackToClose } from '../lib/backClose'
 
 type Pick = { price: string; stock: string }
 
@@ -117,7 +118,7 @@ export function CommonListScreen({ shopId }: { shopId: string }) {
       )}
 
       {ready.length > 0 && (
-        <div className="fixed inset-x-0 bottom-[68px] z-10 mx-auto lg:bottom-0 lg:max-w-4xl max-w-xl border-t border-line bg-white px-4 py-3">
+        <div className="fixed inset-x-0 bottom-[68px] z-10 mx-auto lg:bottom-0 lg:max-w-none max-w-xl border-t border-line bg-white px-4 py-3">
           <Button className="h-14 w-full" disabled={busy} onClick={() => void addAll()}>
             {t('commonList.addN', { count: ready.length })}
           </Button>
@@ -142,6 +143,7 @@ function perBase(o: Product): { price: number; unit: Unit } | null {
 
 function OptionsSheet({ shopId, item, options, onClose, onChanged }: { shopId: string; item: CatalogueItem; options: Product[]; onClose: () => void; onChanged: () => void }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const [name, setName] = useState(`${item.nameEn} `)
   const [unit, setUnit] = useState<Unit>('packet')
   const [packSize, setPackSize] = useState('')
@@ -278,6 +280,7 @@ function OptionsSheet({ shopId, item, options, onClose, onChanged }: { shopId: s
 
 function PriceSheet({ item, value, onClose, onSave }: { item: CatalogueItem; value?: Pick; onClose: () => void; onSave: (pick: Pick | null) => void }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const [price, setPrice] = useState(value?.price ?? '')
   const [stock, setStock] = useState(value?.stock ?? '')
   const unit = t(`units.${item.unit}`)

@@ -31,8 +31,8 @@ export function ReportShell({ page, title, isOwner, view, onView, ticks, childre
   ]
   return (
     <div className="flex flex-col">
-      <header className="bg-[#0f3d38] px-4 pt-4 text-white lg:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+      <header className="bg-[#0f3d38] px-4 pt-4 text-white">
+        <div className="mx-auto flex max-w-6xl lg:max-w-none flex-wrap items-center justify-between gap-3">
           <h1 className="text-[22px] font-bold">{title}</h1>
           {tabs.length > 1 && (
             <nav aria-label={t('rv.pages')} className="flex flex-wrap gap-1.5">
@@ -50,7 +50,7 @@ export function ReportShell({ page, title, isOwner, view, onView, ticks, childre
           </div>
         </div>
         {ticks.length > 0 && (
-          <div aria-label={t('rv.ticker')} className="mx-auto mt-3 flex max-w-6xl gap-6 overflow-x-auto whitespace-nowrap border-t border-[#285650] py-2.5 text-[13px]">
+          <div aria-label={t('rv.ticker')} className="mx-auto mt-3 flex max-w-6xl lg:max-w-none gap-6 overflow-x-auto whitespace-nowrap border-t border-[#285650] py-2.5 text-[13px]">
             {ticks.map((k) => (
               <span key={k.label}><b className="uppercase">{k.label}</b> {k.value}{' '}
                 {k.change !== undefined && k.change !== null
@@ -61,7 +61,7 @@ export function ReportShell({ page, title, isOwner, view, onView, ticks, childre
           </div>
         )}
       </header>
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 p-4">{children}</div>
+      <div className="mx-auto flex w-full max-w-6xl lg:max-w-none flex-col gap-3 p-4">{children}</div>
     </div>
   )
 }

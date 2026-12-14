@@ -531,6 +531,20 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
                 rowErrors["OpeningStock"] = ["Opening stock must be 0 or more."];
             }
 
+            if (row.Mrp is { } mrp && (mrp <= 0 || mrp > Money.MaxAmount))
+            {
+                rowErrors["Mrp"] = ["MRP must be more than 0."];
+            }
+            else if (row.Mrp is { } m && row.SellingPrice > m)
+            {
+                rowErrors["Mrp"] = ["The selling price is above the MRP: selling above MRP is not allowed."];
+            }
+
+            if (Barcodes.Normalize(row.Barcode) is { Length: > 0 } code && (code.Length < 4 || code.Length > 30 || !Barcodes.CheckDigitOk(code)))
+            {
+                rowErrors["Barcode"] = ["This barcode isn't valid: check its digits."];
+            }
+
             if (rowErrors.Count > 0)
             {
                 errors[$"Rows[{i + 1}]"] = [rowErrors.Values.First()[0]];
@@ -546,6 +560,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             .Select(n => n.ToLowerInvariant()).ToHashSet();
         var created = 0;
         var skipped = 0;
+        var usedBarcodes = (await db.Products.AsNoTracking().Where(p => p.Barcode != null).Select(p => p.Barcode!).ToListAsync(ct)).ToHashSet();
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var categoryCache = new Dictionary<string, Category?>();
@@ -566,6 +581,13 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             product.PackUnit = product.PackSize is null ? null : row.PackUnit;
             product.GstRate = row.GstRate;
             product.HsnCode = Clean(row.HsnCode);
+            product.Mrp = row.Mrp;
+            // A barcode another item already has is left off (the item is still added): two items can't share a scan.
+            if (Barcodes.Normalize(row.Barcode) is { Length: > 0 } barcode && usedBarcodes.Add(barcode))
+            {
+                product.Barcode = barcode;
+            }
+
             // A SAC code (99…) is a service's: from a master list, a haircut comes in as a service even without the flag.
             (product.IsService, product.DurationMinutes) = (row.IsService || (row.HsnCode?.Trim().StartsWith("99") ?? false), row.DurationMinutes);
             product.Uncounted = !product.IsService && row.Uncounted;

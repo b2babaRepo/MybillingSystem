@@ -77,10 +77,12 @@ public sealed class WhatsAppShopMessagesTests(ApiFactory api)
 
         // Templates: the four are asked for once, and show as waiting for Meta.
         var templates = await (await shop.PostJsonAsync("/api/v1/whatsapp/business/templates", new { })).ReadAsync<WaTemplatesDto>();
-        Assert.Equal(["gk_bill_v1", "gk_payment_reminder_v1", "gk_khata_statement_v1", "gk_order_update_v1"], meta.Created);
+        Assert.Equal(["gk_bill_v1", "gk_payment_reminder_v1", "gk_khata_statement_v1", "gk_payment_receipt_v1", "gk_order_update_v1", "gk_offer_v1"], meta.Created.Take(6));
+        Assert.Contains("gk_bill_v1_hi", meta.Created);
+        Assert.Contains("gk_offer_v1_gu", meta.Created);
         Assert.All(templates.Templates, x => Assert.Equal("PENDING", x.Status));
         await shop.PostJsonAsync("/api/v1/whatsapp/business/templates", new { });
-        Assert.Equal(4, meta.Created.Count);
+        Assert.Equal(18, meta.Created.Count);
 
         // A customer with a bill on khata.
         var phone = ApiFactory.NewPhone();

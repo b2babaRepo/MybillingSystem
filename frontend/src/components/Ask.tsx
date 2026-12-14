@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { setAskHost, type Question } from '../lib/ask'
 import { reasonReady } from '../lib/reasonReady'
+import { useBackToClose } from '../lib/backClose'
 
 const ReasonPicker = lazy(() => import('./ReasonPicker').then((m) => ({ default: m.ReasonPicker })))
 
@@ -19,8 +20,9 @@ export function AskHost() {
   }, [])
   useEffect(() => { if (question?.kind === 'text' || question?.kind === 'secret') input.current?.focus() }, [question])
 
+  const finish = (answer: string | null) => { question?.done(answer); setQuestion(null) }
+  useBackToClose(!!question, () => finish(null))
   if (!question) return null
-  const finish = (answer: string | null) => { question.done(answer); setQuestion(null) }
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={() => finish(null)}>
       <form role="dialog" aria-modal="true" aria-label={question.message} onClick={(e) => e.stopPropagation()}

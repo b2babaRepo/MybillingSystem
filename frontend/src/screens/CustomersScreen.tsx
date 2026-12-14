@@ -1,12 +1,12 @@
-import { phoneOk } from '../lib/phone'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Balance, Button, Field, PendingDot, Sheet } from '../components/ui'
-import { addCustomer, useCustomers } from '../lib/data'
+import { Balance, Button, PendingDot, Sheet } from '../components/ui'
+import { useCustomers } from '../lib/data'
 import { notify } from '../lib/notify'
 import { formatPhone, formatRupees } from '../lib/format'
 import { navigate } from '../router'
 import { OpenDisputesBanner } from '../components/OpenDisputesBanner'
+import { CustomerForm } from '../components/CustomerForm'
 
 /** Everyone on khata, most due first ("who owes me?"). */
 export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopId: string; selectedId?: string; isOwner?: boolean }) {
@@ -27,7 +27,7 @@ export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopI
   const toGet = customers.reduce((n, c) => n + Math.max(0, c.balance), 0)
   const advance = customers.reduce((n, c) => n + Math.max(0, -c.balance), 0)
   const owingCount = customers.filter((c) => c.balance > 0).length
-  const card = (on: boolean) => `flex min-h-[80px] flex-col justify-between rounded-card p-3 text-left shadow-sm transition ${on ? 'ring-2 ring-brand' : 'ring-1 ring-black/5'}`
+  const card = (on: boolean) => `flex min-w-0 min-h-[80px] flex-col justify-between rounded-card p-3 text-left shadow-sm transition ${on ? 'ring-2 ring-brand' : 'ring-1 ring-black/5'}`
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   const shortcuts = [
     { to: '/receipts', label: t('receipts.link'), d: 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5', tone: 'bg-[#e3f2ee] text-[#0b5e4f] hover:bg-[#d2ebe4]' },
@@ -45,15 +45,15 @@ export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopI
       </div>
 
       {/* What is out on khata, at a glance. Tapping "Owing" shows only those who owe. */}
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
         <button onClick={() => setSort(sort === 'old' ? 'due' : 'old')} className={`${card(sort === 'old')} bg-due-soft`}>
-          <span className="text-xs font-semibold text-due">{t('khata3.toGet')}</span><b className="text-xl text-due">{formatRupees(toGet)}</b>
+          <span className="text-xs font-semibold text-due">{t('khata3.toGet')}</span><b className="text-xl text-due tabular-nums break-all">{formatRupees(toGet)}</b>
         </button>
         <button onClick={() => setSort(sort === 'old' ? 'due' : 'old')} className={`${card(sort === 'old')} bg-white`}>
           <span className="text-xs font-semibold text-muted">{t('khata3.owing')}</span><b className="text-2xl">{owingCount}</b>
         </button>
         <div className={`${card(false)} bg-green-50`}>
-          <span className="text-xs font-semibold text-emerald-800">{t('khata3.advance')}</span><b className="text-xl text-jama">{formatRupees(advance)}</b>
+          <span className="text-xs font-semibold text-emerald-800">{t('khata3.advance')}</span><b className="text-xl text-jama tabular-nums break-all">{formatRupees(advance)}</b>
         </div>
         <div className={`${card(false)} bg-white`}>
           <span className="text-xs font-semibold text-muted">{t('khata3.all')}</span><b className="text-2xl">{customers.length}</b>
@@ -61,11 +61,11 @@ export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopI
       </div>
 
       {/* Shortcuts, each in its own colour with a line icon on a white dot, as on the customer page. */}
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-2">
         {shortcuts.map((x) => (
-          <button key={x.to} onClick={() => navigate(x.to)} className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl px-3 text-left text-sm font-bold transition active:scale-[0.98] ${x.tone}`}>
+          <button key={x.to} onClick={() => navigate(x.to)} className={`flex min-h-[52px] min-w-0 items-center gap-2.5 rounded-2xl px-3 text-left text-sm font-bold transition active:scale-[0.98] ${x.tone}`}>
             <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon(x.d)}</span>
-            <span className="leading-tight">{x.label}</span>
+            <span className="min-w-0 break-words leading-tight">{x.label}</span>
           </button>
         ))}
       </div>
@@ -155,28 +155,9 @@ export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopI
 
 export function AddCustomerSheet({ shopId, onClose, onAdded }: { shopId: string; onClose: () => void; onAdded: (id: string) => void }) {
   const { t } = useTranslation()
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    if (!name.trim() || !phoneOk(phone)) return
-    const id = await addCustomer(shopId, name.trim(), phone.trim())
-    notify.success(t('notice.customerAdded', { name: name.trim() }))
-    onClose()
-    onAdded(id)
-  }
-
   return (
     <Sheet title={t('addCustomer')} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-3">
-        <Field label={t('customerName')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-        <Field label={t('phoneOptional')} value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
-        {!phoneOk(phone) && <p role="alert" className="text-sm font-semibold text-due">{t('hwp2.badPhone')}</p>}
-        <Button type="submit" className="w-full" disabled={!name.trim() || !phoneOk(phone)}>
-          {t('save')}
-        </Button>
-      </form>
+      <CustomerForm shopId={shopId} onCancel={onClose} onSaved={(id, name) => { notify.success(t('notice.customerAdded', { name })); onClose(); onAdded(id) }} />
     </Sheet>
   )
 }

@@ -25,6 +25,7 @@ import { currentExchange, endExchange, startExchange, type Exchange } from '../l
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
 import { billNameFor } from '../lib/billNames'
 import { billTax, garmentRate } from '../lib/gst'
+import { billProfit } from '../lib/billProfit'
 import { bestOffer, isRunning, offerPrice, perPiece, useOffers } from '../lib/offers'
 import { promoteCart, spreadOff, type Promotion } from '../lib/promotions'
 import { onDisplayHello, showOnDisplay, type DisplayState } from '../lib/customerDisplay'
@@ -43,12 +44,13 @@ import { btn } from '../lib/buttonStyles'
 import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
+import { EmailButton } from '../components/EmailButton'
 import { round2 } from '../lib/local'
 import type { BillPrint, BillView, PaymentMode, Product, Unit } from '../lib/types'
 import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri, buysFromCompanies } from '../lib/reports'
 import { navigate } from '../router'
 import { useSerialsInStock, type Serial } from '../lib/serials'
-import { ask, askSecret, tell } from '../lib/ask'
+import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
 import { notify, shownError } from '../lib/notify'
 import { lineClaim, type ClaimHint } from '../lib/claimMath'
 
@@ -373,7 +375,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     queryFn: () => api<{ shopSlug: string; billId: string; token: string }>(`/v1/bills/${savedId}/link`, 'POST'),
     enabled: !!savedId, staleTime: Infinity, retry: 3, retryDelay: 1500,
   }).data
-  const [saved, setSaved] = useState<{ id: string; total: number; lines: CartLine[]; paid: number; mode: PaymentMode; customer: { name: string; phone: string | null } | null; split?: boolean } | null>(null)
+  const [saved, setSaved] = useState<{ id: string; total: number; lines: CartLine[]; paid: number; mode: PaymentMode; customer: { id?: string; name: string; phone: string | null; whatsApp?: string | null; email?: string | null } | null; split?: boolean } | null>(null)
 
   // On a phone the bill sits below the item grid: a bar above the tabs shows the total until the bill is in view.
   // Shown only while the bill is still below the screen: once scrolled to it, or past it down to the payment and
@@ -441,7 +443,15 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // Only for the customer they belong to, and never the whole bill.
   const pointsOff = spend && spend.customerId === customerId ? Math.min(round2(spend.points * (loyalty.data?.pointValue ?? settings?.loyaltyPointValue ?? 1)), round2(promoTotal - 0.01)) : 0
   const billedLines = useMemo(() => spreadOff(billed.lines, pointsOff), [billed, pointsOff])
-  const total = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0) + chargesTotal), [billedLines, chargesTotal])
+  const linesTotal = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0) + chargesTotal), [billedLines, chargesTotal])
+  // "Round bills to the rupee" (Settings): the paise go on a round-off line, so the total is a whole rupee.
+  const roundOff = settings?.roundBills && linesTotal > 0 ? round2(Math.round(linesTotal) - linesTotal) : 0
+  const total = round2(linesTotal + roundOff)
+  // The whole bill's profit (owner only), and a check before saving one that sells at a loss.
+  const profit = useMemo(() => billProfit(billedLines.map((l) => {
+    const p = products.find((x) => x.id === l.productId)
+    return { quantity: l.quantity, unitPrice: l.unitPrice, cost: p?.costPrice ?? null, gstRate: p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) ?? null : null }
+  }), roundOff), [billedLines, products, roundOff])
   async function askCustomerCode() {
     try {
       await api(`/v1/customers/${customerId}/loyalty/code`, 'POST')
@@ -648,6 +658,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }
 
   async function save() {
+    if (profit && profit.profit < 0 && !(await confirmAsk(t('billProfit.lossConfirm', { amount: formatRupees(-profit.profit) })))) return
     // An event handler (Save), not render: the bill is timed from its first item to now.
     // eslint-disable-next-line react/purity
     const savedAt = Date.now()
@@ -662,7 +673,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(due - paidAmount), t) : undefined
     if (creditReason === null) return
     const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
-      billOfferId: billed.billOfferId, creditReason,
+      billOfferId: billed.billOfferId, creditReason, roundOff: roundOff || undefined,
       loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval, discountReason: billOff?.reason ?? null,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null, painterId: extras.painterId || null,
       serials: Object.entries(picked).flatMap(([productId, list]) => list.map((serialNo) => ({ productId, serialNo }))),
@@ -697,7 +708,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
       setFromOrder(null)
     }
     setOrderSaved(null)
-    setSaved({ ...result, lines: cart, paid: paidAmount, mode, split, customer: customer && { name: customer.name, phone: customer.phone } })
+    setSaved({ ...result, lines: cart, paid: paidAmount, mode, split, customer: customer && { id: customer.id, name: customer.name, phone: customer.phone, whatsApp: customer.whatsApp, email: customer.email } })
     notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
     setCart([]); setSpend(null); setApproval(null); setVoucherPay(null)
     if (exchange) { endExchange(); setExchangeState(null) }
@@ -1043,7 +1054,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             {saved && (
               <a
                 className="flex h-12 items-center justify-center rounded-2xl bg-[#15803d] px-5 font-bold text-white"
-                href={whatsAppLink(saved.customer?.phone ?? null, [
+                href={whatsAppLink(saved.customer?.whatsApp ?? saved.customer?.phone ?? null, [
                   billReceipt(t, shopName, saved, (l) => billNameFor(products.find((p) => p.id === l.productId)) ?? l.name),
                   billLink?.billId === saved.id ? `${window.location.origin}/#/b/${billLink.shopSlug}/${billLink.billId}?t=${billLink.token}` : null,
                 ].filter(Boolean).join('\n'))}
@@ -1052,6 +1063,15 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               >
                 {t('billReceipt.send')}
               </a>
+            )}
+            {saved?.customer?.id && saved.customer.email && (
+              <EmailButton party="customer" partyId={saved.customer.id} email={saved.customer.email}
+                subject={`${shopName}: ${t('mail.billSubject', 'your bill')}`}
+                body={[
+                  billReceipt(t, shopName, saved, (l) => billNameFor(products.find((p) => p.id === l.productId)) ?? l.name),
+                  billLink?.billId === saved.id ? `${window.location.origin}/#/b/${billLink.shopSlug}/${billLink.billId}?t=${billLink.token}` : null,
+                ].filter(Boolean).join('\n')}
+                className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-line bg-white px-5 font-bold text-ink" />
             )}
             {saved && (
               <span className="flex flex-wrap items-center justify-center gap-3">
@@ -1368,7 +1388,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               </p>
               {/* Prices include GST: show what the total is made of, so it is plain the GST is inside it, not on top. */}
               {taxInvoice && tax.tax > 0 && (
-                <p className="flex justify-between gap-2 text-muted"><span>{t('gstLine.beforeGst')}</span><span>{formatRupees(total - tax.tax)}</span></p>
+                <p className="flex justify-between gap-2 text-muted"><span>{t('gstLine.beforeGst')}</span><span>{formatRupees(linesTotal - tax.tax)}</span></p>
               )}
               {taxInvoice && (
                 <button type="button" onClick={() => setTaxOpen(!taxOpen)} aria-expanded={taxOpen} className="flex min-h-11 w-full items-center justify-between text-left font-semibold">
@@ -1384,10 +1404,17 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               {taxInvoice && tax.unset > 0 && <p className="font-semibold text-warn">{t('gstLine.noRate', { amount: formatRupees(tax.unset) })}</p>}
             </div>
           )}
+          {roundOff !== 0 && <p className="mt-1 flex justify-between text-sm text-muted"><span>{t('billFormat.roundOff')}</span><span>{roundOff > 0 ? '+' : '−'} {formatRupees(Math.abs(roundOff))}</span></p>}
           <div className="mt-2 flex justify-between text-xl font-bold">
             <span>{t('total')}</span>
             <span>{formatRupees(total)}</span>
           </div>
+          {isOwner && profit && (
+            <p className={`mt-1 flex justify-between text-sm font-semibold ${profit.profit < 0 ? 'text-due' : profit.percent < 5 ? 'text-warn' : 'text-muted'}`}>
+              <span>{t(profit.profit < 0 ? 'billProfit.loss' : 'billProfit.profit')}{profit.uncosted > 0 ? ` · ${t('billProfit.uncosted', { amount: formatRupees(profit.uncosted) })}` : ''}</span>
+              <span>{formatRupees(Math.abs(profit.profit))} ({Math.abs(profit.percent)}%)</span>
+            </p>
+          )}
           {/* The exchange credit pays part of the bill: say plainly what is left to pay now. */}
           {exchangeCredit > 0 && (
             <div className="flex justify-between text-lg font-bold text-brand-strong">

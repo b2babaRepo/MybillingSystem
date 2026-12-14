@@ -24,6 +24,12 @@ public sealed class CustomerConsent : Entity, ITenantOwned
     [System.ComponentModel.DataAnnotations.MaxLength(200)]
     public required string Wording { get; set; }
 
+    /// <summary>What the consent is for: "reminders" (bills and dues) or "offers" (promotions and new arrivals).</summary>
+    public string Purpose { get; set; } = "reminders";
+
+    /// <summary>Where it came from: "shop" (recorded at the counter) or "whatsapp" (the customer replied STOP).</summary>
+    public string Source { get; set; } = "shop";
+
     public Guid UserId { get; set; }
 
     public DateTimeOffset RecordedAt { get; set; }
@@ -85,12 +91,14 @@ public static class Reminders
         : oldestDays < MinAgeDays ? "tooNew"
         : null;
 
-    private static async Task<ReminderPlan> TodayAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
+    internal static async Task<ReminderPlan> TodayAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var dues = await ReportEndpoints.DuesAsync(db, clock, ct);
         var consented = (await db.Customers.AsNoTracking().Where(c => c.ReminderConsentAt != null).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
+        // Reminders go to the customer's WhatsApp number when it isn't their mobile.
+        var whatsApp = await db.Customers.AsNoTracking().Where(c => c.WhatsApp != null).Select(c => new { c.Id, c.WhatsApp }).ToDictionaryAsync(c => c.Id, c => c.WhatsApp, ct);
         var now = clock.GetUtcNow();
-        var items = dues.Customers.Select(d => new ReminderItem(d.CustomerId, d.Name, d.Phone, d.Balance, d.OldestDays, d.LastRemindedAt,
+        var items = dues.Customers.Select(d => new ReminderItem(d.CustomerId, d.Name, whatsApp.GetValueOrDefault(d.CustomerId) ?? d.Phone, d.Balance, d.OldestDays, d.LastRemindedAt,
             Hold(d.Phone, consented.Contains(d.CustomerId), d.MoneyWaiting, d.OldestDays, d.LastRemindedAt, now, d.NotDueYet), d.BillDueOn)).ToList();
         return new ReminderPlan(items.Where(i => i.Hold is null).ToList(), items.Where(i => i.Hold is not null).ToList());
     }

@@ -242,6 +242,15 @@ public sealed partial class LedgerService
                 }
 
                 var total = lines.Sum(l => l.Amount);
+                // Round-off: only the amount that makes the total a whole rupee is taken (an older app sends none).
+                var roundOff = request.RoundOff ?? 0m;
+                if (roundOff != 0m && (Math.Abs(roundOff) > 0.5m || decimal.Round(total + roundOff, 0) != total + roundOff))
+                {
+                    errors[nameof(request.RoundOff)] = ["The round-off must bring the total to a whole rupee."];
+                    roundOff = 0m;
+                }
+
+                total += roundOff;
                 if (errors.Count == 0 && (total <= 0 || total > Money.MaxAmount))
                 {
                     errors[nameof(request.Lines)] = ["The bill total must be above ₹0."];
@@ -376,6 +385,7 @@ public sealed partial class LedgerService
                     Id = request.Id,
                     CustomerId = request.CustomerId,
                     Total = total,
+                    RoundOff = roundOff,
                     PaidAmount = request.PaidAmount,
                     Payments = BillPayments.ToJson(parts),
                     PaymentMode = paymentMode,
@@ -653,7 +663,7 @@ public sealed partial class LedgerService
                     balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, BuyerGstin: bill.BuyerGstin, BillOfSupply: bill.BillOfSupply,
                     Prescription: prescription is null ? null : new PrescriptionRequest(prescription.DoctorName, prescription.DoctorAddress, prescription.DoctorRegNo, prescription.PatientName, prescription.PatientAddress, prescription.PrescribedOn),
                     ExchangeCredit: bill.ExchangeCredit, ExchangeNoteNo: exchange?.NoteNo, PlaceOfSupply: bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter,
-                    Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn));
+                    Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, RoundOff: bill.RoundOff));
             });
 
     /// <summary>
@@ -875,7 +885,7 @@ public sealed partial class LedgerService
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),
             bill.ExchangeCredit,
             bill.ExchangeNoteId is { } exchangeId ? (await db.CreditNotes.AsNoTracking().Where(n => n.Id == exchangeId).Select(n => new { n.FinancialYear, n.Number, n.TaxFree }).SingleOrDefaultAsync(cancellationToken)) is { } x ? CreditNote.No(x.FinancialYear, x.Number, x.TaxFree) : null : null,
-            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, DiscountReason: bill.DiscountReason);
+            bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, DiscountReason: bill.DiscountReason, RoundOff: bill.RoundOff);
     }
 
     /// <summary>

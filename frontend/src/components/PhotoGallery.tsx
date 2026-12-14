@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useBackToClose } from '../lib/backClose'
 
 /**
  * An item's photos full screen, like a shopping app's product view: swipe (or the arrows, or the keyboard) through
@@ -7,6 +8,7 @@ import { useTranslation } from 'react-i18next'
  */
 export function PhotoGallery({ title, photos, start = 0, onClose, footer }: { title: string; photos: { full: string; thumb: string }[]; start?: number; onClose: () => void; footer?: ReactNode }) {
   const { t } = useTranslation()
+  useBackToClose(true, onClose)
   const [at, setAt] = useState(start)
   const strip = useRef<HTMLDivElement>(null)
 
