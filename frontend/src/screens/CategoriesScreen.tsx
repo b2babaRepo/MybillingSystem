@@ -129,7 +129,7 @@ export function CategoriesScreen({ shopId }: { shopId: string }) {
   }
 
   /** Adds a trade's ready-made groups; a group already there (same name, same parent) is used, not doubled. */
-  async function useTemplate(tpl: GroupTemplate) {
+  async function applyTemplate(tpl: GroupTemplate) {
     if (!(await confirmAsk(t('cat.templateConfirm', { name: tpl.title, count: templateSize(tpl.tree) })))) return
     setAdding(tpl.key)
     setMessage('')
@@ -546,7 +546,7 @@ export function CategoriesScreen({ shopId }: { shopId: string }) {
           <p className="text-xs font-semibold text-muted">{t('cat.templates')}</p>
           <div className="flex flex-wrap gap-2">
             {[...sets.mine, ...(otherTrades || sets.mine.length === 0 ? sets.others : [])].map((tpl) => (
-              <button key={tpl.key} disabled={adding !== null} onClick={() => void useTemplate(tpl).then(() => setAdder(false))} className={`h-11 rounded-xl px-3 text-sm ${btn.outline} disabled:opacity-50`}>
+              <button key={tpl.key} disabled={adding !== null} onClick={() => void applyTemplate(tpl).then(() => setAdder(false))} className={`h-11 rounded-xl px-3 text-sm ${btn.outline} disabled:opacity-50`}>
                 {tpl.icon} {tpl.title}{adding === tpl.key && ' …'}
               </button>
             ))}
