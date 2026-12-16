@@ -459,7 +459,7 @@ public static class StockLedger
 
     private static async Task<IResult> SalesByAsync(string? by, DateOnly? from, DateOnly? to, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        by = by is "supplier" or "customer" ? by : "category";
+        by = by is "supplier" or "customer" or "brand" ? by : "category";
         if (Period(from, to, clock) is not { } p)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["From"] = [$"Pick dates in order, at most {MaxDays} days apart."] });
@@ -474,8 +474,18 @@ public static class StockLedger
         Func<Guid?, Guid?, string> pick;
         if (by == "category")
         {
-            var categories = await db.Products.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Category, ct);
-            pick = (product, _) => product is { } id && categories.GetValueOrDefault(id) is { Length: > 0 } c ? c : "";
+            // By the item's group when it has one (two groups may share a name under different parents), else by name.
+            var categories = await db.Products.AsNoTracking().ToDictionaryAsync(x => x.Id, x => (x.Category, x.CategoryId), ct);
+            pick = (product, _) => product is { } id && categories.GetValueOrDefault(id) is var c
+                ? c.CategoryId is { } gid ? gid.ToString() : c.Category is { Length: > 0 } name ? name : ""
+                : "";
+            keyOf = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id.ToString(), c => (c.Id.ToString(), c.Name), ct);
+        }
+        else if (by == "brand")
+        {
+            // By the brand from the shop's list (one spelling per brand); items without one go together as "".
+            var brands = await db.Products.AsNoTracking().Where(x => x.Manufacturer != null && x.Manufacturer != "").ToDictionaryAsync(x => x.Id, x => x.Manufacturer!.Trim(), ct);
+            pick = (product, _) => product is { } id && brands.GetValueOrDefault(id) is { Length: > 0 } b ? b : "";
             keyOf = [];
         }
         else if (by == "supplier")

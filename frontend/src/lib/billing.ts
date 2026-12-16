@@ -24,7 +24,7 @@ export interface PlanInfo {
   shops?: number
 }
 
-export const FEATURES = ['reports', 'store', 'whatsapp', 'staff', 'bill_photo', 'gst_export', 'trade', 'ai'] as const
+export const FEATURES = ['reports', 'store', 'whatsapp', 'staff', 'bill_photo', 'gst_export', 'trade', 'ai', 'sale_menu', 'sale_counter'] as const
 
 /** Every plan, for admins: on sale or not, with its shop count. */
 export function usePlans() {

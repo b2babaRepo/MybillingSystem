@@ -58,6 +58,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["Agents:AadhaarHashKey"] = "test-aadhaar-key",
             ["Billing:BillLinkKey"] = "test-bill-link-key",
             ["Database:MigrateOnStartup"] = "true",
+            ["Shops:BlockBelowStock"] = "false",
             ["Auth:AuthRequestsPerMinutePerIp"] = "10000",
             ["Auth:StoreRequestsPerMinutePerIp"] = "10000",
             ["Auth:OtpSendsPerHourPerIp"] = "100000",

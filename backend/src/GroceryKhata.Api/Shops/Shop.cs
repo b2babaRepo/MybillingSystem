@@ -187,6 +187,10 @@ public sealed class Shop : Entity
     /// <summary>Bills rounded to the nearest rupee, with a round-off line (from the VedBill review).</summary>
     public bool RoundBills { get; set; }
 
+    /// <summary>The counter won't bill an item past its stock, so stock never goes below zero. A shop that doesn't keep
+    /// stock counts turns it off.</summary>
+    public bool BlockBelowStock { get; set; } = true;
+
     /// <summary>Other trades the shop also works in ("kirana" plus "sweets"). The <see cref="Type"/> is its main one.</summary>
     public string[] ExtraTypes { get; set; } = [];
 

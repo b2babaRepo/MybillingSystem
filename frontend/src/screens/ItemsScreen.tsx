@@ -1,6 +1,11 @@
+import { SuggestGroupsSheet } from '../components/SuggestGroupsSheet'
+import { BelowZeroCard } from '../components/BelowZeroCard'
 import { itemName, nameMatches } from '../lib/itemName'
 import { CategoryInput } from '../components/CategoryInput'
-import { orderedNames, useCategories } from '../lib/categories'
+import { defaultsOf, groupDrill, orderedNames, useCategories } from '../lib/categories'
+import { hasShopTree } from '../lib/shopTree'
+import { PacksFromNames } from '../components/PacksFromNames'
+import { MoveItemsSheet } from '../components/MoveItemsSheet'
 import { useShopSettings } from '../lib/reports'
 import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
 import { QtyMatrix } from '../components/QtyMatrix'
@@ -11,6 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Field, PendingDot, Select, Sheet } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { addProduct, addStockMovement, useProducts } from '../lib/data'
+import { similarNames } from '../lib/similarName'
 import { formatRupees } from '../lib/format'
 import type { Product, Unit } from '../lib/types'
 import { navigate } from '../router'
@@ -36,12 +42,15 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const { products, isLoading } = useProducts(shopId)
   const [adding, setAdding] = useState(false)
   const [search, setSearch] = useState('')
-  const [category, setCategory] = useState<string | null>(null)
+  // The Categories screen sends the shop here with a filter on: its ungrouped items, or one group's (by id).
+  const [category, setCategory] = useState<string | null>(() => { try { const o = sessionStorage.getItem('items.open'); sessionStorage.removeItem('items.open'); if (o === 'nogroup') return '\u0000none'; if (o?.startsWith('group:')) return o.slice(6) } catch { /* storage off */ } return null })
   const [filter, setFilter] = useState<'all' | 'low' | 'out' | 'suggested'>('all')
   // Wide screens: the new list-and-item layout, or the old full table. Kept per device so the owner can compare.
   const [layout, setLayoutState] = useState<'new' | 'old'>(() => { try { return localStorage.getItem('itemsLayout') === 'old' ? 'old' : 'new' } catch { return 'new' } })
   const setLayout = (l: 'new' | 'old') => { setLayoutState(l); try { localStorage.setItem('itemsLayout', l) } catch { /* private mode */ } }
   const [picked, setPicked] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [zoom, setZoom] = useState<{ src: string; name: string } | null>(null)
   useBackToClose(!!zoom, () => setZoom(null))
   // The style whose new stock is being entered size by size.
@@ -56,10 +65,17 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
 
   const categoryRows = useCategories(shopId).data
   const categories = orderedNames(categoryRows, products.map((p) => p.category))
+  // A shop with groups inside groups drills down instead: the picked group covers everything below it.
+  const nested = hasShopTree(categoryRows)
+  // "No group": items in no group at all (they land under "More items" on the bill menu), to sort into one.
+  const NONE = '\u0000none'
+  const ungrouped = (p: Product) => !p.categoryId && !p.category?.trim()
+  const ungroupedCount = products.filter(ungrouped).length
+  const drill = nested ? groupDrill(categoryRows!, products.map((p) => p.categoryId), category === NONE ? null : category) : null
   const query = search.trim().toLowerCase()
   const isOut = (p: Product) => !p.isService && !p.uncounted && p.stock <= 0
   const shown = products.filter((p) =>
-    (!query || nameMatches(p, query)) && (!category || p.category === category)
+    (!query || nameMatches(p, query)) && (!category || (category === NONE ? ungrouped(p) : drill ? !!drill.covers?.has(p.categoryId ?? '') : p.category === category))
     && (filter === 'all' || (filter === 'out' ? isOut(p) : p.isLow && !isOut(p))))
   const lowCount = products.filter((p) => p.isLow && !isOut(p)).length
   // Suggested: the trade's popular master items this shop doesn't have yet (matched by name, as the picker does).
@@ -155,11 +171,31 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Chip selected={filter === 'all' && category === null} onClick={() => { setFilter('all'); setCategory(null) }}>{t('stock.all')} · {products.length}</Chip>
         {isOwner && suggested.length > 0 && <Chip selected={filter === 'suggested'} onClick={() => setFilter(filter === 'suggested' ? 'all' : 'suggested')} tone="warn">{t('items2.suggested')} · {suggested.length}</Chip>}
-        {categories.map((c) => (
+        {(categoryRows?.length ?? 0) > 0 && ungroupedCount > 0 && (
+          <Chip selected={category === NONE} tone="warn" onClick={() => setCategory(category === NONE ? null : NONE)}>{t('items2.noGroup')} · {ungroupedCount}</Chip>
+        )}
+        {drill && category !== NONE ? <>
+          {drill.crumbs.map((g, i) => (
+            <Chip key={g.id} selected={i === drill.crumbs.length - 1} onClick={() => setCategory(i === drill.crumbs.length - 1 ? (g.parentId ?? null) : g.id)}>{i > 0 && '› '}{g.name}</Chip>
+          ))}
+          {drill.children.map(({ row, count }) => (
+            <Chip key={row.id} selected={false} onClick={() => setCategory(row.id)}>{row.name} · {count}</Chip>
+          ))}
+        </> : category === NONE ? null : categories.map((c) => (
           <Chip key={c} selected={category === c} onClick={() => setCategory(category === c ? null : c)}>{c}</Chip>
         ))}
       </div>
 
+      <BelowZeroCard shopId={shopId} products={products} />
+      {isOwner && <PacksFromNames shopId={shopId} />}
+      {isOwner && (categoryRows?.length ?? 0) > 0 && shown.length > 0 && (
+        <button onClick={() => setMoving(true)} className="self-start rounded-full border border-brand-line bg-white px-4 py-2 text-sm font-semibold text-brand-strong">🗂️ {t('moveItems.open')}</button>
+      )}
+      {moving && <MoveItemsSheet shopId={shopId} items={shown} onClose={() => setMoving(false)} />}
+      {isOwner && category === NONE && shown.length > 0 && (
+        <button onClick={() => setSuggesting(true)} className={`self-start rounded-full px-4 py-2 text-sm font-bold ${btn.solid}`}>✨ {t('suggestGroups.open')}</button>
+      )}
+      {suggesting && <SuggestGroupsSheet shopId={shopId} items={shown} all={products} onClose={() => setSuggesting(false)} />}
       {isOwner && lowCount + outCount > 0 && (
         <button onClick={() => navigate('/reorder')} className="flex min-h-14 items-center gap-3 rounded-2xl bg-[#fdf1e3] px-4 text-left font-bold text-[#a1460a] shadow-sm ring-1 ring-amber-200 hover:bg-[#fbe6cc]">
           <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon('M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01')}</span>
@@ -381,6 +417,8 @@ function Chip({ selected, onClick, children, tone = 'plain' }: { selected: boole
 }
 
 function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => void }) {
+  const groupRows = useCategories(shopId).data ?? []
+  const { products: have } = useProducts(shopId)
   const { t } = useTranslation()
   const [name, setName] = useState('')
   const [unit, setUnit] = useState<Unit>('piece')
@@ -400,7 +438,7 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
       name: name.trim(),
       unit,
       sellingPrice: Number(price),
-      costPrice: cost ? Number(cost) : null,
+      costPrice: Number(cost) > 0 ? Number(cost) : null, // 0 or blank: no cost entered
       category: category.trim() || null,
       openingStock: opening ? Number(opening) : null,
       reorderLevel: reorder ? Number(reorder) : null,
@@ -421,16 +459,18 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
       {/* Stays open after saving, so a shop can add many items in a row. */}
       <form onSubmit={submit} className="space-y-3">
         <Field label={t('itemName')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+        {(() => { const like = similarNames(name, (have ?? []).map((p) => p.name)); return like.length > 0 && <p role="status" className="-mt-1 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('cat.alreadyLike', { names: like.join(', ') })}</p> })()}
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />
           <Field label={t('stock.sellingPrice')} value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" required />
         </div>
         <Field label={t('stock.buyingCost')} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" />
-        <CategoryInput shopId={shopId} value={category} onChange={setCategory} onPick={(c) => {
-          // The category's defaults fill what is still empty.
-          if (c.defaultUnit && !name) setUnit(c.defaultUnit)
-          if (c.defaultGstRate != null && gst === '') setGst(String(c.defaultGstRate))
-          if (c.defaultHsn && hsn === '') setHsn(c.defaultHsn)
+        <CategoryInput shopId={shopId} suggestFor={name} value={category} onChange={setCategory} onPick={(c) => {
+          // The category's defaults (or the nearest group above's) fill what is still empty.
+          const d = defaultsOf(groupRows, c)
+          if (d.unit && !name) setUnit(d.unit)
+          if (d.gst != null && gst === '') setGst(String(d.gst))
+          if (d.hsn && hsn === '') setHsn(d.hsn)
         }} />
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>
         {service && <Field label={t('salon.min')} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" />}

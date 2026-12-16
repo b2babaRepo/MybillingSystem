@@ -743,6 +743,189 @@ public sealed class LedgerFixTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Sales_add_up_by_brand_with_unbranded_items_together()
+    {
+        var (shop, _) = await api.SignUpAsync("Brand Sales Store");
+        async Task Sell(string name, string? brand, decimal price)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "packet", sellingPrice = price, openingStock = 10m, manufacturer = brand })).EnsureSuccessStatusCode();
+            (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = id, name, quantity = 2m, unit = "packet", unitPrice = price } }, paidAmount = 2 * price, paymentMode = "cash" })).EnsureSuccessStatusCode();
+        }
+
+        await Sell("Aashirvaad atta", "Aashirvaad", 300m);
+        await Sell("Aashirvaad salt", " aashirvaad ", 25m);
+        await Sell("Loose sugar", null, 45m);
+        var by = await shop.GetJsonAsync<SalesBy>("/api/v1/reports/sales-by?by=brand");
+        Assert.Equal(740m, by.Total);
+        Assert.Equal(650m, by.Groups.Single(g => g.Name.Equals("Aashirvaad", StringComparison.OrdinalIgnoreCase)).Sales);
+        Assert.Equal(90m, by.Groups.Single(g => g.Name == "").Sales);
+    }
+
+    [Fact]
+    public async Task A_groups_gst_and_hsn_go_onto_its_items_after_a_count()
+    {
+        var (shop, _) = await api.SignUpAsync("Group Tax Store");
+        async Task<Guid> Group(string name, Guid? parentId, decimal? gst, string? hsn)
+        {
+            var g = await (await shop.PostJsonAsync("/api/v1/categories", new { name, parentId, defaultGstRate = gst, defaultHsn = hsn })).ReadAsync<CategoryDto>();
+            return g.Id;
+        }
+
+        var masala = await Group("Masala", null, 5m, "0910");
+        var whole = await Group("Whole spices", masala, null, null);
+        var blends = await Group("Blends", masala, 12m, "2103");
+        async Task<Guid> Item(string name, string path)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "packet", sellingPrice = 50m, category = path, gstRate = 18m })).EnsureSuccessStatusCode();
+            return id;
+        }
+
+        var haldi = await Item("Haldi", "Masala");
+        var jeera = await Item("Jeera", "Masala › Whole spices");
+        var garam = await Item("Garam masala", "Masala › Blends");
+
+        var count = await (await shop.PostJsonAsync($"/api/v1/categories/{masala}/apply-defaults", new { apply = false })).ReadAsync<AppliedDefaults>();
+        Assert.Equal((3, false), (count.Changed, count.Applied));
+        var products = await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products");
+        Assert.All(products, p => Assert.Equal(18m, p.GstRate)); // only counted
+
+        (await shop.PostJsonAsync($"/api/v1/categories/{masala}/apply-defaults", new { apply = true })).EnsureSuccessStatusCode();
+        products = await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products");
+        Assert.Equal((5m, "0910"), (products.Single(p => p.Id == haldi).GstRate, products.Single(p => p.Id == haldi).HsnCode));
+        Assert.Equal((5m, "0910"), (products.Single(p => p.Id == jeera).GstRate, products.Single(p => p.Id == jeera).HsnCode));
+        Assert.Equal((12m, "2103"), (products.Single(p => p.Id == garam).GstRate, products.Single(p => p.Id == garam).HsnCode)); // its own group's
+        Assert.Equal(0, (await (await shop.PostJsonAsync($"/api/v1/categories/{masala}/apply-defaults", new { apply = false })).ReadAsync<AppliedDefaults>()).Changed);
+
+        var helper = await HelperOfAsync(shop);
+        Assert.Equal(HttpStatusCode.Forbidden, (await helper.PostJsonAsync($"/api/v1/categories/{masala}/apply-defaults", new { apply = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/categories/{whole}/apply-defaults", new { apply = true })).StatusCode);
+    }
+
+    private sealed record AppliedDefaults(int Changed, bool Applied);
+
+    [Fact]
+    public async Task A_cost_of_zero_saves_as_no_cost()
+    {
+        var (shop, _) = await api.SignUpAsync("Zero Cost Store");
+        (await shop.PostJsonAsync("/api/v1/products", new { id = Guid.CreateVersion7(), name = "Paneer masala", unit = "piece", sellingPrice = 75m, costPrice = 0m })).EnsureSuccessStatusCode();
+        var item = (await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products")).Single(p => p.Name == "Paneer masala");
+        Assert.Null(item.CostPrice);
+    }
+
+    [Fact]
+    public async Task An_imported_item_with_blank_gst_takes_its_groups()
+    {
+        var (shop, _) = await api.SignUpAsync("Import Group Tax Store");
+        var top = await (await shop.PostJsonAsync("/api/v1/categories", new { name = "Masala", defaultGstRate = 5m, defaultHsn = "0910" })).ReadAsync<CategoryDto>();
+        (await shop.PostJsonAsync("/api/v1/categories", new { name = "Whole spices", parentId = top.Id })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/products/import", new
+        {
+            rows = new object[]
+            {
+                new { name = "Jeera 100 g", unit = "packet", sellingPrice = 40m, category = "Masala › Whole spices" },
+                new { name = "Hing 10 g", unit = "packet", sellingPrice = 60m, category = "Masala › Whole spices", gstRate = 18m, hsnCode = "1301" },
+            },
+        })).EnsureSuccessStatusCode();
+        var items = await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products");
+        var jeera = items.Single(p => p.Name == "Jeera 100 g");
+        var hing = items.Single(p => p.Name == "Hing 10 g");
+        Assert.Equal((5m, "0910"), (jeera.GstRate, jeera.HsnCode)); // blank in the file: the group above's
+        Assert.Equal((18m, "1301"), (hing.GstRate, hing.HsnCode)); // the file's own values win
+    }
+
+    [Fact]
+    public async Task A_new_item_in_a_sub_group_takes_gst_from_the_group_above()
+    {
+        var (shop, _) = await api.SignUpAsync("Inherit Tax Store");
+        var top = await (await shop.PostJsonAsync("/api/v1/categories", new { name = "Masala", defaultGstRate = 5m, defaultHsn = "0910" })).ReadAsync<CategoryDto>();
+        (await shop.PostJsonAsync("/api/v1/categories", new { name = "Whole spices", parentId = top.Id })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/categories", new { name = "Blends", parentId = top.Id, defaultGstRate = 12m })).EnsureSuccessStatusCode();
+        async Task<ProductDto> Item(string name, string path, decimal? gstRate = null)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "packet", sellingPrice = 50m, category = path, gstRate })).EnsureSuccessStatusCode();
+            return (await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products")).Single(p => p.Id == id);
+        }
+
+        var jeera = await Item("Jeera", "Masala › Whole spices");
+        Assert.Equal((5m, "0910"), (jeera.GstRate, jeera.HsnCode)); // nothing set on Whole spices: Masala's
+        var garam = await Item("Garam masala", "Masala › Blends");
+        Assert.Equal((12m, "0910"), (garam.GstRate, garam.HsnCode)); // its own rate, HSN from above
+        var typed = await Item("Hing", "Masala › Whole spices", 18m);
+        Assert.Equal(18m, typed.GstRate); // what the shopkeeper typed wins
+    }
+
+    [Fact]
+    public async Task A_counter_bill_cannot_sell_past_the_stock()
+    {
+        var (shop, _) = await api.SignUpAsync("Stock Block Store");
+        (await shop.PutJsonAsync("/api/v1/shop", new { name = "Stock Block Store", blockBelowStock = true })).EnsureSuccessStatusCode();
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id, name = "Sugar 1 kg", unit = "packet", sellingPrice = 50m, openingStock = 3m })).EnsureSuccessStatusCode();
+        object Bill(decimal qty, DateTimeOffset? at = null) => new { id = Guid.CreateVersion7(), lines = new[] { new { productId = id, name = "Sugar 1 kg", quantity = qty, unit = "packet", unitPrice = 50m } }, paidAmount = 50m * qty, paymentMode = "cash", occurredAt = at };
+
+        var refused = await shop.PostJsonAsync("/api/v1/bills", Bill(4m));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("Only 3 of Sugar 1 kg in stock", await refused.Content.ReadAsStringAsync());
+        (await shop.PostJsonAsync("/api/v1/bills", Bill(3m))).EnsureSuccessStatusCode();
+        // A bill made offline an hour ago and sent now is kept: those goods already left the shop.
+        (await shop.PostJsonAsync("/api/v1/bills", Bill(1m, DateTimeOffset.UtcNow.AddHours(-1)))).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task An_offer_on_a_brand_covers_its_items_in_every_group()
+    {
+        var (shop, _) = await api.SignUpAsync("Brand Offer Store");
+        async Task<Guid> Item(string name, string category, string brand)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "packet", sellingPrice = 100m, openingStock = 20m, category, manufacturer = brand })).EnsureSuccessStatusCode();
+            return id;
+        }
+
+        var atta = await Item("Aashirvaad atta", "Atta", "Aashirvaad");
+        var salt = await Item("Aashirvaad salt", "Salt", "aashirvaad");
+        var other = await Item("Pillsbury atta", "Atta", "Pillsbury");
+        var helper = await HelperOfAsync(shop);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)).ToString("yyyy-MM-dd");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/offers", new { id = Guid.CreateVersion7(), name = "No brand", kind = "percent", value = 30m, startsOn = today, endsOn = today, scope = "brand" })).StatusCode);
+        var offer = await (await shop.PostJsonAsync("/api/v1/offers", new { id = Guid.CreateVersion7(), name = "Aashirvaad week", kind = "percent", value = 30m, startsOn = today, endsOn = today, scope = "brand", brand = "Aashirvaad" })).ReadAsync<SaleOfferDto>();
+        Assert.Equal((SaleOfferScope.Brand, "Aashirvaad"), (offer.Scope, offer.Brand));
+
+        // Both Aashirvaad items, in two groups, take it; the Pillsbury one doesn't.
+        Assert.Equal(70m, (await (await helper.PostJsonAsync("/api/v1/bills", OfferBill(atta, 70m, offer.Id))).ReadAsync<BillDto>()).Lines[0].UnitPrice);
+        Assert.Equal(70m, (await (await helper.PostJsonAsync("/api/v1/bills", OfferBill(salt, 70m, offer.Id))).ReadAsync<BillDto>()).Lines[0].UnitPrice);
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", OfferBill(other, 70m, offer.Id))).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_offer_on_a_group_covers_the_groups_inside_it()
+    {
+        var (shop, _) = await api.SignUpAsync("Group Offer Store");
+        Guid? parent = null;
+        foreach (var name in new[] { "Shirt", "Formal", "Full sleeve" })
+        {
+            parent = (await (await shop.PostJsonAsync("/api/v1/categories", new { name, parentId = parent })).ReadAsync<CategoryDto>()).Id;
+        }
+
+        var shirt = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = shirt, name = "White shirt", unit = "piece", sellingPrice = 1000m, openingStock = 20m, category = "Shirt › Formal › Full sleeve" })).EnsureSuccessStatusCode();
+        var belt = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = belt, name = "Belt", unit = "piece", sellingPrice = 1000m, openingStock = 20m, category = "Belts" })).EnsureSuccessStatusCode();
+        var helper = await HelperOfAsync(shop);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        var offer = await (await shop.PostJsonAsync("/api/v1/offers", new { id = Guid.CreateVersion7(), name = "Shirt sale", kind = "percent", value = 30m, startsOn = today.ToString("yyyy-MM-dd"), endsOn = today.AddDays(7).ToString("yyyy-MM-dd"), scope = "category", category = "Shirt" })).ReadAsync<SaleOfferDto>();
+
+        // The shirt sits three groups down, under Shirt: the offer is on it. The belt isn't under Shirt.
+        var bill = await (await helper.PostJsonAsync("/api/v1/bills", OfferBill(shirt, 700m, offer.Id))).ReadAsync<BillDto>();
+        Assert.Equal(700m, bill.Lines[0].UnitPrice);
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/bills", OfferBill(belt, 700m, offer.Id))).StatusCode);
+    }
+
+    [Fact]
     public async Task An_offer_must_have_a_name_a_sensible_discount_and_real_items()
     {
         var shop = await ShopAsync("hardware");
@@ -1773,6 +1956,206 @@ public sealed class LedgerFixTests(ApiFactory api)
         // Typing the merged name again lands in the one it went into.
         Assert.Equal("Dal & pulses", (await Item("Groundnut oil", "oil")).Category);
     }
+    [Fact]
+    public async Task Category_tree_nests_six_levels_with_same_names_under_different_parents()
+    {
+        var shop = await ShopAsync("kirana");
+        async Task<HttpResponseMessage> Add(string name, Guid? parentId, string? kind = null) =>
+            await shop.PostJsonAsync("/api/v1/categories", new { name, parentId, kind });
+        async Task<CategoryDto> Made(string name, Guid? parentId, string? kind = null)
+        {
+            var r = await Add(name, parentId, kind);
+            r.EnsureSuccessStatusCode();
+            return (await r.Content.ReadFromJsonAsync<CategoryDto>())!;
+        }
+
+        var mens = await Made("Men's wear", null, "Category");
+        var shirt = await Made("Shirt", mens.Id, "Item");
+        var trouser = await Made("Trouser", mens.Id, "Item");
+        var shirtFormal = await Made("Formal", shirt.Id, "Type");
+        // One name under two parents is two groups; the same name twice beside itself is one.
+        var trouserFormal = await Made("Formal", trouser.Id, "Type");
+        Assert.NotEqual(shirtFormal.Id, trouserFormal.Id);
+        Assert.Equal(shirtFormal.Id, (await Made("formal ", shirt.Id)).Id);
+        // One type, many sub-types.
+        var full = await Made("Full sleeve", shirtFormal.Id, "Sub-type");
+        await Made("Half sleeve", shirtFormal.Id, "Sub-type");
+        Assert.Equal((3, "Sub-type"), (full.Depth, full.Kind));
+        var l5 = await Made("Cotton", full.Id);
+        var l6 = await Made("Pack of 2", l5.Id);
+        Assert.Equal(5, l6.Depth);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Add("Too deep", l6.Id)).StatusCode);
+
+        // No loops: a group can't go under something inside it.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync($"/api/v1/categories/{shirt.Id}", new { name = "Shirt", parentId = full.Id })).StatusCode);
+        // Renaming onto a sibling's name is refused; a cousin's name is fine.
+        Assert.Equal(HttpStatusCode.Conflict, (await shop.PutAsJsonAsync($"/api/v1/categories/{trouser.Id}", new { name = "shirt", parentId = mens.Id })).StatusCode);
+        // Moving a group moves its depth and everything under it.
+        (await shop.PutAsJsonAsync($"/api/v1/categories/{trouserFormal.Id}", new { name = "Formal", parentId = (Guid?)null })).EnsureSuccessStatusCode();
+        var cats = await shop.GetJsonAsync<List<CategoryDto>>("/api/v1/categories");
+        Assert.Equal(0, cats.Single(c => c.Id == trouserFormal.Id).Depth);
+        Assert.Equal(5, cats.Single(c => c.Id == l6.Id).Depth);
+
+        // Merging Trouser into Shirt: Trouser's "Formal" would sit beside Shirt's, so they join.
+        await Made("Formal", trouser.Id);
+        (await shop.PostJsonAsync($"/api/v1/categories/{trouser.Id}/merge", new { intoId = shirt.Id })).EnsureSuccessStatusCode();
+        cats = await shop.GetJsonAsync<List<CategoryDto>>("/api/v1/categories");
+        Assert.Single(cats, c => c.ParentId == shirt.Id && c.Name == "Formal");
+
+        // An item typed with a name lands on the shallowest group of that name.
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id, name = "White shirt", unit = "piece", sellingPrice = 899m, category = "Formal" })).EnsureSuccessStatusCode();
+        cats = await shop.GetJsonAsync<List<CategoryDto>>("/api/v1/categories");
+        Assert.Equal(1, cats.Single(c => c.Id == trouserFormal.Id).Items);
+
+        // The picker's path means that exact group, even though "Formal" is also a top group now.
+        var pathId = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = pathId, name = "Blue shirt", unit = "piece", sellingPrice = 799m, category = "Men's wear › Shirt › Formal" })).EnsureSuccessStatusCode();
+        cats = await shop.GetJsonAsync<List<CategoryDto>>("/api/v1/categories");
+        Assert.Equal(1, cats.Single(c => c.Id == shirtFormal.Id).Items);
+        Assert.Equal("Formal", (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{pathId}")).Category);
+    }
+
+    [Fact]
+    public async Task Pack_sizes_are_filled_in_from_item_names_after_a_look()
+    {
+        var (shop, _) = await api.SignUpAsync("Pack Names Store");
+        async Task<Guid> Item(string name, decimal? packSize = null)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "packet", sellingPrice = 50m, packSize, packUnit = packSize is null ? null : "kg" })).EnsureSuccessStatusCode();
+            return id;
+        }
+
+        var atta = await Item("Aashirvaad atta 5 kg");
+        var milk = await Item("Amul taaza 500ml");
+        var set = await Item("Rice 10 kg", 25m);
+        await Item("Loose toor dal");
+        await Item("Size 42 shirt");
+
+        Assert.Equal([("Aashirvaad atta 5 kg", 5m, Unit.Kg), ("Amul taaza 500ml", 500m, Unit.Ml)],
+            (await shop.GetJsonAsync<List<PackFromNameDto>>("/api/v1/products/packs-from-names")).Select(m => (m.Name, m.Size, m.Unit)).ToList());
+
+        var done = await (await shop.PostJsonAsync("/api/v1/products/packs-from-names", new { productIds = new[] { atta, milk, set } })).ReadAsync<Dictionary<string, int>>();
+        Assert.Equal(2, done["filled"]);
+        Assert.Equal((500m, Unit.Ml), ((await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{milk}")).PackSize, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{milk}")).PackUnit));
+        Assert.Equal(25m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{set}")).PackSize);
+        Assert.Empty(await shop.GetJsonAsync<List<PackFromNameDto>>("/api/v1/products/packs-from-names"));
+    }
+
+    [Fact]
+    public async Task Many_items_move_into_a_group_at_once()
+    {
+        var (shop, _) = await api.SignUpAsync("Move Items Store");
+        var men = await (await shop.PostJsonAsync("/api/v1/categories", new { name = "Men's wear" })).ReadAsync<CategoryDto>();
+        var shirt = await (await shop.PostJsonAsync("/api/v1/categories", new { name = "Shirt", parentId = men.Id })).ReadAsync<CategoryDto>();
+        var ids = new List<Guid>();
+        foreach (var name in new[] { "White shirt", "Blue shirt" })
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "piece", sellingPrice = 500m, category = "Shirts old" })).EnsureSuccessStatusCode();
+            ids.Add(id);
+        }
+
+        // A helper can't; nothing picked, or a group that isn't there, is refused.
+        var helper = await HelperOfAsync(shop);
+        Assert.Equal(HttpStatusCode.Forbidden, (await helper.PostJsonAsync($"/api/v1/categories/{shirt.Id}/items", new { productIds = ids })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/categories/{shirt.Id}/items", new { productIds = Array.Empty<Guid>() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await shop.PostJsonAsync($"/api/v1/categories/{Guid.CreateVersion7()}/items", new { productIds = ids })).StatusCode);
+
+        var done = await (await shop.PostJsonAsync($"/api/v1/categories/{shirt.Id}/items", new { productIds = ids })).ReadAsync<Dictionary<string, int>>();
+        Assert.Equal(2, done["moved"]);
+        foreach (var id in ids)
+        {
+            var item = await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{id}");
+            Assert.Equal((shirt.Id, "Shirt"), (item.CategoryId!.Value, item.Category));
+        }
+    }
+
+    [Fact]
+    public async Task An_item_keeps_what_one_pack_holds()
+    {
+        var shop = await ShopAsync("kirana");
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id, name = "Atta 5 kg bag", unit = "packet", sellingPrice = 265m, packSize = 5m, packUnit = "kg" })).EnsureSuccessStatusCode();
+        var item = await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{id}");
+        Assert.Equal((5m, Unit.Kg), (item.PackSize, item.PackUnit));
+
+        // An update that doesn't mention it keeps it; 0 clears it; a unit a pack can't be in is refused quietly.
+        (await shop.PutJsonAsync($"/api/v1/products/{id}", new { name = "Atta 5 kg bag", unit = "packet", sellingPrice = 270m })).EnsureSuccessStatusCode();
+        Assert.Equal(5m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{id}")).PackSize);
+        (await shop.PutJsonAsync($"/api/v1/products/{id}", new { name = "Atta 5 kg bag", unit = "packet", sellingPrice = 270m, packSize = 0m })).EnsureSuccessStatusCode();
+        Assert.Null((await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{id}")).PackSize);
+    }
+
+    [Fact]
+    public async Task Brands_are_filled_in_from_item_names_after_a_look()
+    {
+        var (shop, _) = await api.SignUpAsync("Brand Names Store");
+        async Task<Guid> Item(string name, string? brand)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "piece", sellingPrice = 50m, manufacturer = brand })).EnsureSuccessStatusCode();
+            return id;
+        }
+
+        await Item("Tata salt 1 kg", "Tata");
+        await Item("Sampann dal", "Tata Sampann");
+        var atta = await Item("Fortune chakki atta", "Fortune");
+        var toor = await Item("TATA SAMPANN toor dal 1kg", null);
+        var salt = await Item("Tata-salt lite", null);
+        await Item("Fortunes cookies", null);
+        await Item("Loose sugar", null);
+
+        // The look: whole words only, the longest brand when two fit; nothing has changed yet.
+        var seen = await shop.GetJsonAsync<List<BrandFromNameDto>>("/api/v1/brands/from-names");
+        Assert.Equal([("TATA SAMPANN toor dal 1kg", "Tata Sampann"), ("Tata-salt lite", "Tata")], seen.Select(m => (m.Name, m.Brand)).OrderBy(x => x.Name).ToList());
+        Assert.Null((await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{toor}")).Manufacturer);
+
+        // Filling: only what was asked for, and an item that already has a brand keeps it.
+        var done = await (await shop.PostJsonAsync("/api/v1/brands/from-names", new { productIds = new[] { toor, salt, atta } })).ReadAsync<Dictionary<string, int>>();
+        Assert.Equal(2, done["filled"]);
+        Assert.Equal("Tata Sampann", (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{toor}")).Manufacturer);
+        Assert.Equal("Tata", (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{salt}")).Manufacturer);
+        Assert.Empty(await shop.GetJsonAsync<List<BrandFromNameDto>>("/api/v1/brands/from-names"));
+        Assert.Equal(2, (await shop.GetJsonAsync<List<BrandDto>>("/api/v1/brands")).Single(b => b.Name == "Tata").Items);
+    }
+
+    [Fact]
+    public async Task Brands_are_one_list_typed_once_renamed_and_merged()
+    {
+        var shop = await ShopAsync("kirana");
+        async Task<ProductDto> Item(string name, string? brand)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "piece", sellingPrice = 50m, manufacturer = brand })).EnsureSuccessStatusCode();
+            return await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{id}");
+        }
+
+        // Three spellings, one brand: the first is kept on every item.
+        await Item("Atta 5 kg", "Aashirvaad");
+        var b = await Item("Atta 10 kg", "  AASHIRVAAD ");
+        Assert.Equal("Aashirvaad", b.Manufacturer);
+        await Item("Butter", "Amul");
+        var dairy = await Item("Milk", "AMUL Dairy");
+        await Item("Salt", null);
+        var brands = await shop.GetJsonAsync<List<BrandDto>>("/api/v1/brands");
+        Assert.Equal([("Aashirvaad", 2), ("Amul", 1), ("AMUL Dairy", 1)], brands.Select(x => (x.Name, x.Items)));
+
+        // Rename: items follow. Renaming onto another brand is refused; merging moves its items.
+        var aashirvaad = brands.Single(x => x.Name == "Aashirvaad");
+        (await shop.PutAsJsonAsync($"/api/v1/brands/{aashirvaad.Id}", new { name = "Aashirvaad Atta" })).EnsureSuccessStatusCode();
+        Assert.Equal("Aashirvaad Atta", (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{b.Id}")).Manufacturer);
+        var amulDairy = brands.Single(x => x.Name == "AMUL Dairy");
+        var amul = brands.Single(x => x.Name == "Amul");
+        Assert.Equal(HttpStatusCode.Conflict, (await shop.PutAsJsonAsync($"/api/v1/brands/{amulDairy.Id}", new { name = "amul" })).StatusCode);
+        (await shop.PostJsonAsync($"/api/v1/brands/{amulDairy.Id}/merge", new { intoId = amul.Id })).EnsureSuccessStatusCode();
+        Assert.Equal("Amul", (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{dairy.Id}")).Manufacturer);
+        Assert.Equal([("Aashirvaad Atta", 2), ("Amul", 2)], (await shop.GetJsonAsync<List<BrandDto>>("/api/v1/brands")).Select(x => (x.Name, x.Items)));
+        // Typing the merged spelling again lands on the brand it went into.
+        Assert.Equal("Amul", (await Item("Cheese", "amul dairy")).Manufacturer);
+    }
+
     [Fact]
     public async Task Item_by_supplier_scorecard_and_preferred_supplier_for_reorder()
     {

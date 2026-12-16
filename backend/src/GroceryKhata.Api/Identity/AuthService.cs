@@ -18,7 +18,8 @@ public sealed class AuthService(
     IPasswordHasher<User> passwordHasher,
     IOptions<AuthOptions> authOptions,
     TimeProvider clock,
-    ILogger<AuthService> logger)
+    ILogger<AuthService> logger,
+    IConfiguration config)
 {
     // Used when the user doesn't exist, so a wrong phone takes as long as a wrong password.
     private static readonly string DummyPasswordHash =
@@ -51,6 +52,8 @@ public sealed class AuthService(
         var ownsShop = await db.Memberships.AsNoTracking().AnyAsync(m => m.UserId == user.Id && m.Role == ShopRole.Owner, cancellationToken);
         var shop = new Shop
         {
+            // On for real shops; the old tests sell items they never stocked, so the test setup starts shops with it off.
+            BlockBelowStock = config.GetValue("Shops:BlockBelowStock", true),
             Name = request.ShopName!.Trim(),
             Slug = NewSlug(request.ShopName),
             Area = string.IsNullOrWhiteSpace(request.Area) ? null : request.Area.Trim()[..Math.Min(request.Area.Trim().Length, 120)],

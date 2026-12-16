@@ -16,6 +16,9 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
+import { SaleFaceSwitch } from './components/SaleFaceSwitch'
+import { allowedFaces, salePath } from './lib/saleFace'
+import { useSubscription } from './lib/billing'
 // Only on bill screens, so it loads with them rather than with the app.
 const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
@@ -353,9 +356,18 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   // Each group folds, and its + starts the group's most common job.
   // The shop's trades decide the trade-only pages: batches and the H1 register for a medical shop, empty bags for grocery.
   const trades = shopTypes(useShopSettings(shopId).data)
+  // The sale screens this shop's plan opens (platform admin): both with a switch, or just one.
+  const planFeatures = useSubscription(shopId).data?.features
+  const faces = allowedFaces(planFeatures)
+  const bothFaces = faces.length === 2 && trades.some((x) => x !== 'jewellery')
+  useEffect(() => {
+    if (!planFeatures) return
+    if (path === '/bill' && !faces.includes('menu')) navigate('/counter')
+    else if (path === '/counter' && !faces.includes('counter')) navigate('/bill')
+  }, [path, planFeatures]) // eslint-disable-line react-hooks/exhaustive-deps
   const medical = trades.includes('medical')
   const sideGroups: { key: string; title: string; add?: { path: string; label: string }; links: { path: string; label: string }[] }[] = [
-    { key: 'sell', title: t('menu.sell'), add: { path: '/bill', label: t('menu.addBill') }, links: [
+    { key: 'sell', title: t('menu.sell'), add: { path: salePath(trades, planFeatures), label: t('menu.addBill') }, links: [
       ...(trades.includes('jewellery') ? [{ path: '/jewellery', label: t('jwl.title') }] : []),
       // Every trade but jewellery (its own counter weighs and rates each piece): keyboard billing.
       ...(trades.some((x) => x !== 'jewellery') ? [{ path: '/counter', label: t('billCounter.title') }, { path: '/returns/customer', label: t('custReturn.title') }] : []),
@@ -671,7 +683,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/painters' ? (
           <PaintersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/counter' ? (
-          <CounterScreen shopId={shopId} isOwner={isOwner} />
+          <>{bothFaces && <SaleFaceSwitch face="counter" />}<CounterScreen shopId={shopId} isOwner={isOwner} /></>
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (
@@ -715,7 +727,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/stock-health' ? (
           <StockHealthScreen shopId={shopId} />
         ) : path === '/sales-by' ? (
-          <SalesByScreen />
+          <SalesByScreen shopId={shopId} />
         ) : path === '/items/common' ? (
           <CommonListScreen shopId={shopId} />
         ) : path === '/receipts' ? (
@@ -739,7 +751,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/disputes' ? (
           <DisputesScreen isOwner={isOwner} />
         ) : path === '/bill' ? (
-          <BillScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
+          <div className="relative">{bothFaces && <SaleFaceSwitch face="menu" corner />}<BillScreen shopId={shopId} shopName={shopName} isOwner={isOwner} switchGap={bothFaces} /></div>
         ) : path === '/items' ? (
           <ItemsScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/sync' ? (
@@ -763,11 +775,11 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         {tabs.map((tab) => (
           <button
             key={tab.path}
-            onClick={() => navigate(tab.path)}
+            onClick={() => navigate(tab.path === '/bill' ? salePath(trades, planFeatures) : tab.path)}
             title={tab.label}
-            aria-current={path === tab.path ? 'page' : undefined}
+            aria-current={path === tab.path || (tab.path === '/bill' && path === '/counter') ? 'page' : undefined}
             className={`relative flex flex-col items-center justify-center gap-0.5 text-[13px] lg:flex-row ${menuOpen ? 'lg:justify-start lg:px-4' : 'lg:justify-center lg:px-0'} lg:gap-3 lg:rounded-xl lg:text-base ${
-              path === tab.path ? 'font-bold text-brand lg:bg-brand-soft' : 'font-semibold text-muted lg:hover:bg-[#f1f5f4]'
+              path === tab.path || (tab.path === '/bill' && path === '/counter') ? 'font-bold text-brand lg:bg-brand-soft' : 'font-semibold text-muted lg:hover:bg-[#f1f5f4]'
             }`}
           >
             {tab.icon}

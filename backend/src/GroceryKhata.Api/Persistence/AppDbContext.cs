@@ -138,6 +138,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<Category> Categories => Set<Category>();
 
+    public DbSet<Brand> Brands => Set<Brand>();
+
     public DbSet<SupplierItem> SupplierItems => Set<SupplierItem>();
 
     public DbSet<StockHold> StockHolds => Set<StockHold>();

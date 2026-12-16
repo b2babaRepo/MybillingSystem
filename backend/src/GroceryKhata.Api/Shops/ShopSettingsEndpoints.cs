@@ -12,7 +12,7 @@ public sealed record ShopSettingsDto(string Name, string Slug, string? Area, str
     decimal CashReceiptLimit = 200_000m, decimal PanFrom = 200_000m, decimal CashPayoutLimit = 10_000m,
     string? GirviState = null, string? GirviLicence = null, decimal? GirviMaxYearlyRate = null, int GirviNoticeDays = 15,
     decimal ContractorDiscountPercent = 0, decimal DealerDiscountPercent = 0, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal LoyaltyPointValue = 1m,
-    IReadOnlyList<ShopType>? RequestedTypes = null, bool RoundBills = false);
+    IReadOnlyList<ShopType>? RequestedTypes = null, bool RoundBills = false, bool BlockBelowStock = true);
 
 /// <summary>The trades the owner asks the platform team for: the main one first, then any others it also sells.</summary>
 public sealed record TradeRequest(IReadOnlyList<ShopType> Types);
@@ -24,7 +24,7 @@ public sealed record ShopSettingsUpdate(string? Name, string? Area, string? Addr
     decimal? CashReceiptLimit = null, decimal? PanFrom = null, decimal? CashPayoutLimit = null,
     // Girvi state rules: "" clears the state, licence or cap; null keeps them.
     string? GirviState = null, string? GirviLicence = null, decimal? GirviMaxYearlyRate = null, int? GirviNoticeDays = null,
-    decimal? ContractorDiscountPercent = null, decimal? DealerDiscountPercent = null, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal? LoyaltyPointValue = null, bool? RoundBills = null);
+    decimal? ContractorDiscountPercent = null, decimal? DealerDiscountPercent = null, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal? LoyaltyPointValue = null, bool? RoundBills = null, bool? BlockBelowStock = null);
 
 /// <summary>The shop's own details: name, where it is, UPI ID and reminder wording. Everyone reads; the owner changes.</summary>
 public static partial class ShopSettingsEndpoints
@@ -75,7 +75,7 @@ public static partial class ShopSettingsEndpoints
     private static async Task<IResult> GetAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct) =>
         await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId)
             .SingleOrDefaultAsync(ct) is { } s
-            ? TypedResults.Ok(new ShopSettingsDto(s.Name, s.Slug, s.Area, s.Address, s.UpiId, s.ReminderTemplate, s.Type, s.Gstin, s.GstComposition, ShopTypes.Parse(s.ExtraTypes), s.StaffMaxDiscountPercent, s.DeliversGoods, s.StaffMaxWriteOff, s.ExchangeSlipDays, s.ExchangeSlipHelperMax, s.BillPrefix, Ledger.BillFields.Labels(s.BillFields), s.CashReceiptLimit, s.PanFrom, s.CashPayoutLimit, s.GirviState, s.GirviLicence, s.GirviMaxYearlyRate, s.GirviNoticeDays, s.ContractorDiscountPercent, s.DealerDiscountPercent, s.ScaleLabel, s.LoyaltyEarnPer, s.LoyaltyPointValue, s.RequestedTypes is null ? null : ShopTypes.Parse(s.RequestedTypes), s.RoundBills))
+            ? TypedResults.Ok(new ShopSettingsDto(s.Name, s.Slug, s.Area, s.Address, s.UpiId, s.ReminderTemplate, s.Type, s.Gstin, s.GstComposition, ShopTypes.Parse(s.ExtraTypes), s.StaffMaxDiscountPercent, s.DeliversGoods, s.StaffMaxWriteOff, s.ExchangeSlipDays, s.ExchangeSlipHelperMax, s.BillPrefix, Ledger.BillFields.Labels(s.BillFields), s.CashReceiptLimit, s.PanFrom, s.CashPayoutLimit, s.GirviState, s.GirviLicence, s.GirviMaxYearlyRate, s.GirviNoticeDays, s.ContractorDiscountPercent, s.DealerDiscountPercent, s.ScaleLabel, s.LoyaltyEarnPer, s.LoyaltyPointValue, s.RequestedTypes is null ? null : ShopTypes.Parse(s.RequestedTypes), s.RoundBills, s.BlockBelowStock))
             : TypedResults.NotFound();
 
     private static async Task<IResult> UpdateAsync(ShopSettingsUpdate request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
@@ -201,8 +201,9 @@ public static partial class ShopSettingsEndpoints
         if (request.LoyaltyEarnPer is { } earnPer) shop.LoyaltyEarnPer = earnPer == 0 ? null : earnPer;
         if (request.LoyaltyPointValue is { } pointValue) shop.LoyaltyPointValue = pointValue;
         if (request.RoundBills is { } roundBills) shop.RoundBills = roundBills;
+        if (request.BlockBelowStock is { } block) shop.BlockBelowStock = block;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new ShopSettingsDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.UpiId, shop.ReminderTemplate, shop.Type, shop.Gstin, shop.GstComposition, ShopTypes.Parse(shop.ExtraTypes), shop.StaffMaxDiscountPercent, shop.DeliversGoods, shop.StaffMaxWriteOff, shop.ExchangeSlipDays, shop.ExchangeSlipHelperMax, shop.BillPrefix, Ledger.BillFields.Labels(shop.BillFields), shop.CashReceiptLimit, shop.PanFrom, shop.CashPayoutLimit, shop.GirviState, shop.GirviLicence, shop.GirviMaxYearlyRate, shop.GirviNoticeDays, shop.ContractorDiscountPercent, shop.DealerDiscountPercent, shop.ScaleLabel, shop.LoyaltyEarnPer, shop.LoyaltyPointValue, shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), shop.RoundBills));
+        return TypedResults.Ok(new ShopSettingsDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.UpiId, shop.ReminderTemplate, shop.Type, shop.Gstin, shop.GstComposition, ShopTypes.Parse(shop.ExtraTypes), shop.StaffMaxDiscountPercent, shop.DeliversGoods, shop.StaffMaxWriteOff, shop.ExchangeSlipDays, shop.ExchangeSlipHelperMax, shop.BillPrefix, Ledger.BillFields.Labels(shop.BillFields), shop.CashReceiptLimit, shop.PanFrom, shop.CashPayoutLimit, shop.GirviState, shop.GirviLicence, shop.GirviMaxYearlyRate, shop.GirviNoticeDays, shop.ContractorDiscountPercent, shop.DealerDiscountPercent, shop.ScaleLabel, shop.LoyaltyEarnPer, shop.LoyaltyPointValue, shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), shop.RoundBills, shop.BlockBelowStock));
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

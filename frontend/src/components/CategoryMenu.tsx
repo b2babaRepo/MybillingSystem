@@ -2,7 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { useTranslation } from 'react-i18next'
-import { buildMenu, buildTradeMenus, ICONS, kindOf, nameIn, subName, type Category, type MenuCategory } from '../lib/categoryTree'
+import { useCategories } from '../lib/categories'
+import { buildShopMenu, hasShopTree } from '../lib/shopTree'
+import { buildMenu, buildTradeMenus, ICONS, inKind, nameIn, subName, type Category, type MenuCategory } from '../lib/categoryTree'
 import { formatRupees } from '../lib/format'
 import { itemName } from '../lib/itemName'
 import { expand, rank as rankBy, score } from '../lib/search'
@@ -47,12 +49,14 @@ const categoryWords = (c: Category) => [c.hi, c.en, c.gu, ...(c.kinds ?? []).fla
  * Search (one engine, lib/search): the item's name and its category's names, so "dal" ranks dal items and offers
  * the Dal tile; inside a tile it searches that tile, with a tap to search everywhere.
  */
-export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billItems, billTotal = 0, onClose, mode = 'bill', embedded = false, search, bagCounts, onAddBag }: {
+export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet, billItems, billTotal = 0, onClose, mode = 'bill', embedded = false, search, bagCounts, onAddBag, offerOf }: {
   products: Product[]
   rank: Map<string, number>
   quantities: Map<string, number>
   onAdd: (p: Product) => void
   onLess: (p: Product) => void
+  /** Typed quantity (tap the number on a tile): 12 packets, 2.5 kg. */
+  onSet?: (p: Product, qty: number) => void
   billItems: number
   billTotal?: number
   onClose: () => void
@@ -64,6 +68,8 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   /** Whole bags of each item on the bill, and adding one more (items kept in bags). */
   bagCounts?: Map<string, number>
   onAddBag?: (p: Product) => void
+  /** On the bill: a running offer's price for the item, so the card shows the price the bill will use. */
+  offerOf?: (p: Product) => { price: number; name: string } | null
 }) {
   const { t, i18n } = useTranslation()
   useBackToClose(!embedded, onClose)
@@ -79,7 +85,10 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   const types = settings ? shopTypes(settings) : null
   const applied = useTradeTrees(types ?? [])
   const trades = useMemo(() => tradeMenusFor(types ?? [], tree, applied).map((m) => ({ ...m, tree: applyShopPrefs(m.tree, prefs) })), [types?.join(','), tree, applied, prefs]) // eslint-disable-line react-hooks/exhaustive-deps
-  const built = useMemo(() => (trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree])
+  // A shop that has built its own groups (Categories screen) sees them; others keep the platform's menu.
+  const ownGroups = useCategories(getSession()?.shopId ?? '').data
+  const built = useMemo(() => (hasShopTree(ownGroups) ? [{ trade: 'shop', menu: buildShopMenu(sellable, rank, ownGroups!) }]
+    : trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree, ownGroups])
   const [tradePicked, setTrade] = useState('')
   const current = built.find((b) => b.trade === tradePicked) ?? built[0]
   const menu = current.menu
@@ -150,6 +159,18 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   async function savePref(key: string, hidden: boolean, name: string | null) {
     setPictureError('')
     try {
+      // A tile from the shop's own groups: rename or hide the group itself, so the Categories screen and items follow.
+      const own = key.startsWith('shop:') ? ownGroups?.find((g) => `shop:${g.id}` === key) : undefined
+      if (own) {
+        if (!hidden && !name) return
+        await api(`/v1/categories/${own.id}`, 'PUT', {
+          name: hidden ? own.name : name, parentId: own.parentId, kind: own.kind, isActive: !hidden, defaultGstRate: own.defaultGstRate, defaultHsn: own.defaultHsn,
+          defaultUnit: own.defaultUnit, targetCoverDays: own.targetCoverDays, slowAfterDays: own.slowAfterDays,
+        })
+        await queryClient.invalidateQueries({ queryKey: [shopId, 'categories'] })
+        void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
+        return
+      }
       await api(`/v1/shop/menu-prefs/${key}`, 'PUT', { hidden, name })
       await queryClient.invalidateQueries({ queryKey: [shopId, 'menu-prefs'] })
     } catch {
@@ -175,7 +196,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
   }
 
   const railNav = (
-    <nav aria-label={t('catMenu.departments')} className={`flex w-[92px] shrink-0 flex-col overflow-y-auto overscroll-contain border-r border-line bg-white [scrollbar-gutter:stable] [scrollbar-width:thin] ${embedded ? 'pb-3' : 'pb-24'}`}>
+    <nav aria-label={t('catMenu.departments')} className={`flex w-[76px] shrink-0 flex-col sm:w-[92px] overflow-y-auto overscroll-contain border-r border-line bg-white [scrollbar-gutter:stable] [scrollbar-width:thin] ${embedded ? 'pb-3' : 'pb-24'}`}>
       {built.length > 1 && (
         <div role="tablist" aria-label={t('catMenu.trades')} className="flex flex-col gap-1 border-b border-line p-1.5">
           {built.map((b) => {
@@ -189,7 +210,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
       {usualCategory && (
         <button onClick={() => setOpen(usualCategory)} className="flex flex-col items-center gap-[3px] border-l-4 border-transparent px-1 py-2.5">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-warn-soft text-warn"><Icon name="star" /></span>
-          <span className="text-center text-[13px] font-semibold leading-[1.15]">{nameIn(usualCategory.category, lang)}</span>
+          <span className="text-center text-[13px] font-semibold leading-snug">{nameIn(usualCategory.category, lang)}</span>
         </button>
       )}
       {menu.map(({ department: d, categories }) => {
@@ -204,8 +225,8 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
             <span className={`flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl ${on ? 'bg-white ring-2 ring-brand' : 'bg-ground'}`}>
               {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon name={d.icon} />}
             </span>
-            <span className="text-center text-[13px] font-semibold leading-[1.15]">{nameIn(d, lang)}</span>
-            <span className="text-center text-[10.5px] leading-[1.1] text-muted">{subName(d, lang)}</span>
+            <span className="text-center text-[13px] font-semibold leading-snug">{nameIn(d, lang)}</span>
+            <span className="text-center text-[10.5px] leading-snug text-muted">{subName(d, lang)}</span>
           </button>
           {/* The owner sets the department's own picture (or removes it) from the chosen department. */}
           {owner && on && (
@@ -249,7 +270,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
       {found && found.items.length === 0 && found.tiles.length === 0 && <p className="text-muted">{t('catMenu.noMatch', { text: typed })}</p>}
       {found && found.items.length > 0 && (
         <div className="grid grid-cols-2 content-start gap-2.5">
-          {found.items.map((p) => <Card key={p.id} p={p} c={homeOf.get(p.id)} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} />)}
+          {found.items.map((p) => <Card key={p.id} p={p} c={homeOf.get(p.id)} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} onSet={onSet} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} offer={mode === 'bill' ? offerOf?.(p) ?? null : null} />)}
         </div>
       )}
     </main>
@@ -284,7 +305,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
         {best.length > 0 && <>
           <h3 className="m-0 mt-1 text-[15px] font-bold">{t('catMenu.bestSellers', { name: nameIn(dept.department, lang) })}</h3>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
-            {best.map((p) => <Card key={p.id} p={p} c={homeOf.get(p.id)} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} />)}
+            {best.map((p) => <Card key={p.id} p={p} c={homeOf.get(p.id)} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} onSet={onSet} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} offer={mode === 'bill' ? offerOf?.(p) ?? null : null} />)}
           </div>
         </>}
       </>}
@@ -304,12 +325,12 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
             {railNav}
             <div className="flex min-w-0 flex-1 flex-col">
               {open
-                ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
+                ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} offerOf={offerOf} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
                 : searching ? resultsPane : deptPane}
             </div>
           </div>
         : open
-        ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} onBack={() => setOpen(null)}
+        ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} offerOf={offerOf} onBack={() => setOpen(null)}
             onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
         : searching
           ? <>
@@ -352,7 +373,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, billIt
               </div>
             </>}
       {!embedded && <button onClick={onClose} className="relative mx-3 -mt-[76px] mb-3 flex h-[60px] items-center justify-between rounded-2xl bg-brand px-4 text-white shadow-[0_6px_16px_rgba(15,95,88,0.28)]">
-        <span className="flex flex-col text-left leading-[1.15]">
+        <span className="flex flex-col text-left leading-snug">
           <span className="text-[13px] opacity-90">{t(mode === 'order' ? 'catMenu.order' : 'catMenu.bill', { count: billItems })}</span>
           {mode === 'bill' && <span className="text-[19px] font-bold">{formatRupees(billTotal)}</span>}
         </span>
@@ -370,8 +391,8 @@ function Tile({ c, count, photo, lang, onOpen }: { c: Category; count: number; p
         {photo ? <img src={photo} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon name={c.icon} size={34} stroke={c.ink} width={1.6} />}
         <span className="absolute right-1 top-1 rounded-lg bg-white px-[5px] text-[10.5px] font-semibold text-muted">{count}</span>
       </span>
-      <span className="text-center text-[13px] font-semibold leading-[1.1]">{nameIn(c, lang)}</span>
-      {subName(c, lang) !== nameIn(c, lang) && <span className="text-center text-[11px] leading-[1.1] text-muted">{subName(c, lang)}</span>}
+      <span className="text-center text-[13px] font-semibold leading-snug">{nameIn(c, lang)}</span>
+      {subName(c, lang) !== nameIn(c, lang) && <span className="text-center text-[11px] leading-snug text-muted">{subName(c, lang)}</span>}
     </button>
   )
 }
@@ -382,34 +403,39 @@ const daysLeft = (p: Product) => (p.uncounted || !p.dailySales ? Infinity : p.st
 const plain: Pick<Category, 'tint' | 'ink' | 'icon'> = { tint: '#eef1f0', ink: '#4a5654', icon: 'box' }
 
 /** One item: its tile's picture, name, unit and stock, price (selling, or buying when ordering) and the stepper. */
-function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, bags = 0, onAddBag }: {
-  p: Product; c?: Pick<Category, 'tint' | 'ink' | 'icon'>; lang: string; mode: Mode; qty: number; onAdd: (p: Product) => void; onLess: (p: Product) => void
-  bags?: number; onAddBag?: (p: Product) => void
+function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, onSet, bags = 0, onAddBag, offer }: {
+  p: Product; c?: Pick<Category, 'tint' | 'ink' | 'icon'>; lang: string; mode: Mode; qty: number; onAdd: (p: Product) => void; onLess: (p: Product) => void; onSet?: (p: Product, qty: number) => void
+  bags?: number; onAddBag?: (p: Product) => void; offer?: { price: number; name: string } | null
 }) {
   const { t } = useTranslation()
-  const off = (p.mrp ?? 0) > p.sellingPrice ? p.mrp! - p.sellingPrice : 0
+  // A running offer beats the MRP strike-through: the card shows the offer price, the regular price struck, and the offer's name.
+  const onOffer = offer && offer.price < p.sellingPrice ? offer : null
+  const off = onOffer ? 0 : (p.mrp ?? 0) > p.sellingPrice ? p.mrp! - p.sellingPrice : 0
   return (
     <article className="flex flex-col gap-1 rounded-2xl border border-line bg-white p-2">
       <div data-light className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl" style={{ background: c.tint }}>
         {photoOf(p) ? <img src={photoOf(p)} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon name={c.icon} size={40} stroke={c.ink} width={1.5} />}
+        {onOffer && <span className="absolute left-1.5 top-1.5 max-w-[90%] truncate rounded-md bg-brand px-1.5 text-[11px] font-bold text-white">{onOffer.name}</span>}
         {mode === 'bill' && off > 0 && <span className="absolute left-1.5 top-1.5 rounded-md bg-[#b45309] px-1.5 text-[11px] font-bold text-white">{t('catMenu.off', { amount: formatRupees(off) })}</span>}
       </div>
-      <span className="text-sm font-semibold leading-[1.15]">{itemName(p, lang)}</span>
+      <span className="text-sm font-semibold leading-snug">{itemName(p, lang)}</span>
       <span className={`text-xs ${mode === 'order' && p.isLow ? 'font-semibold text-due' : 'text-muted'}`}>{t(`units.${p.unit}`)}{!p.uncounted && !p.isService && <> · {t('catMenu.stock', { count: p.stock })}</>}{mode === 'order' && Number.isFinite(daysLeft(p)) && <> · {t('catMenu.daysLeft', { count: Math.floor(daysLeft(p)) })}</>}</span>
-      <div className="mt-0.5 flex items-center justify-between gap-1.5">
-        <span className="flex flex-col leading-[1.1]">
+      <div className="mt-0.5 flex flex-wrap items-center justify-between gap-1.5">
+        <span className="flex flex-col leading-snug">
           {mode === 'order'
             ? <span className="text-sm text-muted">{p.costPrice ? t('catMenu.cost', { amount: formatRupees(p.costPrice) }) : ''}</span>
             : p.sellingPrice > 0
-              ? <span className="text-base font-bold">{formatRupees(p.sellingPrice)}</span>
+              ? onOffer
+                ? <><span className="text-base font-bold text-brand-strong">{formatRupees(onOffer.price)}</span><span className="text-[11.5px] text-muted line-through">{formatRupees(p.sellingPrice)}</span></>
+                : <span className="text-base font-bold">{formatRupees(p.sellingPrice)}</span>
               // Picked from the common list, price not filled yet: still on the menu, the first tap asks for it.
               : <span className="text-xs font-semibold text-warn-ink">{t('catMenu.noPrice')}</span>}
           {mode === 'bill' && off > 0 && <span className="text-[11.5px] text-muted line-through">{formatRupees(p.mrp!)}</span>}
         </span>
         {qty > 0
-          ? <div className="flex h-9 items-center rounded-[10px] bg-brand text-white">
+          ? <div className="ml-auto flex h-9 items-center rounded-[10px] bg-brand text-white">
               <button aria-label={t('catMenu.less')} disabled={qty <= 1} onClick={() => onLess(p)} className="h-9 w-8 text-xl font-bold disabled:opacity-40">−</button>
-              <span className="min-w-[18px] text-center font-bold">{qty}</span>
+              <QtyBox qty={qty} unit={p.unit} onSet={onSet ? (n) => onSet(p, n) : undefined} />
               <button aria-label={t('catMenu.more')} onClick={() => onAdd(p)} className="h-9 w-8 text-xl font-bold">+</button>
             </div>
           : <button onClick={() => onAdd(p)} className="h-9 shrink-0 whitespace-nowrap rounded-[10px] border-[1.5px] border-brand bg-white px-2.5 text-sm font-bold text-brand-strong">{mode === 'bill' && p.sellingPrice <= 0 ? t('catMenu.setPrice') : t('catMenu.add')}</button>}
@@ -424,8 +450,8 @@ function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, bags = 0, onAddBag
   )
 }
 
-function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag }: {
-  entry: MenuCategory; picture?: string
+function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag, offerOf }: {
+  entry: MenuCategory; picture?: string; offerOf?: (p: Product) => { price: number; name: string } | null
   /** The owner's photo controls: whether the shop has its own photo, set one, go back to the default. */
   own?: { has: boolean; set: (file: File, crop: Crop) => Promise<void>; reset: () => Promise<void>; error: string
     /** The shop's choice so far, its own name for the tile, and hiding it from the shop. */
@@ -442,7 +468,16 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
   const [low, setLow] = useState(false)
   // The trade's own first filter: size for clothes, prescription (Rx) or not for medicines.
   const [size, setSize] = useState<string | null>(null)
+  const [brand, setBrand] = useState<string | null>(null)
+  const [pack, setPack] = useState<string | null>(null)
   const [rx, setRx] = useState<boolean | null>(null)
+  // Brand chips when the tile holds two brands or more (the shop's brand list, kept on each item as its brand name).
+  const brandOf = (p: Product) => p.manufacturer?.trim() || null
+  const brands = [...new Set(items.map(brandOf).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b))
+  // Pack chips when the tile's items come in two pack sizes or more (5 kg, 10 kg), smallest first.
+  const packOf = (p: Product) => (p.packSize && p.packUnit ? `${p.packSize} ${p.packUnit}` : null)
+  const packWeight = (key: string) => { const [n, u] = key.split(' '); return Number(n) * (u === 'kg' || u === 'litre' ? 1000 : 1) }
+  const packs = [...new Set(items.map(packOf).filter((x): x is string => !!x))].sort((a, b) => packWeight(a) - packWeight(b))
   const sizes = filterKind === 'size' ? [...new Set(items.map((p) => p.size?.trim()).filter((x): x is string => !!x))].sort(compareSizes) : []
   const hasRx = filterKind === 'schedule' && items.some((p) => p.schedule)
   const [text, setText] = useState<string | null>(null)
@@ -455,8 +490,8 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
     setSaving({ file, crop, failed: false })
     try { await own!.set(file, crop); setSaving(null) } catch { setSaving({ file, crop, failed: true }) }
   }
-  const kinds = (c.kinds ?? []).map((kd) => ({ kd, count: items.filter((p) => kindOf(p, c) === kd.key).length })).filter((x) => x.count > 0)
-  const filtered = items.filter((p) => (!kind || kindOf(p, c) === kind) && (!inStock || p.uncounted || p.isService || p.stock > 0) && (!onOffer || (p.mrp ?? 0) > p.sellingPrice) && (!low || p.isLow) && (!size || p.size?.trim() === size) && (rx === null || !!p.schedule === rx))
+  const kinds = (c.kinds ?? []).map((kd) => ({ kd, count: items.filter((p) => inKind(p, c, kd.key)).length })).filter((x) => x.count > 0)
+  const filtered = items.filter((p) => (!kind || inKind(p, c, kind)) && (!inStock || p.uncounted || p.isService || p.stock > 0) && (!onOffer || (p.mrp ?? 0) > p.sellingPrice) && (!low || p.isLow) && (!size || p.size?.trim() === size) && (!brand || brandOf(p) === brand) && (!pack || packOf(p) === pack) && (rx === null || !!p.schedule === rx))
   // Typing ranks by match; ordering puts what runs out first on top.
   const shown = typed ? rankBy(filtered, typed, (p) => `${p.name} ${p.nameEn ?? ''} ${p.nameHi ?? ''}`) : filtered
   if (!typed && mode === 'order') shown.sort((a, b) => Number(b.isLow) - Number(a.isLow) || daysLeft(a) - daysLeft(b))
@@ -532,6 +567,8 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
             <button aria-pressed={inStock} onClick={() => setInStock(!inStock)} className={filter(inStock)}>{t('catMenu.inStock')}{inStock && ' ✕'}</button>
             <button aria-pressed={onOffer} onClick={() => setOnOffer(!onOffer)} className={filter(onOffer)}>{t('catMenu.offer')}{onOffer && ' ✕'}</button>
           </>}
+      {brands.length > 1 && brands.map((x) => <button key={`brand:${x}`} aria-pressed={brand === x} onClick={() => setBrand(brand === x ? null : x)} className={filter(brand === x)}>🏷️ {x}{brand === x && ' ✕'}</button>)}
+      {packs.length > 1 && packs.map((x) => <button key={`pack:${x}`} aria-pressed={pack === x} onClick={() => setPack(pack === x ? null : x)} className={filter(pack === x)}>📦 {x.split(' ')[0]} {t(`units.${x.split(' ')[1]}`)}{pack === x && ' ✕'}</button>)}
       {sizes.map((x) => <button key={x} aria-pressed={size === x} onClick={() => setSize(size === x ? null : x)} className={filter(size === x)}>{t('catMenu.size', { size: x })}{size === x && ' ✕'}</button>)}
       {hasRx && <>
         <button aria-pressed={rx === true} onClick={() => setRx(rx === true ? null : true)} className={filter(rx === true)}>{t('catMenu.rx')}{rx === true && ' ✕'}</button>
@@ -546,7 +583,21 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
           {typed && <button onClick={() => onSearchAll(typed)} className="h-10 rounded-xl border border-brand px-3 font-semibold text-brand-strong">{t('catMenu.everywhere')}</button>}
         </div>
       )}
-      {shown.map((p) => <Card key={p.id} p={p} c={c} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} />)}
+      {shown.map((p) => <Card key={p.id} p={p} c={c} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} offer={mode === 'bill' ? offerOf?.(p) ?? null : null} />)}
     </main>
   </>
+}
+
+/** The count on a tile; tap it to type a quantity (whole or loose, like 2.5 kg). */
+function QtyBox({ qty, unit, onSet }: { qty: number; unit: string; onSet?: (n: number) => void }) {
+  const { t } = useTranslation()
+  const [typing, setTyping] = useState<string | null>(null)
+  if (!onSet) return <span className="min-w-[18px] text-center font-bold">{qty}</span>
+  const done = () => { const n = Number((typing ?? '').replace(',', '.')); if (n > 0 && n < 100000) onSet(Math.round(n * 1000) / 1000); setTyping(null) }
+  return typing === null
+    ? <button aria-label={t('catMenu.typeQty', { unit: t(`units.${unit}`) })} onClick={() => setTyping(String(qty))} className="min-w-[22px] text-center font-bold underline decoration-dotted underline-offset-2">{qty}</button>
+    : <input autoFocus inputMode="decimal" value={typing} aria-label={t('catMenu.typeQty', { unit: t(`units.${unit}`) })}
+        onChange={(e) => setTyping(e.target.value)} onBlur={done} onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done() } if (e.key === 'Escape') setTyping(null) }}
+        className="h-7 w-12 rounded-md bg-white text-center font-bold text-ink outline-none" />
 }

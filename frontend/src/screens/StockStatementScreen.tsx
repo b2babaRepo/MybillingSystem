@@ -1,5 +1,5 @@
 import { useItemName } from '../lib/useItemName'
-import { orderedNames, useCategories } from '../lib/categories'
+import { orderedNames, useCategories, namesUnder, rollupNames } from '../lib/categories'
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PlaceSelect } from '../components/PlaceSelect'
@@ -50,6 +50,8 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
     try { const saved = JSON.parse(localStorage.getItem(COLS_KEY) ?? 'null') as Col[] | null; return saved?.filter((c) => COLS.includes(c)) ?? DEFAULT } catch { return DEFAULT }
   })
   const categoryRows = useCategories(shopId).data
+  // Picking a group also covers the groups inside it ("Shirt" takes in "Formal", "Full sleeve").
+  const under = useMemo(() => namesUnder(categoryRows, category), [categoryRows, category])
   const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<{ id: string; name: string }[]>('/v1/suppliers'), retry: false }).data ?? []
   const statement = useQuery({ queryKey: ['stock-statement', range.from, range.to, place], queryFn: () => api<Statement>(`/v1/reports/stock?from=${range.from}&to=${range.to}${place ? `&godownId=${place}` : ''}`) })
   const d = statement.data
@@ -70,7 +72,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
   const shown = useMemo(() => rows.filter((i) =>
     (i.opening || i.closing || i.purchased || i.sold || i.otherIn || i.otherOut || i.promised || i.coming)
     && (!q || i.name.toLowerCase().includes(q) || (!!code && normBarcode(i.barcode) === code) || (i.hsn ?? '').startsWith(q))
-    && (!category || i.category === category) && (!supplier || i.suppliers.includes(supplier))
+    && (!category || under.has(i.category ?? '')) && (!supplier || i.suppliers.includes(supplier))
     && (state === 'all' || (state === 'low' ? i.cover !== null && i.cover < 7 : state === 'negative' ? i.inShop < 0 : state === 'noSale' ? i.inShop > 0 && !i.dailySales : state === 'late' ? i.lateOrder : i.free < 0)),
   ), [rows, q, code, category, supplier, state])
   const groups = useMemo(() => {
@@ -161,7 +163,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
         <div className="grid grid-cols-2 gap-2">
           <select aria-label={t('stock.category')} value={category} onChange={(e) => setCategory(e.target.value)} className="h-11 rounded-2xl border border-line bg-white px-3 text-sm">
             <option value="">{t('cat.allCategories')}</option>
-            {orderedNames(categoryRows, (d?.items ?? []).map((i) => i.category)).map((c) => <option key={c} value={c}>{c}</option>)}
+            {rollupNames(categoryRows, (d?.items ?? []).map((i) => i.category)).map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
           <select aria-label={t('st.supplier')} value={supplier} onChange={(e) => setSupplier(e.target.value)} className="h-11 rounded-2xl border border-line bg-white px-3 text-sm">
             <option value="">{t('st.allSuppliers')}</option>

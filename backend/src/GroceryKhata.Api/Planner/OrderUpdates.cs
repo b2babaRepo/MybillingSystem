@@ -272,6 +272,7 @@ public static class OrderUpdates
         }
 
         var running = await Ledger.SaleOffers.RunningAsync(db, clock.GetUtcNow(), ct);
+        var above = await Catalogue.Categories.AboveAsync(db, ct);
         var lineNo = order.Lines.Count == 0 ? 0 : order.Lines.Max(l => l.LineNo);
         var today = IndiaTime.Today(clock);
         foreach (var (productId, quantity) in wanted)
@@ -291,7 +292,7 @@ public static class OrderUpdates
                 continue;
             }
 
-            var best = Ledger.SaleOffers.Best(running, product, clock.GetUtcNow());
+            var best = Ledger.SaleOffers.Best(running, product, clock.GetUtcNow(), above);
             var line = new OrderLine
             {
                 ShopId = order.ShopId,

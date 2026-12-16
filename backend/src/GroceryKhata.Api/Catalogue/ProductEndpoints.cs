@@ -45,7 +45,10 @@ public sealed record ProductRequest(
     string? Rack = null,
     decimal? Ptr = null,
     decimal? MaxStock = null,
-    bool? Narcotic = null);
+    bool? Narcotic = null,
+    // What one pack holds (5 kg bag), for the price per kg. On an update, null keeps it; 0 clears it.
+    decimal? PackSize = null,
+    Unit? PackUnit = null);
 
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(
@@ -72,7 +75,10 @@ public sealed record ProductUpdate(
     string? Rack = null,
     decimal? Ptr = null,
     decimal? MaxStock = null,
-    bool? Narcotic = null);
+    bool? Narcotic = null,
+    // What one pack holds (5 kg bag), for the price per kg. On an update, null keeps it; 0 clears it.
+    decimal? PackSize = null,
+    Unit? PackUnit = null);
 
 /// <summary><see cref="IsLow"/>: out of stock, or at/below the reorder level.</summary>
 public sealed record ProductDto(
@@ -154,7 +160,9 @@ public sealed record ProductDto(
     // Extra loyalty points each piece earns on a customer's bill.
     int? BonusPoints = null,
     // The least to keep on the shelf: the bill warns when a sale takes stock below it.
-    decimal? MinStock = null);
+    decimal? MinStock = null,
+    // The shop group it sits in (names can repeat under different parents, so screens place it by this).
+    Guid? CategoryId = null);
 
 public sealed record OutTodayRequest(bool Out);
 

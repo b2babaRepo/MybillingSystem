@@ -1,5 +1,5 @@
-import { orderedNames, useCategories } from '../lib/categories'
-import { useState } from 'react'
+import { useCategories, namesUnder, rollupNames } from '../lib/categories'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
@@ -18,11 +18,13 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const [category, setCategory] = useState('')
   const categoryRows = useCategories(shopId).data
+  // Picking a group also covers the groups inside it ("Shirt" takes in "Formal", "Full sleeve").
+  const under = useMemo(() => namesUnder(categoryRows, category), [categoryRows, category])
   const [days, setDays] = useState(90)
   const health = useQuery({ queryKey: ['stock-health', days], queryFn: () => api<Health>(`/v1/reports/stock-health?days=${days}`) })
   const [filter, setFilter] = useState<'all' | 'stuck' | 'A' | 'B' | 'C'>('stuck')
   const h = health.data
-  const items = (h?.items ?? []).filter((i) => i.movement !== 'none' && (!category || i.category === category) && (filter === 'all' || (filter === 'stuck' ? i.movement === 'dead' || i.movement === 'slow' : i.rank === filter)))
+  const items = (h?.items ?? []).filter((i) => i.movement !== 'none' && (!category || under.has(i.category ?? '')) && (filter === 'all' || (filter === 'stuck' ? i.movement === 'dead' || i.movement === 'slow' : i.rank === filter)))
   const max = Math.max(1, ...(h?.ageing ?? []).map((a) => a.value))
 
   return (
@@ -67,7 +69,7 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
       <div className="flex flex-wrap gap-1">
         <select aria-label={t('stock.category')} value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 rounded-full border border-line bg-white px-3 text-sm">
           <option value="">{t('cat.allCategories')}</option>
-          {orderedNames(categoryRows, (h?.items ?? []).map((i) => i.category)).map((c) => <option key={c} value={c}>{c}</option>)}
+          {rollupNames(categoryRows, (h?.items ?? []).map((i) => i.category)).map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         {(['stuck', 'all', 'A', 'B', 'C'] as const).map((f) => (
           <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={`h-9 rounded-full px-3 text-sm font-semibold ${filter === f ? 'bg-brand text-white' : 'bg-white text-muted ring-1 ring-black/5'}`}>{t(`sh.f.${f}`)}</button>

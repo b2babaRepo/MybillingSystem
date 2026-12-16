@@ -61,7 +61,7 @@ public static class LedgerEndpoints
             }
 
             // A supervisor's PIN lets a cashier sell below their discount limit; it is kept on the bill.
-            var result = await ledger.CreateBillAsync(request, user.UserId()!.Value, ct, isOwner: IsOwner(user), approvedBy: IsOwner(user) ? null : await Shops.Supervisor.ApproverAsync(http));
+            var result = await ledger.CreateBillAsync(request, user.UserId()!.Value, ct, isOwner: IsOwner(user), approvedBy: IsOwner(user) ? null : await Shops.Supervisor.ApproverAsync(http), checkStock: true);
             if (result.Value is not null && request.GodownId is { } godown && await Catalogue.Godowns.IsActiveAsync(db, godown, ct))
             {
                 // Sold from a godown: what the bill took leaves the godown (as much as it holds), not the shelf. Same

@@ -1,3 +1,4 @@
+import { ShelfCountFix } from '../components/ShelfCountFix'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
 import { backDate, backDatedAt, useBillParty, useSyncedParty } from '../lib/billParty'
@@ -14,6 +15,7 @@ import { round2 } from '../lib/local'
 import { notify } from '../lib/notify'
 import { bestOffer, offerPrice, perPiece, useOffers } from '../lib/offers'
 import { groupOff, groupPrice } from '../lib/priceGroup'
+import { useWithAbove } from '../lib/shopTree'
 import { promoteCart, type Promotion } from '../lib/promotions'
 import { shopTypes, useShopSettings } from '../lib/reports'
 import type { PaymentMode, Product } from '../lib/types'
@@ -51,7 +53,8 @@ const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card']
  */
 export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOwner?: boolean }) {
   const { t } = useTranslation()
-  const { products } = useProducts(shopId)
+  // With the groups above each item's group, so an offer on a group covers its sub-groups.
+  const products = useWithAbove(shopId, useProducts(shopId).products)
   const { customers } = useCustomers(shopId)
   const settings = useShopSettings(shopId).data
   const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string }>(shopId)
@@ -73,6 +76,8 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const [look] = useState(savedLook)
   const byCode = useMemo(() => barcodeIndex(products), [products])
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
+  const overStock = settings?.blockBelowStock !== false && tab.cart.some((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return !!p && !p.isService && !p.uncounted
+    && tab.cart.filter((x) => x.productId === p.id).reduce((n, x) => n + x.quantity + (x.freeQuantity ?? 0), 0) > p.stock })
   // Every item is findable, priced or not: one with no rate yet (sold by weight, or new) gets its rate typed on the line.
   const live = products
   const categories = useMemo(() => [...new Set(live.map((p) => p.category).filter(Boolean) as string[])].sort(), [live])
@@ -311,6 +316,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   }
 
   async function save(print: boolean) {
+    if (overStock) return
     if (tab.cart.length === 0 || busy) return
     if (tab.cart.some((l) => !(l.unitPrice > 0) || !(l.quantity > 0))) { notify.error(new Error(t('billCounter.needRate'))); return }
     const over = tab.cart.find(overLimit)
@@ -473,11 +479,27 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
                   : cashGiven > 0 && left < 0 ? <p className="text-lg font-bold text-[var(--bl-accent)]">{t('billCounter.change', { amount: formatRupees(-left) })}</p> : null}
               </div>
             )}
+            {(() => {
+              // Past its stock an item can't be billed: fix the count first, so stock never goes below zero.
+              const short = [...tab.cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity + (l.freeQuantity ?? 0)) : m, new Map<string, number>())]
+                .map(([id, qty]) => ({ p: productById.get(id), qty })).filter(({ p, qty }) => settings?.blockBelowStock !== false && p && !p.isService && !p.uncounted && qty > p.stock)
+              return short.length > 0 && (
+                <div role="alert" className="mb-2 rounded-xl border border-[var(--bl-due)]/40 p-2 text-sm">
+                  <p className="font-bold text-[var(--bl-due)]">{t('stockBlock.title')}</p>
+                  {short.map(({ p, qty }) => (
+                    <p key={p!.id} className="flex items-center justify-between gap-2">
+                      <span>{t('hwp3.belowZeroItem', { name: p!.name, stock: Math.max(0, p!.stock), qty })}</span>
+                      <ShelfCountFix shopId={shopId} product={p!} />
+                    </p>
+                  ))}
+                </div>
+              )
+            })()}
             <div className="grid grid-cols-2 gap-2 lg:flex">
               {!paying && <button onClick={openPay} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.pay')} <span className="text-xs opacity-70">F10</span></button>}
-              <button onClick={() => void save(true)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl px-3 text-base font-bold ${solid} ${paying ? 'col-span-2 lg:col-span-2' : ''} disabled:opacity-40`}>{t('billCounter.savePrint')} <span className="text-xs opacity-70">F12</span></button>
+              <button onClick={() => void save(true)} disabled={!tab.cart.length || busy || overStock} className={`h-11 rounded-xl px-3 text-base font-bold ${solid} ${paying ? 'col-span-2 lg:col-span-2' : ''} disabled:opacity-40`}>{t('billCounter.savePrint')} <span className="text-xs opacity-70">F12</span></button>
               <button onClick={() => void park()} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.park')} <span className="text-xs opacity-70">F3</span></button>
-              <button onClick={() => void save(false)} disabled={!tab.cart.length || busy} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
+              <button onClick={() => void save(false)} disabled={!tab.cart.length || busy || overStock} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
             </div>
             {lastSaved && <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* fine */ } navigate(`/print/bill/${lastSaved}`) }} className="mt-3 text-sm text-[var(--bl-accent)] underline">{t('billCounter.printLast')}</button>}
           </div>

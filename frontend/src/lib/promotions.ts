@@ -22,8 +22,9 @@ export interface Promotion {
   startsAt: string
   endsAt: string
   stoppedAt?: string | null
-  scope: 'all' | 'category' | 'items'
+  scope: 'all' | 'category' | 'items' | 'brand'
   category?: string | null
+  brand?: string | null
   productIds: string[]
   buyQty?: number | null
   getQty?: number | null
@@ -43,7 +44,7 @@ export interface Promotion {
 }
 
 /** noOffers: the item is kept out of shop-wide and category offers and out of the bill offer (Marg's "no scheme"). */
-export interface PromoLine { productId: string | null; category: string | null; regular: number; quantity: number; noOffers?: boolean }
+export interface PromoLine { productId: string | null; category: string | null; regular: number; quantity: number; noOffers?: boolean; above?: string[]; brand?: string | null }
 
 /** A piece of a cart line at one price: paid units, or free units at ₹0. */
 export interface PricedPart { quantity: number; unitPrice: number; offerId: string | null; offerName: string | null }
@@ -80,7 +81,9 @@ function covers(p: Promotion, line: PromoLine) {
   // An item kept out of offers is in one only when the offer names it.
   if (line.noOffers && p.scope !== 'items') return false
   if (p.scope === 'all') return true
-  if (p.scope === 'category') return !!line.category && !!p.category && line.category.toLowerCase() === p.category.toLowerCase()
+  if (p.scope === 'brand') return !!p.brand && !!line.brand && line.brand.trim().toLowerCase() === p.brand.toLowerCase()
+  // An offer on a group also covers the groups inside it ("Shirt" takes in "Shirt › Formal › Full sleeve").
+  if (p.scope === 'category') return !!p.category && [line.category, ...(line.above ?? [])].some((c) => !!c && c.toLowerCase() === p.category!.toLowerCase())
   return p.productIds.includes(line.productId)
 }
 
@@ -212,7 +215,7 @@ export function promoteCart<L extends { productId: string | null; quantity: numb
  */
 export interface FreeShown { offerName: string; productId: string; taken: number[]; extra: number }
 
-type PromoProduct = { id: string; category: string | null; sellingPrice: number; name?: string; unit?: string; noOffers?: boolean }
+type PromoProduct = { id: string; category: string | null; sellingPrice: number; name?: string; unit?: string; noOffers?: boolean; above?: string[]; manufacturer?: string | null }
 
 function promoteLines<L extends { productId: string | null; quantity: number; unitPrice: number; offerId?: string | null; offerName?: string | null }>(
   cart: L[], products: PromoProduct[], promotions: Promotion[], at: Date, preferFree?: string,
@@ -223,7 +226,7 @@ function promoteLines<L extends { productId: string | null; quantity: number; un
   if (promotions.length === 0 || cart.length === 0) return { lines: cart, applied: [], billOfferId: null }
   // Item offers on the lines still at their regular price; the bill offer then on the whole bill.
   const itemOffers = promotions.filter((p) => p.kind !== 'bill_percent' && p.kind !== 'bill_amount' && p.kind !== 'bill_free_item')
-  const result = applyPromotions(open.map(({ l, p }) => ({ productId: l.productId, category: p!.category, regular: p!.sellingPrice, quantity: l.quantity, noOffers: p!.noOffers })), itemOffers, at)
+  const result = applyPromotions(open.map(({ l, p }) => ({ productId: l.productId, category: p!.category, regular: p!.sellingPrice, quantity: l.quantity, noOffers: p!.noOffers, above: p!.above, brand: p!.manufacturer })), itemOffers, at)
   const saved = new Map<string, Applied>()
   const partsOf = new Map(open.map(({ i }, k) => [i, result.parts[k]]))
   let lines: L[] = cart.flatMap((l, i) => {

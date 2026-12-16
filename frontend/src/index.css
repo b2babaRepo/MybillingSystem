@@ -173,6 +173,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   .hover\:bg-warn-soft\:hover:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.22); }
   .hover\:bg-due-soft\:hover:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.22); }
   .bg-white:not([data-light], [data-light] *) { background-color: #16221f; }
+  /* The violet "type" badge on group names (Item, Sub-type). */
+  .bg-\[\#ede9fe\]:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.2); }
+  .text-\[\#5b21b6\]:not([data-light], [data-light] *) { color: #c4b5fd; }
   .bg-white\/95:not([data-light], [data-light] *), .bg-white\/90:not([data-light], [data-light] *) { background-color: rgb(22 34 31 / 0.95); }
   .bg-\[\#edf2f1\]:not([data-light], [data-light] *), .bg-\[\#f1f5f4\]:not([data-light], [data-light] *), .bg-\[\#f3f6f5\]:not([data-light], [data-light] *), .bg-\[\#e0efec\]:not([data-light], [data-light] *), .bg-slate-100:not([data-light], [data-light] *), .bg-slate-50:not([data-light], [data-light] *), .bg-slate-200:not([data-light], [data-light] *), .bg-\[\#cfd8d6\]:not([data-light], [data-light] *) { background-color: #22322f; }
   .bg-\[\#f6faf9\]:not([data-light], [data-light] *), .bg-\[\#f4f8f7\]:not([data-light], [data-light] *), .bg-\[\#fafbfb\]:not([data-light], [data-light] *), .bg-\[\#fffdf6\]:not([data-light], [data-light] *), .bg-\[\#f3efe4\]:not([data-light], [data-light] *) { background-color: #1c2a27; }

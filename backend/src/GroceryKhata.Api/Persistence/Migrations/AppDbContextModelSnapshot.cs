@@ -1030,6 +1030,52 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("batch_sales", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Catalogue.Brand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("MergedIntoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merged_into_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalisedName")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("normalised_name");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "NormalisedName")
+                        .IsUnique()
+                        .HasFilter("merged_into_id IS NULL");
+
+                    b.ToTable("brands", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Catalogue.CatalogueItem", b =>
                 {
                     b.Property<int>("Id")
@@ -1824,9 +1870,18 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("default_unit");
 
+                    b.Property<int>("Depth")
+                        .HasColumnType("integer")
+                        .HasColumnName("depth");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
 
                     b.Property<Guid?>("MergedIntoId")
                         .HasColumnType("uuid")
@@ -1872,9 +1927,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
 
                     b.HasAlternateKey("ShopId", "Id");
 
-                    b.HasIndex("ShopId", "NormalisedName")
+                    b.HasIndex("ShopId", "ParentId", "NormalisedName")
                         .IsUnique()
                         .HasFilter("merged_into_id IS NULL");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ShopId", "ParentId", "NormalisedName"), false);
 
                     b.ToTable("categories", (string)null);
                 });
@@ -2398,6 +2455,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<int?>("BonusPoints")
                         .HasColumnType("integer")
                         .HasColumnName("bonus_points");
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("brand_id");
 
                     b.Property<int?>("CatalogueItemId")
                         .HasColumnType("integer")
@@ -12235,6 +12296,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Brand")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("brand");
+
                     b.Property<int?>("BuyQty")
                         .HasColumnType("integer")
                         .HasColumnName("buy_qty");
@@ -16115,6 +16181,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)")
                         .HasColumnName("bill_prefix");
+
+                    b.Property<bool>("BlockBelowStock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("block_below_stock");
 
                     b.Property<string>("BlockedReason")
                         .HasColumnType("text")

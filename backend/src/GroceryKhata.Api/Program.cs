@@ -144,6 +144,7 @@ app.MapExchangeSlips();
 app.MapStockHealth();
 app.MapArrivals();
 app.MapCategories();
+app.MapBrands();
 app.MapCustomerMerge();
 app.MapCustomerCard();
 app.MapPartyEmail();
