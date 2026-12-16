@@ -9,12 +9,13 @@ namespace GroceryKhata.Api.Ledger;
 public static class Promotions
 {
     /// <summary><paramref name="NoOffers"/>: the item is kept out of shop-wide and category offers and out of the bill offer.</summary>
-    public sealed record Line(Guid? ProductId, string? Category, decimal Regular, decimal Quantity, bool NoOffers = false);
+    /// <paramref name="Above"/>: the names of the groups its group sits inside, so an offer on a group takes in its sub-groups.
+    public sealed record Line(Guid? ProductId, string? Category, decimal Regular, decimal Quantity, bool NoOffers = false, IReadOnlyList<string>? Above = null, string? Brand = null);
 
     public sealed record Rule(
         string Id, string Name, string Kind, decimal Value, DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset? StoppedAt,
         string Scope, string? Category, IReadOnlyList<Guid> ProductIds, int? BuyQty = null, int? GetQty = null, decimal? MinQty = null,
-        decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null);
+        decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null, string? Brand = null);
 
     public sealed record Part(decimal Quantity, decimal UnitPrice, string? OfferId, string? OfferName);
 
@@ -59,7 +60,9 @@ public static class Promotions
             // An item kept out of offers is in one only when the offer names it.
             _ when line.NoOffers && p.Scope != "items" => false,
             "all" => true,
-            "category" => line.Category is { } c && p.Category is { } want && string.Equals(c, want, StringComparison.OrdinalIgnoreCase),
+            "brand" => line.Brand is { } b && p.Brand is { } want && string.Equals(b.Trim(), want, StringComparison.OrdinalIgnoreCase),
+            "category" => p.Category is { } want && ((line.Category is { } c && string.Equals(c, want, StringComparison.OrdinalIgnoreCase))
+                || (line.Above?.Any(a => string.Equals(a, want, StringComparison.OrdinalIgnoreCase)) ?? false)),
             _ => p.ProductIds.Contains(id),
         };
 

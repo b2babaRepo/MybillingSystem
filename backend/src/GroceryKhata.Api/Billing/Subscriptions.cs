@@ -74,7 +74,12 @@ public static class Features
     /// <summary>Tally files and the GST summary for the CA.</summary>
     public const string GstExport = "gst_export";
 
-    public static readonly string[] All = [Reports, Store, WhatsApp, Staff, Ai, Trade, BillPhoto, GstExport];
+    /// <summary>Sale screens: the category menu and the keyboard counter. A plan with one of them opens only that one;
+    /// with both, or neither (plans made before these existed), the shop gets both and switches between them.</summary>
+    public const string SaleMenu = "sale_menu";
+    public const string SaleCounter = "sale_counter";
+
+    public static readonly string[] All = [Reports, Store, WhatsApp, Staff, Ai, Trade, BillPhoto, GstExport, SaleMenu, SaleCounter];
 }
 
 /// <summary>

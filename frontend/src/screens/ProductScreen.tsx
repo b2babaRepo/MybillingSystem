@@ -6,6 +6,7 @@ import { itemName } from '../lib/itemName'
 import { coverText } from '../lib/cover'
 import { ItemSuppliersCard } from '../components/SupplierPanels'
 import { CategoryInput } from '../components/CategoryInput'
+import { defaultsOf, useCategories } from '../lib/categories'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isOutToday } from '../lib/local'
 import { billNameFor } from '../lib/billNames'
@@ -15,7 +16,7 @@ import { Button, Drawer, Field, Select } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api, request, withChangeReason } from '../lib/api'
 import { addProduct, addStockMovement, useProducts } from '../lib/data'
-import { brandsOf } from '../lib/brands'
+import { brandInName, brandsOf, packInName, pricePerBase, type PackUnit } from '../lib/brands'
 import { ask, tell } from '../lib/ask'
 import { notify, shownError, shownDone } from '../lib/notify'
 import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
@@ -273,6 +274,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     setMessage(shownDone(t('styles.added', { name })))
   }
 
+  // The shop's brand list (one spelling each, after renames and merges); the items' own brands until it loads.
+  const brandList = useQuery({ queryKey: [shopId, 'brands'], queryFn: () => api<{ id: string; name: string }[]>('/v1/brands'), staleTime: 60_000, retry: false })
+  const groupRows = useCategories(shopId).data ?? []
   const [form, setForm] = useState({
     name: product.name,
     unit: product.unit as Unit,
@@ -286,6 +290,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     perPack: product.unitsPerPack ? String(product.unitsPerPack) : '',
     salt: product.salt ?? '',
     maker: product.manufacturer ?? '',
+    packSize: product.packSize ? String(product.packSize) : '',
+    packUnit: (product.packUnit ?? 'kg') as string,
     rack: product.rack ?? '',
     ptr: product.ptr ? String(product.ptr) : '',
     maxStock: product.maxStock ? String(product.maxStock) : '',
@@ -347,6 +353,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     wholesalePrice: Number(form.wholesale) || 0,
     wholesaleMinQty: Number(form.wholesale) ? Number(form.wholesaleMin) || null : null,
     description: form.description.trim(),
+    packSize: Number(form.packSize) || 0, packUnit: Number(form.packSize) ? form.packUnit : null,
     priceOnRequest: form.priceOnRequest,
     ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
       salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0, narcotic: form.narcotic } : { manufacturer: form.maker.trim() }),
@@ -451,12 +458,27 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       </label>
       {/* Marg's extra points on chosen items: shown when the shop runs loyalty points. */}
       {pointsOn && <Field label={t('itemLimits.bonus')} value={form.bonus} onChange={(e) => setForm({ ...form, bonus: e.target.value.replace(/\D/g, '').slice(0, 4) })} inputMode="numeric" placeholder={t('itemLimits.none')} />}
-      <CategoryInput shopId={shopId} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))} />
+      <CategoryInput shopId={shopId} categoryId={product.categoryId} suggestFor={form.name} value={form.category} onChange={(category) => setForm((f) => ({ ...f, category }))}
+        onPick={(c) => {
+          // Moving the item into a group fills a GST or HSN it doesn't have yet (the group's, else the nearest above's).
+          const d = defaultsOf(groupRows, c)
+          setForm((f) => ({ ...f, gst: f.gst === '' && d.gst != null ? String(d.gst) : f.gst, hsn: f.hsn.trim() === '' && d.hsn ? d.hsn : f.hsn }))
+        }} />
       {/* Brand or company (Supreme, Asian Paints, Polycab): brand reports, repricing and schemes group items by it. Medicines keep it as the maker, below. */}
       {!medical && (
         <>
           <Field label={t('brand.label')} value={form.maker} onChange={set('maker')} list="item-brands" placeholder={t('brand.placeholder')} />
-          <datalist id="item-brands">{brandsOf(allProducts).map((b) => <option key={b} value={b} />)}</datalist>
+          <PackField form={form} setForm={setForm} />
+          <datalist id="item-brands">{(brandList.data?.map((b) => b.name) ?? brandsOf(allProducts)).map((b) => <option key={b} value={b} />)}</datalist>
+          {(() => {
+            // The name already says the brand ("Aashirvaad atta 10 kg"): one tap fills it, the way the list spells it.
+            const found = form.maker.trim() ? null : brandInName(form.name, brandList.data?.map((b) => b.name) ?? brandsOf(allProducts))
+            return found && (
+              <button type="button" onClick={() => setForm((f) => ({ ...f, maker: found }))} className="-mt-1 self-start rounded-full bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand-strong">
+                {t('brandList.useFromName', { name: found })}
+              </button>
+            )
+          })()}
         </>
       )}
       {!product.isService && (
@@ -785,3 +807,35 @@ function BagCard({ shopId, product }: { shopId: string; product: Product }) {
   )
 }
 
+
+const PACK_UNITS: PackUnit[] = ['kg', 'g', 'litre', 'ml', 'piece', 'metre']
+
+/**
+ * What one pack holds (5 kg), with the price per kg worked out, so a 5 kg and a 10 kg bag can be compared; when the box is
+ * empty and the name says it ("Aashirvaad atta 5 kg"), one tap fills it.
+ */
+function PackField<F extends { name: string; price: string; packSize: string; packUnit: string }>({ form, setForm }: { form: F; setForm: (f: (old: F) => F) => void }) {
+  const { t } = useTranslation()
+  const fromName = form.packSize ? null : packInName(form.name)
+  const per = pricePerBase(Number(form.price), Number(form.packSize), form.packUnit as PackUnit)
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-sm font-semibold text-muted">{t('pack.label')}</span>
+      <div className="flex items-center gap-2">
+        <input value={form.packSize} inputMode="decimal" aria-label={t('pack.label')} placeholder="5"
+          onChange={(e) => { const v = e.target.value.replace(/[^\d.]/g, ''); setForm((f) => ({ ...f, packSize: v })) }}
+          className="h-12 w-24 rounded-xl border border-line bg-white px-3 text-lg font-bold" />
+        <select value={form.packUnit} onChange={(e) => { const v = e.target.value; setForm((f) => ({ ...f, packUnit: v })) }} aria-label={t('pack.unit')} className="h-12 rounded-xl border border-line bg-white px-3">
+          {PACK_UNITS.map((u) => <option key={u} value={u}>{t(`units.${u}`)}</option>)}
+        </select>
+        {per && <span className="text-sm text-muted">{t('pack.per', { price: formatRupees(per.price), unit: t(`units.${per.unit}`) })}</span>}
+      </div>
+      {fromName && (
+        <button type="button" onClick={() => setForm((f) => ({ ...f, packSize: String(fromName.size), packUnit: fromName.unit }))}
+          className="self-start rounded-full bg-brand-soft px-3 py-1.5 text-sm font-semibold text-brand-strong">
+          {t('pack.useFromName', { size: fromName.size, unit: t(`units.${fromName.unit}`) })}
+        </button>
+      )}
+    </div>
+  )
+}

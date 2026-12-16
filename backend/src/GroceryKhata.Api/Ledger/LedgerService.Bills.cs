@@ -17,7 +17,7 @@ public sealed partial class LedgerService
     /// <param name="beforeCommit">Runs in the bill's transaction, last: a message from it undoes the bill.</param>
     public Task<LedgerResult<BillDto>> CreateBillAsync(
         BillRequest request, Guid userId, CancellationToken cancellationToken, bool stockAlreadyOut = false, bool isOwner = true,
-        IReadOnlyList<(decimal? GstRate, string? HsnCode)>? taxSnapshot = null, Func<Task<string?>>? beforeCommit = null, Guid? approvedBy = null) =>
+        IReadOnlyList<(decimal? GstRate, string? HsnCode)>? taxSnapshot = null, Func<Task<string?>>? beforeCommit = null, Guid? approvedBy = null, bool checkStock = false) =>
         WriteOnceAsync(
             () => FindBillAsync(request.Id, cancellationToken),
             async () =>
@@ -67,6 +67,7 @@ public sealed partial class LedgerService
                 var billAt = OccurredAt(request.OccurredAt);
                 var offerIds = request.Lines.Where(l => l.OfferId is not null).Select(l => l.OfferId!.Value).Distinct().ToList();
                 var offers = offerIds.Count == 0 ? [] : await db.SaleOffers.AsNoTracking().Where(o => offerIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, cancellationToken);
+                var above = offers.Count == 0 ? null : await Catalogue.Categories.AboveAsync(db, cancellationToken);
 
                 // Promotions over the whole bill (buy-get, slabs, combos, bill offers) priced by the same engine as the app:
                 // a helper may sell at what it gives, but no lower.
@@ -133,7 +134,7 @@ public sealed partial class LedgerService
                     }
 
                     var name = string.IsNullOrWhiteSpace(line.Name) ? product?.Name : line.Name.Trim();
-                    var offer = line.OfferId is { } offerId && product is not null && offers.GetValueOrDefault(offerId) is { } named && SaleOffers.Covers(named, product, billAt) ? named : null;
+                    var offer = line.OfferId is { } offerId && product is not null && offers.GetValueOrDefault(offerId) is { } named && SaleOffers.Covers(named, product, billAt, above) ? named : null;
                     var offerPrice = offer is { Kind: SaleOfferKind.Percent or SaleOfferKind.Amount } ? SaleOffers.PriceFor(offer, product!.SellingPrice)
                         : offer is { Kind: SaleOfferKind.BillFreeItem } ? 0m : (decimal?)null;
                     var freeProblem = line.OfferId is { } freeId && offers.GetValueOrDefault(freeId) is { Kind: SaleOfferKind.BillFreeItem } free
@@ -343,6 +344,24 @@ public sealed partial class LedgerService
                 if (site?.Length > 80 || vehicle?.Length > 15)
                 {
                     errors[nameof(request.Site)] = ["Keep the site and vehicle number short."];
+                }
+
+                // At the counter, an item can't be sold past its stock: the shopkeeper fixes the count first, so stock never
+                // goes below zero. A bill made offline and sent later is kept: those goods already left the shop.
+                if (errors.Count == 0 && checkStock && !stockAlreadyOut && await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.BlockBelowStock).SingleAsync(cancellationToken) && (request.OccurredAt is null || request.OccurredAt > DateTimeOffset.UtcNow.AddMinutes(-10)))
+                {
+                    foreach (var g in lines.Where(l => l.ProductId is { } id && products.GetValueOrDefault(id) is { IsService: false, Uncounted: false })
+                        .GroupBy(l => l.ProductId!.Value))
+                    {
+                        var item = products[g.Key];
+                        var want = g.Sum(l => l.Quantity + l.FreeQuantity);
+                        if (want > item.Stock)
+                        {
+                            errors["Lines"] = [$"Only {Math.Max(item.Stock, 0):0.###} of {item.Name} in stock, not {want:0.###}. Fix its stock first."];
+                            errors["Stock"] = [g.Key.ToString()];
+                            break;
+                        }
+                    }
                 }
 
                 if (errors.Count > 0)
@@ -1035,8 +1054,10 @@ public sealed partial class LedgerService
     private async Task<bool> PromotionsAllowAsync(IReadOnlyList<BillLineRequest> requested, IReadOnlyDictionary<Guid, Catalogue.Product> products, DateTimeOffset at, CancellationToken ct, decimal pointsOff = 0)
     {
         var rules = (await SaleOffers.RunningAsync(db, at, ct)).Select(SaleOffers.ToRule).ToList();
+        var above = rules.Any(r => r.Scope == "category") ? await Catalogue.Categories.AboveAsync(db, ct) : null;
         var cart = requested.Where(l => l.ProductId is not null).GroupBy(l => l.ProductId!.Value)
-            .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity), products.GetValueOrDefault(g.Key)?.NoOffers == true)).ToList();
+            .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity), products.GetValueOrDefault(g.Key)?.NoOffers == true,
+                products.GetValueOrDefault(g.Key)?.CategoryId is { } cid ? above?.GetValueOrDefault(cid) : null, products.GetValueOrDefault(g.Key)?.Manufacturer)).ToList();
         var priced = Promotions.Apply(cart, rules, at);
         var floor = priced.Parts.Sum(ps => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice))) - (priced.Bill?.Amount ?? 0) - pointsOff;
         var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));

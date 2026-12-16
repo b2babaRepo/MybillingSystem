@@ -126,6 +126,8 @@ export interface ShopSettings {
   loyaltyPointValue?: number
   /** Bills rounded to the nearest rupee with a round-off line. */
   roundBills?: boolean
+  /** On: the counter won't bill an item past its stock. */
+  blockBelowStock?: boolean
   /** Bills offer delivery. Null: not chosen yet, the trade decides. */
   deliversGoods?: boolean | null
   extraTypes?: ShopType[] | null

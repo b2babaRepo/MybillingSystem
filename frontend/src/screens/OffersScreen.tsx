@@ -1,6 +1,6 @@
 import { shownLocale } from '../i18n'
-import { orderedNames, useCategories } from '../lib/categories'
-import { useQueryClient } from '@tanstack/react-query'
+import { rollupNames, useCategories } from '../lib/categories'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { confirmAsk } from '../lib/ask'
@@ -35,9 +35,12 @@ export function OffersScreen({ shopId }: { shopId: string }) {
   const queryClient = useQueryClient()
   const offers = useOffers(shopId).data ?? []
   const { products } = useProducts(shopId)
-  const categories = orderedNames(useCategories(shopId).data, products.map((p) => p.category))
+  // The groups above the items' own too: an offer on "Shirt" covers everything inside it.
+  // Brand offers pick from the shop's brand list (one spelling per brand).
+  const brandList = useQuery({ queryKey: [shopId, 'brands'], queryFn: () => api<{ id: string; name: string; items: number }[]>('/v1/brands'), staleTime: 60_000, retry: false })
+  const categories = rollupNames(useCategories(shopId).data, products.map((p) => p.category))
   const blank = {
-    name: '', kind: 'percent' as SaleOffer['kind'], value: '', startsOn: today(), endsOn: today(), scope: 'all' as SaleOffer['scope'], category: '', items: [] as string[], itemText: '',
+    name: '', kind: 'percent' as SaleOffer['kind'], value: '', startsOn: today(), endsOn: today(), scope: 'all' as SaleOffer['scope'], category: '', brand: '', items: [] as string[], itemText: '',
     buyQty: '2', getQty: '1', minQty: '', minBill: '', comboPrice: '', days: 127, from: '', to: '', maxQty: '',
   }
   // The brands on the shop's items, for a free item picked from a brand.
@@ -66,7 +69,7 @@ export function OffersScreen({ shopId }: { shopId: string }) {
     const scope = combo || freeItem(d.kind) ? 'items' : billWide(d.kind) ? 'all' : d.scope
     await api('/v1/offers', 'POST', {
       id: crypto.randomUUID(), name: d.name.trim(), kind: d.kind, value: needsValue(d.kind) ? Number(d.value) : 0, startsOn: d.startsOn, endsOn: d.endsOn, scope,
-      category: scope === 'category' ? d.category : null, productIds: scope === 'items' ? d.items : null,
+      category: scope === 'category' ? d.category : null, brand: scope === 'brand' ? d.brand : null, productIds: scope === 'items' ? d.items : null,
       buyQty: d.kind === 'buy_get' ? Number(d.buyQty) : null, getQty: d.kind === 'buy_get' || freeItem(d.kind) ? Number(d.getQty) : null,
       minQty: d.kind === 'slab' ? Number(d.minQty) : null, minBill: billWide(d.kind) || freeItem(d.kind) ? Number(d.minBill) : null, comboPrice: combo ? Number(d.comboPrice) : null,
       days: d.days, fromMinute: d.from && d.to ? minute(d.from) : null, toMinute: d.from && d.to ? minute(d.to) : null,
@@ -81,7 +84,7 @@ export function OffersScreen({ shopId }: { shopId: string }) {
     && (!billWide(d.kind) || Number(d.minBill) > 0)
     && (!freeItem(d.kind) || (Number(d.minBill) > 0 && Number(d.getQty) >= 1 && d.items.length >= 1))
     && (!limitable(d.kind) || d.maxQty === '' || (Number.isInteger(Number(d.maxQty)) && Number(d.maxQty) >= (d.kind === 'buy_get' ? Number(d.buyQty) + Number(d.getQty) : 1)))
-    && (billWide(d.kind) || freeItem(d.kind) || d.kind === 'combo' || ((d.scope !== 'category' || !!d.category) && (d.scope !== 'items' || d.items.length > 0)))
+    && (billWide(d.kind) || freeItem(d.kind) || d.kind === 'combo' || ((d.scope !== 'category' || !!d.category) && (d.scope !== 'brand' || !!d.brand) && (d.scope !== 'items' || d.items.length > 0)))
     && (!d.from === !d.to)
   const hours = (o: SaleOffer) => (o.fromMinute != null && o.toMinute != null
     ? ` · ${[o.fromMinute, o.toMinute].map((m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`).join('–')}` : '')
@@ -95,7 +98,7 @@ export function OffersScreen({ shopId }: { shopId: string }) {
     bill_percent: t('offers.d.bill_percent', { value: o.value, bill: formatRupees(o.minBill ?? 0) }), bill_amount: t('offers.d.bill_amount', { amount: formatRupees(o.value), bill: formatRupees(o.minBill ?? 0) }),
   })[o.kind] + (o.maxQty ? ` · ${t('offers.mostShown', { qty: o.maxQty })}` : '') + hours(o)
   const stop = async (o: SaleOffer) => { if (await confirmAsk(t('offers.stopConfirm', { name: o.name }))) void run(() => api(`/v1/offers/${o.id}/stop`, 'POST', {})) }
-  const what = (o: SaleOffer) => o.scope === 'all' ? t('offers.onAll') : o.scope === 'category' ? t('offers.onCategory', { category: o.category }) : t('offers.onItems', { count: o.productIds.length })
+  const what = (o: SaleOffer) => o.scope === 'all' ? t('offers.onAll') : o.scope === 'category' ? t('offers.onCategory', { category: o.category }) : o.scope === 'brand' ? t('offers.onBrand', { brand: o.brand }) : t('offers.onItems', { count: o.productIds.length })
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-24">
@@ -148,13 +151,18 @@ export function OffersScreen({ shopId }: { shopId: string }) {
           )}
           {!billWide(draft.kind) && !freeItem(draft.kind) && draft.kind !== 'combo' && (
             <select aria-label={t('offers.scope')} value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as SaleOffer['scope'] })} className={input}>
-              <option value="all">{t('offers.onAll')}</option><option value="category">{t('offers.scopeCategory')}</option><option value="items">{t('offers.scopeItems')}</option>
+              <option value="all">{t('offers.onAll')}</option><option value="category">{t('offers.scopeCategory')}</option><option value="brand">{t('offers.scopeBrand')}</option><option value="items">{t('offers.scopeItems')}</option>
             </select>
           )}
           {draft.kind === 'combo' && <p className="text-sm text-muted">{t('offers.comboItems')}</p>}
           {draft.scope === 'category' && !billWide(draft.kind) && !freeItem(draft.kind) && draft.kind !== 'combo' && (
             <select aria-label={t('offers.scopeCategory')} value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })} className={input}>
               <option value="">{t('offers.chooseCategory')}</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
+          {draft.scope === 'brand' && !billWide(draft.kind) && !freeItem(draft.kind) && draft.kind !== 'combo' && (
+            <select aria-label={t('offers.scopeBrand')} value={draft.brand} onChange={(e) => setDraft({ ...draft, brand: e.target.value })} className={input}>
+              <option value="">{t('offers.chooseBrand')}</option>{(brandList.data ?? []).map((b) => <option key={b.id} value={b.name}>{b.name} · {b.items}</option>)}
             </select>
           )}
           {((draft.scope === 'items' && !billWide(draft.kind)) || draft.kind === 'combo' || freeItem(draft.kind)) && (

@@ -72,6 +72,10 @@ export interface Product {
   id: string
   name: string
   category: string | null
+  /** The shop group it sits in (names can repeat under different parents). */
+  categoryId?: string | null
+  /** Filled in on the phone: the names of the groups its group sits inside, so an offer on a group covers its sub-groups. */
+  above?: string[]
   unit: Unit
   /** GST % on this item (prices include it); null when not set. */
   gstRate?: number | null

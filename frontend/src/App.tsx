@@ -10,12 +10,13 @@ const AppBanners = lazy(() => import('./components/AppBanners').then((module) =>
 import { BackIcon, BillIcon, CheckIcon, CloudOffIcon, HomeIcon, ItemsIcon, KhataIcon, PaymentIcon } from './components/Icons'
 import { request } from './lib/api'
 import { useOutbox, useSession } from './lib/data'
-import { useNewOrders } from './lib/orderAlerts'
+const OrderAlerts = lazy(() => import('./components/OrderAlerts').then((m) => ({ default: m.OrderAlerts })))
 import type { Order } from './lib/planner'
 import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
+const SaleFaceSwitch = lazy(() => import('./components/SaleFaceSwitch').then((m) => ({ default: m.SaleFaceSwitch })))
 // Only on bill screens, so it loads with them rather than with the app.
 const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
@@ -299,7 +300,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   const path = usePath()
   const { pending, failed, state } = useOutbox(shopId)
   const notifyText = useCallback((order: Order) => t('myStore.newOrder', { name: order.customerName }), [t])
-  const newOrders = useNewOrders(shopId, notifyText)
+  const [newOrders, setNewOrders] = useState(0)
   const [persistent, setPersistent] = useState(true)
   // Large screens: the side menu stays out of the way until asked for, and the page keeps its full width.
   // Laptop side menu: open (icons and names) or narrow (icons only), toggled by the panel button and remembered.
@@ -353,6 +354,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   // Each group folds, and its + starts the group's most common job.
   // The shop's trades decide the trade-only pages: batches and the H1 register for a medical shop, empty bags for grocery.
   const trades = shopTypes(useShopSettings(shopId).data)
+  // Which sale screens the plan opens is checked inside SaleFaceSwitch (loaded later), to keep the first load small.
+  const sells = trades.some((x) => x !== 'jewellery')
   const medical = trades.includes('medical')
   const sideGroups: { key: string; title: string; add?: { path: string; label: string }; links: { path: string; label: string }[] }[] = [
     { key: 'sell', title: t('menu.sell'), add: { path: '/bill', label: t('menu.addBill') }, links: [
@@ -671,7 +674,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/painters' ? (
           <PaintersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/counter' ? (
-          <CounterScreen shopId={shopId} isOwner={isOwner} />
+          <>{sells && <SaleFaceSwitch shopId={shopId} face="counter" />}<CounterScreen shopId={shopId} isOwner={isOwner} /></>
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (
@@ -715,7 +718,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/stock-health' ? (
           <StockHealthScreen shopId={shopId} />
         ) : path === '/sales-by' ? (
-          <SalesByScreen />
+          <SalesByScreen shopId={shopId} />
         ) : path === '/items/common' ? (
           <CommonListScreen shopId={shopId} />
         ) : path === '/receipts' ? (
@@ -739,7 +742,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/disputes' ? (
           <DisputesScreen isOwner={isOwner} />
         ) : path === '/bill' ? (
-          <BillScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
+          <div className="relative">{sells && <SaleFaceSwitch shopId={shopId} face="menu" corner />}<BillScreen shopId={shopId} shopName={shopName} isOwner={isOwner} switchGap={sells} /></div>
         ) : path === '/items' ? (
           <ItemsScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/sync' ? (
@@ -752,6 +755,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
 
       <Suspense fallback={null}><AppBanners /></Suspense>
 
+      <Suspense fallback={null}><OrderAlerts shopId={shopId} notify={notifyText} onCount={setNewOrders} /></Suspense>
       <nav className={`fixed inset-x-0 bottom-0 z-10 mx-auto grid h-[68px] ${path === '/bill' ? 'max-w-none' : 'max-w-xl'} grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:top-16 lg:bottom-0 lg:right-auto lg:z-20 print:hidden lg:mx-0 lg:h-auto ${menuOpen ? 'lg:w-60' : 'lg:w-16 lg:px-2'} lg:max-w-none lg:auto-rows-auto lg:grid-cols-1 lg:content-start lg:gap-1 lg:overflow-y-auto lg:border-t-0 lg:border-r lg:px-3 lg:pt-3 lg:pb-6 lg:[scrollbar-width:thin] lg:[&>button]:min-h-12`}>
         {/* « hides the menu down to icons, » shows it again (desktop only; the header button does the same). */}
         <button type="button" onClick={() => setMenuOpen(!menuOpen)} aria-label={t('a11y.menu')} aria-expanded={menuOpen} title={t('a11y.menu')}
@@ -763,11 +767,11 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         {tabs.map((tab) => (
           <button
             key={tab.path}
-            onClick={() => navigate(tab.path)}
+            onClick={() => tab.path === '/bill' ? void import('./lib/saleFace').then((m) => navigate(m.salePath(trades))) : navigate(tab.path)}
             title={tab.label}
-            aria-current={path === tab.path ? 'page' : undefined}
+            aria-current={(path === '/counter' ? '/bill' : path) === tab.path ? 'page' : undefined}
             className={`relative flex flex-col items-center justify-center gap-0.5 text-[13px] lg:flex-row ${menuOpen ? 'lg:justify-start lg:px-4' : 'lg:justify-center lg:px-0'} lg:gap-3 lg:rounded-xl lg:text-base ${
-              path === tab.path ? 'font-bold text-brand lg:bg-brand-soft' : 'font-semibold text-muted lg:hover:bg-[#f1f5f4]'
+              (path === '/counter' ? '/bill' : path) === tab.path ? 'font-bold text-brand lg:bg-brand-soft' : 'font-semibold text-muted lg:hover:bg-[#f1f5f4]'
             }`}
           >
             {tab.icon}

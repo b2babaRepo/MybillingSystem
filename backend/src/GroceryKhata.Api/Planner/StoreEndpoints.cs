@@ -8,7 +8,11 @@ namespace GroceryKhata.Api.Planner;
 
 /// <summary>A shop as its online store shows it. <see cref="Phone"/>: the owner's, for "send on WhatsApp".</summary>
 public sealed record StoreDto(string Name, string Slug, string? Area, string? Address, string? Phone, IReadOnlyList<StoreItemDto> Items, Guid ShopId = default,
-    StoreSettingsDto? Settings = null, string? UpiId = null, Shops.ShopType? Type = null, IReadOnlyList<StoreRateDto>? Rates = null, IReadOnlyList<StorePieceDto>? Pieces = null);
+    StoreSettingsDto? Settings = null, string? UpiId = null, Shops.ShopType? Type = null, IReadOnlyList<StoreRateDto>? Rates = null, IReadOnlyList<StorePieceDto>? Pieces = null,
+    IReadOnlyList<StoreGroupDto>? Groups = null);
+
+/// <summary>One of the shop's own item groups, sent when the shop has nested them so the store browses the same tree as its bill.</summary>
+public sealed record StoreGroupDto(Guid Id, string Name, Guid? ParentId, int SortOrder);
 
 /// <summary>A tagged jewellery piece in stock, priced at today's rate as the counter would bill it (GST included).</summary>
 public sealed record StorePieceDto(int TagNo, string Name, string? Category, string Metal, int Purity, string Karat, decimal Gross, decimal Net, string? Huid, decimal Price);
@@ -21,7 +25,9 @@ public sealed record StoreItemDto(
     Guid Id, string Name, string? Category, Unit Unit, decimal Price, decimal Available, int? CatalogueItemId = null, DateTimeOffset? ImageAt = null,
     decimal? Mrp = null, decimal? PackSize = null, Unit? PackUnit = null, string? ImageCredit = null,
     decimal? RegularPrice = null, string? OfferName = null, IReadOnlyList<Guid>? ExtraPhotos = null, DateTimeOffset? AddedAt = null, int? ServiceMinutes = null,
-    string? Description = null, bool PriceOnRequest = false);
+    string? Description = null, bool PriceOnRequest = false, Guid? CategoryId = null,
+    // The brand from the shop's list, so a customer can narrow a group to one brand.
+    string? Brand = null);
 
 /// <summary>A customer's question about an item from the online store; it becomes a lead for the shop to follow up.</summary>
 /// <see cref="Place"/>: village or area (optional). <see cref="Website"/>: a field people never see; bots fill it, and such an enquiry is dropped.
@@ -101,7 +107,7 @@ public static class StoreEndpoints
             .Select(p => new StoreItemDto(p.Id, p.Name, p.Category, p.Unit, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted ? StoreStock.Uncounted : p.Stock - p.Reserved, p.CatalogueItemId,
                 p.ImageAt ?? (p.MasterItem != null ? p.MasterItem.ImageAt : null), p.Mrp, p.PackSize, p.PackUnit,
                 p.ImageAt != null ? p.ImageCredit : p.MasterItem != null && p.MasterItem.ImageAt != null ? p.MasterItem.ImageCredit ?? Catalogue.MasterPhotos.Representative : null,
-                null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest))
+                null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest, p.CategoryId, p.Manufacturer))
             .ToListAsync(ct);
         items = items.Select(i => i.CatalogueItemId is null ? i with { CatalogueItemId = Catalogue.CommonCatalogue.Match(i.Name) } : i).ToList();
         // Anyone can open the store, so it doesn't tell the exact count of a well-stocked item (a rival could watch it):
@@ -117,7 +123,8 @@ public static class StoreEndpoints
         if (running.Count > 0)
         {
             var onSale = await db.Products.AsNoTracking().Where(p => p.IsActive && p.SellingPrice > 0).ToDictionaryAsync(p => p.Id, ct);
-            items = items.Select(i => onSale.TryGetValue(i.Id, out var product) && Ledger.SaleOffers.Best(running, product, now) is { } best && best.Price < i.Price
+            var above = await Catalogue.Categories.AboveAsync(db, ct);
+            items = items.Select(i => onSale.TryGetValue(i.Id, out var product) && Ledger.SaleOffers.Best(running, product, now, above) is { } best && best.Price < i.Price
                 ? i with { Price = best.Price, RegularPrice = i.Price, OfferName = best.Offer.Name } : i).ToList();
         }
 
@@ -156,8 +163,12 @@ public static class StoreEndpoints
                 }).ToList();
         }
 
+        // The shop's own groups, only once it has put one inside another (a flat list adds nothing the items don't say).
+        var groups = await db.Categories.AsNoTracking().Where(c => c.MergedIntoId == null && c.IsActive)
+            .Select(c => new StoreGroupDto(c.Id, c.Name, c.ParentId, c.SortOrder)).ToListAsync(ct);
         return TypedResults.Ok(new StoreDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.OwnerPhone, items, shop.Id,
-            OrderUpdates.SettingsOf(row), string.IsNullOrWhiteSpace(row.UpiId) ? null : row.UpiId, row.Type, rates is { Count: > 0 } ? rates : null, pieces));
+            OrderUpdates.SettingsOf(row), string.IsNullOrWhiteSpace(row.UpiId) ? null : row.UpiId, row.Type, rates is { Count: > 0 } ? rates : null, pieces,
+            groups.Any(g => g.ParentId != null) ? groups : null));
     }
 
     /// <summary>
@@ -242,7 +253,8 @@ public static class StoreEndpoints
 
         // The price the customer saw: a running offer's, when there is one.
         var running = await Ledger.SaleOffers.RunningAsync(db, clock.GetUtcNow(), ct);
-        var itemTotal = wanted.Sum(w => Money.LineAmount(w.Quantity, Ledger.SaleOffers.Best(running, products[w.ProductId], clock.GetUtcNow())?.Price ?? products[w.ProductId].SellingPrice));
+        var above = await Catalogue.Categories.AboveAsync(db, ct);
+        var itemTotal = wanted.Sum(w => Money.LineAmount(w.Quantity, Ledger.SaleOffers.Best(running, products[w.ProductId], clock.GetUtcNow(), above)?.Price ?? products[w.ProductId].SellingPrice));
 
         // The cart showed the minimum and the charge before checkout; here they are made sure of, nothing added on top.
         var shopRow = await db.Shops.AsNoTracking().SingleAsync(s => s.Id == shop.Id, ct);
@@ -286,7 +298,7 @@ public static class StoreEndpoints
             Lines = wanted.Select(w =>
             {
                 var product = products[w.ProductId];
-                var best = Ledger.SaleOffers.Best(running, product, clock.GetUtcNow());
+                var best = Ledger.SaleOffers.Best(running, product, clock.GetUtcNow(), above);
                 return new OrderLine
                 {
                     // Lines carry the customer too: row security lets them read only lines placed by them.

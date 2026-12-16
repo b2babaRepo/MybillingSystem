@@ -14,6 +14,9 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>The shop's category this item is in (see <see cref="Catalogue.Category"/>).</summary>
     public Guid? CategoryId { get; set; }
 
+    /// <summary>The shop's brand (<see cref="Brand"/>); <see cref="Manufacturer"/> keeps a copy of its name.</summary>
+    public Guid? BrandId { get; set; }
+
     /// <summary>
     /// The common catalogue item this is: set when the shop adds it from the common list, or matched from its name
     /// when created or renamed. Null for the shop's own items (local brands, loose goods).

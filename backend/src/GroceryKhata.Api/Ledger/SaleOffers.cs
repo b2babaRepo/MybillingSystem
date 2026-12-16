@@ -44,6 +44,8 @@ public enum SaleOfferScope
     All,
     Category,
     Items,
+    /// <summary>Every item of one brand from the shop's list ("10% off Aashirvaad").</summary>
+    Brand,
 }
 
 /// <summary>
@@ -68,6 +70,9 @@ public sealed class SaleOffer : Entity, ITenantOwned
     public SaleOfferScope Scope { get; set; }
 
     public string? Category { get; set; }
+
+    /// <summary>The brand a brand offer is on, as the shop's brand list spells it.</summary>
+    public string? Brand { get; set; }
 
     public List<Guid> ProductIds { get; set; } = [];
 
@@ -100,7 +105,7 @@ public sealed class SaleOffer : Entity, ITenantOwned
 
 /// <summary><see cref="StartsOn"/> and <see cref="EndsOn"/> are whole days, India time; the offer runs to the end of its last day.</summary>
 public sealed record SaleOfferRequest(Guid Id, string? Name, SaleOfferKind Kind, decimal Value, DateOnly StartsOn, DateOnly EndsOn, SaleOfferScope Scope, string? Category = null, IReadOnlyList<Guid>? ProductIds = null,
-    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null);
+    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null, string? Brand = null);
 
 /// <summary>How an offer did: on bills not cancelled. Owners only; null for helpers.</summary>
 public sealed record SaleOfferStats(int Bills, decimal Quantity, decimal Sales, decimal Saved);
@@ -108,7 +113,7 @@ public sealed record SaleOfferStats(int Bills, decimal Quantity, decimal Sales, 
 public sealed record SaleOfferDto(
     Guid Id, string Name, SaleOfferKind Kind, decimal Value, DateTimeOffset StartsAt, DateTimeOffset EndsAt, SaleOfferScope Scope, string? Category,
     IReadOnlyList<Guid> ProductIds, DateTimeOffset? StoppedAt, SaleOfferStats? Stats,
-    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null);
+    int? BuyQty = null, int? GetQty = null, decimal? MinQty = null, decimal? MinBill = null, decimal? ComboPrice = null, int? Days = null, int? FromMinute = null, int? ToMinute = null, int? MaxQty = null, string? Brand = null);
 
 public static class SaleOffers
 {
@@ -131,20 +136,22 @@ public static class SaleOffers
         db.SaleOffers.AsNoTracking().Where(o => o.StartsAt <= at && o.EndsAt > at && (o.StoppedAt == null || o.StoppedAt > at)).ToListAsync(ct);
 
     /// <summary>Of the running offers on this item, the one with the lowest price for the customer, and that price.</summary>
-    public static (SaleOffer Offer, decimal Price)? Best(IEnumerable<SaleOffer> running, Product product, DateTimeOffset at) =>
+    public static (SaleOffer Offer, decimal Price)? Best(IEnumerable<SaleOffer> running, Product product, DateTimeOffset at, IReadOnlyDictionary<Guid, string[]>? above = null) =>
         // Only a price per piece is a price the shelf and the online store can show; the other kinds need the whole bill.
         // An offer for a few pieces a bill ("only 2 per customer") isn't the item's price: the bill works it out.
-        running.Where(o => o.Kind is SaleOfferKind.Percent or SaleOfferKind.Amount && o.MaxQty is null && Covers(o, product, at)).Select(o => (Offer: o, Price: PriceFor(o, product.SellingPrice)))
+        running.Where(o => o.Kind is SaleOfferKind.Percent or SaleOfferKind.Amount && o.MaxQty is null && Covers(o, product, at, above)).Select(o => (Offer: o, Price: PriceFor(o, product.SellingPrice)))
             .OrderBy(x => x.Price).Cast<(SaleOffer, decimal)?>().FirstOrDefault();
 
-    public static bool Covers(SaleOffer offer, Product product, DateTimeOffset at) =>
+    /// <summary><paramref name="above"/>: the groups above each group (Categories.AboveAsync), so an offer on a group covers its sub-groups.</summary>
+    public static bool Covers(SaleOffer offer, Product product, DateTimeOffset at, IReadOnlyDictionary<Guid, string[]>? above = null) =>
         Promotions.RunsAt(ToRule(offer), at)
         && offer.Scope switch
         {
             // An item kept out of offers is in one only when the offer names it.
             _ when product.NoOffers && offer.Scope != SaleOfferScope.Items => false,
-            SaleOfferScope.Category => product.Category is { } c && string.Equals(c, offer.Category, StringComparison.OrdinalIgnoreCase),
+            SaleOfferScope.Category => Catalogue.Categories.InGroup(product.Category, product.CategoryId, offer.Category, above),
             SaleOfferScope.Items => offer.ProductIds.Contains(product.Id),
+            SaleOfferScope.Brand => product.Manufacturer is { } b && string.Equals(b.Trim(), offer.Brand, StringComparison.OrdinalIgnoreCase),
             _ => true,
         };
 
@@ -179,13 +186,13 @@ public static class SaleOffers
 
     private static SaleOfferDto ToDto(SaleOffer o, SaleOfferStats? stats) =>
         new(o.Id, o.Name, o.Kind, o.Value, o.StartsAt, o.EndsAt, o.Scope, o.Category, o.ProductIds, o.StoppedAt, stats,
-            o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute, o.MaxQty);
+            o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute, o.MaxQty, o.Brand);
 
     /// <summary>The offer as the promotion engine reads it (names as in the API and the app: percent, buy_get, bill_amount…).</summary>
     public static Promotions.Rule ToRule(SaleOffer o) => new(
         o.Id.ToString(), o.Name, System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(o.Kind.ToString()), o.Value, o.StartsAt, o.EndsAt, o.StoppedAt,
         System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(o.Scope.ToString()), o.Category, o.ProductIds,
-        o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute, o.MaxQty);
+        o.BuyQty, o.GetQty, o.MinQty, o.MinBill, o.ComboPrice, o.Days, o.FromMinute, o.ToMinute, o.MaxQty, o.Brand);
 
     private static async Task<IResult> CreateAsync(SaleOfferRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
@@ -218,6 +225,12 @@ public static class SaleOffers
 
         var category = request.Category?.Trim();
         var products = (request.ProductIds ?? []).Distinct().ToList();
+        var brand = request.Brand?.Trim();
+        if (request.Scope == SaleOfferScope.Brand && (string.IsNullOrEmpty(brand) || brand.Length > 80))
+        {
+            return Invalid("Brand", "Choose the brand the offer is on.");
+        }
+
         if (request.Scope == SaleOfferScope.Category && string.IsNullOrEmpty(category))
         {
             return Invalid("Category", "Choose the category the offer is on.");
@@ -250,7 +263,7 @@ public static class SaleOffers
             Id = request.Id, Name = name, Kind = request.Kind, Value = request.Value, Scope = request.Scope,
             StartsAt = new DateTimeOffset(request.StartsOn.ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime(),
             EndsAt = new DateTimeOffset(request.EndsOn.AddDays(1).ToDateTime(TimeOnly.MinValue), IndiaTime.Offset).ToUniversalTime(),
-            Category = request.Scope == SaleOfferScope.Category ? category : null, ProductIds = request.Scope == SaleOfferScope.Items || request.Kind == SaleOfferKind.Combo ? products : [],
+            Category = request.Scope == SaleOfferScope.Category ? category : null, Brand = request.Scope == SaleOfferScope.Brand ? brand : null, ProductIds = request.Scope == SaleOfferScope.Items || request.Kind == SaleOfferKind.Combo ? products : [],
             CreatedByUserId = user.UserId()!.Value,
             BuyQty = request.Kind == SaleOfferKind.BuyGet ? request.BuyQty : null, GetQty = request.Kind is SaleOfferKind.BuyGet or SaleOfferKind.BillFreeItem ? request.GetQty : null,
             MinQty = request.Kind == SaleOfferKind.Slab ? request.MinQty : null,

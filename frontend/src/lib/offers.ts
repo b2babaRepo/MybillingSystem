@@ -10,8 +10,10 @@ export interface SaleOffer {
   value: number
   startsAt: string
   endsAt: string
-  scope: 'all' | 'category' | 'items'
+  scope: 'all' | 'category' | 'items' | 'brand'
   category: string | null
+  /** A brand offer's brand, as the shop's brand list spells it. */
+  brand?: string | null
   productIds: string[]
   stoppedAt: string | null
   stats: { bills: number; quantity: number; sales: number; saved: number } | null
@@ -41,12 +43,13 @@ export function isRunning(offer: Pick<SaleOffer, 'startsAt' | 'endsAt' | 'stoppe
 }
 
 /** Of the offers running now that cover this item, the one that gives the customer the lowest price. */
-export function bestOffer(offers: SaleOffer[], product: { id: string; category: string | null; sellingPrice: number; noOffers?: boolean }, now = Date.now()) {
+export function bestOffer(offers: SaleOffer[], product: { id: string; category: string | null; sellingPrice: number; noOffers?: boolean; above?: string[]; manufacturer?: string | null }, now = Date.now()) {
   // An offer for a few pieces a bill isn't the item's price (the bill's promotion engine splits the line); an item kept
   // out of offers is only in one that names it.
   const covering = offers.filter((o) => perPiece(o) && o.maxQty == null && isRunning(o, now)
     && ((o.scope === 'items' && o.productIds.includes(product.id)) || (!product.noOffers
-      && (o.scope === 'all' || (o.scope === 'category' && !!product.category && o.category?.toLowerCase() === product.category.toLowerCase())))))
+      && (o.scope === 'all' || (o.scope === 'category' && [product.category, ...(product.above ?? [])].some((c) => !!c && o.category?.toLowerCase() === c.toLowerCase()))
+      || (o.scope === 'brand' && !!o.brand && product.manufacturer?.trim().toLowerCase() === o.brand.toLowerCase())))))
   return covering.sort((a, b) => offerPrice(a, product.sellingPrice) - offerPrice(b, product.sellingPrice))[0] ?? null
 }
 

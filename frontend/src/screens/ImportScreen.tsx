@@ -1,3 +1,5 @@
+import { useProducts } from '../lib/data'
+import { pathOf, suggestGroup, useCategories } from '../lib/categories'
 import { navigate } from '../router'
 import { STARTER_TYPES, useShopSettings, type ShopType } from '../lib/reports'
 import { useQueryClient } from '@tanstack/react-query'
@@ -50,6 +52,17 @@ export function ImportScreen({ shopId }: { shopId: string }) {
   const bad = checked.filter((c) => !c.row)
   const setColumn = (i: number, field: ImportField | null) =>
     setOverride({ text, mapping: mapping.map((f, k) => (k === i ? field : f === field && field ? null : f)) })
+  // Rows with no group take the group of the shop's look-alike items, when the shop has groups (it can switch this off).
+  const groupRows = (useCategories(shopId).data ?? []).filter((g) => g.isActive)
+  const shopItems = useProducts(shopId).products
+  const [fillGroups, setFillGroups] = useState(true)
+  const guessed = new Map<number, string>()
+  if (groupRows.length > 0) good.forEach((r, i) => {
+    if (r.category?.trim()) return
+    const id = suggestGroup(r.name, shopItems)
+    if (id && groupRows.some((g) => g.id === id)) guessed.set(i, pathOf(groupRows, id))
+  })
+  const ready = fillGroups ? good.map((r, i) => (guessed.has(i) ? { ...r, category: guessed.get(i)! } : r)) : good
   const toServer = (r: ItemRow) => ({ ...r })
   const type = useShopSettings(shopId).data?.type ?? 'kirana'
   const hasTradeList = type !== 'kirana' && STARTER_TYPES.includes(type)
@@ -162,12 +175,24 @@ export function ImportScreen({ shopId }: { shopId: string }) {
               </div>
             )}
             {good.length > 0 && <p className="text-sm font-semibold">{t('stock.rowsReady', { count: good.length })}</p>}
+            {guessed.size > 0 && (
+              <div className="rounded-xl bg-brand-soft p-2 text-sm">
+                <label className="flex min-h-10 items-center gap-2 font-semibold">
+                  <input type="checkbox" checked={fillGroups} onChange={(e) => setFillGroups(e.target.checked)} className="h-5 w-5" />
+                  {t('itemImport.fillGroups', { count: guessed.size })}
+                </label>
+                <ul className="pl-7 text-xs text-muted">
+                  {[...guessed].slice(0, 4).map(([i, path]) => <li key={i}>{good[i].name} → {path}</li>)}
+                  {guessed.size > 4 && <li>{t('itemImport.more', { count: guessed.size - 4 })}</li>}
+                </ul>
+              </div>
+            )}
           </div>
         )}
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           {/* Leave without importing: back to the items list, nothing saved. */}
           <Button tone="plain" disabled={busy} onClick={() => navigate('/items')}>{t('cancel')}</Button>
-          <Button disabled={busy || good.length === 0 || !mapping.includes('name')} onClick={() => upload(good.map(toServer))}>
+          <Button disabled={busy || good.length === 0 || !mapping.includes('name')} onClick={() => upload(ready.map(toServer))}>
             {t('stock.importNow', { count: good.length })}
           </Button>
         </div>

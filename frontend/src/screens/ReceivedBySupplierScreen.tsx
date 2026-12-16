@@ -1,10 +1,10 @@
 import { shownLocale } from '../i18n'
-import { Fragment, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { pct } from '../lib/supplierStats'
 import { api } from '../lib/api'
-import { orderedNames, useCategories } from '../lib/categories'
+import { useCategories, namesUnder, rollupNames } from '../lib/categories'
 import { saveCsv } from '../lib/csv'
 import { formatRupees } from '../lib/format'
 import { navigate } from '../router'
@@ -30,6 +30,8 @@ export function ReceivedBySupplierScreen({ shopId }: { shopId: string }) {
   const [category, setCategory] = useState('')
   const [open, setOpen] = useState<{ productId: string; supplierId: string } | null>(null)
   const categoryRows = useCategories(shopId).data
+  // Picking a group also covers the groups inside it ("Shirt" takes in "Formal", "Full sleeve").
+  const under = useMemo(() => namesUnder(categoryRows, category), [categoryRows, category])
   const grid = useQuery({ queryKey: [shopId, 'received-by-supplier', range.from, range.to], queryFn: () => api<Grid>(`/v1/reports/received-by-supplier?from=${range.from}&to=${range.to}`), enabled: tab === 'grid' })
   const score = useQuery({ queryKey: [shopId, 'supplier-scorecard'], queryFn: () => api<Score[]>('/v1/reports/supplier-scorecard'), enabled: tab === 'score' })
   const deliveries = useQuery({
@@ -37,7 +39,7 @@ export function ReceivedBySupplierScreen({ shopId }: { shopId: string }) {
     queryFn: () => api<Arrival[]>(`/v1/goods-in/arrivals?productId=${open!.productId}&supplierId=${open!.supplierId}`), enabled: !!open,
   })
   const g = grid.data
-  const rows = (g?.rows ?? []).filter((r) => !category || r.category === category)
+  const rows = (g?.rows ?? []).filter((r) => !category || under.has(r.category ?? ''))
   const cell = (r: Row, s: string) => r.cells.find((c) => c.supplierId === s)
 
   function download() {
@@ -68,7 +70,7 @@ export function ReceivedBySupplierScreen({ shopId }: { shopId: string }) {
               <label className="flex items-center gap-1.5">{t('sl.to')}<input type="date" value={range.to} min={range.from} onChange={(e) => e.target.value && setRange({ ...range, to: e.target.value })} className="h-10 rounded-xl border border-line bg-white px-2" /></label>
               <select aria-label={t('stock.category')} value={category} onChange={(e) => setCategory(e.target.value)} className="h-10 rounded-xl border border-line bg-white px-2">
                 <option value="">{t('cat.allCategories')}</option>
-                {orderedNames(categoryRows, (g?.rows ?? []).map((r) => r.category)).map((c) => <option key={c} value={c}>{c}</option>)}
+                {rollupNames(categoryRows, (g?.rows ?? []).map((r) => r.category)).map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
           </>

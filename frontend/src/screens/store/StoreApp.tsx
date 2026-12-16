@@ -19,6 +19,7 @@ import { ItemCard } from '../../components/ItemCard'
 import { allPhotos, imageUrl } from '../../lib/images'
 import { PhotoGallery } from '../../components/PhotoGallery'
 import { aisleOf } from '../../lib/itemArt'
+import { shopDepartments, type ShopGroup } from '../../lib/shopTree'
 import { categoryOf, ICONS, kindOf, nameIn, shownTree, subName, type Category, type Department } from '../../lib/categoryTree'
 import { TRADE_MENUS } from '../../lib/tradeMenus'
 import { applyShopPrefs, useMenuTree, type ShopMenuPref } from '../../lib/menuConfig'
@@ -52,6 +53,8 @@ interface StoreItem {
   id: string
   name: string
   category: string | null
+  /** The shop group it sits in (when the shop has nested its groups). */
+  categoryId?: string | null
   unit: Unit
   price: number
   /** Before the shop's sale offer, when one is on; then price is the offer price. */
@@ -62,6 +65,8 @@ interface StoreItem {
   imageAt?: string | null
   mrp?: number | null
   packSize?: number | null
+  /** From the shop's brand list. */
+  brand?: string | null
   packUnit?: Unit | null
   imageCredit?: string | null
   extraPhotos?: string[] | null
@@ -74,6 +79,8 @@ interface StoreItem {
 }
 
 interface Store {
+  /** The shop's own groups, when it has put one inside another: the store browses them like the bill does. */
+  groups?: ShopGroup[] | null
   name: string
   slug: string
   area: string | null
@@ -225,15 +232,18 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const nowMs = useNow()
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
-  const store = useQuery({ queryKey: ['store', slug], queryFn: () => storeApi<Store>(slug), retry: false })
+  const rawStore = useQuery({ queryKey: ['store', slug], queryFn: () => storeApi<Store>(slug), retry: false })
+  // A shop that built its own groups: its tree and items placed on it (lib/shopTree), else the platform's menu.
+  const shopOwn = useMemo(() => (rawStore.data?.groups?.length ? shopDepartments(rawStore.data.groups, rawStore.data.items) : null), [rawStore.data])
+  const store = useMemo(() => ({ ...rawStore, data: rawStore.data && shopOwn ? { ...rawStore.data, items: shopOwn.items } : rawStore.data }), [rawStore, shopOwn])
   // The shop's own trade's category tree as the platform admin has set it (a jewellery store gets chains, rings…);
   // a trade without its own tree uses kirana's.
   const type = store.data?.type
-  const ownTree = !!type && type !== 'kirana' && !!TRADE_MENUS[type as keyof typeof TRADE_MENUS]?.tree
+  const ownTree = !!shopOwn || (!!type && type !== 'kirana' && !!TRADE_MENUS[type as keyof typeof TRADE_MENUS]?.tree)
   const platformTree = useMenuTree(ownTree ? type! : 'kirana')
   // The shop's own choices: tiles it hid are left out online too, renamed ones show the shop's name.
   const prefsData = useQuery({ queryKey: ['store-menu-prefs', store.data?.shopId], queryFn: () => apiCall<ShopMenuPref[]>(`/v1/menu-prefs/${store.data!.shopId}`), enabled: !!store.data?.shopId, staleTime: 300_000, retry: false }).data
-  const tree = useMemo(() => applyShopPrefs(platformTree, prefsData ?? []), [platformTree, prefsData])
+  const tree = useMemo(() => shopOwn?.tree ?? applyShopPrefs(platformTree, prefsData ?? []), [shopOwn, platformTree, prefsData])
   // The shop's own tile pictures: customers see this shop's photos, not the default, where it has set one.
   const shopPictures = useQuery({ queryKey: ['store-pictures', store.data?.shopId], queryFn: () => apiCall<{ key: string; updatedAt: string }[]>(`/v1/pictures/${store.data!.shopId}`), enabled: !!store.data?.shopId, staleTime: 300_000, retry: false }).data ?? []
   const [cart, setCartState] = useState<Cart>(() => remembered(`store.${slug}.cart`, {}))
@@ -285,6 +295,9 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   // chosen, and which kind chip inside an open tile.
   const [dept, setDept] = useState('')
   const [kind, setKind] = useState('all')
+  // Brand and pack chips in an open group, like the counter's (5 kg, 10 kg; Aashirvaad, Pillsbury).
+  // Kept with the group they were picked in, so opening another group starts clear.
+  const [picked, setPicked] = useState<{ cat: string; brand: string | null; pack: string | null }>({ cat: '', brand: null, pack: null })
   const browseTop = useRef<HTMLDivElement>(null)
 
   if (store.isError) return <NotFound />
@@ -385,8 +398,28 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const inCategory = (i: StoreItem) => category === 'all' || (byTree && q) || aisleOfItem(i) === category
   const openTile = byTree && category.startsWith('tree:') ? tree.flatMap((d) => d.categories).find((c) => `tree:${c.key}` === category) ?? null : null
   const inKind = (i: StoreItem) => kind === 'all' || !openTile || q !== '' || kindOf(i, openTile) === kind
+  const packOf = (i: StoreItem) => (i.packSize && i.packUnit ? `${i.packSize} ${i.packUnit}` : null)
+  const brandOf = (i: StoreItem) => i.brand?.trim() || null
+  const tileOpen = category !== 'all' && !q
+  const brand = picked.cat === category ? picked.brand : null
+  const pack = picked.cat === category ? picked.pack : null
+  const setBrand = (b: string | null) => setPicked({ cat: category, brand: b, pack })
+  const setPack = (x: string | null) => setPicked({ cat: category, brand, pack: x })
+  const inTile = tileOpen ? visibleItems.filter((i) => aisleOfItem(i) === category && inKind(i)) : []
+  const packWeight = (key: string) => { const [n, u] = key.split(' '); return Number(n) * (u === 'kg' || u === 'litre' ? 1000 : 1) }
+  const tileBrands = [...new Set(inTile.map(brandOf).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b))
+  const tilePacks = [...new Set(inTile.map(packOf).filter((x): x is string => !!x))].sort((a, b) => packWeight(a) - packWeight(b))
+  const brandPackChips = (tileBrands.length > 1 || tilePacks.length > 1) && (
+                  <div className="-mx-3 mt-2 flex gap-2 overflow-x-auto px-3 pb-1">
+                    {tileBrands.length > 1 && tileBrands.map((x) => <button key={`b:${x}`} aria-pressed={brand === x} onClick={() => setBrand(brand === x ? null : x)}
+                      className={`h-9 shrink-0 rounded-full border px-3 text-[13px] ${brand === x ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-line bg-white'}`}>🏷️ {x}{brand === x && ' ✕'}</button>)}
+                    {tilePacks.length > 1 && tilePacks.map((x) => <button key={`p:${x}`} aria-pressed={pack === x} onClick={() => setPack(pack === x ? null : x)}
+                      className={`h-9 shrink-0 rounded-full border px-3 text-[13px] ${pack === x ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-line bg-white'}`}>📦 {x.split(' ')[0]} {t(`units.${x.split(' ')[1]}`)}{pack === x && ' ✕'}</button>)}
+                  </div>
+  )
+  const inChips = (i: StoreItem) => !tileOpen || ((!brand || brandOf(i) === brand) && (!pack || packOf(i) === pack))
   const shown = found
-    .filter((i) => inCategory(i) && inKind(i) && (!filters.inStock || i.available > 0) && i.price <= max)
+    .filter((i) => inCategory(i) && inKind(i) && inChips(i) && (!filters.inStock || i.available > 0) && i.price <= max)
     .sort((a, b) => Number(b.available > 0) - Number(a.available > 0) || (filters.sort === 'low' ? a.price - b.price : filters.sort === 'high' ? b.price - a.price : 0))
   // Shelves on the shop's front page: your usual items, today's offers, new arrivals.
   const counts = new Map<string, number>()
@@ -662,6 +695,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                     ))}
                   </div>
                 )}
+                {brandPackChips}
                 <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4">
                   {shown.map(card)}
                 </ul>
@@ -700,6 +734,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           ))}
         </nav>
       )}
+      {!byTree && brandPackChips && <div className="mx-3">{brandPackChips}</div>}
       <ul className={`mx-3 mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 ${kirana && !byTree ? 'lg:grid-cols-5 xl:grid-cols-6' : 'lg:grid-cols-5 xl:grid-cols-6'}`}>
         {shown.map(card)}
       </ul>

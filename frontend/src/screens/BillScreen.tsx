@@ -1,3 +1,4 @@
+import { ShelfCountFix } from '../components/ShelfCountFix'
 import { ownerCreditReason } from '../lib/creditReason'
 import { PickEstimates, PickOrder } from '../components/PickEstimates'
 import { DueByPicker } from '../components/DueByPicker'
@@ -27,8 +28,10 @@ import { billNameFor } from '../lib/billNames'
 import { billTax, garmentRate } from '../lib/gst'
 import { billProfit } from '../lib/billProfit'
 import { bestOffer, isRunning, offerPrice, perPiece, useOffers } from '../lib/offers'
+import { useWithAbove } from '../lib/shopTree'
 import { promoteCart, spreadOff, type Promotion } from '../lib/promotions'
 import { onDisplayHello, showOnDisplay, type DisplayState } from '../lib/customerDisplay'
+import { useScannerGun } from '../lib/saleFace'
 import { barcodeIndex, cameraPossible, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
 const UnknownBarcode = lazy(() => import('../components/UnknownBarcode').then((module) => ({ default: module.UnknownBarcode })))
 const CategoryMenu = lazy(() => import('../components/CategoryMenu').then((module) => ({ default: module.CategoryMenu })))
@@ -64,9 +67,10 @@ const TradeDelivery = lazy(() => import('./TradeBill').then((module) => ({ defau
 interface Delivery { deliveredTo: string; site: string; vehicleNumber: string }
 
 /** Item billing: tap tiles, adjust quantities, choose who pays and how much now. The rest goes on khata. */
-export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: string; shopName: string; isOwner?: boolean }) {
+export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false }: { shopId: string; shopName: string; isOwner?: boolean; switchGap?: boolean }) {
   const { t } = useTranslation()
-  const { products } = useProducts(shopId)
+  // With the groups above each item's group, so an offer on a group covers its sub-groups.
+  const products = useWithAbove(shopId, useProducts(shopId).products)
   // Company claims (owner only: the DP stays with the owner): what a line sold below the list price earns back.
   const claimShop = useShopSettings(shopId).data
   const claimHints = useQuery({ queryKey: [shopId, 'company-claims', 'hints'], enabled: isOwner && buysFromCompanies(shopTypes(claimShop)), staleTime: 300_000,
@@ -124,6 +128,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // Every phone with a camera: its own barcode reader where it has one, else the app's backup reader.
   const canScan = cameraPossible()
   const byBarcode = useMemo(() => barcodeIndex(products), [products])
+  // A scanner gun works on the menu too: a scan anywhere on the page (not while typing in a box) adds the item.
+  useScannerGun((code) => { if (!addByBarcode(code)) setScanMiss(code) })
   function addByBarcode(code: string) {
     const clean = normBarcode(code)
     const p = clean.length >= 4 ? byBarcode.get(clean) : undefined
@@ -383,6 +389,12 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   // Shown only while the bill is still below the screen: once scrolled to it, or past it down to the payment and
   // save button (a UPI QR makes that box tall), the bar would only cover them.
   const billRef = useRef<HTMLDivElement>(null)
+  // How bill lines look on this device (bill-panel mockups): the full row, A a clean card, B a receipt table. Card and receipt
+  // keep each line short; "और" opens that line's full row with every option (previous prices, scale, seller, details).
+  type Look = 'classic' | 'card' | 'receipt'
+  const [look, setLookState] = useState<Look>(() => { try { const v = localStorage.getItem('gk-bill-look'); return v === 'classic' || v === 'receipt' ? v : 'card' } catch { return 'card' } })
+  const setLook = (v: Look) => { setLookState(v); setOpenLine(null); try { localStorage.setItem('gk-bill-look', v) } catch { /* storage off */ } }
+  const [openLine, setOpenLine] = useState<number | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const [keysHelp, setKeysHelp] = useState(false)
   // A counter PC with a keyboard (no touch): the search box stays ready for the next item or scan.
@@ -607,7 +619,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
   }
 
   // A USB or serial weighing scale (Chrome on computers): weigh a kg or g line instead of typing it.
-  const hasScale = typeof navigator !== 'undefined' && 'serial' in navigator
+  // The browser being able to talk to a scale is not the shop having one: the buttons show once a scale has been picked
+  // on this device (the "+ तराज़ू जोड़ें" link under the bill picks it the first time).
+  const canScale = typeof navigator !== 'undefined' && 'serial' in navigator
+  const [scaleSet, setScaleSet] = useState(() => { try { return localStorage.getItem('gk-scale') === '1' } catch { return false } })
+  const hasScale = canScale && scaleSet
   const [weighing, setWeighing] = useState<number | null>(null)
   // The line whose sheet size (L × W) or timber size is being typed.
   const [sizing, setSizing] = useState<number | null>(null)
@@ -616,7 +632,9 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     try {
       const { readScale } = await import('../lib/scale')
       const kg = await readScale(choose)
-      setQuantity(index, unit === 'g' ? Math.round(kg * 1000) : kg)
+      try { localStorage.setItem('gk-scale', '1') } catch { /* storage off */ }
+      setScaleSet(true)
+      if (index >= 0) setQuantity(index, unit === 'g' ? Math.round(kg * 1000) : kg)
     } catch (e) {
       if (!(e instanceof Error && e.name === 'NotFoundError')) void tell(`${t('scale.failed')} ${e instanceof Error ? e.message : String(e)}`)
     } finally {
@@ -781,7 +799,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
     }
   }, [billedLines, products, customer, total, paidAmount, due, mode, settings, withoutGst, taxState, previewLook.data, exchangeCredit, extras, billFieldLabels, fieldValues, previewAt]) // eslint-disable-line react-hooks/exhaustive-deps
   // Credit with no customer yet can't be saved: whose khata would it go on?
-  const canSave = total > 0 && !unpriced && !rxMissing && !serialsMissing && !overLimit && !(creditAsked && !customer)
+  // Items billed past their stock: the bill can't be saved until the count is fixed, so stock never goes below zero.
+  const short = [...cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity) : m, new Map<string, number>())]
+    .map(([id, qty]) => ({ p: products.find((x) => x.id === id), qty }))
+    .filter(({ p, qty }) => settings?.blockBelowStock !== false && p && !p.isService && !p.uncounted && qty > p.stock)
+  const canSave = short.length === 0 && total > 0 && !unpriced && !rxMissing && !serialsMissing && !overLimit && !(creditAsked && !customer)
   // Desktop keys: F2 search, F4 amount paid, Ctrl+Enter save, Esc clear search, ? the key list.
   function allOnKhata() {
     if (customer) setPaid('0')
@@ -833,10 +855,11 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
         </div>
       )}
       {!exchange && (
-        <div className="flex flex-wrap items-center gap-2">
+        // Room on the right for the Menu | Counter switch in the corner.
+        <div className={`flex flex-wrap items-center gap-2 ${switchGap ? 'pr-44' : ''}`}>
           {openShift && <button type="button" onClick={() => navigate('/shifts')} className="flex min-h-10 items-center rounded-full bg-brand-soft px-3.5 text-sm font-bold text-brand-deep">{t('shift.chipOpen', { counter: openShift.counter })}</button>}
-          <button type="button" onClick={() => navigate('/find-bill')} className="flex min-h-10 items-center gap-2 rounded-full bg-[#fde8ec] px-3.5 text-sm font-bold text-[#be123c] transition hover:bg-[#fbd5dd] active:scale-[0.98]"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg>{t('findBill.link')}</button>
-          <button type="button" onClick={() => { setSlipOpen(!slipOpen); setSlipError('') }} aria-pressed={slipOpen} className={`flex min-h-10 items-center gap-2 rounded-full px-3.5 text-sm font-bold transition active:scale-[0.98] ${slipOpen ? 'bg-[#6d28d9] text-white shadow-md shadow-[#6d28d9]/30' : 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]'}`}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7h18v4a2 2 0 000 4v4H3v-4a2 2 0 000-4zM13 7v12" /></svg>{t('slip.use')}</button>
+          <button type="button" onClick={() => navigate('/find-bill')} title={t('findBill.link')} aria-label={t('findBill.link')} className="flex min-h-11 items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold text-ink transition hover:bg-ground active:scale-[0.98]"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg><span className="hidden min-[430px]:inline">{t('findBill.short')}</span></button>
+          <button type="button" onClick={() => { setSlipOpen(!slipOpen); setSlipError('') }} aria-pressed={slipOpen} title={t('slip.use')} aria-label={t('slip.use')} className={`flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition active:scale-[0.98] ${slipOpen ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink hover:bg-ground'}`}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7h18v4a2 2 0 000 4v4H3v-4a2 2 0 000-4zM13 7v12" /></svg><span className="hidden min-[430px]:inline">{t('slip.short')}</span></button>
         </div>
       )}
       {!exchange && slipOpen && (
@@ -935,11 +958,13 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
         <div className={preview ? 'xl:hidden' : ''}>
           <Suspense fallback={null}>
             <CategoryMenu embedded search={searchText} products={products} rank={rank} billItems={cart.length} onClose={() => {}}
+              offerOf={(p) => { const o = p.sellingPrice > 0 ? bestOffer(offers, p) : null; return o ? { price: offerPrice(o, p.sellingPrice), name: o.name } : null }}
               quantities={new Map(cart.filter((l) => l.productId && !l.bags).map((l) => [l.productId!, l.quantity]))}
               bagCounts={new Map(cart.filter((l) => l.productId && l.bags).map((l) => [l.productId!, l.bags!]))}
               onAddBag={addBag}
               onAdd={(p) => void addFromMenu(p)}
-              onLess={(p) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, round2(cart[i].quantity - 1)) }} />
+              onLess={(p) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, round2(cart[i].quantity - 1)) }}
+              onSet={(p, n) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, n) }} />
           </Suspense>
         </div>
       )}
@@ -1103,8 +1128,64 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <span className="text-right">{t('billTable.disc')}</span><span className="text-right">GST %</span><span className="text-right">{t('print.amount')}</span>
           </div>
         )}
-        {cart.map((l, i) => (
-          <div key={`${l.productId ?? l.name}-${i}`} className={`flex items-center gap-2 border-b border-[#edf2f1] py-2 last:border-0 lg:py-1.5 lg:[&>button]:h-8 lg:[&>button]:w-8 xl:grid xl:items-start ${DESK_COLS}`}>
+        {cart.length > 0 && (
+          <div role="group" aria-label={t('billStyle.title')} className="mb-2 flex flex-wrap items-center gap-1.5 text-xs xl:hidden">
+            <span className="text-muted">{t('billStyle.title')}:</span>
+            {(['classic', 'card', 'receipt'] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={look === v} onClick={() => setLook(v)}
+                className={`min-h-9 rounded-full border px-3 font-semibold ${look === v ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line bg-white text-muted'}`}>{t(`billStyle.${v}`)}</button>
+            ))}
+          </div>
+        )}
+        {look === 'receipt' && cart.length > 0 && (
+          <div className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] gap-2 border-b border-line px-1 pb-1 text-xs font-semibold text-muted xl:hidden">
+            <span>{t('print.item')}</span><span className="text-center">{t('print.qty')}</span><span className="text-right">{t('print.rate')}</span><span className="text-right">{t('print.amount')}</span>
+          </div>
+        )}
+        {cart.map((l, i) => look !== 'classic' && openLine !== i ? (
+          look === 'card' ? (
+            <div key={`${l.productId ?? l.name}-${i}`} className="mb-2 rounded-[20px] border border-line bg-white p-3 shadow-[0_4px_10px_rgba(16,32,29,0.06)] xl:hidden">
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1"><b className="block truncate">{l.name}</b>
+                  <span className={`text-sm ${l.unitPrice > 0 ? 'text-muted' : 'font-semibold text-udhaar'}`}>{l.unitPrice > 0 ? `${formatRupees(l.unitPrice)} / ${t(`units.${l.unit}`)}` : t('billStyle.noPrice')}</span>
+                  {l.description && <span className="block truncate text-xs text-muted">{l.description}</span>}
+                </div>
+                <b className="text-xl">{formatRupees(round2(l.quantity * l.unitPrice))}</b>
+              </div>
+              <div className="mt-2 flex items-center gap-2">
+                <span className="flex items-center rounded-2xl bg-brand text-white">
+                  <button aria-label="−" disabled={l.quantity <= 1} onClick={() => setQuantity(i, Math.max(1, round2(l.quantity - 1)))} className="h-11 w-11 text-2xl font-bold disabled:opacity-40">−</button>
+                  <span className="text-ink"><QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} /></span>
+                  <button aria-label="+" onClick={() => setQuantity(i, round2(l.quantity + 1))} className="h-11 w-11 text-2xl font-bold">+</button>
+                </span>
+                <span className="text-sm text-muted">{t(`units.${l.unit}`)}</span>
+                <span className="flex-1" />
+                <button type="button" onClick={() => setOpenLine(i)} aria-label={`${t('billStyle.edit')}: ${l.name}`} className="flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border border-line px-3 text-sm font-semibold text-brand-strong">
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>{t('billStyle.edit')}</button>
+                <button onClick={() => setCart((c) => c.filter((_, k) => k !== i))} aria-label={`${t('remove')}: ${l.name}`} className="flex h-11 w-11 items-center justify-center rounded-xl text-muted hover:bg-due-soft hover:text-due">
+                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15" /></svg>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div key={`${l.productId ?? l.name}-${i}`} className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] items-center gap-2 border-b border-[#edf2f1] px-1 py-1.5 text-sm xl:hidden">
+              <button type="button" onClick={() => setOpenLine(i)} className="min-h-11 min-w-0 text-left">
+                <b className="block truncate">{l.name}</b>
+              </button>
+              <QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} />
+              <span className="text-right tabular-nums text-muted">{l.unitPrice}</span>
+              <b className="text-right tabular-nums">{formatRupees(round2(l.quantity * l.unitPrice))}</b>
+            </div>
+          )
+        ) : (
+          <div key={`${l.productId ?? l.name}-${i}`} className={look !== 'classic' ? 'mb-2 rounded-[20px] border-2 border-brand bg-brand-soft/40 p-3 xl:border-0 xl:bg-transparent xl:p-0' : undefined}>
+          {look !== 'classic' && (
+            <div className="mb-1 flex items-center justify-between gap-2 xl:hidden">
+              <b className="flex items-center gap-1.5 text-sm text-brand-strong"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>{t('billStyle.editing')}</b>
+              <button type="button" onClick={() => setOpenLine(null)} className={`min-h-11 rounded-xl px-4 text-sm ${btn.solid}`}>✓ {t('billStyle.done')}</button>
+            </div>
+          )}
+          <div className={`flex items-center gap-2 border-b border-[#edf2f1] py-2 last:border-0 lg:py-1.5 lg:[&>button]:h-8 lg:[&>button]:w-8 xl:grid xl:items-start ${DESK_COLS}`}>
             <span className="hidden pt-1.5 text-sm text-muted xl:block">{i + 1}</span>
             <div className="min-w-0 flex-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 xl:pt-1 lg:[&>div:not(:first-child)]:basis-full lg:[&>p]:basis-full">
               <div className="font-semibold">{l.name}{(() => { const s = products.find((p) => p.id === l.productId)?.schedule; return s && s !== 'g' ? <span className="ml-1 whitespace-nowrap rounded bg-due-soft px-1 text-xs text-due">{t('rx.badge', { schedule: s.toUpperCase() })}</span> : null })()}</div>
@@ -1135,7 +1216,8 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
                 />
                 /{t(`units.${l.unit}`)}
               </label>
-              {sellers.length > 1 && (
+              {/* One seller per bill ("किसने बेचा" below). A line shows its own seller only when it differs (set on an older bill). */}
+              {sellers.length > 1 && !!l.salespersonId && l.salespersonId !== soldBy && (
                 <select value={l.salespersonId || soldBy} onChange={(e) => setCart((c) => c.map((x, j) => (j === i ? { ...x, salespersonId: e.target.value === soldBy ? null : e.target.value } : x)))}
                   aria-label={`${t('sales.soldBy')}: ${l.name}`} className="mt-1 h-8 max-w-40 rounded-md border border-line bg-white px-1 text-xs text-muted">
                   {sellers.map((s) => <option key={s.userId} value={s.userId}>{t('sales.by', { name: s.name })}</option>)}
@@ -1278,7 +1360,6 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               {hasScale && (l.unit === 'kg' || l.unit === 'g') && (
                 <span className="flex gap-3">
                   <button disabled={weighing !== null} onClick={() => void weigh(i, l.unit)} className={`min-h-11 text-xs ${btn.link}`}>{weighing === i ? t('scale.reading') : t('scale.button')}</button>
-                  <button disabled={weighing !== null} onClick={() => void weigh(i, l.unit, true)} className={`min-h-11 text-xs ${btn.quiet}`}>{t('scale.change')}</button>
                 </span>
               )}
               {tmtKgPerBar(l.name) && l.unit === 'kg' && (
@@ -1308,6 +1389,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               </button>
             </div>
           </div>
+          </div>
         ))}
         {cart.length > 0 && (<>
           {/* Which units are going out, by serial number: right under the items, so it isn't missed. */}
@@ -1315,6 +1397,19 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             <SerialPicker key={l.productId} shopId={shopId} productId={l.productId!} name={l.name} quantity={l.quantity}
               chosen={picked[l.productId!] ?? []} onChange={(list) => setPicked((now) => ({ ...now, [l.productId!]: list }))} />
           ))}
+          {/* Card look: the bill's own settings (who sold, the scale) fold into one strip, open when wanted. */}
+          {look === 'card' ? (
+            <details className="mt-2 rounded-2xl border border-line px-3 [&[open]>summary_svg]:rotate-180">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+                <span>{t('billStyle.options')}</span>
+                <span className="flex items-center gap-1 truncate text-xs font-normal text-muted">{sellers.find((x) => x.userId === soldBy)?.name}<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="transition-transform"><path d="m6 9 6 6 6-6" /></svg></span>
+              </summary>
+              <div className="pb-2">
+          {canScale && cart.some((l) => l.unit === 'kg' || l.unit === 'g') && (
+            <button type="button" disabled={weighing !== null} onClick={() => void weigh(-1, 'kg', true)} className={`mt-1 min-h-11 text-xs ${btn.quiet}`}>
+              {scaleSet ? t('scale.change') : t('scale.setUp')}
+            </button>
+          )}
           {sellers.length > 1 && (
             <label className="mt-2 flex items-center justify-between gap-2 text-sm">
               <span className="font-semibold text-muted">{t('sales.soldBy')}</span>
@@ -1323,6 +1418,25 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               </select>
             </label>
           )}
+                <div className="mt-1 text-sm"><GodownPicker shopId={shopId} value={fromGodown} onChange={setFromGodown} label="out" /></div>
+                {!billOff && !offForm && <button type="button" onClick={() => setOffForm({ value: '', percent: false })} className="mt-1 min-h-11 text-sm font-semibold text-brand">{t('billOff.add')}</button>}
+              </div>
+            </details>
+          ) : (<>
+          {canScale && cart.some((l) => l.unit === 'kg' || l.unit === 'g') && (
+            <button type="button" disabled={weighing !== null} onClick={() => void weigh(-1, 'kg', true)} className={`mt-1 min-h-11 text-xs ${btn.quiet}`}>
+              {scaleSet ? t('scale.change') : t('scale.setUp')}
+            </button>
+          )}
+          {sellers.length > 1 && (
+            <label className="mt-2 flex items-center justify-between gap-2 text-sm">
+              <span className="font-semibold text-muted">{t('sales.soldBy')}</span>
+              <select value={soldBy} onChange={(e) => setSoldBy(e.target.value)} className="h-11 rounded-xl border border-line bg-white px-2">
+                {sellers.map((s) => <option key={s.userId} value={s.userId}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
+          </>)}
           {exchangeCredit > 0 && (
             <div className="mt-2 flex justify-between text-sm font-semibold text-warn-ink">
               <span>{t('exchange.credit', { note: exchange!.noteNo })}</span><span>− {formatRupees(exchangeCredit)}</span>
@@ -1396,7 +1510,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
               <button type="button" onClick={applyBillOff} disabled={!(Number(offForm.value) > 0)} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('billOff.apply')}</button>
               <button type="button" onClick={() => setOffForm(null)} className={`min-h-11 px-2 ${btn.quiet}`}>{t('cancel')}</button>
             </div>
-          ) : (
+          ) : look !== 'card' && (
             <button type="button" onClick={() => setOffForm({ value: '', percent: false })} className="mt-1 min-h-11 text-sm font-semibold text-brand">{t('billOff.add')}</button>
           )}
           {settings && (
@@ -1411,7 +1525,7 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
                 </label>
               )}
               {picksState && withoutGst && <p className="mb-1 rounded-xl bg-warn-soft p-2 text-xs text-warn-ink">{t('gstLine.noGstHint')}</p>}
-              <GodownPicker shopId={shopId} value={fromGodown} onChange={setFromGodown} label="out" />
+              {look !== 'card' && <GodownPicker shopId={shopId} value={fromGodown} onChange={setFromGodown} label="out" />}
               <p className="font-semibold text-muted">
                 {t(taxInvoice ? 'gstLine.invoice' : picksState && withoutGst ? 'gstLine.withoutGst' : shopState ? 'gstLine.supply' : 'gstLine.plain')}
                 {!shopState && isOwner && <button type="button" onClick={() => navigate('/settings')} className={`ml-2 min-h-11 ${btn.link}`}>{t('gstLine.addGstin')}</button>}
@@ -1527,17 +1641,20 @@ export function BillScreen({ shopId, shopName, isOwner = true }: { shopId: strin
             </p>
           )}
           {customer && round2(due - paidAmount) > 0 && <DueByPicker value={dueOn} onChange={setDueOn} />}
-          {(() => {
-            // Selling more than is in stock is allowed (the purchase may not be entered yet), but the counter should know.
-            const short = [...cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity) : m, new Map<string, number>())]
-              .map(([id, qty]) => ({ p: products.find((x) => x.id === id), qty }))
-              .filter(({ p, qty }) => p && !p.isService && !p.uncounted && qty > p.stock)
-            return short.length > 0 && (
-              <p role="status" className="rounded-xl bg-warn-soft p-3 text-sm font-semibold text-warn-ink">
-                {t('hwp3.belowZero')} {short.map(({ p, qty }) => t('hwp3.belowZeroItem', { name: p!.name, stock: Math.max(0, p!.stock), qty })).join(' · ')}
-              </p>
-            )
-          })()}
+          {short.length > 0 && (
+            <div role="alert" className="rounded-xl border border-due/30 bg-due/5 p-3 text-sm">
+              <p className="font-semibold text-due">{t('stockBlock.title')}</p>
+              <ul className="mt-1 grid gap-1">
+                {short.map(({ p, qty }) => (
+                  <li key={p!.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{t('hwp3.belowZeroItem', { name: p!.name, stock: Math.max(0, p!.stock), qty })}</span>
+                    <span className="flex items-center gap-2"><ShelfCountFix shopId={shopId} product={p!} /><a href={`#/p/${p!.id}`} className="text-xs font-semibold text-muted underline">{t('stockBlock.fix')}</a></span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs text-muted">{t('stockBlock.why')}</p>
+            </div>
+          )}
           {isTrade(types) && (
             <Suspense fallback={null}>
               <TradeBillPanel shopId={shopId} shopType={shopType} customer={customer} onKhata={customer ? round2(due - paidAmount) : 0}

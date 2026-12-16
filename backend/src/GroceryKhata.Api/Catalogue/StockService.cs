@@ -147,10 +147,10 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var product = NewProduct(request.Id, request.Name!, request.Category, request.Unit!.Value, request.SellingPrice, request.CostPrice, request.ReorderLevel);
         await Categories.LinkAsync(db, product, ct);
-        // The category's defaults fill what the item doesn't say.
-        var defaults = product.CategoryId is { } cid ? await db.Categories.AsNoTracking().SingleAsync(c => c.Id == cid, ct) : null;
-        product.GstRate = request.GstRate ?? defaults?.DefaultGstRate;
-        product.HsnCode = Clean(request.HsnCode) ?? defaults?.DefaultHsn;
+        // The category's defaults fill what the item doesn't say; a group that sets none takes the nearest one above it.
+        var (defaultGst, defaultHsn) = product.CategoryId is { } cid ? await Categories.DefaultsAsync(db, cid, ct) : (null, null);
+        product.GstRate = request.GstRate ?? defaultGst;
+        product.HsnCode = Clean(request.HsnCode) ?? defaultHsn;
         (product.IsService, product.DurationMinutes) = (request.IsService, request.DurationMinutes is > 0 and <= 1440 ? request.DurationMinutes : null);
         product.Schedule = request.IsService ? null : request.Schedule;
         product.UnitsPerPack = request.IsService ? null : request.UnitsPerPack is > 1 and <= 1000 ? request.UnitsPerPack : null;
@@ -167,7 +167,9 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.PriceOnRequest = request.PriceOnRequest;
         (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, request.FreeServices, request.FreeServiceEveryDays);
         (product.Salt, product.Manufacturer, product.Rack, product.Ptr) = (Short(request.Salt, 120), Short(request.Manufacturer, 80), Short(request.Rack, 20), CleanPtr(request.Ptr));
+        await Brands.LinkAsync(db, product, ct);
         (product.MaxStock, product.Narcotic) = (CleanMax(request.MaxStock), request.Narcotic ?? false);
+        (product.PackSize, product.PackUnit) = CleanPack(request.PackSize, request.PackUnit);
         product.BagPrice = product.BagSize is not null && request.BagPrice is > 0 and var bp && Money.IsValidAmount(bp) ? bp : null;
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);
@@ -221,7 +223,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         await Categories.LinkAsync(db, product, ct);
         product.Unit = request.Unit!.Value;
         product.SellingPrice = request.SellingPrice;
-        product.CostPrice = request.CostPrice;
+        product.CostPrice = request.CostPrice == 0 ? null : request.CostPrice;
         product.ReorderLevel = request.ReorderLevel;
         product.IsActive = request.IsActive ?? product.IsActive;
         product.Uncounted = request.Uncounted ?? product.Uncounted;
@@ -253,10 +255,15 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         // Medicine details: null keeps each, empty clears it.
         product.Salt = request.Salt is null ? product.Salt : Short(request.Salt, 120);
         product.Manufacturer = request.Manufacturer is null ? product.Manufacturer : Short(request.Manufacturer, 80);
+        await Brands.LinkAsync(db, product, ct);
         product.Rack = request.Rack is null ? product.Rack : Short(request.Rack, 20);
         product.Ptr = request.Ptr is null ? product.Ptr : CleanPtr(request.Ptr);
         // Null keeps the max level; 0 clears it.
         product.MaxStock = request.MaxStock is null ? product.MaxStock : CleanMax(request.MaxStock);
+        if (request.PackSize is not null)
+        {
+            (product.PackSize, product.PackUnit) = CleanPack(request.PackSize, request.PackUnit);
+        }
         product.Narcotic = request.Narcotic ?? product.Narcotic;
         // Null keeps the MRP; 0 clears it.
         product.Mrp = request.Mrp is { } mrp ? CleanMrp(mrp, product.SellingPrice) : product.Mrp;
@@ -564,6 +571,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var categoryCache = new Dictionary<string, Category?>();
+        var groupDefaults = new Dictionary<Guid, (decimal? Gst, string? Hsn)>();
         foreach (var row in request.Rows)
         {
             if (!existing.Add(row.Name!.Trim().ToLowerInvariant()))
@@ -579,8 +587,12 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             (product.StyleName, product.Size) = (Short(row.StyleName, 120), Short(row.Size, 20));
             product.PackSize = row.PackSize is > 0 ? row.PackSize : null;
             product.PackUnit = product.PackSize is null ? null : row.PackUnit;
-            product.GstRate = row.GstRate;
-            product.HsnCode = Clean(row.HsnCode);
+            // A blank GST or HSN in the file takes the group's (or the nearest group above's), as a typed-in item does.
+            var (groupGst, groupHsn) = product.CategoryId is { } gid
+                ? groupDefaults.TryGetValue(gid, out var known) ? known : groupDefaults[gid] = await Categories.DefaultsAsync(db, gid, ct)
+                : (null, null);
+            product.GstRate = row.GstRate ?? groupGst;
+            product.HsnCode = Clean(row.HsnCode) ?? groupHsn;
             product.Mrp = row.Mrp;
             // A barcode another item already has is left off (the item is still added): two items can't share a scan.
             if (Barcodes.Normalize(row.Barcode) is { Length: > 0 } barcode && usedBarcodes.Add(barcode))
@@ -765,7 +777,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         Category = Clean(category),
         Unit = unit,
         SellingPrice = price,
-        CostPrice = cost,
+        CostPrice = cost == 0 ? null : cost,
         ReorderLevel = reorderLevel,
     };
 
@@ -788,12 +800,14 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             errors["SellingPrice"] = ["Enter a selling price above ₹0."];
         }
 
-        if (cost is { } c && !Money.IsValidAmount(c))
+        // A cost of 0 means "not entered" (an older app version sent 0 for an empty box): saved as empty, not refused.
+        if (cost is { } c && c != 0 && !Money.IsValidAmount(c))
         {
             errors["CostPrice"] = ["Enter a valid cost price, or leave it empty."];
         }
 
-        if (category?.Trim().Length > 60)
+        // A group path from the picker ("Men's wear › Shirt › Formal"): each step is a group name.
+        if (category is not null && category.Contains('›') ? category.Split('›').Any(step => step.Trim().Length > 60) || category.Length > 400 : category?.Trim().Length > 60)
         {
             errors["Category"] = ["Keep the category under 60 characters."];
         }
@@ -827,9 +841,13 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
         p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
-        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock);
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId);
 
     /// <summary>A max stock level above 0 (three decimals at most); 0 or less clears it.</summary>
+    /// <summary>A pack of a weight, volume or count (5 kg, 500 ml, 12 pieces); anything else, or 0, clears it.</summary>
+    private static (decimal?, Unit?) CleanPack(decimal? size, Unit? unit) =>
+        size is > 0 and < 100_000 && unit is Unit.Kg or Unit.G or Unit.Litre or Unit.Ml or Unit.Piece or Unit.Metre ? (decimal.Round(size.Value, 3), unit) : (null, null);
+
     private static decimal? CleanMax(decimal? max) => max is > 0 and < 10_000_000 ? decimal.Round(max.Value, 3) : null;
 
     /// <summary>A price to retailer above 0 with paise at most; 0 or less clears it.</summary>

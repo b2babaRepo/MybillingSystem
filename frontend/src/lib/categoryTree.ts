@@ -8,7 +8,8 @@ import type { Product } from './types'
  */
 
 export interface Names { hi: string; en: string; gu: string }
-export interface Kind extends Names { key: string; kw: RegExp }
+/** A chip inside a tile: the items its name words match, or (a shop's own tree) the items in these groups. */
+export interface Kind extends Names { key: string; kw: RegExp; ids?: Set<string> }
 export interface Category extends Names {
   key: string
   icon: string
@@ -174,7 +175,13 @@ export function categoryOf(p: Pick<Product, 'name' | 'nameEn' | 'nameHi' | 'cate
 }
 
 /** The kind chip an item falls under inside its category, or null. */
-export const kindOf = (p: Pick<Product, 'name' | 'nameEn' | 'nameHi'>, c: Category) => c.kinds?.find((kd) => kd.kw.test(text(p)))?.key ?? null
+export const kindOf = (p: Pick<Product, 'name' | 'nameEn' | 'nameHi' | 'categoryId'>, c: Category) => c.kinds?.find((kd) => (kd.ids ? kd.ids.has(p.categoryId ?? '') : kd.kw.test(text(p))))?.key ?? null
+
+/** Whether an item shows under a chip: a shop-tree chip holds everything below it too (a type shows its sub-types' items). */
+export function inKind(p: Pick<Product, 'name' | 'nameEn' | 'nameHi' | 'categoryId'>, c: Category, key: string) {
+  const kd = c.kinds?.find((k) => k.key === key)
+  return kd?.ids ? kd.ids.has(p.categoryId ?? '') : kindOf(p, c) === key
+}
 
 export const nameIn = (n: Names, language: string) => (language === 'hi' ? n.hi : language === 'gu' ? n.gu : n.en)
 /** The smaller second line: English under Hindi or Gujarati, Hindi under English. */

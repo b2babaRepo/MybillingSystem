@@ -135,6 +135,15 @@ public sealed partial class AppDbContext
             b.HasIndex(l => new { l.ShopId, l.ProductId });
         });
 
+        modelBuilder.Entity<Brand>(b =>
+        {
+            b.ToTable("brands");
+            b.HasTenantKey();
+            b.Property(c => c.Name).HasMaxLength(80);
+            b.Property(c => c.NormalisedName).HasMaxLength(80);
+            b.HasIndex(c => new { c.ShopId, c.NormalisedName }).IsUnique().HasFilter("merged_into_id IS NULL");
+        });
+
         modelBuilder.Entity<Category>(b =>
         {
             b.ToTable("categories");
@@ -143,7 +152,9 @@ public sealed partial class AppDbContext
             b.Property(c => c.NormalisedName).HasMaxLength(60);
             b.Property(c => c.DefaultHsn).HasMaxLength(8);
             b.Property(c => c.DefaultGstRate).HasPrecision(5, 2);
-            b.HasIndex(c => new { c.ShopId, c.NormalisedName }).IsUnique().HasFilter("merged_into_id IS NULL");
+            b.Property(c => c.Kind).HasMaxLength(20);
+            // A name is unique beside its siblings, so "Formal" can sit under both Shirt and Trouser.
+            b.HasIndex(c => new { c.ShopId, c.ParentId, c.NormalisedName }).IsUnique().AreNullsDistinct(false).HasFilter("merged_into_id IS NULL");
         });
 
         modelBuilder.Entity<ProductSerial>(b =>

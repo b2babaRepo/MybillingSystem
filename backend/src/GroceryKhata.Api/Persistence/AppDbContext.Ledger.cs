@@ -358,6 +358,7 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(o => o.Name).HasMaxLength(60);
             b.Property(o => o.Category).HasMaxLength(60);
+            b.Property(o => o.Brand).HasMaxLength(80);
             b.Property(o => o.Value).HasPrecision(12, 2);
             b.HasIndex(o => new { o.ShopId, o.EndsAt });
         });
