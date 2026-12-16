@@ -1419,6 +1419,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </label>
           )}
                 <div className="mt-1 text-sm"><GodownPicker shopId={shopId} value={fromGodown} onChange={setFromGodown} label="out" /></div>
+                {!billOff && !offForm && <button type="button" onClick={() => setOffForm({ value: '', percent: false })} className="mt-1 min-h-11 text-sm font-semibold text-brand">{t('billOff.add')}</button>}
               </div>
             </details>
           ) : (<>
@@ -1509,7 +1510,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               <button type="button" onClick={applyBillOff} disabled={!(Number(offForm.value) > 0)} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('billOff.apply')}</button>
               <button type="button" onClick={() => setOffForm(null)} className={`min-h-11 px-2 ${btn.quiet}`}>{t('cancel')}</button>
             </div>
-          ) : (
+          ) : look !== 'card' && (
             <button type="button" onClick={() => setOffForm({ value: '', percent: false })} className="mt-1 min-h-11 text-sm font-semibold text-brand">{t('billOff.add')}</button>
           )}
           {settings && (
