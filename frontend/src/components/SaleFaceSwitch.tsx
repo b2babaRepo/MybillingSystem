@@ -1,11 +1,25 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { saveFace, type SaleFace } from '../lib/saleFace'
+import { useSubscription } from '../lib/billing'
+import { allowedFaces, saveFace, savedFace, type SaleFace } from '../lib/saleFace'
 import { navigate } from '../router'
 
 /** मेन्यू | काउंटर at the top of the sale screen; the choice is kept on this device. */
-/** corner: sits in the top-right corner of the page, on the same row as the page's own buttons. */
-export function SaleFaceSwitch({ face, corner = false }: { face: SaleFace; corner?: boolean }) {
+/** corner: sits in the top-right corner of the page, on the same row as the page's own buttons.
+ *  The shop's plan (platform admin) may open only one screen: then no switch shows, and the other screen sends you here. */
+export function SaleFaceSwitch({ shopId, face, corner = false }: { shopId: string; face: SaleFace; corner?: boolean }) {
   const { t } = useTranslation()
+  const features = useSubscription(shopId).data?.features
+  const faces = allowedFaces(features)
+  // Opened from a link to the other screen: go to the one this device last chose.
+  useEffect(() => {
+    const want = savedFace()
+    if (want && want !== face) navigate(want === 'menu' ? '/bill' : '/counter')
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (features && !faces.includes(face)) navigate(face === 'menu' ? '/counter' : '/bill')
+  }, [features, face]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (faces.length < 2) return null
   const opts: { face: SaleFace; path: string; label: string }[] = [
     { face: 'menu', path: '/bill', label: t('saleFace.menu') },
     { face: 'counter', path: '/counter', label: t('saleFace.counter') },
