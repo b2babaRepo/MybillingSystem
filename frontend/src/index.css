@@ -327,3 +327,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
     box-shadow: inset -1px 0 0 #e3ebe9;
   }
 }
+
+/* Full-width bands (the online shop's header) reach the screen edges without a sideways scroll. */
+html { overflow-x: clip; }
