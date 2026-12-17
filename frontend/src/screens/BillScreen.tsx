@@ -1,4 +1,3 @@
-import { useExtraWide } from '../lib/useWide'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { ownerCreditReason } from '../lib/creditReason'
 import { PickEstimates, PickOrder } from '../components/PickEstimates'
@@ -433,9 +432,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // keep each line short; "और" opens that line's full row with every option (previous prices, scale, seller, details).
   type Look = 'classic' | 'card' | 'receipt'
   const [pickedLook, setLookState] = useState<Look>(() => { try { const v = localStorage.getItem('gk-bill-look'); return v === 'classic' || v === 'receipt' ? v : 'card' } catch { return 'card' } })
-  // On a laptop or desktop (xl) the bill is always the full invoice table: card and receipt rows are phone-only.
-  const extraWide = useExtraWide()
-  const look: Look = extraWide ? 'classic' : pickedLook
+  // The look picked (full table, cards or receipt) applies on every screen size.
+  const look: Look = pickedLook
   const setLook = (v: Look) => { setLookState(v); setOpenLine(null); try { localStorage.setItem('gk-bill-look', v) } catch { /* storage off */ } }
   const [openLine, setOpenLine] = useState<number | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -1198,14 +1196,14 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           </div>
         )}
         {/* On a wide screen the bill is a table, like a printed invoice: one row per item, every number in its column. */}
-        {cart.length > 0 && (
+        {cart.length > 0 && look === 'classic' && (
           <div className={`hidden border-b border-line pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted xl:grid ${DESK_COLS}`}>
             <span>#</span><span>{t('print.item')}</span><span className="text-center">{t('print.qty')}</span><span className="text-right">{t('print.rate')}</span>
             <span className="text-right">{t('billTable.disc')}</span><span className="text-right">GST %</span><span className="text-right">{t('print.amount')}</span>
           </div>
         )}
         {cart.length > 0 && (
-          <div role="group" aria-label={t('billStyle.title')} className="mb-2 flex flex-wrap items-center gap-1.5 text-xs xl:hidden">
+          <div role="group" aria-label={t('billStyle.title')} className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted">{t('billStyle.title')}:</span>
             {(['classic', 'card', 'receipt'] as const).map((v) => (
               <button key={v} type="button" aria-pressed={look === v} onClick={() => setLook(v)}
@@ -1214,13 +1212,13 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           </div>
         )}
         {look === 'receipt' && cart.length > 0 && (
-          <div className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] gap-2 border-b border-line px-1 pb-1 text-xs font-semibold text-muted xl:hidden">
+          <div className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] gap-2 border-b border-line px-1 pb-1 text-xs font-semibold text-muted">
             <span>{t('print.item')}</span><span className="text-center">{t('print.qty')}</span><span className="text-right">{t('print.rate')}</span><span className="text-right">{t('print.amount')}</span>
           </div>
         )}
         {cart.map((l, i) => look !== 'classic' && openLine !== i ? (
           look === 'card' ? (
-            <div key={`${l.productId ?? l.name}-${i}`} className="mb-2 rounded-[20px] border border-line bg-white p-3 shadow-[0_4px_10px_rgba(16,32,29,0.06)] xl:hidden">
+            <div key={`${l.productId ?? l.name}-${i}`} className="mb-2 rounded-[20px] border border-line bg-white p-3 shadow-[0_4px_10px_rgba(16,32,29,0.06)]">
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1"><b className="block truncate">{l.name}</b>
                   <span className={`text-sm ${l.unitPrice > 0 ? 'text-muted' : 'font-semibold text-udhaar'}`}>{l.unitPrice > 0 ? `${formatRupees(l.unitPrice)} / ${t(`units.${l.unit}`)}` : t('billStyle.noPrice')}</span>
@@ -1244,7 +1242,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               </div>
             </div>
           ) : (
-            <div key={`${l.productId ?? l.name}-${i}`} className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] items-center gap-2 border-b border-[#edf2f1] px-1 py-1.5 text-sm xl:hidden">
+            <div key={`${l.productId ?? l.name}-${i}`} className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] items-center gap-2 border-b border-[#edf2f1] px-1 py-1.5 text-sm">
               <button type="button" onClick={() => setOpenLine(i)} className="min-h-11 min-w-0 text-left">
                 <b className="block truncate">{l.name}</b>
               </button>
@@ -1254,7 +1252,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </div>
           )
         ) : (
-          <div key={`${l.productId ?? l.name}-${i}`} className={look !== 'classic' ? 'mb-2 rounded-[20px] border-2 border-brand bg-brand-soft/40 p-3 xl:border-0 xl:bg-transparent xl:p-0' : undefined}>
+          <div key={`${l.productId ?? l.name}-${i}`} className={look !== 'classic' ? 'mb-2 rounded-[20px] border-2 border-brand bg-brand-soft/40 p-3' : undefined}>
           {look !== 'classic' && (
             <div className="mb-1 flex items-center justify-between gap-2 xl:hidden">
               <b className="flex items-center gap-1.5 text-sm text-brand-strong"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>{t('billStyle.editing')}</b>
