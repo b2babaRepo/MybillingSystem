@@ -187,7 +187,7 @@ function Header({ title, subtitle, shopId, theme }: { title: string; subtitle?: 
   const saved = useSavedShops(signedIn).data?.some((s) => s.id === shopId) ?? false
   const save = useSaveShop()
   return (
-    <header className={`sticky top-0 z-10 flex items-center gap-2 px-4 py-3 text-white lg:rounded-b-2xl lg:px-6 ${festive(theme)?.header ?? 'bg-brand'}`}>
+    <header className={`sticky top-0 z-10 flex items-center gap-2 px-4 py-3 text-white lg:mx-[calc(50%-50vw)] lg:px-[calc(50vw-50%+1.5rem)] ${festive(theme)?.header ?? 'bg-brand'}`}>
       {/* Home on every shop page: a signed-in customer goes back to their shops, anyone else to the app's start. */}
       <button onClick={() => navigate('/')} aria-label={t('store.home')} className="-ml-1 flex h-11 shrink-0 items-center gap-1 rounded-full bg-white/15 px-3 text-sm font-semibold hover:bg-white/25">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10" /></svg>
@@ -304,7 +304,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const data = store.data
   // Grey cards while the shop loads, instead of a blank page.
   if (!data) return (
-    <div className="mx-auto max-w-xl p-3 lg:max-w-6xl" aria-busy="true">
+    <div className="mx-auto max-w-xl p-3 lg:max-w-[1440px]" aria-busy="true">
       <div className="mb-3 h-14 animate-pulse rounded-xl bg-[#e3ebe9]" />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
         {Array.from({ length: 10 }, (_, i) => <div key={i} className="flex flex-col gap-2 rounded-card bg-white p-2"><div className="aspect-square animate-pulse rounded-xl bg-[#edf2f1]" /><div className="h-3 w-3/4 animate-pulse rounded bg-[#edf2f1]" /><div className="h-3 w-1/3 animate-pulse rounded bg-[#edf2f1]" /><div className="h-10 animate-pulse rounded-xl bg-[#edf2f1]" /></div>)}
@@ -522,7 +522,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const toFree = settings.deliveryFee && settings.freeDeliveryAbove ? Math.max(0, round2(settings.freeDeliveryAbove - total)) : 0
 
   return (
-    <div className="mx-auto min-h-dvh max-w-xl bg-ground pb-28 lg:max-w-6xl lg:px-4">
+    <div className="mx-auto min-h-dvh max-w-xl bg-ground pb-28 lg:max-w-[1440px] lg:px-6">
       <Header title={data.name} subtitle={[data.area, data.address].filter(Boolean).join(' · ') || t('store.title')} shopId={data.shopId} theme={settings.theme} />
       <SignedInAs shopId={data.shopId} />
       {festive(settings.theme) && <p className={`mx-4 mt-3 rounded-2xl p-3 text-center font-bold text-white ${festive(settings.theme)!.header}`}>{festive(settings.theme)!.emoji} {t(`cust4.festive.${settings.theme}`)}</p>}
@@ -642,7 +642,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                   <span className="text-[17px] font-extrabold" style={{ color: look.ink }}>{nameIn(activeDept.department, lang)}</span>
                   <span className="text-[12.5px] text-muted">{subName(activeDept.department, lang)}</span>
                 </h2>
-                <div className="mt-3 grid grid-cols-2 gap-x-2.5 gap-y-3 min-[400px]:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                <div className="mt-3 grid grid-cols-3 gap-x-2.5 gap-y-3 md:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">
                   {activeDept.categories.map(({ category: c, items }) => {
                     const picture = tilePicture(c)
                     const picked = inCartOf(items)
@@ -660,6 +660,18 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                     )
                   })}
                 </div>
+                {/* The items themselves, group by group, so a customer can add straight away (a tile opens the full group). */}
+                {activeDept.categories.map(({ category: c, items }) => items.length > 0 && (
+                  <div key={`items-${c.key}`} className="mt-5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="m-0 flex flex-wrap items-baseline gap-x-1.5"><span className="text-[15px] font-extrabold">{nameIn(c, lang)}</span><span className="text-[12px] text-muted">{subName(c, lang)}</span></h3>
+                      {items.length > 10 && <button onClick={() => openCategory(`tree:${c.key}`)} className="min-h-10 shrink-0 text-sm font-bold text-brand">{t('store.seeAll', { count: items.length })}</button>}
+                    </div>
+                    <ul className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+                      {items.slice(0, 10).map(card)}
+                    </ul>
+                  </div>
+                ))}
               </> : <>
                 <button onClick={() => { setCategory('all'); setKind('all') }} className="-ml-1 flex min-h-10 items-center gap-1 rounded-lg px-1 text-sm font-bold text-brand">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
@@ -696,7 +708,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                   </div>
                 )}
                 {brandPackChips}
-                <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4">
+                <ul className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
                   {shown.map(card)}
                 </ul>
               </>}

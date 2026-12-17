@@ -675,7 +675,7 @@ export const hiMore: TextsMore = {
   phoneCode: { button: 'ग्राहक के ऐप के लिए कोड', sendsTo: '{{phone}} पर जाएगा। पहले नंबर जाँच लें।', done: 'यह ग्राहक अपना खाता पहले ही पक्का कर चुका है।',
     show: 'कोड: {{code}}। ग्राहक को खुद या फ़ोन पर बताएँ, मैसेज से नहीं। यह 24 घंटे चलेगा।' },
   masterItems: { creditLabel: 'अगली फ़ोटो का क्रेडिट (अपनी फ़ोटो हो तो खाली छोड़ें)', photo: 'इस सामान की फ़ोटो जो दुकानों को मिलेगी', removePhoto: 'हटाएँ', photoSaved: 'फ़ोटो सेव हुई', photoFailed: 'फ़ोटो सेव नहीं हुई: {{reason}}', creditPrompt: 'फ़ोटो का क्रेडिट, अगर स्रोत माँगे (जैसे "Unsplash: नाम")। अपनी फ़ोटो हो तो खाली छोड़ें।', title: 'मास्टर सामान सूची', trade: 'धंधा', search: 'खोजें', name: 'नाम', nameHi: 'हिंदी नाम', category: 'श्रेणी', unit: 'इकाई', gst: 'GST %', hsn: 'HSN', add: 'सामान जोड़ें', off: 'बंद करें', on: 'चालू करें', edit: 'बदलें', count: '{{count}} सामान', suggestions: 'दुकानों ने माँगे ({{count}})', approve: 'जोड़ें', reject: 'मना करें', packs: 'पैक साइज़, कॉमा से अलग (500 g, 1 kg)', addToShop: 'दुकान को उसके धंधे की सामान सूची दें (जो नहीं बेचते, मालिक हटा दें)', import: 'एक साथ कई (CSV)', importHint: 'हर लाइन में एक सामान: नाम, हिंदी नाम, श्रेणी, इकाई, GST %, HSN, पैक साइज़ | से अलग। इस धंधे में पहले से मौजूद नाम अपडेट होंगे।', importButton: 'इस धंधे में जोड़ें', imported: '{{added}} जुड़े, {{updated}} अपडेट हुए।' },
-  store: {
+  store: { seeAll: 'सब देखें ({{count}})',
     photoFrom: 'फ़ोटो: {{source}}', reportPhoto: 'फ़ोटो ग़लत?', reported: 'धन्यवाद', reportWhy: 'फ़ोटो में क्या ग़लत है? (चाहें तो)',
     off: '{{percent}}% छूट',
     allAisles: 'सब विभाग',
