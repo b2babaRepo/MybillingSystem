@@ -654,7 +654,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/purchase-uploads' && isOwner ? (
           <PurchaseUploadsScreen shopId={shopId} />
         ) : path === '/estimates' ? (
-          <EstimatesScreen shopId={shopId} />
+          <EstimatesScreen shopId={shopId} shopName={shopName} />
         ) : path === '/sale-orders' ? (
           <SaleOrdersScreen />
         ) : path === '/posters' && isOwner ? (

@@ -13,6 +13,10 @@ export function SaleFaceSwitch({ shopId, face, corner = false }: { shopId: strin
   const faces = allowedFaces(features)
   // Opened from a link to the other screen: go to the one this device last chose.
   useEffect(() => {
+    // An estimate is made on the menu screen only: stay there while one is open.
+    let estimate = false
+    try { estimate = sessionStorage.getItem('gk-new-estimate') === '1' } catch { /* no storage */ }
+    if (estimate) return
     const want = savedFace()
     if (want && want !== face) navigate(want === 'menu' ? '/bill' : '/counter')
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -25,7 +29,7 @@ export function SaleFaceSwitch({ shopId, face, corner = false }: { shopId: strin
     { face: 'counter', path: '/counter', label: t('saleFace.counter') },
   ]
   return (
-    <div role="group" aria-label={t('saleFace.title')} className={`${corner ? 'absolute right-4 top-4 z-[1]' : 'mt-3 ml-auto mr-4'} flex w-fit rounded-full bg-ground p-1 print:hidden`}>
+    <div role="group" aria-label={t('saleFace.title')} className={`${corner ? 'absolute right-4 top-4 z-[1] lg:static lg:mt-3 lg:ml-auto lg:mr-4' : 'mt-3 ml-auto mr-4'} flex w-fit rounded-full bg-ground p-1 print:hidden`}>
       {opts.map((o) => (
         <button key={o.face} aria-pressed={face === o.face} onClick={() => { saveFace(o.face); if (face !== o.face) navigate(o.path) }}
           className={`min-h-10 rounded-full px-4 text-sm font-bold ${face === o.face ? 'bg-brand text-white' : 'text-ink'}`}>{o.label}</button>

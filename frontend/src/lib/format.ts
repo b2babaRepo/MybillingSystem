@@ -19,7 +19,9 @@ export const formatDateTime = (iso: string) =>
 
 /** wa.me link with a prefilled message. The shopkeeper taps send in WhatsApp themself. */
 export function whatsAppLink(phone: string | null, text: string) {
-  const digits = phone?.replace(/\D/g, '') ?? ''
+  let digits = phone?.replace(/\D/g, '') ?? ''
+  // WhatsApp needs the country code: an Indian mobile typed as 10 digits (or 0 + 10) gets 91 in front.
+  if (/^0?[6-9]\d{9}$/.test(digits)) digits = `91${digits.slice(-10)}`
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
 }
 

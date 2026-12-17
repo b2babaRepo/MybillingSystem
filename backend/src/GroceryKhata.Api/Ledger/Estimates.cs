@@ -33,6 +33,12 @@ public sealed class Estimate : Entity, ITenantOwned
 
     public string? Note { get; set; }
 
+    /// <summary>Which job or site it is for ("Sharma ji house, sector 5"): for the shop's own list, kept apart from the printed note.</summary>
+    public string? Site { get; set; }
+
+    /// <summary>A walk-in's mobile number, so the estimate can be found and sent without a khata.</summary>
+    public string? PartyPhone { get; set; }
+
     /// <summary>The bill that billed the last of it. Null: still open (nothing billed yet, or partly billed).</summary>
     public Guid? BillId { get; set; }
 
@@ -45,14 +51,14 @@ public sealed class Estimate : Entity, ITenantOwned
 }
 
 /// <summary><see cref="Description"/>: more about the item (model, size, RAM), printed under its name.</summary>
-public sealed record EstimateLine(Guid? ProductId, string Name, decimal Quantity, Unit Unit, decimal UnitPrice, decimal Amount, decimal? Bags = null, string? Description = null);
+public sealed record EstimateLine(Guid? ProductId, string Name, decimal Quantity, Unit Unit, decimal UnitPrice, decimal Amount, decimal? Bags = null, string? Description = null, decimal? GstRate = null);
 
 public sealed record EstimateLineRequest(Guid? ProductId, string? Name, decimal Quantity, Unit? Unit, decimal UnitPrice, decimal? Bags = null, string? Description = null);
 
 /// <summary>One bill made (in part) from an estimate: how much of each line it took.</summary>
 public sealed record EstimateBilling(Guid BillId, IReadOnlyList<decimal> Quantities);
 
-public sealed record EstimateRequest(Guid Id, Guid? CustomerId, string? PartyName, IReadOnlyList<EstimateLineRequest>? Lines, int? ValidDays = null, string? Note = null);
+public sealed record EstimateRequest(Guid Id, Guid? CustomerId, string? PartyName, IReadOnlyList<EstimateLineRequest>? Lines, int? ValidDays = null, string? Note = null, string? Site = null, string? PartyPhone = null);
 
 /// <summary><see cref="Quantities"/>: how much of each line went on the bill; null: all that was left.</summary>
 public sealed record EstimateBilledRequest(Guid BillId, IReadOnlyList<decimal>? Quantities = null);
@@ -63,7 +69,7 @@ public sealed record EstimateDto(
     // How much of each line (same order) has gone on delivery challans so far.
     IReadOnlyList<decimal>? Delivered = null,
     // How much of each line is still to bill, its value, and open / partly / billed / cancelled.
-    IReadOnlyList<decimal>? Left = null, decimal LeftAmount = 0, string Status = "open");
+    IReadOnlyList<decimal>? Left = null, decimal LeftAmount = 0, string Status = "open", string? Site = null, string? PartyPhone = null);
 
 public static class Estimates
 {
@@ -74,6 +80,14 @@ public static class Estimates
         var group = app.MapGroup("/api/v1/estimates").WithTags("Khata").RequireAuthorization(AppPolicies.ShopMember);
         group.MapGet("", ListAsync);
         group.MapGet("/{id:guid}", GetAsync);
+        // The estimates a bill was made from, so the bill can print "from estimate #N".
+        group.MapGet("/for-bill/{billId:guid}", async (Guid billId, AppDbContext db, CancellationToken ct) =>
+        {
+            var mark = billId.ToString();
+            return TypedResults.Ok(await db.Estimates.AsNoTracking()
+                .Where(e => e.BillId == billId || e.Billed.Contains(mark))
+                .OrderBy(e => e.Number).Select(e => e.Number).ToListAsync(ct));
+        });
         group.MapPost("", AddAsync);
         group.MapPost("/{id:guid}/billed", BilledAsync);
         // BUSY's F4: the rest isn't wanted any more; it stops showing as pending (what was billed stays billed).
@@ -112,7 +126,7 @@ public static class Estimates
         var left = Left(e, lines);
         var status = e.CancelledAt is not null ? "cancelled" : e.BillId == Guid.Empty ? "closed" : e.BillId is not null ? "billed" : Billings(e).Count > 0 ? "partly" : "open";
         return new(e.Id, e.Number, e.CustomerId, e.PartyName, lines, e.Total, e.ValidUntil, e.Note, e.BillId, e.CancelledAt, e.CreatedAt, done,
-            left, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice)).Sum(), status);
+            left, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice)).Sum(), status, e.Site, e.PartyPhone);
     }
 
     internal static List<EstimateBilling> Billings(Estimate e) => JsonSerializer.Deserialize<List<EstimateBilling>>(e.Billed, Json) ?? [];
@@ -169,10 +183,11 @@ public static class Estimates
     }
 
     /// <summary>The last 100, newest first; <paramref name="open"/>: only those not billed or cancelled.</summary>
-    private static async Task<IReadOnlyList<EstimateDto>> ListAsync(bool? open, AppDbContext db, CancellationToken ct)
+    /// <summary>Newest first; <paramref name="take"/> (100 to 1000, in steps the screen asks for) brings older ones in.</summary>
+    private static async Task<IReadOnlyList<EstimateDto>> ListAsync(bool? open, int? take, AppDbContext db, CancellationToken ct)
     {
         var list = await db.Estimates.AsNoTracking().Where(e => open != true || (e.BillId == null && e.CancelledAt == null))
-            .OrderByDescending(e => e.Number).Take(100).ToListAsync(ct);
+            .OrderByDescending(e => e.Number).Take(Math.Clamp(take ?? 100, 1, 1000)).ToListAsync(ct);
         var delivered = await DeliveredAsync(db, list.Select(e => e.Id).ToList(), ct);
         return list.Select(e => ToDto(e, delivered.GetValueOrDefault(e.Id) ?? [])).ToList();
     }
@@ -203,7 +218,8 @@ public static class Estimates
             return Invalid("CustomerId", "That customer isn't in this shop.");
         }
 
-        if (request.ValidDays is < 1 or > 365 || request.PartyName?.Trim().Length > 80 || request.Note?.Trim().Length > 300)
+        if (request.ValidDays is < 1 or > 365 || request.PartyName?.Trim().Length > 80 || request.Note?.Trim().Length > 300
+            || request.Site?.Trim().Length > 120 || (!string.IsNullOrWhiteSpace(request.PartyPhone) && !System.Text.RegularExpressions.Regex.IsMatch(request.PartyPhone.Trim(), @"^\+?[0-9 ]{6,15}$")))
         {
             return Invalid("ValidDays", "Keep it valid for 1 to 365 days, the name under 80 letters and the note under 300.");
         }
@@ -214,7 +230,9 @@ public static class Estimates
             return new EstimateLine(l.ProductId, product?.Name ?? l.Name!.Trim(), l.Quantity, product?.Unit ?? l.Unit ?? Unit.Piece, l.UnitPrice, Money.LineAmount(l.Quantity, l.UnitPrice),
                 // Whole bags, when the item is kept in bags: the bill made from it sells them as bags.
                 l.Bags is > 0 and <= 100_000 && product?.BagSize != null ? l.Bags : null,
-                string.IsNullOrWhiteSpace(l.Description) ? null : l.Description.Trim()[..Math.Min(l.Description.Trim().Length, 300)]);
+                string.IsNullOrWhiteSpace(l.Description) ? null : l.Description.Trim()[..Math.Min(l.Description.Trim().Length, 300)],
+                // The GST rate on the day of the estimate, so its tax split stays as quoted when the item's rate changes later.
+                product?.GstRate);
         }).ToList();
         // One number at a time: two estimates saved at once would otherwise take the same number.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -223,7 +241,8 @@ public static class Estimates
         {
             Id = request.Id, CustomerId = request.CustomerId, PartyName = string.IsNullOrWhiteSpace(request.PartyName) ? null : request.PartyName.Trim(),
             Lines = JsonSerializer.Serialize(built, Json), Total = built.Sum(l => l.Amount), ValidUntil = IndiaTime.Today(clock).AddDays(request.ValidDays ?? 15),
-            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), CreatedByUserId = user.UserId()!.Value,
+            Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
+            Site = string.IsNullOrWhiteSpace(request.Site) ? null : request.Site.Trim(), PartyPhone = string.IsNullOrWhiteSpace(request.PartyPhone) ? null : request.PartyPhone.Trim(), CreatedByUserId = user.UserId()!.Value,
             Number = await db.NextNumberAsync<Estimate>(ct),
         };
         db.Estimates.Add(estimate);
