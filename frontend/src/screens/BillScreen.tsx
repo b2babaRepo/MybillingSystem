@@ -1263,8 +1263,10 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           )}
           <div className={`flex items-center gap-2 border-b border-[#edf2f1] py-2 last:border-0 lg:py-1.5 lg:[&>button]:h-8 lg:[&>button]:w-8 xl:grid xl:items-start ${DESK_COLS}`}>
             <span className="hidden pt-1.5 text-sm text-muted xl:block">{i + 1}</span>
-            <div className="min-w-0 flex-1 lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 xl:pt-1 lg:[&>div:not(:first-child)]:basis-full lg:[&>p]:basis-full">
+            <div className="min-w-0 flex-1 xl:contents lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 xl:pt-1 lg:[&>div:not(:first-child)]:basis-full lg:[&>p]:basis-full">
               <div className="font-semibold">{l.name}{(() => { const s = products.find((p) => p.id === l.productId)?.schedule; return s && s !== 'g' ? <span className="ml-1 whitespace-nowrap rounded bg-due-soft px-1 text-xs text-due">{t('rx.badge', { schedule: s.toUpperCase() })}</span> : null })()}</div>
+              {/* On the wide table the extras (details, profit, last prices, bags) get their own full-width line under the row. */}
+              <div className="contents xl:order-last xl:col-[2/-1] xl:flex xl:flex-wrap xl:items-center xl:gap-x-3 xl:gap-y-1 xl:pb-1 xl:[&>*]:basis-auto">
               {(() => {
                 // The sale takes the shelf below the item's minimum level (BUSY's critical level warning).
                 const p = products.find((x) => x.id === l.productId)
@@ -1442,6 +1444,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                 <button onClick={async () => { const bars = Number((await ask(t('bars.ask', { name: l.name }))) || 0); if (bars > 0) setQuantity(i, Math.round(bars * tmtKgPerBar(l.name)! * 1000) / 1000) }}
                   className={`min-h-11 text-xs ${btn.link}`}>{t('bars.button', { kg: tmtKgPerBar(l.name) })}</button>
               )}
+                          </div>
             </div>
             <span className="flex shrink-0 items-center gap-0.5 rounded-xl bg-[#edf2f1] p-0.5 xl:bg-transparent xl:p-0">
               <button aria-label="−" disabled={l.bags ? l.bags <= 1 : l.quantity <= 1} className={`h-10 w-10 rounded-lg text-xl active:scale-95 disabled:opacity-35 disabled:active:scale-100 lg:h-8 lg:w-8 xl:hidden ${btn.outline}`}
