@@ -7,3 +7,11 @@ const subscribe = (f: () => void) => { const m = window.matchMedia?.(QUERY); m?.
 export function useWide(): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia?.(QUERY).matches ?? false)
 }
+
+const XL = '(min-width: 1280px)'
+const subscribeXl = (f: () => void) => { const m = window.matchMedia?.(XL); m?.addEventListener('change', f); return () => m?.removeEventListener('change', f) }
+
+/** True at the xl breakpoint, where the bill is drawn as a full invoice table. */
+export function useExtraWide(): boolean {
+  return useSyncExternalStore(subscribeXl, () => window.matchMedia?.(XL).matches ?? false)
+}

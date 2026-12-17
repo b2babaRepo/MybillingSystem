@@ -25,9 +25,10 @@ import { rankItems } from '../lib/counterSearch'
 import { ownerCreditReason } from '../lib/creditReason'
 import { api } from '../lib/api'
 import { GST_STATES } from '../lib/states'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BillTotalsBox } from '../components/BillTotalsBox'
 import { ItemInfoPanel } from '../components/ItemInfoPanel'
+import { peekCarried, useCarryOnLeave } from '../lib/saleCarry'
 
 interface Batch { id: string; batchNo: string; expiry: string; mrp: number; quantity: number; expired: boolean; daysLeft: number; rateA?: number | null; rateB?: number | null; rateC?: number | null }
 /** A grocery MRP lot never expires: its name ("MRP 27") says all. */
@@ -58,9 +59,11 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
   const { customers } = useCustomers(shopId)
   const settings = useShopSettings(shopId).data
   const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string }>(shopId)
-  const [tabs, setTabs] = useState<Tab[]>([emptyTab()])
+  // A bill started on the menu screen comes along when the shopkeeper switches to the counter.
+  const [tabs, setTabs] = useState<Tab[]>(() => { const c = peekCarried(shopId); return [c ? { ...emptyTab(), cart: c.cart, customerId: c.customerId, startedAt: Date.now() } : emptyTab()] })
   const [at, setAt] = useState(0)
   const tab = tabs[at] ?? tabs[0]
+  useCarryOnLeave(shopId, tab.cart, tab.customerId)
   const [text, setText] = useState('')
   const [pick, setPick] = useState(0)
   const [paying, setPaying] = useState(false)
@@ -290,6 +293,27 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
     notify.success(t('billCounter.parked'))
     focusBox()
   }
+  /** Saves this bill as an estimate (quotation) instead: own number, no bill number, stock and khata untouched; frees the tab. */
+  const estimateBusy = useRef(false)
+  const queryClient = useQueryClient()
+  async function saveEstimate() {
+    if (tab.cart.length === 0 || estimateBusy.current) return
+    estimateBusy.current = true
+    try {
+      const e = await api<{ id: string; number: number }>('/v1/estimates', 'POST', {
+        id: crypto.randomUUID(), customerId: tab.customerId || null,
+        lines: gstUp(tab.cart).map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null, description: l.description?.trim() || null })),
+      })
+      closeTab(at)
+      notify.success(t('estimate.savedCounter', { number: e.number }))
+      void queryClient.invalidateQueries({ queryKey: [shopId, 'estimates'] })
+      navigate(`/print/estimate/${e.id}`)
+    } catch (err) {
+      notify.error(err instanceof Error ? err : new Error(String(err)))
+    } finally {
+      estimateBusy.current = false
+    }
+  }
   async function resume(bill: (typeof held)[number]) {
     try {
       const payload = await take(bill)
@@ -499,6 +523,7 @@ export function CounterScreen({ shopId, isOwner = true }: { shopId: string; isOw
               {!paying && <button onClick={openPay} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.pay')} <span className="text-xs opacity-70">F10</span></button>}
               <button onClick={() => void save(true)} disabled={!tab.cart.length || busy || overStock} className={`h-11 rounded-xl px-3 text-base font-bold ${solid} ${paying ? 'col-span-2 lg:col-span-2' : ''} disabled:opacity-40`}>{t('billCounter.savePrint')} <span className="text-xs opacity-70">F12</span></button>
               <button onClick={() => void park()} disabled={!tab.cart.length} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.park')} <span className="text-xs opacity-70">F3</span></button>
+              <button onClick={() => void saveEstimate()} disabled={!tab.cart.length || busy} title={t('estimate.counterHint')} className="h-11 rounded-xl bg-[#e8effd] px-3 text-base font-semibold text-[#1e40af] disabled:opacity-40">📝 {t('estimate.save')}</button>
               <button onClick={() => void save(false)} disabled={!tab.cart.length || busy || overStock} className={`h-11 rounded-xl px-3 text-base ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
             </div>
             {lastSaved && <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* fine */ } navigate(`/print/bill/${lastSaved}`) }} className="mt-3 text-sm text-[var(--bl-accent)] underline">{t('billCounter.printLast')}</button>}

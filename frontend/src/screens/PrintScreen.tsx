@@ -432,6 +432,18 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
         </div>
       )}
       <BillDocument shopName={shopName} bill={view.bill} customerName={view.customer?.name ?? null} phone={view.customer?.phone ?? null} link={url} onCancel={() => void cancel()} />
+      {/* The customer backed out: the same items as an estimate (own number, stock and khata untouched), to send or bill later. */}
+      {view.bill.cancelledAt && (
+        <div className="mx-auto max-w-2xl px-4 pb-4 print:hidden">
+          <button onClick={() => {
+            try {
+              sessionStorage.setItem('gk-estimate-again', JSON.stringify({ customerId: view.bill.customerId, lines: view.bill.lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice })) }))
+              sessionStorage.setItem('gk-new-estimate', '1')
+            } catch { /* no storage: nothing to carry */ }
+            navigate('/bill')
+          }} className="min-h-11 w-full rounded-xl bg-[#e8effd] px-4 font-semibold text-[#1e40af]">📝 {t('estList.fromBill')}</button>
+        </div>
+      )}
       {!view.bill.customerId && !view.bill.cancelledAt && (
         <div className="mx-auto max-w-2xl bg-white px-4 pb-4"><AttachCustomer shopId={shopId} billId={billId} occurredAt={view.bill.occurredAt} cash={cash} onDone={() => { setAttached(true); void query.refetch() }} /></div>
       )}
@@ -551,6 +563,8 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   const { t: ui, i18n } = useTranslation()
   // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
   const [lang, setLang] = useState<'' | 'en' | 'hi' | 'gu'>(bill.print?.billLanguage ?? '')
+  // The estimates this bill was made from: printed as "against estimate #N".
+  const fromEstimates = useQuery({ queryKey: ['estimates-for-bill', bill.id], queryFn: () => api<number[]>(`/v1/estimates/for-bill/${bill.id}`), retry: false, staleTime: 300_000 }).data ?? []
   const [langReady, setLangReady] = useState(0)
   useEffect(() => { if (lang) void ensureLanguage(lang).then(() => setLangReady((n) => n + 1)) }, [lang])
   const scoped = useMemo(() => (lang ? i18n.cloneInstance({ lng: lang }) : i18n), [lang, i18n, langReady]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -567,6 +581,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   const igst = gst.some((g) => g.igst > 0)
   const unset = gstin ? gstUnsetAmount(bill.lines) : 0
   const isTaxInvoice = gst.length > 0 && unset === 0
+  const againstEstimate = fromEstimates.length > 0 ? t('estimate.against', { numbers: fromEstimates.map((n) => `#${n}`).join(', ') }) : ''
   const title = `${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${bill.billNo ? ` ${t('print.billNo', { no: bill.billNo })}` : ''}`
   const look = bill.print
   // Parts the shop leaves off its bills, and its colour.
@@ -611,6 +626,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
     if (copy !== 'none') rows.push({ text: t(`print.copy.${copy}`), align: 'center' })
     rows.push({ rule: true })
     if (bill.billNo) rows.push({ left: t('billFormat.invoiceNo'), right: bill.billNo, bold: true })
+    if (againstEstimate) rows.push({ text: againstEstimate })
     rows.push({ left: t('billFormat.dated'), right: date })
     if (customerName) rows.push({ left: t('print.billToHead'), right: customerName })
     if (phone && shows('buyer')) rows.push({ left: t('roll.phone'), right: phone })
@@ -672,7 +688,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   }
 
   return (
-    <Page title={shopName} subtitle={bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
+    <Page title={shopName} subtitle={`${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${againstEstimate ? ` · ${againstEstimate}` : ''}`} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
       opensDrawer={() => opensDrawerFor(bill)} rollRows={() => billReceipt()}
       after={!bill.cancelledAt && (onCancel || (gstin && !bare)) && <div className="mx-auto max-w-2xl">{gstin && !bare && <GstFiles billId={bill.id} b2b={!!bill.buyerGstin} />}{onCancel && <><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></>}</div>}
       logo={shows('logo') ? look?.logo : null} theme={look?.theme} accent={accent} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}

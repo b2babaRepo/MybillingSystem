@@ -7635,9 +7635,17 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("party_name");
 
+                    b.Property<string>("PartyPhone")
+                        .HasColumnType("text")
+                        .HasColumnName("party_phone");
+
                     b.Property<Guid>("ShopId")
                         .HasColumnType("uuid")
                         .HasColumnName("shop_id");
+
+                    b.Property<string>("Site")
+                        .HasColumnType("text")
+                        .HasColumnName("site");
 
                     b.Property<decimal>("Total")
                         .HasPrecision(18, 2)
