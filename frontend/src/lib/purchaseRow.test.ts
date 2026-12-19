@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { costEach, emptyPurchaseRow, isReady, lineTotal, offOf, repeatOf, schemeOf } from './purchaseRow'
+import { costEach, emptyPurchaseRow, isReady, lineTotal, offOf, partScheme, repeatOf, schemeOf } from './purchaseRow'
 
 const row = (r: Partial<ReturnType<typeof emptyPurchaseRow>>) => ({ ...emptyPurchaseRow(), productId: 'p', ...r })
 
@@ -36,5 +36,18 @@ describe('supplier scheme', () => {
     expect(schemeOf(10, 1)).toBe('10+1')
     expect(schemeOf(24, 0)).toBe('')
     expect(schemeOf(2.5, 1)).toBe('')
+  })
+
+  it('charges 4 on an 11+1 scheme at 11/12 of the rate, as the distributor printed it', () => {
+    const r = row({ quantity: '4', unitCost: '96.75', discount: '7', gst: '5', scheme: '11+1' })
+    const part = partScheme(r)
+    expect(part).toEqual({ share: '11/12', disc2: '8.33' })
+    expect(lineTotal({ ...r, disc2: part!.disc2 }, false)).toBeCloseTo(346.42, 2)
+  })
+
+  it('offers no part scheme once a whole one is earned, or a second discount is typed', () => {
+    expect(partScheme(row({ quantity: '11', scheme: '11+1' }))).toBeNull()
+    expect(partScheme(row({ quantity: '4', scheme: '11+1', disc2: '5' }))).toBeNull()
+    expect(partScheme(row({ quantity: '4' }))).toBeNull()
   })
 })

@@ -11,9 +11,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GroceryKhata.Api.Ledger;
 
-/// <summary>One line as read off a supplier's bill. Anything unreadable is null.</summary>
+/// <summary>
+/// One line as read off a supplier's bill. Anything unreadable is null. <c>Scheme</c>: a ratio printed on the line ("11+1").
+/// <c>Discount2Percent</c> is worked out, not read: what a part scheme takes off (<see cref="InvoicePhotos.WithSchemes"/>).
+/// </summary>
 public sealed record InvoiceLineGuess(
-    string Name, string? BatchNo, string? ExpiryMonth, decimal? Mrp, decimal? Quantity, decimal? FreeQuantity, decimal? Rate, decimal? DiscountPercent, decimal? GstRate);
+    string Name, string? BatchNo, string? ExpiryMonth, decimal? Mrp, decimal? Quantity, decimal? FreeQuantity, decimal? Rate, decimal? DiscountPercent, decimal? GstRate,
+    string? Scheme = null, decimal? Discount2Percent = null);
 
 public sealed record InvoiceGuess(string? SupplierName, string? BillNo, decimal? GrandTotal, IReadOnlyList<InvoiceLineGuess> Lines);
 
@@ -39,7 +43,9 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
         - batchNo: the batch column exactly as printed.
         - expiryMonth: the expiry as YYYY-MM (bills print MM/YY or MM/YYYY; "05/27" is "2027-05").
         - mrp: MRP per pack. rate: the rate (PTR) per pack before GST. quantity: packs billed (paid).
-        - freeQuantity: free packs on a scheme (columns like "Free", "Sch", "F.Qty", or "10+1"), else 0.
+        - freeQuantity: the number of free packs printed (columns like "Free", "Sch", "F.Qty"), else 0.
+        - scheme: a scheme ratio printed on the line, exactly as printed (e.g. "10+1", "11+1"), else null. A ratio is not a
+          number of free packs: for a ratio alone, freeQuantity is 0.
         - discountPercent: trade discount % on the line, else 0. gstRate: the GST % on the line (5, 12, 18 or 0).
         Use null for anything you cannot read clearly. Do not guess numbers. Skip rows that are not products
         (totals, taxes, round-off, notes). Numbers are plain decimals, no currency signs.
@@ -52,7 +58,8 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
 
         Return the supplier's name, the bill number, the grand total, and one line per item row:
         - name: the item as written, with its size or pack (e.g. "ASIAN APCOLITE EMULSION WHITE 20L").
-        - quantity: units billed. freeQuantity: free units on a scheme, else 0.
+        - quantity: units billed. freeQuantity: the number of free units printed, else 0.
+        - scheme: a scheme ratio printed on the line, as printed (e.g. "10+1"), else null; for a ratio alone, freeQuantity is 0.
         - rate: the rate per unit before GST. If the bill only shows rates that include GST, give that rate and use null for gstRate.
         - discountPercent: trade discount % on the line, else 0. gstRate: the GST % on the line, else null.
         - mrp: MRP per unit only if printed. batchNo and expiryMonth (YYYY-MM): only if printed, else null.
@@ -78,11 +85,12 @@ public sealed class ClaudeInvoiceReader(AnthropicClient client, string model, IL
                   "mrp": { "type": ["number", "null"] },
                   "quantity": { "type": ["number", "null"] },
                   "freeQuantity": { "type": ["number", "null"] },
+                  "scheme": { "type": ["string", "null"] },
                   "rate": { "type": ["number", "null"] },
                   "discountPercent": { "type": ["number", "null"] },
                   "gstRate": { "type": ["number", "null"] }
                 },
-                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "rate", "discountPercent", "gstRate"],
+                "required": ["name", "batchNo", "expiryMonth", "mrp", "quantity", "freeQuantity", "scheme", "rate", "discountPercent", "gstRate"],
                 "additionalProperties": false
               }
             }
@@ -119,7 +127,8 @@ return Parse(await ClaudeJson.AskAsync(client, model, logger, "invoice photo", m
             lines.Add(new InvoiceLineGuess(
                 name, Text(l, "batchNo", 30)?.ToUpperInvariant(), expiry is not null && Batches.ParseExpiry(expiry) is not null ? expiry : null,
                 Number(l, "mrp", Money.MaxAmount), Number(l, "quantity", Money.MaxQuantity), Number(l, "freeQuantity", Money.MaxQuantity), Number(l, "rate", Money.MaxAmount),
-                Number(l, "discountPercent", 99), Number(l, "gstRate", 40)));
+                Number(l, "discountPercent", 99), Number(l, "gstRate", 40),
+                Text(l, "scheme", 12)));
         }
 
         return new InvoiceGuess(Text(root, "supplierName", 120), Text(root, "billNo", 40), Number(root, "grandTotal", Money.MaxAmount), lines);
@@ -210,10 +219,38 @@ public static class InvoicePhotos
             .FirstOrDefault();
     }
 
+    /// <summary>A printed scheme ratio: "11+1" is buy 11, get 1. Null for anything else.</summary>
+    private static (int Buy, int Free)? Ratio(string? scheme) =>
+        System.Text.RegularExpressions.Regex.Match(scheme ?? "", @"^\s*([0-9]{1,3})\s*\+\s*([0-9]{1,3})\s*$") is { Success: true } m
+        && int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) is > 0 and var buy && int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) is > 0 and var free
+            ? (buy, free) : null;
+
+    private static decimal LineTotal(InvoiceLineGuess l)
+    {
+        var off = decimal.Round(100 - ((100 - (l.DiscountPercent ?? 0)) * (100 - (l.Discount2Percent ?? 0)) / 100), 2);
+        var taxable = decimal.Round((l.Quantity ?? 0) * (l.Rate ?? 0) * (100 - off) / 100, 2);
+        return taxable + decimal.Round(taxable * (l.GstRate ?? 0) / 100, 2);
+    }
+
+    /// <summary>
+    /// Printed ratios worked into the lines. 22 on "11+1" brings 2 free. 4 on "11+1" earns no whole free pack, but many
+    /// distributors bill it at 11/12 of the rate: that is taken only when it makes the lines add up to the bill's printed
+    /// total and the full rate doesn't. Otherwise the line stays at the full rate for the owner to check.
+    /// </summary>
+    public static IReadOnlyList<InvoiceLineGuess> WithSchemes(InvoiceGuess guess)
+    {
+        var full = guess.Lines.Select(l => Ratio(l.Scheme) is { } r && l.Quantity is > 0 and var q ? l with { FreeQuantity = decimal.Floor(q / r.Buy) * r.Free } : l).ToList();
+        if (guess.GrandTotal is not { } total || Math.Abs(total - full.Sum(LineTotal)) <= 2) return full;
+        var part = full.Select(l => Ratio(l.Scheme) is { } r && l.Quantity is > 0 and var q && q < r.Buy
+            ? l with { Discount2Percent = decimal.Round(100m * r.Free / (r.Buy + r.Free), 2) } : l).ToList();
+        return Math.Abs(total - part.Sum(LineTotal)) <= 2 ? part : full;
+    }
+
     /// <summary>Builds the draft: each line matched and checked, the supplier found by name, and the total compared. Batch and expiry only matter to a medical shop.</summary>
     public static InvoiceDraft Draft(InvoiceGuess guess, IReadOnlyList<(Guid Id, string Name, decimal? Mrp)> products, IReadOnlyList<(Guid Id, string Name)> suppliers, DateOnly today, bool medical = true)
     {
-        var lines = guess.Lines.Select(l =>
+        var read = WithSchemes(guess);
+        var lines = read.Select(l =>
         {
             var match = Match(l.Name, products.Select(p => (p.Id, p.Name)), medical);
             var problems = new List<string>();
@@ -232,11 +269,7 @@ public static class InvoicePhotos
             if (match is { } m && l.Mrp is { } newMrp && products.First(p => p.Id == m.Id).Mrp is { } oldMrp && oldMrp > 0 && newMrp != oldMrp) problems.Add("mrpChanged");
             return new InvoiceDraftLine(l, match?.Id, match?.Name, problems);
         }).ToList();
-        var linesTotal = guess.Lines.Sum(l =>
-        {
-            var taxable = (l.Quantity ?? 0) * (l.Rate ?? 0) * (100 - (l.DiscountPercent ?? 0)) / 100;
-            return decimal.Round(taxable * (100 + (l.GstRate ?? 0)) / 100, 2);
-        });
+        var linesTotal = read.Sum(LineTotal);
         var supplierWords = guess.SupplierName is { } s ? Words(s) : [];
         var supplier = suppliers.FirstOrDefault(x => supplierWords.Length > 0 && Words(x.Name).Take(2).SequenceEqual(supplierWords.Take(2)));
         return new InvoiceDraft(guess.SupplierName, supplier == default ? null : supplier.Id, guess.BillNo, guess.GrandTotal, linesTotal,

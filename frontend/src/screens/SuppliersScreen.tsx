@@ -1,6 +1,7 @@
 import { GstinCheck } from '../components/GstinCheck'
 import { SupplierForm } from '../components/SupplierForm'
 import { EmailButton } from '../components/EmailButton'
+import { partScheme } from '../lib/purchaseRow'
 import { GST_STATES } from '../lib/states'
 import { BrandSchemes } from '../components/BrandSchemes'
 import { useSyncedParty } from '../lib/billParty'
@@ -60,7 +61,7 @@ interface Row { text?: string; productId: string; quantity: string; unitCost: st
 /** What the AI read off a distributor's bill photo, matched and checked by the server. Nothing is saved from it directly. */
 export interface InvoiceDraft {
   supplierName: string | null; supplierId: string | null; billNo: string | null; grandTotal: number | null; linesTotal: number; totalDiffers: boolean
-  lines: { read: { name: string; batchNo: string | null; expiryMonth: string | null; mrp: number | null; quantity: number | null; freeQuantity: number | null; rate: number | null; discountPercent: number | null; gstRate: number | null }; productId: string | null; problems: string[] }[]
+  lines: { read: { name: string; batchNo: string | null; expiryMonth: string | null; mrp: number | null; quantity: number | null; freeQuantity: number | null; scheme?: string | null; discount2Percent?: number | null; rate: number | null; discountPercent: number | null; gstRate: number | null }; productId: string | null; problems: string[] }[]
 }
 
 /** Where the Uploaded bills page leaves a read bill for its supplier's page: read once, then cleared. */
@@ -72,7 +73,9 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   const queryClient = useQueryClient()
   const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<Supplier[]>('/v1/suppliers') })
   // Orders placed opens one supplier here, once.
-  const [openId, setOpenId] = useState<string | null>(() => { try { const v = sessionStorage.getItem('gk-open-supplier'); sessionStorage.removeItem('gk-open-supplier'); return v } catch { return null } })
+  const [openId, setOpenId] = useState<string | null>(() => { try { return sessionStorage.getItem('gk-open-supplier') } catch { return null } })
+  // Cleared once the page is up, not while it renders: a render React starts over would find it gone and open the list.
+  useEffect(() => { try { sessionStorage.removeItem('gk-open-supplier') } catch { /* private mode */ } }, [])
   useSyncedParty('supplierId', openId ?? '', (id) => setOpenId(id || null))
   const [search, setSearch] = useState('')
   const [showOff, setShowOff] = useState(false)
@@ -290,9 +293,10 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
       const n = (v: number | null) => (v == null ? '' : String(v))
       setRows(draft.lines.map((l) => ({
         productId: l.productId ?? '', quantity: n(l.read.quantity), unitCost: n(l.read.rate), batchNo: l.read.batchNo ?? '', expiry: l.read.expiryMonth ?? '', mrp: n(l.read.mrp),
-        free: l.read.freeQuantity ? String(l.read.freeQuantity) : '', discount: l.read.discountPercent ? String(l.read.discountPercent) : '', gst: n(l.read.gstRate), read: l.read.name, problems: l.problems,
+        free: l.read.freeQuantity ? String(l.read.freeQuantity) : '', scheme: l.read.scheme ?? '', disc2: l.read.discount2Percent ? String(l.read.discount2Percent) : '', discount: l.read.discountPercent ? String(l.read.discountPercent) : '', gst: n(l.read.gstRate), read: l.read.name, problems: l.problems,
       })))
       if (draft.billNo) setBillNo(draft.billNo)
+      if (draft.grandTotal) setPrinted(String(draft.grandTotal))
       setPhotoNote({ printed: draft.grandTotal, lines: draft.linesTotal, differs: draft.totalDiffers })
   }
   // A bill uploaded from the computer or a phone, already read on the Uploaded bills page: fill this supplier's bill with it.
@@ -917,6 +921,10 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           {/* A scheme like "10+1": one free for every ten bought, worked into the free units. */}
           <input aria-label={t('pharmaBuy.scheme')} placeholder={t('pharmaBuy.scheme')} value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)}
             onBlur={() => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }} className={input} />
+          {/* Too few for one whole scheme, but billed at its rate all the same (4 on 11+1 at 11/12). */}
+          {partScheme(r) && (
+            <button type="button" onClick={() => set(i, 'disc2', partScheme(r)!.disc2)} className="col-span-2 min-h-11 rounded-xl border border-brand px-3 text-left text-sm font-semibold text-brand-strong">{t('pharmaBuy.partSchemeHint', { share: partScheme(r)!.share })}</button>
+          )}
           {/* Marg's "+" on the scheme review: the supplier's free goods passed on to customers as a buy-get offer. */}
           {schemeOf(r) && (
             <label className="col-span-2 flex min-h-11 items-center gap-2 text-sm">

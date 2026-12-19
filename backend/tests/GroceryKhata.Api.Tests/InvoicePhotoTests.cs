@@ -88,6 +88,29 @@ public sealed class InvoicePhotoTests(ApiFactory api) : IClassFixture<ApiFactory
         Assert.Equal((908.88m, true), (draft.LinesTotal, draft.TotalDiffers));
     }
 
+    [Theory]
+    [InlineData(942, 8.33, 941.62, false)]   // billed at 11/12 of the rate: the printed total says so
+    [InlineData(973, null, 973.11, false)]   // billed at the full rate
+    [InlineData(1200, null, 973.11, true)]   // neither adds up: left for the owner to check
+    public void A_part_scheme_is_taken_only_when_the_printed_total_shows_it(double printed, double? off, double lines, bool differs)
+    {
+        var guess = new InvoiceGuess("RAI MEDICAL AGENCY", "A010822", (decimal)printed,
+        [
+            new InvoiceLineGuess("MARLUP BOLUS", "BP865", "2028-07", 80m, 10, 0, 64m, 7, 0),
+            new InvoiceLineGuess("ZENVET 6BOLUS", "26007", "2028-03", 127m, 4, 1, 96.75m, 7, 5, "11+1"),
+        ]);
+        var draft = InvoicePhotos.Draft(guess, [], [], Today);
+        Assert.Equal(((decimal?)off, 0m), (draft.Lines[1].Read.Discount2Percent, draft.Lines[1].Read.FreeQuantity));
+        Assert.Equal(((decimal)lines, differs), (draft.LinesTotal, draft.TotalDiffers));
+    }
+
+    [Fact]
+    public void A_whole_scheme_gives_its_free_packs()
+    {
+        var guess = new InvoiceGuess(null, null, null, [new InvoiceLineGuess("DOLO 650", "B1", "2027-05", 34m, 22, 0, 20m, 0, 5, "11+1")]);
+        Assert.Equal(2m, InvoicePhotos.Draft(guess, [], [], Today).Lines[0].Read.FreeQuantity);
+    }
+
     [Fact]
     public async Task Reading_a_bill_photo_needs_the_owner_ai_consent_and_the_ai_switched_on()
     {

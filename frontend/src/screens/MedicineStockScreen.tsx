@@ -259,7 +259,7 @@ function BatchAnalysis({ shopId }: { shopId: string }) {
           { key: 'value', header: t('stockTable.value'), align: 'right', width: 'w-24', sortValue: (r) => r.value, render: (r) => formatRupees(r.value), csv: (r) => r.value },
           { key: 'supplier', header: t('batchReport.supplier'), width: 'w-32', sortValue: (r) => r.supplier ?? '', filter: { kind: 'text', value: (r) => r.supplier ?? '' }, render: (r) => r.supplier ?? '—', csv: (r) => r.supplier ?? '' },
         ]}
-        footer={[t('supTable.items', { count: rows.length }), '', '', String(rows.reduce((n, r) => n + r.received, 0)), String(rows.reduce((n, r) => n + r.sold, 0)), String(rows.reduce((n, r) => n + r.inHand, 0)), formatRupees(rows.reduce((n, r) => n + r.value, 0)), '']} />
+        footer={[t('supTable.items', { count: rows.length }), '', '', '', String(rows.reduce((n, r) => n + r.received, 0)), String(rows.reduce((n, r) => n + r.sold, 0)), String(rows.reduce((n, r) => n + r.inHand, 0)), formatRupees(rows.reduce((n, r) => n + r.value, 0)), '']} />
     </section>
   )
 }

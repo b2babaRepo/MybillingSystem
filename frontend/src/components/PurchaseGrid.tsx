@@ -5,6 +5,7 @@ import { BillTotalsBox } from './BillTotalsBox'
 import { ItemInfoPanel } from './ItemInfoPanel'
 import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
+import { partScheme } from '../lib/purchaseRow'
 import type { Product } from '../lib/types'
 import { ItemPicker } from './ItemPicker'
 
@@ -71,6 +72,7 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
           {rows.map((r, i) => {
             const p = byId.get(r.productId)
             const units = (Number(r.quantity) || 0) + (Number(r.free) || 0)
+            const part = partScheme(r)
             const total = r.productId && Number(r.quantity) > 0 && r.unitCost !== '' ? lineTotal(r) : 0
             const each = units > 0 ? total / units : 0
             const sell = Number(r.saleRate) > 0 ? Number(r.saleRate) : Number(r.mrp)
@@ -99,6 +101,7 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
                     <input aria-label={t('returns.discount')} placeholder="%" value={r.discount} onChange={(e) => set(i, 'discount', e.target.value)} inputMode="decimal" className={cell} />
                     <input aria-label={t('pharmaBuy.disc2')} placeholder="%" value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={cell} />
                   </div>
+                  {part && <button type="button" title={t('pharmaBuy.partSchemeHint', { share: part.share })} onClick={() => set(i, 'disc2', part.disc2)} className="mt-1 min-h-9 w-full rounded-md border border-brand px-1 text-xs font-semibold text-brand-strong">{t('pharmaBuy.partScheme', { share: part.share })}</button>}
                 </td>
                 <td className="p-1">
                   <input aria-label="MRP" value={r.mrp} onChange={(e) => set(i, 'mrp', e.target.value)} inputMode="decimal" className={cell} />
