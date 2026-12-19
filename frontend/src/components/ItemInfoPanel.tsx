@@ -44,7 +44,7 @@ export function ItemInfoPanel({ shopId, product: p, batchId, batchNo, rate, show
     <div className="flex gap-2"><dt className="w-20 shrink-0 opacity-70">{label}</dt><dd className={`min-w-0 truncate ${strong ? 'font-semibold' : ''}`}>{value || '—'}</dd></div>
   )
   return (
-    <section aria-label={t('infoPanel.title')} className={`grid gap-x-6 gap-y-0.5 rounded-xl border border-[var(--bl-line,#e5e7eb)] p-3 text-sm tabular-nums sm:grid-cols-3 ${className}`}>
+    <section aria-label={t('infoPanel.title')} className={`grid min-w-0 grid-cols-1 gap-x-6 gap-y-0.5 rounded-xl border border-[var(--bl-line,#e5e7eb)] p-3 text-sm tabular-nums sm:grid-cols-3 ${className}`}>
       {!p ? <p className="opacity-70 sm:col-span-3">{t('infoPanel.empty')}</p> : <>
         <dl className="flex flex-col gap-0.5">
           {field(t('infoPanel.item'), p.name, true)}

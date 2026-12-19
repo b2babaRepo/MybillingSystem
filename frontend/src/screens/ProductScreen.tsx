@@ -1,3 +1,5 @@
+import { LooseSetup } from '../components/LooseSetup'
+import { sellsLoose } from '../lib/loose'
 import { ItemMonths } from '../components/ItemMonths'
 import { ItemLevels } from '../components/ItemLevels'
 import { PhotoGallery } from '../components/PhotoGallery'
@@ -293,6 +295,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     packSize: product.packSize ? String(product.packSize) : '',
     packUnit: (product.packUnit ?? 'kg') as string,
     rack: product.rack ?? '',
+    looseButtons: product.looseButtons ?? '',
     ptr: product.ptr ? String(product.ptr) : '',
     maxStock: product.maxStock ? String(product.maxStock) : '',
     maxOff: product.maxDiscountPercent != null ? String(product.maxDiscountPercent) : '',
@@ -389,6 +392,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       if (maxOff !== (product.maxDiscountPercent ?? null) || (minMargin || null) !== (product.minMarginPercent ?? null) || form.noOffers !== (product.noOffers === true) || (Number(form.bonus) || null) !== (product.bonusPoints ?? null)) {
         await api(`/v1/products/${product.id}/discount-rules`, 'PUT', { maxDiscountPercent: maxOff, minMarginPercent: minMargin, noOffers: form.noOffers, bonusPoints: Number(form.bonus) || 0 })
       }
+      if (form.looseButtons !== (product.looseButtons ?? '')) await api(`/v1/products/${product.id}/loose-buttons`, 'PUT', { buttons: form.looseButtons })
       setMessage(shownDone(t('saved')))
       notify.success(t('notice.itemSaved', { name: product.name }))
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
@@ -404,6 +408,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         <UnitSelect value={form.unit} onChange={(unit) => setForm({ ...form, unit })} />
         <Field label={t('stock.sellingPrice')} value={form.price} onChange={set('price')} inputMode="decimal" />
       </div>
+      {sellsLoose({ unit: form.unit, isService: product.isService, looseButtons: form.looseButtons || null }, types) && (
+        <LooseSetup unit={form.unit} price={form.price} onPrice={(price) => setForm((f) => ({ ...f, price }))} value={form.looseButtons} onChange={(looseButtons) => setForm((f) => ({ ...f, looseButtons }))} />
+      )}
       {!product.isService && <Field label={t('stock.mrp')} value={form.mrp} onChange={set('mrp')} inputMode="decimal" placeholder={t('stock.mrpHint')} />}
       {/* Wholesale: a lower price per unit from a quantity, applied on the bill by itself. */}
       <div>

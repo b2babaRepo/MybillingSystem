@@ -674,7 +674,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/painters' ? (
           <PaintersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/counter' ? (
-          <>{sells && <SaleFaceSwitch shopId={shopId} face="counter" />}<CounterScreen shopId={shopId} isOwner={isOwner} /></>
+          <div className="relative">{sells && <SaleFaceSwitch shopId={shopId} face="counter" corner />}<CounterScreen shopId={shopId} isOwner={isOwner} switchGap={sells} /></div>
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (

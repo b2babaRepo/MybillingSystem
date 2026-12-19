@@ -145,6 +145,8 @@ export interface Product {
   wholesaleMinQty?: number | null
   /** The price of one whole sealed bag (bagSize of the unit); none: the loose rate times the bag. */
   bagPrice?: number | null
+  /** Sold loose: its own weight and rupee buttons on the bill, "50,100|5,10" (grams or ml, then rupees); null: the usual ones. */
+  looseButtons?: string | null
   /** A longer write-up shown on the online store. */
   description?: string | null
   /** The online store shows "Price on request" instead of the price. */

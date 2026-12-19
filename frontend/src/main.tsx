@@ -31,6 +31,8 @@ const queryClient = new QueryClient({
 })
 installSyncHandler(queryClient)
 installOutboxNotices()
+// Phones: the keyboard opens only for a box that was tapped.
+void import('./lib/tapKeyboard').then((m) => m.installTapKeyboard())
 
 // Another shop or person signing in on this phone must never see the last one's figures, even for a moment: some
 // screens' data isn't keyed by shop, so drop everything cached whenever the signed-in user or shop changes.

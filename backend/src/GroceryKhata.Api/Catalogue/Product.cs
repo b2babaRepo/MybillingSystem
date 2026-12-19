@@ -154,6 +154,9 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>A narcotic or psychotropic medicine under the NDPS Act: its movements make the NDPS register.</summary>
     public bool Narcotic { get; set; }
 
+    /// <summary>Sold loose: its own buttons on the bill, "50,100|5,10" (grams or ml, then rupees); null: the usual ones.</summary>
+    public string? LooseButtons { get; set; }
+
     /// <summary>Sales &amp; service: each unit has its own serial number (a pump, an inverter), kept from stock-in to sale for warranty claims.</summary>
     public bool TracksSerials { get; set; }
 

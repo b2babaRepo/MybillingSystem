@@ -841,7 +841,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
         p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
-        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId);
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId, p.LooseButtons);
 
     /// <summary>A max stock level above 0 (three decimals at most); 0 or less clears it.</summary>
     /// <summary>A pack of a weight, volume or count (5 kg, 500 ml, 12 pieces); anything else, or 0, clears it.</summary>

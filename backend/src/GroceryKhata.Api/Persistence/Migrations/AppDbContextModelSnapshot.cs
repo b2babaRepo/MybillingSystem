@@ -2544,6 +2544,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("label_printed_at");
 
+                    b.Property<string>("LooseButtons")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("loose_buttons");
+
                     b.Property<string>("Manufacturer")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")

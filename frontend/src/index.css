@@ -300,6 +300,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   --bl-accent: #3a4fe0; --bl-on-accent: #ffffff; --bl-soft: #f3f6ff; --bl-due: #9b2c2c; --bl-warn: #7a4a00; --bl-warn-bg: #fff1d6;
   --bl-total-bg: #141a26; --bl-total-ink: #ffffff; color-scheme: light;
 }
+/* On a phone the daylight counter takes the app's own teal, so it reads as one app with the header and menu round it. */
+@media (max-width: 1023px) {
+  .bill-look[data-look='daylight'] { --bl-bg: var(--color-ground); --bl-card2: #eaf4f2; --bl-line: var(--color-line); --bl-ink: var(--color-ink); --bl-muted: var(--color-muted); --bl-accent: #0f766e; --bl-soft: #e6f5f2; }
+}
 .bill-look { background: var(--bl-bg); color: var(--bl-ink); }
 .bill-look input { color: var(--bl-ink); }
 

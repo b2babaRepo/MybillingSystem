@@ -39,7 +39,16 @@ import { shownError } from '../lib/notify'
 import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
 import { measure, sizeFits } from '../lib/format'
+import { shortQty } from '../lib/loose'
+import type { Unit } from '../lib/types'
 
+
+type Say = (key: string, options?: { count: number }) => string
+/** "50 g" for 0.05 kg, as it was asked for at the counter; its rate then says what it is per ("₹240/kg"). */
+const soldQty = (l: { quantity: number; unit: Unit }, t: Say) => { const s = shortQty(l.quantity, l.unit); return `${s.n} ${t(`units.${s.unit}`, { count: s.n })}` }
+const perOf = (l: { quantity: number; unit: Unit }, t: Say) => (shortQty(l.quantity, l.unit).unit === l.unit ? '' : `/${t(`units.${l.unit}`, { count: 1 })}`)
+/** What the customer saved on a line. Under 50 paise is only the rate moved to make "₹15 worth" come to ₹15. */
+const savedOn = (l: { listPrice?: number | null; unitPrice: number; quantity: number }) => { const off = l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0; return off >= 0.5 ? off : 0 }
 
 /**
  * Print-ready pages: the month-end khata statement and the cash memo. White, black text, no app chrome, so the
@@ -366,8 +375,8 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
           {bill.lines.map((l, i) => (
             <tr key={i} className="border-b border-gray-300">
               <td className="py-1.5 pr-2">{l.name}</td>
-              <td className="text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}{l.size && sizeFits(l.unit, l.quantity, l.size) ? <span className="block text-xs text-gray-600">{t('ply.printed', { pieces: l.size.pieces, size: measure(l.unit, l.size)?.label })}</span> : null}</td>
-              <td className="text-right whitespace-nowrap">{formatRupees(l.unitPrice)}</td>
+              <td className="text-right whitespace-nowrap">{soldQty(l, t)}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}{l.size && sizeFits(l.unit, l.quantity, l.size) ? <span className="block text-xs text-gray-600">{t('ply.printed', { pieces: l.size.pieces, size: measure(l.unit, l.size)?.label })}</span> : null}</td>
+              <td className="text-right whitespace-nowrap">{formatRupees(l.unitPrice)}{perOf(l, t)}</td>
               <td className="text-right whitespace-nowrap">{formatRupees(l.amount)}</td>
             </tr>
           ))}
@@ -653,7 +662,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
         if (j.makingAmount) rows.push({ left: t('jwl.making'), right: formatRupees(j.makingAmount) })
         if (j.stoneValue + j.hallmarkCharge) rows.push({ left: t('jwl.stoneValueShort'), right: formatRupees(j.stoneValue + j.hallmarkCharge) })
         rows.push({ left: `${t('jwl.taxable')}${gstin && l.gstRate != null ? ` (GST ${l.gstRate}%)` : ''}`, right: formatRupees(j.taxable), bold: true })
-      } else rows.push({ left: `${l.quantity} ${t(`units.${l.unit}`, { count: l.quantity })} × ${formatRupees(l.unitPrice)}`, right: formatRupees(l.amount), bold: true })
+      } else rows.push({ left: `${soldQty(l, t)} × ${formatRupees(l.unitPrice)}${perOf(l, t)}`, right: formatRupees(l.amount), bold: true })
       if (i < bill.lines.length - 1) rows.push({ gap: true })
     })
     rows.push({ rule: true })
@@ -671,7 +680,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
       if (off !== 0 && Math.abs(off) < 1) rows.push({ left: t('billFormat.roundOff'), right: formatRupees(off) })
     } else if (bill.roundOff) rows.push({ left: t('billFormat.roundOff'), right: formatRupees(bill.roundOff) })
     rows.push({ left: t('roll.netPayable'), right: formatRupees(bill.total), big: true })
-    const savedOnRoll = Math.round(bill.lines.reduce((sum, l) => sum + (l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0), 0) * 100) / 100
+    const savedOnRoll = Math.round(bill.lines.reduce((sum, l) => sum + savedOn(l), 0) * 100) / 100
     if (savedOnRoll > 0) rows.push({ left: t('discount.saved'), right: formatRupees(savedOnRoll), bold: true })
     if ((bill.exchangeCredit ?? 0) > 0) rows.push({ left: t('exchange.credit', { note: bill.exchangeNoteNo ?? '' }), right: `− ${formatRupees(bill.exchangeCredit!)}` })
     for (const p of paidParts) rows.push({ left: `${t('print.paid')}${p.label ? `: ${p.label}` : ''}`, right: formatRupees(p.amount) })
@@ -767,8 +776,8 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
                 <tr key={i} className="border-b border-gray-300 align-top">
                   <td className="a4-only py-1.5 text-gray-600">{i + 1}</td>
                   <td className="cell-item py-1.5 pr-2">{l.printName ?? l.name}{l.batch && <span className="block text-xs text-gray-600">{l.batch.startsWith('S/N') ? l.batch : `Batch ${l.batch}`}</span>}{l.hsnCode && <span className="block text-xs text-gray-600">HSN {l.hsnCode}<span className="roll-only">{gstin && l.gstRate != null ? ` · GST ${l.gstRate}%` : ''}</span></span>}</td>
-                  <td className="py-1.5 text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}{l.size && l.pieces ? <span className="block text-xs text-gray-600">{t('ply.printed', { pieces: l.pieces, size: l.size })}</span> : null}</td>
-                  <td className="cell-rate py-1.5 text-right whitespace-nowrap">{formatRupees(l.unitPrice)}</td>
+                  <td className="py-1.5 text-right whitespace-nowrap">{soldQty(l, t)}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}{l.size && l.pieces ? <span className="block text-xs text-gray-600">{t('ply.printed', { pieces: l.pieces, size: l.size })}</span> : null}</td>
+                  <td className="cell-rate py-1.5 text-right whitespace-nowrap">{formatRupees(l.unitPrice)}{perOf(l, t)}</td>
                   {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{l.gstRate != null ? `${l.gstRate}%` : '—'}</td>}
                   {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{formatRupees(lineGst(l))}</td>}
                   <td className="py-1.5 text-right whitespace-nowrap">{formatRupees(l.amount)}</td>
@@ -779,7 +788,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
               <tr className="border-b-2 border-black font-bold">
                 <td className="a4-only" />
                 <td className="cell-item py-1.5">{t('print.total')}</td>
-                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && goods.length > 0 ? `${totalQty} ${t(`units.${goods[0].unit}`, { count: totalQty })}` : ''}</td>
+                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && goods.length > 0 ? soldQty({ quantity: totalQty, unit: goods[0].unit }, t) : ''}</td>
                 <td className="cell-rate" />
                 {showTax && <td className="a4-only" />}
                 {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{formatRupees(totalGst)}</td>}
@@ -802,7 +811,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
           {gst.length > 0 && <p className="flex justify-between text-sm"><span>GST</span><span>{formatRupees(gst.reduce((s, g) => s + g.cgst + g.sgst + g.igst, 0))}</span></p>}
           {(() => {
             // What the customer saved against the items' regular prices, from the prices the server kept on each line.
-            const saved = Math.round(bill.lines.reduce((sum, l) => sum + (l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0), 0) * 100) / 100
+            const saved = Math.round(bill.lines.reduce((sum, l) => sum + savedOn(l), 0) * 100) / 100
             return saved > 0 ? <p className="flex justify-between text-sm font-semibold"><span>{t('discount.saved')}</span><span>{formatRupees(saved)}</span></p> : null
           })()}
           {!!bill.roundOff && <p className="flex justify-between text-sm"><span>{t('billFormat.roundOff')}</span><span>{formatRupees(bill.roundOff)}</span></p>}

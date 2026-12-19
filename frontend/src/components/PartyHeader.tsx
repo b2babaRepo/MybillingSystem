@@ -87,12 +87,12 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
     : t('partyHead.expiring', { count: expiring })
 
   return (
-    <section aria-label={t('partyHead.title')} className="mx-4 mt-2 rounded-xl bg-white p-3 shadow-sm ring-1 ring-gray-200 print:hidden">
+    <section aria-label={t('partyHead.title')} className="mx-4 mt-2 rounded-xl bg-white p-3 max-lg:mx-2 max-sm:p-2 shadow-sm ring-1 ring-gray-200 print:hidden">
       {counter && (
-        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-100 pb-2 text-sm">
-          <p><span className="text-xs text-gray-500">{t('partyHead.billNo')} </span><b className="tabular-nums">{nextNo ?? '…'}</b> <span className="text-xs text-gray-400">({t('partyHead.next')})</span></p>
+        <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:justify-between max-sm:gap-x-2 border-b border-gray-100 pb-2 text-sm">
+          <p><span className="text-xs text-gray-500">{t('partyHead.billNo')} </span><b className="tabular-nums">{nextNo ?? '…'}</b> <span className="text-xs text-gray-400 max-sm:hidden">({t('partyHead.next')})</span></p>
           <label className="flex items-center gap-2">
-            <span className="text-xs text-gray-500">{t('partyHead.date')}</span>
+            <span className="text-xs text-gray-500 max-sm:sr-only">{t('partyHead.date')}</span>
             {/* Only the owner dates a bill back, and only within this month; a helper's bills are dated now. */}
             {isOwner
               ? <input type="date" value={dated ?? todayIso()} min={firstBackDate()} max={todayIso()} onChange={(e) => setBillParty({ billDate: e.target.value === todayIso() ? '' : e.target.value })}
@@ -102,9 +102,9 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
           {dated && <span role="status" className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">{t('partyHead.backDated')}</span>}
         </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-[2fr_1.3fr_1fr]">
-        <div className="relative">
-          <label htmlFor="bill-party" className="text-xs text-gray-500">{buying ? t('partyHead.supplier') : t('partyHead.customer')}</label>
+      <div className="grid gap-3 max-sm:grid-cols-2 max-sm:gap-y-2 sm:grid-cols-[2fr_1.3fr_1fr]">
+        <div className="relative max-sm:col-span-2">
+          <label htmlFor="bill-party" className={`text-xs text-gray-500 ${counter ? 'max-sm:sr-only' : ''}`}>{buying ? t('partyHead.supplier') : t('partyHead.customer')}</label>
           <div className="flex gap-1">
             <input id="bill-party" autoComplete="off" value={text ?? name} placeholder={buying ? t('partyHead.findSupplier') : t('partyHead.walkIn')}
               onFocus={() => setText('')} onBlur={() => setTimeout(() => setText(null), 150)} onChange={(e) => setText(e.target.value)}
@@ -144,18 +144,19 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
             </ul>
           )}
         </div>
-        <div className="text-sm">
+        {/* Nothing to say about a walk-in: on a phone that room goes to the bill. */}
+        <div className={`text-sm ${id ? '' : 'max-sm:hidden'}`}>
           <p className="text-xs text-gray-500">GSTIN</p>
           <p>{gstin || <span className="text-gray-400">{t('partyHead.unregistered')}</span>}</p>
           <p className="mt-1 text-xs text-gray-500">{t('partyHead.supply')}</p>
           <p>{stateLabel(supply) ?? '—'}</p>
         </div>
-        <div>
+        <div className={id ? '' : 'max-sm:hidden'}>
           <p className="text-xs text-gray-500">{buying ? t('partyHead.youOwe') : t('partyHead.theyOwe')}</p>
           <p className={`text-lg font-semibold ${balance > 0 ? 'text-amber-700' : 'text-gray-700'}`}>{id ? formatRupees(balance) : '—'}</p>
         </div>
       </div>
-      <div className="mt-2 flex flex-wrap gap-2 text-xs">
+      <div className="mt-2 flex flex-wrap gap-2 text-xs empty:hidden">
         {shopState && path !== '/counter' && <span className={`rounded-md px-2 py-1 ${interState ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>{interState ? t('partyHead.igst') : t('partyHead.local')}</span>}
         {note && <span className="rounded-md bg-gray-100 px-2 py-1 text-gray-600">{note}</span>}
         {licenceOk !== null && supplier?.drugLicenceExpiry && (
