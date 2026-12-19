@@ -40,6 +40,17 @@ export function schemeOf(quantity: number, free: number): string {
   return `${quantity / g}+${free / g}`
 }
 
+/**
+ * A quantity too small for one whole scheme, which many distributors still bill at the scheme's rate: 4 on "11+1" is
+ * charged as 11/12 of the rate each. Gives that share and the second discount that makes it, or null when it can't apply.
+ */
+export function partScheme(r: Pick<PurchaseRow, 'quantity' | 'scheme' | 'disc2'>): { share: string; disc2: string } | null {
+  const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? '')
+  const buy = Number(m?.[1]), free = Number(m?.[2]), q = Number(r.quantity)
+  if (!m || !(free > 0) || !(q > 0 && q < buy) || Number(r.disc2) > 0) return null
+  return { share: `${buy}/${buy + free}`, disc2: String(Math.round((10000 * free) / (buy + free)) / 100) }
+}
+
 /** The same bill number already entered for this supplier (not cancelled): what Marg warns about. */
 export function repeatOf<E extends { kind: string; cancelled: boolean; note: string | null }>(entries: E[], billNo: string): E | null {
   const no = billNo.trim().toLowerCase()

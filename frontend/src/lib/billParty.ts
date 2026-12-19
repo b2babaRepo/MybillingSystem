@@ -50,11 +50,15 @@ export function useBillParty(): BillParty {
  * and a pick made inside the screen (or one it opened with) reaches the header.
  */
 export function useSyncedParty(kind: keyof BillParty, local: string, setLocal: (id: string) => void) {
-  const shared = useBillParty()[kind]
+  useBillParty()
   const seen = useRef('')
   useEffect(() => {
     if (local !== seen.current) { seen.current = local; setBillParty({ [kind]: local }) }
-    else if (shared !== local) { seen.current = shared; setLocal(shared) }
+    else {
+      // The header's choice as it is now: the one from this render is old when the effect runs twice on opening.
+      const now = read()[kind]
+      if (now !== local) { seen.current = now; setLocal(now) }
+    }
   })
 }
 
