@@ -111,6 +111,13 @@ public sealed class InvoicePhotoTests(ApiFactory api) : IClassFixture<ApiFactory
         Assert.Equal(2m, InvoicePhotos.Draft(guess, [], [], Today).Lines[0].Read.FreeQuantity);
     }
 
+    [Theory]
+    [InlineData("OM MEDICAL AND SURGICAL AGENCY", null)]
+    [InlineData("RAI MEDICAL AGENCY", "RAI MEDICAL AGENCY")]
+    [InlineData("OM MEDICAL STORE", "OM MEDICAL STORE")]
+    public void The_shops_own_name_is_never_the_supplier(string read, string? kept) =>
+        Assert.Equal(kept, InvoicePhotos.WithoutOwnName(new InvoiceGuess(read, null, null, []), "Om Medical and Surgical Agency").SupplierName);
+
     [Fact]
     public async Task Reading_a_bill_photo_needs_the_owner_ai_consent_and_the_ai_switched_on()
     {
