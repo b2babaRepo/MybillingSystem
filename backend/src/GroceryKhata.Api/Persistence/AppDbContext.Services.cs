@@ -57,6 +57,37 @@ public sealed partial class AppDbContext
             b.Property(x => x.SubsidyAmount).HasPrecision(12, 2);
             b.HasIndex(x => new { x.ShopId, x.BillId }).IsUnique();
             b.HasIndex(x => new { x.ShopId, x.Status });
+            b.HasIndex(x => new { x.ShopId, x.ApplicationNo });
+        });
+
+        modelBuilder.Entity<SubsidyFarmer>(b =>
+        {
+            b.ToTable("subsidy_farmers");
+            b.HasTenantKey();
+            b.Property(x => x.ReferenceNo).HasMaxLength(70);
+            b.Property(x => x.RegistrationId).HasMaxLength(70);
+            b.Property(x => x.Name).HasMaxLength(80);
+            b.Property(x => x.District).HasMaxLength(80);
+            b.Property(x => x.Block).HasMaxLength(80);
+            b.Property(x => x.Panchayat).HasMaxLength(80);
+            b.Property(x => x.Village).HasMaxLength(80);
+            b.Property(x => x.Implement).HasMaxLength(200);
+            b.Property(x => x.Make).HasMaxLength(80);
+            b.Property(x => x.PortalStatus).HasMaxLength(40);
+            b.Property(x => x.Scheme).HasMaxLength(40);
+            b.Property(x => x.LostReason).HasMaxLength(120);
+            b.Property(x => x.Phone).HasMaxLength(20);
+            b.HasIndex(x => new { x.ShopId, x.ReferenceNo }).IsUnique();
+            b.HasIndex(x => new { x.ShopId, x.RegistrationId });
+            b.HasIndex(x => new { x.ShopId, x.Panchayat, x.Village });
+        });
+
+        modelBuilder.Entity<SubsidyFarmerNote>(b =>
+        {
+            b.ToTable("subsidy_farmer_notes");
+            b.HasTenantKey();
+            b.Property(x => x.Text).HasMaxLength(500);
+            b.HasTenantForeignKey<SubsidyFarmerNote, SubsidyFarmer>(nameof(SubsidyFarmerNote.FarmerId));
         });
 
         modelBuilder.Entity<LeadNote>(b =>

@@ -605,8 +605,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <TripsScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/leads' ? (
           <LeadsScreen shopId={shopId} />
-        ) : path === '/subsidies' ? (
-          <SubsidiesScreen shopId={shopId} />
+        ) : path.startsWith('/subsidies') ? (
+          <SubsidiesScreen shopId={shopId} farmers={path !== '/subsidies'} isOwner={isOwner && !readOnly} />
         ) : path === '/amc' ? (
           <AmcScreen shopId={shopId} />
         ) : path === '/service-desk' && isOwner ? (

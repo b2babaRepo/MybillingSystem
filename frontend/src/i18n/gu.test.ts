@@ -5,6 +5,7 @@ import { enMore } from './enMore'
 import { gu } from './gu'
 import { guMore } from './guMore'
 import { kharchaText } from './kharcha'
+import { subsidyFarmersText } from './subsidyFarmers'
 import { teamText } from './team'
 
 /** Every key path in a text tree, "plan2.banner.trial_one". */
@@ -17,7 +18,7 @@ const slots = (tree: object): Record<string, string[]> =>
 
 describe('Gujarati text', () => {
   const pairs: [string, object, object][] = [
-    ['main', en, gu], ['more', enMore, guMore], ['kharcha', kharchaText.en, kharchaText.gu], ['team', teamText.en, teamText.gu], ['agent', agentText.en, agentText.gu],
+    ['main', en, gu], ['more', enMore, guMore], ['kharcha', kharchaText.en, kharchaText.gu], ['team', teamText.en, teamText.gu], ['subsidy farmers', subsidyFarmersText.en, subsidyFarmersText.gu], ['agent', agentText.en, agentText.gu],
   ]
   it.each(pairs)('%s has every English key and fills in the same names', (_name, english, gujarati) => {
     expect(keys(gujarati)).toEqual(keys(english))

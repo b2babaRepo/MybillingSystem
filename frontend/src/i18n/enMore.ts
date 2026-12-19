@@ -456,7 +456,7 @@ export const enMore = {
     lostReason: 'Why lost', lostHint: 'Bought elsewhere, price', lostBecause: 'Lost: {{reason}}', reopen: 'Open again', history: 'History', noNotes: 'No notes yet.',
   },
   subsidy: {
-    link: 'Subsidy sales', hint: 'Machines sold under SMAM or a state DBT scheme: the subsidy goes to the farmer\'s bank after verification. Track each one here until it is paid.',
+    farmers: 'Subsidy farmers', link: 'Subsidy sales', hint: 'Machines sold under SMAM or a state DBT scheme: the subsidy goes to the farmer\'s bank after verification. Track each one here until it is paid.',
     pending: '{{count}} pending', pendingAmount: 'Subsidy pending: {{amount}}', empty: 'No subsidy sales here.',
     s_applied: 'Applied', s_documents_uploaded: 'Documents uploaded', s_verified: 'Verified', s_paid: 'Paid', s_rejected: 'Rejected', all: 'All',
     scheme: 'Scheme', applicationNo: 'Application no. (optional)', amount: 'Subsidy amount (₹, optional)', farmer: 'Farmer name (if not the customer)', note: 'Note (optional)', status: 'Status',
