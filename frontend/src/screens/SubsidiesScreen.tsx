@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
 import { notify } from '../lib/notify'
 import { DueByPicker } from '../components/DueByPicker'
+
+const SubsidyFarmersScreen = lazy(() => import('./SubsidyFarmersScreen').then((m) => ({ default: m.SubsidyFarmersScreen })))
 
 type SubsidyStatus = 'applied' | 'documents_uploaded' | 'verified' | 'paid' | 'rejected'
 const STATUSES: SubsidyStatus[] = ['applied', 'documents_uploaded', 'verified', 'paid', 'rejected']
@@ -123,11 +125,16 @@ export function BillDueOn({ billId, dueOn, onSaved }: { billId: string; dueOn: s
   )
 }
 
+/** The two subsidy pages share one address, so the app's first load stays small: the sales, and the farmers on the government list. */
+export function SubsidiesScreen({ shopId, farmers, isOwner }: { shopId: string; farmers: boolean; isOwner: boolean }) {
+  return farmers ? <Suspense fallback={null}><SubsidyFarmersScreen shopId={shopId} isOwner={isOwner} /></Suspense> : <SubsidySales shopId={shopId} />
+}
+
 /**
  * Subsidy sales (SMAM, state DBT): each machine sold under a scheme, at its portal step (applied, documents uploaded,
  * verified, paid), with how long it has sat there. The subsidy reaches the farmer by DBT; this only tracks the paperwork.
  */
-export function SubsidiesScreen({ shopId }: { shopId: string }) {
+function SubsidySales({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const [filter, setFilter] = useState<SubsidyStatus | 'all'>('all')
   const [openId, setOpenId] = useState<string | null>(null)

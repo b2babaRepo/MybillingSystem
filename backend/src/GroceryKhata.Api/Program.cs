@@ -249,6 +249,7 @@ app.MapTrips();
 app.MapAmcs();
 app.MapLeads();
 app.MapSubsidies();
+app.MapSubsidyFarmers();
 app.MapServiceAssistant();
 app.MapPhotoSources();
 app.MapMasterPhotos();

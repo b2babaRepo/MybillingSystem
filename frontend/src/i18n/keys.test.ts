@@ -9,6 +9,7 @@ import { hi } from './hi'
 import { hiMore } from './hiMore'
 import { kharchaText } from './kharcha'
 import { notifyText } from './notify'
+import { subsidyFarmersText } from './subsidyFarmers'
 import { teamText } from './team'
 
 // Every t('a.b') a screen writes must have wording, in English and in Hindi: Hindi has no English fallback, so a
@@ -21,7 +22,7 @@ const merge = (...parts: Tree[]): Tree => {
   }
   return parts.reduce((out, p) => into(out, p), {} as Tree)
 }
-const extras = [adminText, agentText, kharchaText, notifyText, teamText] as unknown as { en: Tree; hi: Tree }[]
+const extras = [adminText, agentText, kharchaText, notifyText, subsidyFarmersText, teamText] as unknown as { en: Tree; hi: Tree }[]
 const english = merge(en as Tree, enMore as Tree, ...extras.map((x) => x.en))
 const hindi = merge(hi as Tree, hiMore as Tree, ...extras.map((x) => x.hi))
 const has = (tree: Tree, key: string) => ['', '_one', '_other'].some((end) => {
