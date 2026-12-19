@@ -222,6 +222,8 @@ export interface CartLine {
   batchLabel?: string | null
   /** More about the item for an estimate ("2 GB RAM, 512 GB SSD"): printed under its name. */
   description?: string | null
+  /** Asked for in rupees ("₹10 worth"): what the line must come to. For the screen; not sent. */
+  asked?: number | null
   /** Sold by size: pieces of L×W (sheets) or L×W×T (timber); quantity is what they come to. */
   size?: LineSize | null
 }
@@ -247,7 +249,7 @@ export async function saveBill(
     kind: 'bill',
     // extras.withoutGst rides along in the body: a bill the shop chose to make without GST.
     path: '/v1/bills',
-    body: { id, customerId: customer?.id ?? null, lines: lines.map(({ batchLabel: _label, ...l }) => l), paidAmount, paymentMode, occurredAt: new Date().toISOString(), counter: counterName() || null, terminalId: thisTill(shopId)?.id ?? null, shiftId: currentShift(shopId)?.id ?? null, ...extras, exchangeCredit: undefined, supervisorPin: undefined },
+    body: { id, customerId: customer?.id ?? null, lines: lines.map(({ batchLabel: _label, asked: _asked, ...l }) => l), paidAmount, paymentMode, occurredAt: new Date().toISOString(), counter: counterName() || null, terminalId: thisTill(shopId)?.id ?? null, shiftId: currentShift(shopId)?.id ?? null, ...extras, exchangeCredit: undefined, supervisorPin: undefined },
     supervisorPin: extras.supervisorPin || undefined,
     customerId: customer?.id,
     delta: customer ? round2(total - paidAmount - Math.min(extras.exchangeCredit ?? 0, total)) : undefined,

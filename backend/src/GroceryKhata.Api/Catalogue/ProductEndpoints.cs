@@ -162,7 +162,9 @@ public sealed record ProductDto(
     // The least to keep on the shelf: the bill warns when a sale takes stock below it.
     decimal? MinStock = null,
     // The shop group it sits in (names can repeat under different parents, so screens place it by this).
-    Guid? CategoryId = null);
+    Guid? CategoryId = null,
+    // Sold loose: its own weight and rupee buttons on the bill ("50,100|5,10"); null: the usual ones.
+    string? LooseButtons = null);
 
 public sealed record OutTodayRequest(bool Out);
 

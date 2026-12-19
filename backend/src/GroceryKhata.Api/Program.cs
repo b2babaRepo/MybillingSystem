@@ -278,6 +278,7 @@ app.MapCheques();
 app.MapTrades();
 app.MapCustomerOccasions();
 app.MapItemDiscountRules();
+app.MapLooseSale();
 app.MapBrandSchemes();
 app.MapBilling();
 app.MapReferrals();
