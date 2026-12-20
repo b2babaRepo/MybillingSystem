@@ -47,6 +47,11 @@ export function dismissToast(id: number) {
   emit()
 }
 
+/** A new try at saving: the last try's red messages are answered, so they go. */
+export function dismissErrors() {
+  for (const t of toasts.filter((x) => x.kind === 'error')) dismissToast(t.id)
+}
+
 function schedule(toast: Toast) {
   window.clearTimeout(timers.get(toast.id))
   if (toast.duration != null) timers.set(toast.id, window.setTimeout(() => dismissToast(toast.id), toast.duration))

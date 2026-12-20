@@ -42,5 +42,9 @@ export function exactQty(q: number): number {
   return q
 }
 
-/** A line's amount to the paisa, with a part-pack quantity taken exactly. */
-export const lineAmount = (quantity: number, unitPrice: number) => Math.round((exactQty(quantity) * unitPrice + Number.EPSILON) * 100) / 100
+/** Weighed or measured goods: three decimals are the gram, the ml or the mm, never a part of a pack. Same list as the server's Money.IsMeasured. */
+const MEASURED = ['kg', 'g', 'litre', 'ml', 'tonne', 'quintal', 'metre']
+
+/** A line's amount to the paisa: weights as the scale says (55 g at ₹240 is ₹13.20), a part of a pack taken exactly. */
+export const lineAmount = (quantity: number, unitPrice: number, unit?: string | null) =>
+  Math.round(((unit && MEASURED.includes(unit) ? quantity : exactQty(quantity)) * unitPrice + 1e-9) * 100) / 100

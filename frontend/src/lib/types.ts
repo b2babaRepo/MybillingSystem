@@ -295,6 +295,8 @@ export interface CashBook {
 }
 
 export interface BillLineView {
+  /** Tablets in a strip, so a part strip reads as tablets. */
+  unitsPerPack?: number | null
   /** Medicines: the batches it came from, "B123 exp 05/27". */
   batch?: string | null
   productId: string | null

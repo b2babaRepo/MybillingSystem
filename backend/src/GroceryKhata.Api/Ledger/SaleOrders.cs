@@ -168,7 +168,7 @@ public static class SaleOrders
                     open && left is { } avail ? Math.Max(0, l.Pending - avail) : 0, l.Bags);
             }).ToList();
             return new SaleOrderDto(o.Id, o.Number, o.CustomerId, o.CustomerId is { } c ? names.GetValueOrDefault(c) : o.PartyName, dtoLines, o.Total,
-                lines.Sum(l => Money.LineAmount(l.Pending, l.UnitPrice)), o.DueOn, o.Note, StateOf(o, lines),
+                lines.Sum(l => Money.LineAmount(l.Pending, l.UnitPrice, l.Unit)), o.DueOn, o.Note, StateOf(o, lines),
                 (JsonSerializer.Deserialize<List<Guid>>(o.BillIds, Json) ?? []).Count, o.CreatedAt);
         }).ToList();
     }
@@ -224,7 +224,7 @@ public static class SaleOrders
         var order = new SaleOrder
         {
             Id = request.Id, CustomerId = request.CustomerId, PartyName = string.IsNullOrWhiteSpace(request.PartyName) ? null : request.PartyName.Trim(),
-            Lines = JsonSerializer.Serialize(built, Json), Total = built.Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice)), DueOn = request.DueOn,
+            Lines = JsonSerializer.Serialize(built, Json), Total = built.Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice, l.Unit)), DueOn = request.DueOn,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(), CreatedByUserId = user.UserId()!.Value,
             Number = await db.NextNumberAsync<SaleOrder>(ct),
         };

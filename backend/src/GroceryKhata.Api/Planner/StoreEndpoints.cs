@@ -254,7 +254,7 @@ public static class StoreEndpoints
         // The price the customer saw: a running offer's, when there is one.
         var running = await Ledger.SaleOffers.RunningAsync(db, clock.GetUtcNow(), ct);
         var above = await Catalogue.Categories.AboveAsync(db, ct);
-        var itemTotal = wanted.Sum(w => Money.LineAmount(w.Quantity, Ledger.SaleOffers.Best(running, products[w.ProductId], clock.GetUtcNow(), above)?.Price ?? products[w.ProductId].SellingPrice));
+        var itemTotal = wanted.Sum(w => Money.LineAmount(w.Quantity, Ledger.SaleOffers.Best(running, products[w.ProductId], clock.GetUtcNow(), above)?.Price ?? products[w.ProductId].SellingPrice, products[w.ProductId].Unit));
 
         // The cart showed the minimum and the charge before checkout; here they are made sure of, nothing added on top.
         var shopRow = await db.Shops.AsNoTracking().SingleAsync(s => s.Id == shop.Id, ct);

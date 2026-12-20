@@ -263,7 +263,7 @@ public static class MallFeeds
         var tillIds = made.Where(b => b.TerminalId != null).Select(b => b.TerminalId!.Value).Distinct().ToList();
         var tills = await db.Terminals.AsNoTracking().Where(t => tillIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         static decimal Gst(Bill b) => b.Lines.Sum(l => (l.Cgst ?? 0) + (l.Sgst ?? 0) + (l.Igst ?? 0));
-        static decimal Gross(Bill b) => b.Lines.Sum(l => Money.LineAmount(l.Quantity, l.ListPrice is { } list && list > l.UnitPrice ? list : l.UnitPrice));
+        static decimal Gross(Bill b) => b.Lines.Sum(l => Money.LineAmount(l.Quantity, l.ListPrice is { } list && list > l.UnitPrice ? list : l.UnitPrice, l.Unit));
 
         var bills = made.Select(b =>
         {

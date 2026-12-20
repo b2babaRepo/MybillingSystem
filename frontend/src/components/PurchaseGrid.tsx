@@ -32,7 +32,9 @@ interface Props<R extends PurchaseGridRow> {
   medical?: boolean
 }
 
-const cell = 'h-9 w-full rounded-md border border-line bg-white px-1.5 text-sm'
+const cell = 'h-9 w-full rounded-md border border-line bg-white px-1.5 text-sm max-lg:h-11 max-lg:text-base'
+/** On a phone each row is a card: the column names go over their boxes. */
+const label = 'mb-0.5 block text-xs font-semibold text-muted lg:hidden'
 
 /**
  * The medical purchase bill as one grid, a row per line: batch and expiry, quantity and free, PTR, two discounts, MRP,
@@ -51,9 +53,9 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
   const scheme = (i: number, r: R) => { const m = /^\s*(\d+)\s*\+\s*(\d+)\s*$/.exec(r.scheme ?? ''); const q = Number(r.quantity); if (m && Number(m[1]) > 0 && q > 0) set(i, 'free', String(Math.floor(q / Number(m[1])) * Number(m[2]))) }
   return (
     <div className="flex shrink-0 flex-col gap-2">
-    <div className="overflow-x-auto rounded-xl bg-white p-2">
+    <div className="overflow-x-auto rounded-xl bg-white p-2 max-lg:overflow-visible max-lg:bg-transparent max-lg:p-0">
       {/* Enter moves along the row like Marg's grid (the item box keeps Enter for picking). */}
-      <table className={`w-full ${medical ? 'min-w-[1000px]' : 'min-w-[820px]'} table-fixed text-sm`} onKeyDown={(e) => {
+      <table className={`w-full ${medical ? 'lg:min-w-[1000px]' : 'lg:min-w-[820px]'} table-fixed text-sm max-lg:block`} onKeyDown={(e) => {
         const el = e.target as HTMLElement
         if (e.key !== 'Enter' || e.ctrlKey || e.altKey || !(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return
         const all = [...e.currentTarget.querySelectorAll<HTMLElement>('input, select')]
@@ -62,13 +64,13 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
         if (el.closest('[data-item]')) { if (e.defaultPrevented) window.setTimeout(() => next?.focus()); return }
         if (next) { e.preventDefault(); next.focus() }
       }}>
-        <thead><tr className="text-left text-xs text-muted">
+        <thead className="max-lg:hidden"><tr className="text-left text-xs text-muted">
           <th className={`${medical ? 'w-[20%]' : 'w-[30%]'} p-1`}>{t('grid.item')}</th>{medical && <><th className="w-[9%] p-1">{t('grid.batch')}</th><th className="w-[10%] p-1">{t('grid.expiry')}</th></>}
           <th className="w-[6%] p-1">{t('grid.qty')}</th><th className="w-[8%] p-1">{t('purchaseGrid.free')}</th><th className="w-[7%] p-1">PTR</th>
           <th className="w-[9%] p-1">{t('purchaseGrid.disc')}</th><th className="w-[8%] p-1">{t('purchaseGrid.mrpSell')}</th><th className="w-[9%] p-1">GST · B/C</th>
           <th className="w-[6%] p-1 text-right">{t('purchaseGrid.margin')}</th><th className="w-[8%] p-1 text-right">{t('grid.amount')}</th><th className="w-[2%]" />
         </tr></thead>
-        <tbody>
+        <tbody className="max-lg:flex max-lg:flex-col max-lg:gap-2">
           {rows.map((r, i) => {
             const p = byId.get(r.productId)
             const units = (Number(r.quantity) || 0) + (Number(r.free) || 0)
@@ -77,9 +79,11 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
             const each = units > 0 ? total / units : 0
             const sell = Number(r.saleRate) > 0 ? Number(r.saleRate) : Number(r.mrp)
             const margin = sell > 0 && each > 0 ? Math.round(((sell - each) / sell) * 1000) / 10 : null
+            // The empty row waiting at the bottom is only its item box on a phone.
+            const on = r.productId ? '' : 'max-lg:hidden'
             return (
-              <tr key={i} className={`align-top ${infoAt === i ? 'bg-gray-50' : ''}`} onFocusCapture={() => setInfoAt(i)}>
-                <td className="p-1" data-item>
+              <tr key={i} className={`align-top max-lg:grid max-lg:grid-cols-12 max-lg:items-end max-lg:rounded-xl max-lg:bg-white max-lg:p-2 ${infoAt === i ? 'lg:bg-gray-50' : ''}`} onFocusCapture={() => setInfoAt(i)}>
+                <td className="p-1 max-lg:order-first max-lg:col-span-12" data-item>
                   <ItemPicker products={choosable} text={nameOf(r)} placeholder={t('supplier2.itemSearch')} onText={(text) => pickItem(i, text)} onPick={(np) => pickItem(i, np.name)} />
                   {p?.salt && <p className="px-1 text-xs text-muted">{p.salt}</p>}
                   {/* An item with no barcode yet: scan the pack here and it scans at the counter from the next sale. */}
@@ -87,27 +91,31 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
                   <div className="text-xs">{notes(r)}</div>
                 </td>
                 {medical && <>
-                  <td className="p-1"><input aria-label={t('batches.batchNo')} value={r.batchNo} onChange={(e) => set(i, 'batchNo', e.target.value)} className={cell} /></td>
-                  <td className="p-1"><input aria-label={t('batches.expiry')} type="month" value={r.expiry} onChange={(e) => set(i, 'expiry', e.target.value)} className={cell} /></td>
+                  <td className={`p-1 max-lg:order-2 max-lg:col-span-6 ${on}`}><span aria-hidden className={label}>{t('grid.batch')}</span><input aria-label={t('batches.batchNo')} value={r.batchNo} onChange={(e) => set(i, 'batchNo', e.target.value)} className={cell} /></td>
+                  <td className={`p-1 max-lg:order-2 max-lg:col-span-6 ${on}`}><span aria-hidden className={label}>{t('grid.expiry')}</span><input aria-label={t('batches.expiry')} type="month" value={r.expiry} onChange={(e) => set(i, 'expiry', e.target.value)} className={cell} /></td>
                 </>}
-                <td className="p-1"><input aria-label={t('suppliers.qty')} value={r.quantity} onChange={(e) => set(i, 'quantity', e.target.value)} onBlur={() => scheme(i, r)} inputMode="decimal" className={cell} /></td>
-                <td className="p-1">
+                <td className={`p-1 max-lg:order-1 max-lg:col-span-6 ${on}`}><span aria-hidden className={label}>{t('grid.qty')}</span><input aria-label={t('suppliers.qty')} value={r.quantity} onChange={(e) => set(i, 'quantity', e.target.value)} onBlur={() => scheme(i, r)} inputMode="decimal" className={cell} /></td>
+                <td className={`p-1 max-lg:order-3 max-lg:col-span-4 max-lg:self-start ${on}`}>
+                  <span aria-hidden className={label}>{t('purchaseGrid.free')}</span>
                   <input aria-label={t('batches.free')} value={r.free} onChange={(e) => set(i, 'free', e.target.value)} inputMode="decimal" className={cell} />
                   <input aria-label={t('pharmaBuy.scheme')} placeholder="10+1" value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)} onBlur={() => scheme(i, r)} className={`${cell} mt-1`} />
                 </td>
-                <td className="p-1"><input aria-label={t('suppliers.cost')} value={r.unitCost} onChange={(e) => set(i, 'unitCost', e.target.value)} inputMode="decimal" className={cell} /></td>
-                <td className="p-1">
+                <td className={`p-1 max-lg:order-1 max-lg:col-span-6 ${on}`}><span aria-hidden className={label}>{medical ? 'PTR' : t('suppliers.cost')}</span><input aria-label={t('suppliers.cost')} value={r.unitCost} onChange={(e) => set(i, 'unitCost', e.target.value)} inputMode="decimal" className={cell} /></td>
+                <td className={`p-1 max-lg:order-3 max-lg:col-span-4 max-lg:self-start ${on}`}>
+                  <span aria-hidden className={label}>{t('purchaseGrid.disc')}</span>
                   <div className="flex gap-1">
                     <input aria-label={t('returns.discount')} placeholder="%" value={r.discount} onChange={(e) => set(i, 'discount', e.target.value)} inputMode="decimal" className={cell} />
                     <input aria-label={t('pharmaBuy.disc2')} placeholder="%" value={r.disc2 ?? ''} onChange={(e) => set(i, 'disc2', e.target.value)} inputMode="decimal" className={cell} />
                   </div>
                   {part && <button type="button" title={t('pharmaBuy.partSchemeHint', { share: part.share })} onClick={() => set(i, 'disc2', part.disc2)} className="mt-1 min-h-9 w-full rounded-md border border-brand px-1 text-xs font-semibold text-brand-strong">{t('pharmaBuy.partScheme', { share: part.share })}</button>}
                 </td>
-                <td className="p-1">
+                <td className={`p-1 max-lg:order-2 max-lg:col-span-12 max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-2 ${on}`}>
+                  <span aria-hidden className={label}>MRP</span><span aria-hidden className={label}>{t('purchaseGrid.sell')}</span>
                   <input aria-label="MRP" value={r.mrp} onChange={(e) => set(i, 'mrp', e.target.value)} inputMode="decimal" className={cell} />
-                  <input aria-label={t('pharmaBuy.saleRate')} placeholder={p ? `${t('purchaseGrid.sell')} ${p.sellingPrice}` : t('purchaseGrid.sell')} title={p ? t('purchaseGrid.sellNow', { price: formatRupees(p.sellingPrice) }) : undefined} value={r.saleRate ?? ''} onChange={(e) => set(i, 'saleRate', e.target.value)} inputMode="decimal" className={`${cell} mt-1`} />
+                  <input aria-label={t('pharmaBuy.saleRate')} placeholder={p ? `${t('purchaseGrid.sell')} ${p.sellingPrice}` : t('purchaseGrid.sell')} title={p ? t('purchaseGrid.sellNow', { price: formatRupees(p.sellingPrice) }) : undefined} value={r.saleRate ?? ''} onChange={(e) => set(i, 'saleRate', e.target.value)} inputMode="decimal" className={`${cell} lg:mt-1`} />
                 </td>
-                <td className="p-1">
+                <td className={`p-1 max-lg:order-3 max-lg:col-span-4 max-lg:self-start ${on}`}>
+                  <span aria-hidden className={label}>GST · B/C</span>
                   <select aria-label={t('pmonth.purchaseGst')} value={r.gst} onChange={(e) => set(i, 'gst', e.target.value)} className={cell}>
                     <option value="">—</option>{['0', '5', '12', '18', '28', '40'].map((g) => <option key={g} value={g}>{g}%</option>)}
                   </select>
@@ -117,9 +125,9 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
                     <input aria-label={t('rateLevel.c')} placeholder="C" value={r.rateC ?? ''} onChange={(e) => set(i, 'rateC', e.target.value)} inputMode="decimal" className={cell} />
                   </div>
                 </td>
-                <td className={`p-1 pt-2.5 text-right ${margin === null ? '' : margin < 10 ? 'font-semibold text-due' : 'text-brand-strong'}`}>{margin === null ? '' : `${margin}%`}</td>
-                <td className="p-1 pt-2.5 text-right">{total ? formatRupees(Math.round(total * 100) / 100) : ''}</td>
-                <td className="p-1 pt-1.5">{r.productId && <button type="button" onClick={() => onRemove(i)} aria-label={t('grid.remove')} className="h-7 w-6 rounded text-muted hover:bg-ground">×</button>}</td>
+                <td className={`p-1 pt-2.5 text-right max-lg:order-4 max-lg:col-span-5 max-lg:text-left ${on} ${margin === null ? '' : margin < 10 ? 'font-semibold text-due' : 'text-brand-strong'}`}>{margin === null ? '' : <><span className="lg:hidden">{t('purchaseGrid.margin')} </span>{margin}%</>}</td>
+                <td className={`p-1 pt-2.5 text-right max-lg:order-4 max-lg:col-span-5 max-lg:text-lg max-lg:font-bold ${on}`}>{total ? formatRupees(Math.round(total * 100) / 100) : ''}</td>
+                <td className={`p-1 pt-1.5 max-lg:order-4 max-lg:col-span-2 max-lg:text-right ${on}`}>{r.productId && <button type="button" onClick={() => onRemove(i)} aria-label={t('grid.remove')} className="h-7 w-6 rounded text-muted hover:bg-ground max-lg:h-11 max-lg:w-11 max-lg:text-xl max-lg:text-due">×</button>}</td>
               </tr>
             )
           })}

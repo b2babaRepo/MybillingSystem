@@ -1,4 +1,4 @@
-import { exactQty, lineAmount } from './stripQty'
+import { lineAmount } from './stripQty'
 import type { ShopType } from './reports'
 import type { Product, Unit } from './types'
 
@@ -35,10 +35,13 @@ export function writeButtons(b: LooseButtons): string {
   return text === `${DEFAULT_BUTTONS.weights.join(',')}|${DEFAULT_BUTTONS.rupees.join(',')}` || text === '|' ? '' : text
 }
 
-/** Trades that weigh small amounts over the counter. A hardware shop's kg (nails, steel) keeps the plain quantity box. */
+/** Trades that weigh small amounts over the counter. A hardware shop weighs out its kg (nails, wire), but its litres are sealed tins. */
 const LOOSE_TRADES: ShopType[] = ['kirana', 'sweets', 'dairy']
 export const sellsLoose = (p: Pick<Product, 'unit' | 'isService' | 'looseButtons'>, trades: readonly ShopType[]) =>
-  !p.isService && smallUnit(p.unit) !== null && (!!p.looseButtons || trades.some((x) => LOOSE_TRADES.includes(x)))
+  !p.isService && smallUnit(p.unit) !== null && (!!p.looseButtons || trades.some((x) => LOOSE_TRADES.includes(x) || (x === 'hardware' && p.unit === 'kg')))
+
+/** A medicine counted in strips that also goes out by the tablet. */
+export const inStrips = (p: Pick<Product, 'unitsPerPack' | 'isService'>) => !p.isService && (p.unitsPerPack ?? 0) > 1
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -53,12 +56,12 @@ export function worthOf(rupees: number, rate: number, { noLess = false, noMore =
   const grams = (rupees / rate) * 1000
   const near = Math.round(grams)
   for (const g of [near, near - 1, near + 1]) {
-    if (g > 0 && Math.abs(g - grams) <= 1 && lineAmount(g / 1000, rate) === rupees) return { quantity: g / 1000, unitPrice: rate }
+    if (g > 0 && Math.abs(g - grams) <= 1 && lineAmount(g / 1000, rate, 'kg') === rupees) return { quantity: g / 1000, unitPrice: rate }
   }
   const at = (g: number) => {
     if (g < 1) return null
-    const unitPrice = round2(rupees / exactQty(g / 1000))
-    return lineAmount(g / 1000, unitPrice) === rupees ? { quantity: g / 1000, unitPrice } : null
+    const unitPrice = round2(rupees / (g / 1000))
+    return lineAmount(g / 1000, unitPrice, 'kg') === rupees ? { quantity: g / 1000, unitPrice } : null
   }
   const up = Math.ceil(grams)
   const down = Math.floor(grams)

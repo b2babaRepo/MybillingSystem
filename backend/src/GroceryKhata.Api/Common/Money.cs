@@ -1,3 +1,5 @@
+using GroceryKhata.Api.Catalogue;
+
 namespace GroceryKhata.Api.Common;
 
 /// <summary>Rules for rupee amounts and quantities (numeric(18,2) and numeric(12,3) in the database).</summary>
@@ -14,9 +16,16 @@ public static class Money
     public static bool IsValidQuantity(decimal quantity) =>
         quantity > 0 && quantity <= MaxQuantity && decimal.Round(quantity, 3) == quantity;
 
-    /// <summary>Line amount, rounded half away from zero to the paisa, as shopkeepers round.</summary>
-    public static decimal LineAmount(decimal quantity, decimal unitPrice) =>
-        decimal.Round(ExactQuantity(quantity) * unitPrice, 2, MidpointRounding.AwayFromZero);
+    /// <summary>
+    /// Line amount, rounded half away from zero to the paisa, as shopkeepers round. Weighed and measured goods count as the
+    /// scale says (55 g at ₹240 a kg is ₹13.20); only counted ones (a strip, a box) can stand for a part of a pack.
+    /// </summary>
+    public static decimal LineAmount(decimal quantity, decimal unitPrice, Unit? unit = null) =>
+        decimal.Round((IsMeasured(unit) ? quantity : ExactQuantity(quantity)) * unitPrice, 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>Goods weighed or measured: three decimals are the gram, the ml or the mm, never a part of a pack.</summary>
+    public static bool IsMeasured(Unit? unit) =>
+        unit is Unit.Kg or Unit.G or Unit.Litre or Unit.Ml or Unit.Tonne or Unit.Quintal or Unit.Metre;
 
     /// <summary>
     /// A quantity kept to 3 places that stands for a fraction of a pack, like 1 strip and 5 of 15 tablets (1.333), taken

@@ -126,7 +126,7 @@ public static class Estimates
         var left = Left(e, lines);
         var status = e.CancelledAt is not null ? "cancelled" : e.BillId == Guid.Empty ? "closed" : e.BillId is not null ? "billed" : Billings(e).Count > 0 ? "partly" : "open";
         return new(e.Id, e.Number, e.CustomerId, e.PartyName, lines, e.Total, e.ValidUntil, e.Note, e.BillId, e.CancelledAt, e.CreatedAt, done,
-            left, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice)).Sum(), status, e.Site, e.PartyPhone);
+            left, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice, l.Unit)).Sum(), status, e.Site, e.PartyPhone);
     }
 
     internal static List<EstimateBilling> Billings(Estimate e) => JsonSerializer.Deserialize<List<EstimateBilling>>(e.Billed, Json) ?? [];
@@ -227,7 +227,7 @@ public static class Estimates
         var built = lines.Select(l =>
         {
             var product = l.ProductId is { } pid ? products[pid] : null;
-            return new EstimateLine(l.ProductId, product?.Name ?? l.Name!.Trim(), l.Quantity, product?.Unit ?? l.Unit ?? Unit.Piece, l.UnitPrice, Money.LineAmount(l.Quantity, l.UnitPrice),
+            return new EstimateLine(l.ProductId, product?.Name ?? l.Name!.Trim(), l.Quantity, product?.Unit ?? l.Unit ?? Unit.Piece, l.UnitPrice, Money.LineAmount(l.Quantity, l.UnitPrice, product?.Unit ?? l.Unit),
                 // Whole bags, when the item is kept in bags: the bill made from it sells them as bags.
                 l.Bags is > 0 and <= 100_000 && product?.BagSize != null ? l.Bags : null,
                 string.IsNullOrWhiteSpace(l.Description) ? null : l.Description.Trim()[..Math.Min(l.Description.Trim().Length, 300)],

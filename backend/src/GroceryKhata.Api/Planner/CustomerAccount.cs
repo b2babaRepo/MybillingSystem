@@ -83,7 +83,7 @@ public static class CustomerAccount
             if (items.Count > 0)
             {
                 var shop = shops[cart.ShopId];
-                result.Add(new CartDto(cart.ShopId, shop.Name, shop.Slug, items, items.Sum(i => Money.LineAmount(i.Quantity, i.Price)), cart.UpdatedAt));
+                result.Add(new CartDto(cart.ShopId, shop.Name, shop.Slug, items, items.Sum(i => Money.LineAmount(i.Quantity, i.Price, i.Unit)), cart.UpdatedAt));
             }
         }
 

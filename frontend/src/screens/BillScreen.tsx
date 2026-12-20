@@ -1,3 +1,4 @@
+import { lineAmount } from '../lib/stripQty'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { ownerCreditReason } from '../lib/creditReason'
 import { PickEstimates, PickOrder } from '../components/PickEstimates'
@@ -195,7 +196,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // Held bills: park this customer's bill, serve the next one, pick it up again, on this till or any other.
   const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string; delivery?: Delivery }>(shopId)
   const heldName = (h: (typeof held)[number]) => h.label ?? customers.find((c) => c.id === h.payload.customerId)?.name ?? t('hold.walkIn')
-  const heldTotal = (h: (typeof held)[number]) => h.total || round2(h.payload.cart.reduce((n, l) => n + round2(l.quantity * l.unitPrice), 0))
+  const heldTotal = (h: (typeof held)[number]) => h.total || round2(h.payload.cart.reduce((n, l) => n + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
   // Another till's bill says which till.
   const heldWhere = (h: (typeof held)[number]) => (h.counter && h.counter !== counterName() ? ` (${h.counter})` : '')
   // An estimate the customer agreed to: its lines come into this bill (read once), and saving the bill marks it billed.
@@ -295,7 +296,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   function parkCurrent() {
     if (cart.length === 0) return
     const name = customers.find((c) => c.id === customerId)?.name ?? null
-    void hold({ cart, customerId, delivery: currentDelivery() }, { label: name, total: round2(cart.reduce((n, l) => n + round2(l.quantity * l.unitPrice), 0)), lines: cart.length })
+    void hold({ cart, customerId, delivery: currentDelivery() }, { label: name, total: round2(cart.reduce((n, l) => n + lineAmount(l.quantity, l.unitPrice, l.unit), 0)), lines: cart.length })
   }
   function holdBill() {
     if (cart.length === 0) return
@@ -481,7 +482,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // Per-piece offers price the line as it goes in; one limited to a few pieces a bill is the engine's, which splits the line.
   const promotions = useMemo(() => offers.filter((o) => !perPiece(o) || o.maxQty != null) as Promotion[], [offers])
   const billed = useMemo(() => promoteCart(cart, products, billOff ? [] : promotions, new Date(clock)), [cart, products, promotions, clock, billOff])
-  const cartTotal = round2(cart.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
+  const cartTotal = round2(cart.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
   // Loyalty points: the customer's balance, and the points they chose to spend with the code sent to their mobile.
   const loyaltyOn = !!settings?.loyaltyEarnPer
   const loyalty = useQuery({
@@ -494,11 +495,11 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const [charges, setCharges] = useState<{ kind: BillCharge['kind']; amount: string; name: string }[]>([])
   const billCharges: BillCharge[] = charges.map((c) => ({ kind: c.kind, amount: round2(Number(c.amount) || 0), name: c.kind === 'other' ? c.name.trim() : null })).filter((c) => c.amount > 0)
   const chargesTotal = round2(billCharges.reduce((sum, c) => sum + c.amount, 0))
-  const promoTotal = round2(billed.lines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
+  const promoTotal = round2(billed.lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
   // Only for the customer they belong to, and never the whole bill.
   const pointsOff = spend && spend.customerId === customerId ? Math.min(round2(spend.points * (loyalty.data?.pointValue ?? settings?.loyaltyPointValue ?? 1)), round2(promoTotal - 0.01)) : 0
   const billedLines = useMemo(() => spreadOff(billed.lines, pointsOff), [billed, pointsOff])
-  const linesTotal = useMemo(() => round2(billedLines.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0) + chargesTotal), [billedLines, chargesTotal])
+  const linesTotal = useMemo(() => round2(billedLines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0) + chargesTotal), [billedLines, chargesTotal])
   // "Round bills to the rupee" (Settings): the paise go on a round-off line, so the total is a whole rupee.
   const roundOff = settings?.roundBills && linesTotal > 0 ? round2(Math.round(linesTotal) - linesTotal) : 0
   const total = round2(linesTotal + roundOff)
@@ -527,13 +528,13 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     const factor = (cartTotal - off) / cartTotal
     const next = cart.map((l) => ({ ...l, unitPrice: round2(l.unitPrice * factor) }))
     // Rounding can leave a few paise: the line with the most money takes them, if that keeps its price whole.
-    const gap = round2(cartTotal - off - next.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0))
-    const big = next.reduce((best, l, i) => (round2(l.quantity * l.unitPrice) > round2(next[best].quantity * next[best].unitPrice) ? i : best), 0)
+    const gap = round2(cartTotal - off - next.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
+    const big = next.reduce((best, l, i) => (lineAmount(l.quantity, l.unitPrice, l.unit) > lineAmount(next[best].quantity, next[best].unitPrice, next[best].unit) ? i : best), 0)
     if (gap !== 0 && next[big].quantity === 1) next[big] = { ...next[big], unitPrice: round2(next[big].unitPrice + gap) }
     // Why the bill is cut (kept on the bill, for the owner to see later).
     const reason = await ask(t('discountReason.ask'))
     if (reason === null) return
-    setBillOff({ before: cart, amount: round2(cartTotal - next.reduce((sum, l) => sum + round2(l.quantity * l.unitPrice), 0)), reason: reason.trim() || null })
+    setBillOff({ before: cart, amount: round2(cartTotal - next.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0)), reason: reason.trim() || null })
     setCart(next)
     setOffForm(null)
   }
@@ -808,7 +809,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const taxState = buyerState ?? (deliveredTo || shopState)
   const tax = useMemo(() => billTax(billedLines.map((l) => {
     const item = products.find((p) => p.id === l.productId)
-    return { amount: round2(l.quantity * l.unitPrice), gstRate: item ? garmentRate(item.hsnCode, item.gstRate, l.unitPrice) : null }
+    return { amount: lineAmount(l.quantity, l.unitPrice, l.unit), gstRate: item ? garmentRate(item.hsnCode, item.gstRate, l.unitPrice) : null }
   }), taxState !== shopState), [billedLines, products, taxState, shopState])
   const [taxOpen, setTaxOpen] = useState(false)
   // A computer's live preview of the bill as it will print, in place of the item tiles while on. Remembered on this device.
@@ -831,7 +832,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         const p = products.find((x) => x.id === l.productId)
         const regular = regularOf(l)
         return {
-          productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, amount: round2(l.quantity * l.unitPrice),
+          productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, amount: lineAmount(l.quantity, l.unitPrice, l.unit),
           gstRate: gstin && p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null, hsnCode: p?.hsnCode ?? null,
           printName: billNameFor(p), listPrice: regular > l.unitPrice ? regular : null, bags: l.bags ?? null,
           size: l.size && sizeFits(l.unit, l.quantity, l.size) ? measure(l.unit, l.size)?.label ?? null : null, pieces: l.size && sizeFits(l.unit, l.quantity, l.size) ? l.size.pieces : null,
@@ -856,7 +857,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // The customer-facing display (a second window on this computer): what the customer should see, as it changes.
   const displayState = (): DisplayState => ({
     shop: shopName, upiId: settings?.upiId ?? null, total, saved: round2(discountTotal + billed.applied.reduce((n, a) => n + a.saved, 0) + pointsOff),
-    lines: billedLines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, amount: round2(l.quantity * l.unitPrice) })),
+    lines: billedLines.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, amount: lineAmount(l.quantity, l.unitPrice, l.unit) })),
     offers: billed.applied.map((a) => ({ name: a.offerName, saved: a.saved })),
     done: cart.length === 0 && saved ? { total: saved.total, paid: saved.paid, change: round2(Math.max(0, (Number(received) || 0) - saved.paid)) } : null,
   })
@@ -1224,7 +1225,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                   <span className={`text-sm ${l.unitPrice > 0 ? 'text-muted' : 'font-semibold text-udhaar'}`}>{l.unitPrice > 0 ? `${formatRupees(l.unitPrice)} / ${t(`units.${l.unit}`)}` : t('billStyle.noPrice')}</span>
                   {l.description && <span className="block truncate text-xs text-muted">{l.description}</span>}
                 </div>
-                <b className="text-xl">{formatRupees(round2(l.quantity * l.unitPrice))}</b>
+                <b className="text-xl">{formatRupees(lineAmount(l.quantity, l.unitPrice, l.unit))}</b>
               </div>
               <div className="mt-2 flex items-center gap-2">
                 <span className="flex items-center rounded-2xl bg-brand text-white">
@@ -1248,7 +1249,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               </button>
               <QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} />
               <span className="text-right tabular-nums text-muted">{l.unitPrice}</span>
-              <b className="text-right tabular-nums">{formatRupees(round2(l.quantity * l.unitPrice))}</b>
+              <b className="text-right tabular-nums">{formatRupees(lineAmount(l.quantity, l.unitPrice, l.unit))}</b>
             </div>
           )
         ) : (
@@ -1458,7 +1459,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               onChange={(pct) => setPrice(i, round2(regularOf(l) * (1 - pct / 100)))} onEnter={() => searchRef.current?.focus()} />
             <span className="hidden pt-1.5 text-right text-sm xl:block">{(() => { const p = products.find((x) => x.id === l.productId); const r = p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null; return r == null ? '—' : `${r}%` })()}</span>
             <div className="flex w-20 items-start justify-end gap-1 xl:w-auto xl:pt-1.5">
-              <span className="font-bold">{formatRupees(round2(l.quantity * l.unitPrice))}</span>
+              <span className="font-bold">{formatRupees(lineAmount(l.quantity, l.unitPrice, l.unit))}</span>
               {/* Not wanted on this bill: take the line off (− stops at 1). */}
               <button onClick={() => setCart((c) => c.filter((_, k) => k !== i))} aria-label={`${t('remove')}: ${l.name}`} title={t('remove')}
                 className="-mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-due-soft hover:text-due">

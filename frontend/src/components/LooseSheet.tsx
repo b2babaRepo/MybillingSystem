@@ -17,6 +17,8 @@ interface Props {
   unit: Unit
   /** The rate per unit on this bill; 0: not set, so only weights can be asked. */
   rate: number
+  /** The rate for that much of it (wholesale from its quantity). */
+  rateAt?: (quantity: number) => number
   buttons: LooseButtons
   /** The rate rules for a rupee amount (see worthOf). */
   rules: { noLess?: boolean; noMore?: boolean }
@@ -32,7 +34,7 @@ interface Props {
  * Sells loose goods the way they are asked for: "50 g mangrela" or "₹10 ajwain". Each button shows the other half, so
  * nobody works it out; "Other" opens a number pad for any weight or amount.
  */
-export function LooseSheet({ name, unit, rate, buttons, rules, rupeesOk, now, onPick, onClose }: Props) {
+export function LooseSheet({ name, unit, rate, rateAt = () => rate, buttons, rules, rupeesOk, now, onPick, onClose }: Props) {
   const { t } = useTranslation()
   const small = smallUnit(unit)!
   const rupees = rupeesOk && rate > 0
@@ -49,7 +51,7 @@ export function LooseSheet({ name, unit, rate, buttons, rules, rupeesOk, now, on
   const w = chosen?.kind === 'rupees' ? worth(chosen.rupees) : null
   const ready = !!chosen && (chosen.kind === 'weight' ? chosen.quantity > 0 : !!w)
   const both = !chosen ? null : chosen.kind === 'weight'
-    ? { weight: weight(chosen.quantity), money: rate > 0 ? formatRupees(lineAmount(chosen.quantity, rate)) : null }
+    ? { weight: weight(chosen.quantity), money: rate > 0 ? formatRupees(lineAmount(chosen.quantity, rateAt(chosen.quantity), unit)) : null }
     : w && { weight: weight(w.quantity), money: formatRupees(chosen.rupees) }
 
   const chip = (key: string, on: boolean, top: string, below: string | null, pick: () => void) => (
@@ -84,7 +86,7 @@ export function LooseSheet({ name, unit, rate, buttons, rules, rupeesOk, now, on
             <div>
               <h3 className="mb-2 font-bold">{t('looseSale.byWeight')}</h3>
               <div className="grid grid-cols-3 gap-2">
-                {buttons.weights.map((g) => chip(`w${g}`, ask.kind === 'weight' && ask.quantity === g / 1000, weight(g / 1000), rate > 0 ? formatRupees(lineAmount(g / 1000, rate)) : null, () => setAsk({ kind: 'weight', quantity: g / 1000 })))}
+                {buttons.weights.map((g) => chip(`w${g}`, ask.kind === 'weight' && ask.quantity === g / 1000, weight(g / 1000), rate > 0 ? formatRupees(lineAmount(g / 1000, rateAt(g / 1000), unit)) : null, () => setAsk({ kind: 'weight', quantity: g / 1000 })))}
                 {chip('wo', false, t('looseSale.other'), t(`looseSale.type_${small}`), () => openPad('small'))}
               </div>
             </div>

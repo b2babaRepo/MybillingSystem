@@ -90,7 +90,7 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
     <div data-light style={accent ? { ['--bill-accent' as string]: accent } : undefined} className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0'}>
       {rule && !bare && <style>{rule}</style>}
       {!bare && <>
-      <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur print:hidden">
+      <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur max-sm:static max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:w-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2 max-sm:[&>*]:text-sm print:hidden">
         <button onClick={() => history.back()} className="h-11 rounded-xl border border-line px-4 font-semibold transition hover:bg-[#f6faf9]" aria-label={t('a11y.back')}>←</button>
         <button onClick={() => window.print()} className={`flex h-11 items-center gap-1.5 px-4 rounded-xl ${btn.solid}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z" /></svg>{t('print.printPdf')}</button>
         <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-xl bg-[#15803d] px-4 font-semibold text-white shadow-sm hover:bg-green-800"><span aria-hidden>💬</span>{t('print.share')}</a>

@@ -1,7 +1,8 @@
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
-import { backDate, backDatedAt, useBillParty, useSyncedParty } from '../lib/billParty'
+import { addStrips, stripStep, stripText } from '../lib/stripSale'
+import { backDate, backDatedAt, setBillParty, useBillParty, useSyncedParty } from '../lib/billParty'
 import { savedLook } from '../lib/billLook'
 import { useTranslation } from 'react-i18next'
 import { ask, confirmAsk } from '../lib/ask'
@@ -12,7 +13,7 @@ import { formatRupees } from '../lib/format'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { itemName } from '../lib/itemName'
 import { round2 } from '../lib/local'
-import { notify } from '../lib/notify'
+import { dismissErrors, notify } from '../lib/notify'
 import { bestOffer, offerPrice, perPiece, useOffers } from '../lib/offers'
 import { groupOff, groupPrice } from '../lib/priceGroup'
 import { useWithAbove } from '../lib/shopTree'
@@ -28,12 +29,13 @@ import { GST_STATES } from '../lib/states'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BillTotalsBox } from '../components/BillTotalsBox'
 import { ItemInfoPanel } from '../components/ItemInfoPanel'
-import { looseStep, readButtons, rupeeStep, sellsLoose, shortQty, worthOf } from '../lib/loose'
+import { inStrips, looseStep, readButtons, rupeeStep, sellsLoose, shortQty, worthOf } from '../lib/loose'
 import type { LooseAsk } from '../components/LooseSheet'
-import { peekCarried, useCarryOnLeave } from '../lib/saleCarry'
+import { clearCarried, leaveCarried, peekCarried, useCarryOnLeave } from '../lib/saleCarry'
 
 const ScanSheet = lazy(() => import('../components/ScanSheet').then((module) => ({ default: module.ScanSheet })))
 const LooseSheet = lazy(() => import('../components/LooseSheet').then((module) => ({ default: module.LooseSheet })))
+const StripSheet = lazy(() => import('../components/StripSheet').then((module) => ({ default: module.StripSheet })))
 /** Below the width of the full table: the bill shows as cards. */
 const onPhone = () => window.matchMedia('(max-width: 1023px)').matches
 
@@ -51,6 +53,15 @@ interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; 
 const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
 const emptyTab = (): Tab => ({ cart: [], customerId: '', startedAt: null, pos: null, exclusive: false, rx: emptyRx() })
 const MAX_TABS = 5
+
+/** The open bills, kept while another page (an item, the printed bill) is on the screen. */
+let kept: { shopId: string; tabs: Tab[]; at: number } | null = null
+/** The bills to open with: the ones left here, the one in front as the menu screen last had it (saved there: empty). */
+function openBills(shopId: string): { tabs: Tab[]; at: number } {
+  const c = peekCarried(shopId)
+  const front = (was?: Tab): Tab => !c ? emptyTab() : was && was.cart === c.cart && was.customerId === c.customerId ? was : { ...emptyTab(), cart: c.cart, customerId: c.customerId, startedAt: Date.now() }
+  return kept?.shopId === shopId ? { at: kept.at, tabs: kept.tabs.map((x, i) => (i === kept!.at ? front(x) : x)) } : { at: 0, tabs: [front()] }
+}
 const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card']
 
 /**
@@ -67,8 +78,10 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const settings = useShopSettings(shopId).data
   const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string }>(shopId)
   // A bill started on the menu screen comes along when the shopkeeper switches to the counter.
-  const [tabs, setTabs] = useState<Tab[]>(() => { const c = peekCarried(shopId); return [c ? { ...emptyTab(), cart: c.cart, customerId: c.customerId, startedAt: Date.now() } : emptyTab()] })
-  const [at, setAt] = useState(0)
+  const [opened] = useState(() => openBills(shopId))
+  const [tabs, setTabs] = useState<Tab[]>(opened.tabs)
+  const [at, setAt] = useState(opened.at)
+  useEffect(() => { kept = { shopId, tabs, at } }, [shopId, tabs, at])
   const tab = tabs[at] ?? tabs[0]
   useCarryOnLeave(shopId, tab.cart, tab.customerId)
   const [text, setText] = useState('')
@@ -150,7 +163,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const needsDate = schedules.some((x) => x === 'x')
   const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
   const setRx = (patch: Partial<Rx>) => setTab((x) => ({ ...x, rx: { ...(x.rx ?? emptyRx()), ...patch } }))
-  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + lineAmount(l.quantity, l.unitPrice), 0))
+  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
   const listTotal = sumOf(tab.cart.map((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && p.sellingPrice > l.unitPrice ? { ...l, unitPrice: p.sellingPrice } : l }).map((l, i) => (tab.cart[i].asked ? tab.cart[i] : l)))
   const total = sumOf(billed.lines)
   const saved = round2(listTotal - total)
@@ -207,7 +220,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
       let cart: CartLine[]
       if (i >= 0) {
         // Quantities keep three decimals, as the server does (1 kg + 0.125 kg is 1.125).
-        cart = x.cart.map((l, j) => { if (j !== i) return l; const q = Math.round((l.quantity + quantity) * 1000) / 1000; return { ...l, quantity: q, unitPrice: fitPrice(p, q, l.unitPrice) } })
+        cart = x.cart.map((l, j) => { if (j !== i) return l; const q = addStrips(l.quantity, quantity, p.unitsPerPack); return { ...l, quantity: q, unitPrice: fitPrice(p, q, l.unitPrice) } })
       } else {
         const start = startPrice(p, x.customerId)
         cart = [...x.cart, { productId: p.id, name: p.name, quantity, unit: p.unit, ...start, unitPrice: start.offerId ? start.unitPrice : fitPrice(p, quantity, start.unitPrice) }]
@@ -220,12 +233,18 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
 
   /** A result picked: a loose item on a phone opens its weights and rupees, anything else goes straight on. */
   function pickItem(p: Product, quantity: number) {
-    if (!qtyMatch && onPhone() && sellsLoose(p, trades)) { setLoose({ p }); setText(''); setMiss(null) }
+    if (!qtyMatch && onPhone() && (sellsLoose(p, trades) || inStrips(p))) { setLoose({ p }); setText(''); setMiss(null) }
     else add(p, quantity)
   }
   /** A rupee amount may not cut a helper's rate past what they are allowed, nor lift any rate over the MRP. */
   const worthRules = (p: Product) => ({ noLess: !isOwner && (p.maxDiscountPercent ?? staffLimit) < 2, noMore: !!p.mrp && p.mrp <= p.sellingPrice * 1.5 })
   const looseRate = (p: Product) => startPrice(p, tab.customerId).unitPrice
+  /** The rate a weight will really go on the bill at: wholesale once the line reaches its quantity. */
+  const rateAt = (p: Product, line?: number) => (quantity: number) => {
+    const start = startPrice(p, tab.customerId)
+    const on = line === undefined ? tab.cart.find((l) => l.productId === p.id && !l.asked)?.quantity ?? 0 : 0
+    return start.offerId ? start.unitPrice : fitPrice(p, quantity + on, start.unitPrice)
+  }
   function putLoose(p: Product, ask: LooseAsk, line?: number) {
     setLoose(null)
     if (ask.kind === 'weight') {
@@ -300,8 +319,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   // What is being typed in a qty or rate box ("1." on the way to "1.5"), kept as text until it is a number.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   // A parser lets a box take more than digits: the qty box reads "2+4" as 2 strips and 4 tablets.
-  const draftProps = (key: string, value: number, commit: (n: number) => void, parse?: (raw: string) => number | null) => ({
-    value: drafts[key] ?? String(value),
+  const draftProps = (key: string, value: number, commit: (n: number) => void, parse?: (raw: string) => number | null, shown = String(value)) => ({
+    value: drafts[key] ?? shown,
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
       const raw = e.target.value.replace(parse ? /[^\d.+]/g : /[^\d.]/g, '')
       setDrafts((d) => ({ ...d, [key]: raw }))
@@ -313,8 +332,9 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const removeLine = (i: number) => { setOpenLine(null); setTab((x) => ({ ...x, cart: x.cart.filter((_, j) => j !== i) })) }
   /** The phone's − and + beside the quantity; − on the last one takes the line off. */
   const looseOf = (l: CartLine) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && sellsLoose(p, trades) ? p : null }
-  /** Where − or + takes the line: a piece, 50 g, or ₹5 on one asked in rupees; 0 takes it off. */
-  const stepTo = (l: CartLine, by: 1 | -1) => !looseOf(l) ? Math.max(0, Math.round((l.quantity + by) * 1000) / 1000) : l.asked && !tab.exclusive ? rupeeStep(l.asked, by) : looseStep(l.quantity, by)
+  const stripOf = (l: CartLine) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && inStrips(p) ? p : null }
+  /** Where − or + takes the line: a piece, a strip, a tablet of an open strip, 50 g, or ₹5 on one asked in rupees; 0 takes it off. */
+  const stepTo = (l: CartLine, by: 1 | -1) => stripOf(l) ? stripStep(l.quantity, by, stripOf(l)!.unitsPerPack!) : !looseOf(l) ? Math.max(0, Math.round((l.quantity + by) * 1000) / 1000) : l.asked && !tab.exclusive ? rupeeStep(l.asked, by) : looseStep(l.quantity, by)
   // On a phone a new line may land under the bar or off the screen: bring the last one into view.
   const lines = tab.cart.length
   const before = useRef(lines)
@@ -322,6 +342,12 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     if (lines > before.current && onPhone()) document.querySelector(`[data-line="${lines - 1}"]`)?.scrollIntoView({ block: 'nearest' })
     before.current = lines
   }, [lines])
+  const showRx = () => {
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('[data-rx] input')].filter((x) => x.getClientRects().length > 0)
+    const first = boxes.find((x) => !x.value.trim()) ?? boxes[0]
+    first?.scrollIntoView({ block: 'center' })
+    first?.focus({ preventScroll: true })
+  }
   const step = (i: number, by: 1 | -1) => {
     const l = tab.cart[i]
     const to = stepTo(l, by)
@@ -330,7 +356,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     else if (p && l.asked && !tab.exclusive) putLoose(p, { kind: 'rupees', rupees: to }, i)
     else setQty(i, to)
   }
-  const said = (l: CartLine) => { const s = shortQty(l.quantity, l.unit); return `${s.n} ${t(`units.${s.unit}`, { count: s.n })}` }
+  const said = (l: CartLine) => { const strip = stripOf(l); if (strip) return stripText(l.quantity, strip.unitsPerPack!, l.unit, t); const s = shortQty(l.quantity, l.unit); return `${s.n} ${t(`units.${s.unit}`, { count: s.n })}` }
 
   /** F6: every rate on the bill up or down by a percent (a regular customer's rate, a wholesale buyer). */
   async function rateChange() {
@@ -348,8 +374,16 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     focusBox()
   }
   function closeTab(i: number) {
-    setTabs((all) => (all.length === 1 ? [emptyTab()] : all.filter((_, j) => j !== i)))
-    setAt((a) => Math.max(0, a > i || a === tabs.length - 1 ? a - 1 : a))
+    const now = kept?.shopId === shopId ? kept : { tabs, at }
+    const next = now.tabs.length === 1 ? [emptyTab()] : now.tabs.filter((_, j) => j !== i)
+    const front = Math.max(0, now.at > i || now.at === now.tabs.length - 1 ? now.at - 1 : now.at)
+    setTabs(next)
+    setAt(front)
+    // Right away, not after the next draw: a saved bill goes to its print page first, and would be found here again.
+    kept = { shopId, tabs: next, at: front }
+    clearCarried()
+    setBillParty({ customerId: next[front].customerId })
+    leaveCarried({ shopId, cart: next[front].cart, customerId: next[front].customerId })
   }
 
   /** F3: parks this bill on the server (any till can pick it up) and frees this tab. */
@@ -409,12 +443,13 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   async function save(print: boolean) {
     if (overStock) return
     if (tab.cart.length === 0 || busy) return
+    dismissErrors()
     if (tab.cart.some((l) => !(l.unitPrice > 0) || !(l.quantity > 0))) { notify.error(new Error(t('billCounter.needRate'))); return }
     const over = tab.cart.find(overLimit)
     if (over) { notify.error(new Error(t('discount.overLimit', { percent: limitOf(over) }))); return }
     // Nothing sells above its MRP: a "rate + GST" price can cross it, so say so here, not after the bill is sent.
     const aboveMrp = gstUp(billed.lines).find((l) => { const m = l.productId ? productById.get(l.productId)?.mrp : null; return !!m && l.unitPrice > m })
-    if (rxMissing) { notify.error(new Error(t(needsAddress ? 'rx.neededH1' : 'rx.needed'))); return }
+    if (rxMissing) { notify.error(new Error(t(needsAddress ? 'rx.neededH1' : 'rx.needed'))); showRx(); return }
     if (aboveMrp) { notify.error(new Error(t('billLook.aboveMrp', { name: aboveMrp.name, mrp: formatRupees(productById.get(aboveMrp.productId!)!.mrp!) }))); return }
     // Marg's below-cost alert: a rate (before GST) under what the item cost is asked about, not stopped.
     const belowCost = gstUp(billed.lines).filter((l) => belowCostOf(l) !== null)
@@ -444,8 +479,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
       setLastSaved(result.id)
       setPaying(false)
       setPay({})
-      setTabs((all) => (all.length === 1 ? [emptyTab()] : all.filter((_, j) => j !== at)))
-      setAt((a) => (tabs.length === 1 ? 0 : Math.max(0, a - (a === tabs.length - 1 ? 1 : 0))))
+      closeTab(at)
       if (print) { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ } navigate(`/print/bill/${result.id}`) }
       else focusBox()
     } catch (e) {
@@ -537,7 +571,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                 </li>
               )) : results.map((p, i) => (
                 <li key={p.id} role="option" aria-selected={i === pick}>
-                  <button onClick={() => { pickItem(p, qty); if (!onPhone() || !sellsLoose(p, trades)) focusBox() }} className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
+                  <button onClick={() => { pickItem(p, qty); if (!onPhone() || !(sellsLoose(p, trades) || inStrips(p))) focusBox() }} className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
                     <span className="min-w-0"><span className="font-semibold">{itemName(p)}</span> <span className={`text-xs ${muted}`}>{[p.barcode && /^\d{1,6}$/.test(p.barcode) ? `#${p.barcode}` : null, p.category].filter(Boolean).join(' · ')}</span></span>
                     <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(p.stock, p.unitsPerPack) })}</span>
                     <span className="text-right font-bold tabular-nums">{formatRupees(p.sellingPrice)}{p.mrp && p.mrp > p.sellingPrice ? <span className={`block text-xs font-normal line-through ${muted}`}>{formatRupees(p.mrp)}</span> : null}</span>
@@ -548,9 +582,15 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   ) : null
   return (
     <>
-    {loose && (
+    {loose && inStrips(loose.p) && (
       <Suspense fallback={null}>
-        <LooseSheet name={itemName(loose.p)} unit={loose.p.unit} rate={looseRate(loose.p)} buttons={readButtons(loose.p.looseButtons)} rules={worthRules(loose.p)} rupeesOk={!tab.exclusive}
+        <StripSheet name={itemName(loose.p)} unit={loose.p.unit} perPack={loose.p.unitsPerPack!} rateAt={rateAt(loose.p, loose.line)} now={loose.line === undefined ? undefined : tab.cart[loose.line]?.quantity}
+          onPick={(quantity) => putLoose(loose.p, { kind: 'weight', quantity }, loose.line)} onClose={() => setLoose(null)} />
+      </Suspense>
+    )}
+    {loose && !inStrips(loose.p) && (
+      <Suspense fallback={null}>
+        <LooseSheet rateAt={rateAt(loose.p, loose.line)} name={itemName(loose.p)} unit={loose.p.unit} rate={looseRate(loose.p)} buttons={readButtons(loose.p.looseButtons)} rules={worthRules(loose.p)} rupeesOk={!tab.exclusive}
           now={loose.line === undefined || !tab.cart[loose.line] ? undefined : tab.cart[loose.line].asked && !tab.exclusive ? { kind: 'rupees', rupees: tab.cart[loose.line].asked! } : { kind: 'weight', quantity: tab.cart[loose.line].quantity }}
           onPick={(ask) => putLoose(loose.p, ask, loose.line)} onClose={() => setLoose(null)} />
       </Suspense>
@@ -573,9 +613,15 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
         <button onClick={newTab} className={`h-10 rounded-xl px-3 text-sm ${ghost}`}>+ {t('billCounter.newBill')} <span className={`text-xs max-lg:hidden ${muted}`}>F2</span></button>
           <div className="ml-auto flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-center">
           {/* On a phone this is a bar fixed above the menu: the total and the save button stay under the thumb on a long bill. */}
-          <div className={`${card} p-1.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[68px] max-lg:mx-auto max-lg:max-w-xl max-lg:z-10 max-lg:max-h-[60vh] max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:px-3 max-lg:py-2 max-lg:shadow-[0_-6px_20px_rgba(0,0,0,0.12)] ${tab.cart.length || lastSaved ? '' : 'max-lg:hidden'}`}>
+          <div data-salebar className={`${card} p-1.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[68px] max-lg:mx-auto max-lg:max-w-xl max-lg:z-10 max-lg:max-h-[60vh] max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:px-3 max-lg:py-2 max-lg:shadow-[0_-6px_20px_rgba(0,0,0,0.12)] ${tab.cart.length || lastSaved ? '' : 'max-lg:hidden'}`}>
             {paying && (
               <div className="mb-2 flex flex-wrap items-center gap-2">
+                {/* Most bills are paid one way: one tap puts all of it there. */}
+                <div role="group" aria-label={t('stripSale.allBy')} className="flex w-full items-center gap-2">
+                  <span className={`text-sm ${muted}`}>{t('stripSale.allBy')}</span>
+                  {PAY_MODES.map((m) => <button key={m} onClick={() => setPay({ [m]: String(total) })} aria-pressed={Number(pay[m] || 0) === total} className={`h-11 flex-1 rounded-xl px-2 text-sm font-semibold lg:flex-none lg:px-4 ${Number(pay[m] || 0) === total ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t(m)}</button>)}
+                  {customer && <button onClick={() => setPay({})} aria-pressed={paid === 0} className={`h-11 flex-1 rounded-xl px-2 text-sm font-semibold lg:flex-none lg:px-4 ${paid === 0 ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('stripSale.udhaar')}</button>}
+                </div>
                 {PAY_MODES.map((m) => (
                   <label key={m} className="flex w-40 items-center gap-2"><span className="w-12 text-sm font-semibold">{t(m)}</span>
                     <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
@@ -683,7 +729,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
             className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>}
           </div>
           {noGst && <p className="mb-2 rounded-xl bg-[var(--bl-warn-bg)] p-2 text-xs text-[var(--bl-warn)]">{t('gstLine.noGstHint')}</p>}
-          {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}>{t('billCounter.emptyHint')}</p> : (
+          {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}><span className="max-lg:hidden">{t('billCounter.emptyHint')}</span><span className="lg:hidden">{t('stripSale.emptyPhone')}</span></p> : (
             // On a phone each line is a small card (name and amount, then labelled boxes): ten columns don't fit its width.
             <table className="w-full text-base max-lg:block">
               <thead className="max-lg:hidden"><tr className={`text-left text-sm uppercase tracking-wider ${muted}`}><th className="w-8 pb-2">#</th><th className="min-w-44 pb-2">{t('print.item')}</th><th className="hidden w-28 pb-2 lg:table-cell">{t('billLook.batch')}</th><th className="w-20 pb-2 text-right">{t('print.qty')}</th><th className="w-16 pb-2 text-right">{t('freeQty.label')}</th><th className="w-24 pb-2 text-right">{t('print.rate')}</th><th className="w-20 pb-2 text-right">{t('billTable.disc')}</th><th className="w-16 pb-2 text-right">{t('billLook.gst')}</th><th className="w-28 pb-2 text-right">{t('print.amount')}</th><th className="w-8" /></tr></thead>
@@ -696,7 +742,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                   <tr className={`border-t border-[var(--bl-line)] max-lg:grid max-lg:grid-cols-12 max-lg:mb-2 max-lg:scroll-mt-40 max-lg:scroll-mb-56 max-lg:items-end max-lg:gap-x-2 max-lg:rounded-2xl max-lg:border max-lg:bg-[var(--bl-card)] max-lg:p-3 ${infoAt === i ? 'lg:bg-[var(--bl-card2)]' : ''}`} data-line={i} onFocusCapture={() => setInfoAt(i)} onClick={() => setInfoAt(i)}>
                     <td className={`py-2 tabular-nums max-lg:hidden ${muted}`}>{String(i + 1).padStart(2, '0')}</td>
                     <td className="min-w-0 py-2.5 max-lg:col-span-8 max-lg:self-start max-lg:py-1"><span className="text-lg font-semibold max-lg:leading-tight">{l.name}</span>
-                      <span className={`block text-sm ${muted}`}>{looseOf(l) && l.asked && !tab.exclusive && <b className="text-[var(--bl-ink)] lg:hidden">{said(l)} </b>}{[looseOf(l) ? null : t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}{!noGst && p?.gstRate != null && <span className="lg:hidden"> {t('billLook.gst')} {p.gstRate}%</span>}</span>
+                      <span className={`block text-sm ${muted}`}>{looseOf(l) && l.asked && !tab.exclusive && <b className="text-[var(--bl-ink)] lg:hidden">{said(l)} </b>}{[looseOf(l) ? null : stripOf(l) ? t('stripSale.perStrip', { count: stripOf(l)!.unitsPerPack! }) : t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}{!noGst && p?.gstRate != null && <span className="lg:hidden"> {t('billLook.gst')} {p.gstRate}%</span>}</span>
                       {isOwner && belowCostOf({ ...l, unitPrice: billPrice(l) }) !== null && <span role="alert" className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">⚠ {t('belowCost.tag', { cost: formatRupees(belowCostOf({ ...l, unitPrice: billPrice(l) })!) })}</span>}
                       {(l.freeQuantity ?? 0) > 0 && openLine !== i && <span className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)] lg:hidden">{t('freeQty.label')} {l.freeQuantity}</span>}
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
@@ -733,8 +779,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                     <td className="py-1.5 max-lg:order-2 max-lg:col-span-6"><span aria-hidden className={`mb-0.5 block text-xs font-semibold lg:hidden ${muted}`}>{t('print.qty')}</span>
                       <div className="max-lg:flex max-lg:overflow-hidden max-lg:rounded-lg max-lg:border max-lg:border-[var(--bl-line)] max-lg:focus-within:border-[var(--bl-accent)]">
                         <button onClick={() => step(i, -1)} aria-label={stepTo(l, -1) <= 0 ? t('billCounter.remove') : t('catMenu.less')} className={`${stepBtn} ${stepTo(l, -1) <= 0 ? '!text-[var(--bl-due)]' : ''}`}>{stepTo(l, -1) <= 0 ? '✕' : '−'}</button>
-                        {looseOf(l) && <button onClick={() => setLoose({ p: looseOf(l)!, line: i })} className="h-11 min-w-0 flex-1 text-lg font-bold tabular-nums lg:hidden">{l.asked && !tab.exclusive ? formatRupees(l.asked) : said(l)}</button>}
-                        <input aria-label={t('print.qty')} inputMode="decimal" placeholder={p?.unitsPerPack ? '2+4' : undefined} {...draftProps(`${i}:q`, l.quantity, (n) => setQty(i, n), p?.unitsPerPack ? (raw) => parseStripQty(raw, p.unitsPerPack) : undefined)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} max-lg:min-w-0 max-lg:flex-1 max-lg:rounded-none max-lg:border-0 max-lg:px-0 max-lg:text-center max-lg:text-lg max-lg:font-bold ${looseOf(l) ? 'max-lg:hidden' : ''}`} />
+                        {(looseOf(l) ?? stripOf(l)) && <button onClick={() => setLoose({ p: (looseOf(l) ?? stripOf(l))!, line: i })} className={`h-11 min-w-0 flex-1 font-bold tabular-nums lg:hidden ${stripOf(l) && l.quantity % 1 !== 0 ? 'text-[15px] leading-tight' : 'text-lg'}`}>{l.asked && !tab.exclusive ? formatRupees(l.asked) : said(l)}</button>}
+                        <input aria-label={t('print.qty')} inputMode="decimal" placeholder={p?.unitsPerPack ? '2+4' : undefined} {...draftProps(`${i}:q`, l.quantity, (n) => setQty(i, n), p?.unitsPerPack ? (raw) => parseStripQty(raw, p.unitsPerPack) : undefined, p?.unitsPerPack && l.quantity % 1 !== 0 ? formatStripQty(l.quantity, p.unitsPerPack).replace(':', '+') : undefined)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} max-lg:min-w-0 max-lg:flex-1 max-lg:rounded-none max-lg:border-0 max-lg:px-0 max-lg:text-center max-lg:text-lg max-lg:font-bold ${looseOf(l) || stripOf(l) ? 'max-lg:hidden' : ''}`} />
                         <button onClick={() => step(i, 1)} aria-label={t('catMenu.more')} className={stepBtn}>+</button>
                       </div></td>
                     {/* Free under a scheme (10 + 1): leaves stock, adds nothing to the amount. Catalogue items only. */}
@@ -746,7 +792,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                       {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
                     <td className={`py-2 text-right tabular-nums max-lg:hidden ${muted}`}>{!noGst && p?.gstRate != null ? `${p.gstRate}%` : '—'}</td>
-                    <td className="py-1.5 text-right text-lg font-bold whitespace-nowrap tabular-nums max-lg:order-1 max-lg:col-span-4 max-lg:self-start">{formatRupees(lineAmount(l.quantity - (billed.free?.taken[i] ?? 0), billPrice(l)))}</td>
+                    <td className="py-1.5 text-right text-lg font-bold whitespace-nowrap tabular-nums max-lg:order-1 max-lg:col-span-4 max-lg:self-start">{formatRupees(lineAmount(l.quantity - (billed.free?.taken[i] ?? 0), billPrice(l), l.unit))}</td>
                     <td className={`py-1.5 text-right max-lg:order-3 max-lg:col-span-4 ${openLine === i ? '' : 'max-lg:hidden'}`}><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)] max-lg:h-11 max-lg:w-full max-lg:text-sm max-lg:font-semibold">✕<span className="lg:hidden"> {t('billCounter.remove')}</span></button></td>
                     <td className="py-1.5 max-lg:order-2 max-lg:col-span-2 lg:hidden"><button onClick={() => setOpenLine(openLine === i ? null : i)} aria-expanded={openLine === i} aria-label={`${t(openLine === i ? 'a11y.less' : 'a11y.more')}: ${l.name}`}
                       className={`h-11 w-full rounded-lg border border-[var(--bl-line)] text-lg ${muted}`}>{openLine === i ? '▴' : '▾'}</button></td>
@@ -793,7 +839,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
             <div className={`flex flex-col gap-3 lg:flex-row lg:items-stretch ${showInfo ? '' : 'max-lg:hidden'}`}>
               <ItemInfoPanel shopId={shopId} product={lp} batchId={line.batchId} rate={billPrice(line)} showCost={isOwner} className={`${card} flex-1`} />
               <BillTotalsBox interState={interState} className={card}
-                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice), gstRate: !noGst && l.productId ? productById.get(l.productId)?.gstRate : null, includesGst: true }))} />
+                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice, l.unit), gstRate: !noGst && l.productId ? productById.get(l.productId)?.gstRate : null, includesGst: true }))} />
             </div>
             </>
           )
@@ -805,11 +851,11 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
         {/* Rx details and parked bills side by side; the total and its buttons sit in the header, always in view. */}
         <div className="grid gap-3 lg:grid-cols-2 empty:hidden">
         {schedules.length > 0 && (
-          <div className={`${card} grid gap-2 p-4 sm:grid-cols-2 lg:col-span-2 lg:grid-cols-3`}>
+          <div data-rx className={`${card} grid gap-2 p-4 sm:grid-cols-2 lg:col-span-2 lg:grid-cols-3`}>
             <p className="text-sm font-semibold text-due sm:col-span-2 lg:col-span-3">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
             {([['doctorName', 'rx.doctor'], ['doctorRegNo', 'rx.regNo'], ['doctorAddress', needsAddress ? 'rx.doctorAddressRequired' : 'rx.doctorAddress'], ['patientName', 'rx.patient'], ['patientAddress', 'rx.patientAddress']] as const).map(([k, label]) => (
               <input key={k} aria-label={t(label)} placeholder={t(label)} value={rx[k]} onChange={(e) => setRx({ [k]: e.target.value })}
-                className="w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" />
+                className="w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm max-lg:h-12 max-lg:text-base" />
             ))}
             {needsDate && <label className="block text-xs">{t('xRegister.prescribedOn')}<input type="date" value={rx.prescribedOn} onChange={(e) => setRx({ prescribedOn: e.target.value })}
               className="mt-1 w-full rounded-lg border border-[var(--bl-line)] bg-transparent px-3 py-2 text-sm" /></label>}

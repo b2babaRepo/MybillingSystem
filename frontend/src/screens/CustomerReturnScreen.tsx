@@ -63,7 +63,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   const byId = new Map(products.map((p) => [p.id, p]))
   const qty = (l: GridLine) => lineQty(l, byId.get(l.productId)) ?? 0
   const ready = lines.filter((l) => l.productId && qty(l) > 0)
-  const total = ready.reduce((s, l) => s + lineAmount(qty(l), Number(l.rate || 0)), 0)
+  const total = ready.reduce((s, l) => s + lineAmount(qty(l), Number(l.rate || 0), byId.get(l.productId)?.unit), 0)
   const save = async () => {
     setBusy(true); setMessage('')
     try {

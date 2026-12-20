@@ -19,7 +19,7 @@ export function Toaster() {
   useEffect(() => subscribeToasts(setToasts), [])
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-3 lg:bottom-6 lg:items-end lg:px-6 print:hidden">
+    <div className="toaster pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-3 lg:bottom-6 lg:items-end lg:px-6 print:hidden">
       {/* Always in the page, so screen readers announce what is added to them. */}
       <div role="status" aria-live="polite" className="sr-only">{toasts.filter((x) => x.kind !== 'error').map((x) => x.text).join('. ')}</div>
       <div role="alert" aria-live="assertive" className="sr-only">{toasts.filter((x) => x.kind === 'error').map((x) => x.text).join('. ')}</div>

@@ -115,7 +115,7 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {!product.isService && <button onClick={() => { setAct('in'); setMoving('purchase') }} aria-pressed={act === 'in'} className={action('in')}>{dot('in', 'M12 5v14M5 12h14')}{t('stock.goodsIn')}</button>}
           {!product.isService && <button onClick={() => { setAct('out'); setMoving('adjustment') }} aria-pressed={act === 'out'} className={action('out')}>{dot('out', 'M5 12h14')}{t('stock.reduce')}</button>}
-          <button onClick={() => { setAct('edit'); setTab('details') }} aria-pressed={act === 'edit'} className={action('edit')}>{dot('edit', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4')}{t('item3.edit')}</button>
+          <button onClick={() => { setAct('edit'); setTab('details'); window.setTimeout(() => document.getElementById('item-details')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }} aria-pressed={act === 'edit'} className={action('edit')}>{dot('edit', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4')}{t('item3.edit')}</button>
           {!product.isService && <button onClick={() => { setAct('order'); navigate('/reorder') }} className={action('order')}>{dot('order', 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01')}{t('item3.order')}</button>}
         </div>
       </section>
@@ -134,11 +134,11 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
       {shown === 'history' && <Suspense fallback={null}><ItemLedger productId={product.id} shopId={shopId} /><ItemMonths productId={product.id} name={product.name} /><ItemLevels shopId={shopId} productId={product.id} isOwner={isOwner} /></Suspense>}
       {/* Keyed by the saved values, so the form shows a new cost price once a purchase syncs. */}
       {shown === 'details' && (
-        <DetailsForm
+        <div id="item-details" className="scroll-mt-24"><DetailsForm
           key={`${product.id}:${product.name}:${product.sellingPrice}:${product.costPrice}:${product.reorderLevel}:${product.category}`}
           shopId={shopId}
           product={product}
-        />
+        /></div>
       )}
       {shown === 'suppliers' && <ItemSuppliersCard shopId={shopId} productId={product.id} unit={product.unit} />}
       {shown === 'photo' && <PhotoCard shopId={shopId} product={product} />}
@@ -364,6 +364,21 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     isActive,
   })
 
+  // "Cotton shirt" was typed only to make its sizes: no stock, size or barcode of its own, so it would sit in the list as "out".
+  const emptyOriginal = !product.size && !product.colour && !product.barcode && product.stock === 0 && !product.promised && !product.reserved
+  async function retire(count: number) {
+    try {
+      await api(`/v1/products/${product.id}`, 'PUT', { ...body(false), name: product.name, unit: product.unit })
+      void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
+      notify.success(t('stripSale.originalGone', { count, name: product.name }))
+      navigate('/items')
+    } catch {
+      // No internet: the sizes are made all the same; the empty one can be removed by hand.
+      setForm((f) => ({ ...f, styleName: f.styleName || product.name }))
+      setMessage(shownDone(t('sizeGrid.done', { count })))
+    }
+  }
+
   /** Takes the item off the list and the bill screen. Never deleted: past bills, stock history and reports keep it. */
   async function remove() {
     if (!(await confirmAsk(t('stock.removeConfirm', { name: product.name })))) return
@@ -446,7 +461,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       )}
       {grid && (
         <SizeGrid shopId={shopId} product={product} siblings={siblings} onClose={() => setGrid(false)}
-          onDone={(count) => { setGrid(false); if (!product.styleName?.trim()) setForm((f) => ({ ...f, styleName: product.name })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
+          onDone={(count) => { setGrid(false); if (count > 0 && emptyOriginal) { void retire(count); return } if (!product.styleName?.trim()) setForm((f) => ({ ...f, styleName: product.name })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />

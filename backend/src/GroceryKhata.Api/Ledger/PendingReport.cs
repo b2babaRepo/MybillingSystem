@@ -38,13 +38,13 @@ public static class PendingReport
             var lines = JsonSerializer.Deserialize<List<EstimateLine>>(e.Lines, Json) ?? [];
             var left = Estimates.Left(e, lines);
             rows.AddRange(lines.Select((l, i) => new PendingRow("estimate", e.Id, e.Number, e.CreatedAt, Who(e.CustomerId, e.PartyName), l.Name, l.Quantity, l.Quantity - left[i], left[i],
-                Money.LineAmount(left[i], l.UnitPrice), $"/v1/estimates/{e.Id}/close-rest")));
+                Money.LineAmount(left[i], l.UnitPrice, l.Unit), $"/v1/estimates/{e.Id}/close-rest")));
         }
 
         foreach (var o in await db.SaleOrders.AsNoTracking().Where(o => o.ClosedAt == null && o.CancelledAt == null).ToListAsync(ct))
         {
             rows.AddRange(SaleOrders.LinesOf(o).Select(l => new PendingRow("order", o.Id, o.Number, o.CreatedAt, Who(o.CustomerId, o.PartyName), l.Name, l.Quantity, l.Delivered, l.Pending,
-                Money.LineAmount(l.Pending, l.UnitPrice), $"/v1/sale-orders/{o.Id}/close")));
+                Money.LineAmount(l.Pending, l.UnitPrice, l.Unit), $"/v1/sale-orders/{o.Id}/close")));
         }
 
         // Goods out on a challan, not yet invoiced: nothing to close (bring them back, or bill them).
@@ -52,7 +52,7 @@ public static class PendingReport
         {
             var left = TradeEndpoints.Left(c);
             rows.AddRange(TradeEndpoints.Lines(c).Select((l, i) => new PendingRow("challan", c.Id, null, c.OccurredAt, Who(c.CustomerId, null), l.Name, l.Quantity, l.Quantity - left[i], left[i],
-                Money.LineAmount(left[i], l.UnitPrice), null)));
+                Money.LineAmount(left[i], l.UnitPrice, l.Unit), null)));
         }
 
         var suppliers = await db.Suppliers.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name, ct);

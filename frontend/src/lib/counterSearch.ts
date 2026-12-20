@@ -9,6 +9,7 @@ export function rankItems(products: Product[], query: string, category: string |
   const q = query.trim().toLowerCase()
   const pool = category ? products.filter((p) => (p.category ?? '').toLowerCase() === category.toLowerCase()) : products
   if (!q) return category ? pool.slice(0, limit) : []
+  const words = q.split(/\s+/)
   const scored: { p: Product; s: number }[] = []
   for (const p of pool) {
     const names = [p.name, p.nameEn, p.nameHi].filter(Boolean).map((n) => n!.toLowerCase())
@@ -17,6 +18,8 @@ export function rankItems(products: Product[], query: string, category: string |
     else if (names.some((n) => n.startsWith(q))) s = 80
     else if (names.some((n) => n.split(/[\s/,-]+/).some((w) => w.startsWith(q)))) s = 60
     else if (names.some((n) => n.includes(q))) s = 40
+    // Words in any order: "shirt m red" finds "Cotton shirt Red M".
+    else if (words.length > 1 && names.some((n) => { const has = n.split(/[\s/,-]+/); return words.every((w) => has.some((x) => x.startsWith(w))) })) s = 35
     // Medicines: the same salt finds every brand of it, so the counter can offer a substitute.
     else if ((p.salt ?? '').toLowerCase().includes(q)) s = 30
     else if ((p.category ?? '').toLowerCase().includes(q)) s = 20

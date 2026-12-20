@@ -25,6 +25,10 @@ describe('lineAmount', () => {
     expect(lineAmount(1.333, 30)).toBe(40)
     expect(lineAmount(0.267, 15)).toBe(4)
     expect(exactQty(2.5)).toBe(2.5)
+    // Weighed goods are what the scale says: 55 g is never 3/55 of anything.
+    expect(lineAmount(0.055, 240, 'kg')).toBe(13.2)
+    expect(lineAmount(0.067, 150, 'litre')).toBe(10.05)
+    expect(lineAmount(1.333, 30, 'strip')).toBe(40)
     expect(lineAmount(1.234, 10)).toBe(12.34)
   })
 })
