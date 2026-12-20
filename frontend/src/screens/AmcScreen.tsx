@@ -1,10 +1,10 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
-import { useCustomers } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError } from '../lib/notify'
@@ -27,7 +27,6 @@ const EMPTY = { customerId: '', title: '', serialNo: '', months: '12', visits: '
 export function AmcScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const amcs = useQuery({ queryKey: [shopId, 'amc'], queryFn: () => api<Amc[]>('/v1/amc') }).data ?? []
   const [adding, setAdding] = useState(false)
   const [d, setD] = useState(EMPTY)
@@ -57,9 +56,7 @@ export function AmcScreen({ shopId }: { shopId: string }) {
       {renewing.length > 0 && <p className="rounded-card bg-warn-soft p-3 text-sm font-semibold text-warn-ink">{t('amc.renewSoon', { count: renewing.length })}</p>}
       {adding ? (
         <section className="flex flex-col gap-2 rounded-card bg-white p-3">
-          <select value={d.customerId} onChange={(e) => setD({ ...d, customerId: e.target.value })} aria-label={t('amc.customer')} className="h-12 rounded-xl border border-line bg-white px-3">
-            <option value="">{t('amc.customer')}</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
           <Field label={t('amc.covers')} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} placeholder={t('amc.coversHint')} />
           <Field label={t('amc.serial')} value={d.serialNo} onChange={(e) => setD({ ...d, serialNo: e.target.value })} />
           {/* What the fee covers: parts too (comprehensive), or only the visit (parts billed). */}
@@ -77,7 +74,7 @@ export function AmcScreen({ shopId }: { shopId: string }) {
               onChange={(e) => setD({ ...d, accuracyChecks: e.target.checked, visits: e.target.checked ? String(Math.max(1, Math.round(Number(d.months) / 3))) : d.visits })} />
             <span><b>{t('amcCover.rbi')}</b><span className="block text-xs text-muted">{t('amcCover.rbiHint')}</span></span>
           </label>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2">
             <Field label={t('amc.months')} value={d.months} onChange={(e) => setD({ ...d, months: e.target.value })} inputMode="numeric" />
             <Field label={t('amc.visits')} value={d.visits} onChange={(e) => setD({ ...d, visits: e.target.value })} inputMode="numeric" />
             <Field label={t('amc.fee')} value={d.fee} onChange={(e) => setD({ ...d, fee: e.target.value })} inputMode="decimal" />

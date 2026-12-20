@@ -1,10 +1,11 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
-import { useCustomers, useProducts } from '../lib/data'
+import { useProducts } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
 import { shownError } from '../lib/notify'
@@ -23,7 +24,6 @@ export function PackagesScreen({ shopId, shopName, isOwner }: { shopId: string; 
   const queryClient = useQueryClient()
   const plans = useQuery({ queryKey: [shopId, 'prepaid-plans'], queryFn: () => api<Plan[]>('/v1/prepaid-plans') }).data ?? []
   const expiring = useQuery({ queryKey: [shopId, 'customer-plans', 'expiring'], queryFn: () => api<CustomerPlan[]>('/v1/customer-plans?expiringDays=30') }).data ?? []
-  const { customers } = useCustomers(shopId)
   const [sale, setSale] = useState({ customerId: '', planId: '', mode: 'upi' })
   const [message, setMessage] = useState('')
 
@@ -48,9 +48,7 @@ export function PackagesScreen({ shopId, shopName, isOwner }: { shopId: string; 
 
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold">{t('packages.sell')}</h3>
-        <select value={sale.customerId} onChange={(e) => setSale({ ...sale, customerId: e.target.value })} aria-label={t('jobs.customer')} className={select}>
-          <option value="">{t('packages.chooseCustomer')}</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <PickCustomer shopId={shopId} value={sale.customerId} onChange={(customerId) => setSale({ ...sale, customerId })} />
         <select value={sale.planId} onChange={(e) => setSale({ ...sale, planId: e.target.value })} aria-label={t('packages.plan')} className={select}>
           <option value="">{t('packages.choosePlan')}</option>{plans.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatRupees(p.price)}</option>)}
         </select>

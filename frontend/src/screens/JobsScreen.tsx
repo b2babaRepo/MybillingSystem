@@ -1,3 +1,4 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,7 +9,7 @@ import { OldPartControl, WarrantyIntake, type OldPartStatus } from '../component
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useCustomers, useProducts } from '../lib/data'
+import { useProducts } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
 import { ExportImportPanel } from './ExportImportPanel'
@@ -96,7 +97,6 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
 function NewJob({ shopId, serial = '', onDone }: { shopId: string; serial?: string; onDone: (id?: string) => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const kinds = shopTypes(useShopSettings(shopId).data)
   const service = servesUnits(kinds)
   // A clothes shop's jobs are alterations and stitching (Marg has none): the work, the customer, the tailor, the date.
@@ -196,13 +196,7 @@ function NewJob({ shopId, serial = '', onDone }: { shopId: string; serial?: stri
           <Field label={t('jobs.complaint')} value={d.complaint} onChange={(e) => setD({ ...d, complaint: e.target.value })} placeholder={t('jobs.complaintHint')} />
         </>
       )}
-      <label className="block">
-        <span className="mb-1 block text-sm font-semibold text-muted">{t('jobs.customer')}</span>
-        <select value={d.customerId} onChange={(e) => setD({ ...d, customerId: e.target.value })} className="h-12 w-full rounded-xl border border-line bg-white px-3">
-          <option value="">{t('jobs.noCustomer')}</option>
-          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
+      <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('jobs.price')} value={d.price} onChange={(e) => setD({ ...d, price: e.target.value })} inputMode="decimal" />
         <Field label={t('jobs.estimate')} value={d.cost} onChange={(e) => setD({ ...d, cost: e.target.value })} inputMode="decimal" />

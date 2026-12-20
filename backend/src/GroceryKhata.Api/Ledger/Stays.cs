@@ -513,6 +513,7 @@ public static class Stays
             if (!await db.Customers.AnyAsync(c => c.Id == customer, ct)) errors["CustomerId"] = ["Customer not found."];
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Phone) && PhoneNumber.Normalize(request.Phone) is null) errors["Phone"] = ["Enter a valid mobile number, or leave it empty."];
         if (name is not { Length: >= 2 and <= 80 }) errors["GuestName"] = ["Whose stay is it?"];
         if (request.SourceRef?.Length > 40 || request.Note?.Length > 200) errors["Note"] = ["Keep the notes short."];
         if (errors.Count > 0)
@@ -632,15 +633,30 @@ public static class Stays
     /// <summary>An advance for the room: a payment on the guest's khata, taken off the room bill at checkout.</summary>
     private static async Task<IResult> AdvanceAsync(Guid id, StayAdvanceRequest request, ClaimsPrincipal user, AppDbContext db, LedgerService ledger, CancellationToken ct)
     {
-        var stay = await db.Stays.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id && (s.Status == StayStatus.Booked || s.Status == StayStatus.CheckedIn), ct);
+        var stay = await db.Stays.SingleOrDefaultAsync(s => s.Id == id && (s.Status == StayStatus.Booked || s.Status == StayStatus.CheckedIn), ct);
         if (stay is null)
         {
             return TypedResults.NotFound();
         }
 
+        if (request.Amount <= 0 || !Money.IsValidAmount(request.Amount))
+        {
+            return Invalid("Amount", "Enter the amount.");
+        }
+
         if (stay.CustomerId is not { } customer)
         {
-            return Invalid("CustomerId", "Choose a khata customer on the stay to take an advance.");
+            // Most lodge guests have no khata: the advance opens one in their name (or uses the one with their number), so it comes off the room bill.
+            var known = stay.Phone is { } phone ? await db.Customers.Where(c => c.Phone == phone).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct) : null;
+            if (known is null)
+            {
+                var guest = new Customer { Id = Guid.CreateVersion7(), Name = stay.GuestName, Phone = PhoneNumber.Normalize(stay.Phone) };
+                db.Customers.Add(guest);
+                known = guest.Id;
+            }
+
+            stay.CustomerId = customer = known.Value;
+            await db.SaveChangesAsync(ct);
         }
 
         var result = await ledger.AddKhataEntryAsync(

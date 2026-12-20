@@ -573,7 +573,7 @@ function GstFiles({ billId, b2b }: { billId: string; b2b: boolean }) {
   )
 }
 
-function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs }: { shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
+function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs, customer }: { customer?: boolean; shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
   const { t: ui, i18n } = useTranslation()
   // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
   const [lang, setLang] = useState<'' | 'en' | 'hi' | 'gu'>(bill.print?.billLanguage ?? '')
@@ -702,7 +702,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   }
 
   return (
-    <Page title={shopName} subtitle={`${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${againstEstimate ? ` · ${againstEstimate}` : ''}`} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
+    <Page customer={customer} title={shopName} subtitle={`${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${againstEstimate ? ` · ${againstEstimate}` : ''}`} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
       opensDrawer={() => opensDrawerFor(bill)} rollRows={() => billReceipt()}
       after={!bill.cancelledAt && (onCancel || (gstin && !bare)) && <div className="mx-auto max-w-2xl">{gstin && !bare && <GstFiles billId={bill.id} b2b={!!bill.buyerGstin} />}{onCancel && <><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></>}</div>}
       logo={shows('logo') ? look?.logo : null} theme={look?.theme} accent={accent} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally}
@@ -905,7 +905,7 @@ export function BillLinkPage({ path }: { path: string }) {
   if (!view.data) return <p className="p-6 text-center text-muted">…</p>
   return (
     <>
-      <BillDocument shopName={view.data.shopName} bill={view.data.bill} customerName={view.data.customerName} phone={null} link={null} />
+      <BillDocument customer shopName={view.data.shopName} bill={view.data.bill} customerName={view.data.customerName} phone={null} link={null} />
       <p className="mx-auto max-w-2xl bg-white p-4 text-center text-sm text-muted print:hidden">{t('billLink.madeWith')}</p>
     </>
   )

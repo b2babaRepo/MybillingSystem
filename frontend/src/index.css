@@ -339,3 +339,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 
 /* Full-width bands (the online shop's header) reach the screen edges without a sideways scroll. */
 html { overflow-x: clip; }
+
+/* A wide table on a phone: each row is a card naming its values (components/StackTable). */
+@media screen and (max-width: 1023px) {
+  table.stack-table { display: block; min-width: 0; }
+  .stack-table thead { display: none; }
+  .stack-table tbody, .stack-table tfoot { display: block; }
+  .stack-table tr { display: flex; flex-direction: column; padding: 10px 0; }
+  .stack-table td { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 3px 14px; text-align: right; white-space: normal; }
+  .stack-table td[data-l]:not([data-l=''])::before { content: attr(data-l); flex: none; margin-right: auto; text-align: left; font-weight: 400; color: var(--color-muted); }
+  .stack-table td:first-child { display: block; text-align: left; font-size: 1rem; }
+  .stack-table td:first-child::before { content: none !important; }
+  .stack-table td[data-none], .stack-table td:empty { display: none; }
+  .stack-table td[colspan] { display: block; text-align: left; }
+  .stack-table td button { min-height: 44px; min-width: 44px; }
+}

@@ -148,6 +148,11 @@ public static class Bookings
             return Invalid("Name", "Name the hall (Main hall, Garden).");
         }
 
+        if (await db.Venues.AnyAsync(v => v.Name.ToLower() == request.Name.Trim().ToLower() && v.Id != request.Id, ct))
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: "A hall with this name already exists.");
+        }
+
         if (!await db.Venues.AnyAsync(v => v.Id == request.Id, ct))
         {
             db.Venues.Add(new Venue { Id = request.Id, Name = request.Name.Trim(), Capacity = request.Capacity is > 0 ? request.Capacity : null });

@@ -56,7 +56,7 @@ public static class CustomerExtras
     {
         var today = IndiaTime.Today(clock);
         return ReadAsShopAsync(scopes, shopId, db => db.Products.AsNoTracking().Where(p => ids.Contains(p.Id) && p.IsActive && p.SellingPrice > 0)
-            .Select(p => new Live(p.Id, p.Name, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted ? StoreStock.Uncounted : p.Stock - p.Reserved, p.ImageAt))
+            .Select(p => new Live(p.Id, p.Name, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted || p.IsService ? StoreStock.Uncounted : p.Stock - p.Reserved, p.ImageAt))
             .ToDictionaryAsync(p => p.Id, ct));
     }
 

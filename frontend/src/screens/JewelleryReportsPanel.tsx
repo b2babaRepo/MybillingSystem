@@ -1,3 +1,4 @@
+import { StackTable } from '../components/StackTable'
 import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -76,7 +77,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
           </div>
           {stock.ratesMissing && <p className="rounded-xl bg-warn-soft p-3 text-xs font-semibold text-warn-ink">{t('jwl4.ratesMissing')}</p>}
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <table className="w-full min-w-[700px] border-collapse text-sm">
+            <StackTable className="w-full min-w-[700px] border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('jwl.purity')}</th><th className={`${th} text-right`}>{t('jwl.pieces')}</th><th className={`${th} text-right`}>{t('jwl4.gross')}</th><th className={`${th} text-right`}>{t('jwl4.net')}</th>
                   <th className={`${th} text-right`}>{t('jwl.fine')}</th><th className={`${th} text-right`}>{t('jwl4.rate')}</th><th className="px-3 py-2.5 text-right">{t('jwl4.value')}</th></tr>
@@ -94,7 +95,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
           {[gold, silver].filter((x) => x && (x.loose !== 0 || x.withParties > 0 || x.owedToParties > 0)).map((x) => (
             <p key={x!.metal} className="rounded-xl bg-white p-3 text-sm shadow-sm">{t('jwl4.metalLine', { metal: t(`jwl.${x!.metal}`), loose: grams(x!.loose), out: grams(x!.withParties), owed: grams(x!.owedToParties) })}</p>
@@ -105,7 +106,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
       {view === 'sales' && sales && (
         <>
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <table className="w-full min-w-[700px] border-collapse text-sm">
+            <StackTable className="w-full min-w-[700px] border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('jwl.purity')}</th><th className={`${th} text-right`}>{t('jwl4.piecesSold')}</th><th className={`${th} text-right`}>{t('jwl4.net')}</th><th className={`${th} text-right`}>{t('jwl.fine')}</th>
                   <th className={`${th} text-right`}>{t('jwl.taxable')}</th><th className="px-3 py-2.5 text-right">GST</th></tr>
@@ -120,7 +121,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </StackTable>
           </div>
           {sales.oldMetalBought > 0 && <p className="rounded-xl bg-white p-3 text-sm shadow-sm">{t('jwl4.oldBought', { amount: formatRupees(sales.oldMetalBought), fine: grams(sales.oldMetalFine) })}</p>}
         </>
@@ -140,7 +141,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
             <button onClick={() => exportCash(true)} disabled={!cash.customers.some((c) => c.sft || c.pmlaYear || c.pmlaMonth)} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('jwl4.downloadFlagged')}</button>
           </div>
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <table className="w-full min-w-[860px] border-collapse text-sm">
+            <StackTable className="w-full min-w-[860px] border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('jwl2.customer')}</th><th className={th}>PAN</th><th className={`${th} text-right`}>{t('jwl4.onBills')}</th><th className={`${th} text-right`}>{t('jwl4.onKhata')}</th>
                   <th className={`${th} text-right`}>{t('jwl4.onGirvi')}</th><th className={`${th} text-right`}>{t('jwl4.total')}</th><th className={th}>{t('jwl4.highestMonth')}</th><th className="px-3 py-2.5" /></tr>
@@ -165,7 +166,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
                   )
                 })}
               </tbody>
-            </table>
+            </StackTable>
           </div>
           {cash.walkInCash > 0 && <p className="text-xs text-muted">{t('jwl4.walkIn', { amount: formatRupees(cash.walkInCash) })}</p>}
         </>

@@ -1,10 +1,10 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
-import { useCustomers } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { ask, confirmAsk } from '../lib/ask'
 import { shownError } from '../lib/notify'
@@ -92,7 +92,6 @@ export function BridalScreen({ shopId, shopName, isOwner }: { shopId: string; sh
 function NewBooking({ shopId, onDone }: { shopId: string; onDone: (message: string) => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const stylists = useQuery({ queryKey: [shopId, 'appointments', 'stylists'], queryFn: () => api<{ stylists: { id: string; name: string }[] }>('/v1/appointments') }).data?.stylists ?? []
   const blank: EventDraft = { name: '', date: '', start: '08:00', minutes: '180', price: '', stylistId: '' }
   const [d, setD] = useState({ customerId: '', title: '', atHome: true, address: '', travel: '0' })
@@ -120,9 +119,7 @@ function NewBooking({ shopId, onDone }: { shopId: string; onDone: (message: stri
     <details className="rounded-card bg-white p-3">
       <summary className="min-h-11 cursor-pointer font-bold">{t('bridal.add')}</summary>
       <div className="mt-2 flex flex-col gap-2">
-        <select value={d.customerId} onChange={(e) => setD({ ...d, customerId: e.target.value })} aria-label={t('jobs.customer')} className={select}>
-          <option value="">{t('packages.chooseCustomer')}</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
         <Field label={t('bridal.title')} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} placeholder={t('bridal.titleHint')} />
         <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={d.atHome} onChange={(e) => setD({ ...d, atHome: e.target.checked })} />{t('bridal.atHome')}</label>
         {d.atHome && (

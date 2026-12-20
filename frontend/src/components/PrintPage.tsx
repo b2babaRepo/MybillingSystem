@@ -9,7 +9,7 @@ import type { ReceiptRow } from '../lib/escpos'
 import { shownError, shownDone } from '../lib/notify'
 
 /** A print page: back, print, WhatsApp and the paper choice (A4, 80 mm, 58 mm roll), then the shop's header and the content. */
-export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent }: {
+export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer }: {
   title: string; subtitle: string; shareText: string; phone: string | null; children: ReactNode; receipt?: () => ReceiptRow[]; pdfName?: string
   /** The shop's logo (a data URL), beside its name. */
   logo?: string | null
@@ -31,6 +31,8 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   after?: ReactNode
   /** The shop's bill colour (#RRGGBB): headings and bands. */
   accent?: string | null
+  /** Opened by the customer from a link: only print and save, none of the shop's printer and layout controls. */
+  customer?: boolean
 }) {
   const { t } = useTranslation()
   const [btState, setBtState] = useState<string | null>(null)
@@ -48,7 +50,7 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
     }
   }
   // Straight to a Bluetooth thermal printer, where the browser can (Chrome on Android and computers; not iPhone).
-  const bt = !!receipt && typeof navigator !== 'undefined' && 'bluetooth' in navigator
+  const bt = !customer && !!receipt && typeof navigator !== 'undefined' && 'bluetooth' in navigator
   async function btPrint(choose: boolean) {
     setBtState(t('btPrint.sending'))
     try {
@@ -91,18 +93,18 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
       {rule && !bare && <style>{rule}</style>}
       {!bare && <>
       <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur max-sm:static max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:w-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2 max-sm:[&>*]:text-sm print:hidden">
-        <button onClick={() => history.back()} className="h-11 rounded-xl border border-line px-4 font-semibold transition hover:bg-[#f6faf9]" aria-label={t('a11y.back')}>←</button>
+        {!customer && <button onClick={() => history.back()} className="h-11 rounded-xl border border-line px-4 font-semibold transition hover:bg-[#f6faf9]" aria-label={t('a11y.back')}>←</button>}
         <button onClick={() => window.print()} className={`flex h-11 items-center gap-1.5 px-4 rounded-xl ${btn.solid}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z" /></svg>{t('print.printPdf')}</button>
-        <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-xl bg-[#15803d] px-4 font-semibold text-white shadow-sm hover:bg-green-800"><span aria-hidden>💬</span>{t('print.share')}</a>
+        {!customer && <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-xl bg-[#15803d] px-4 font-semibold text-white shadow-sm hover:bg-green-800"><span aria-hidden>💬</span>{t('print.share')}</a>}
         {receipt && <button disabled={pdfState === 'busy'} onClick={() => void pdfShare()} className="flex h-11 items-center gap-1.5 rounded-xl border-2 border-[#15803d] bg-white px-4 font-semibold text-[#15803d] shadow-sm hover:bg-green-50 disabled:opacity-50"><span aria-hidden>📄</span>{t('print.pdfShare')}</button>}
         {bt && <button onClick={() => void btPrint(false)} className="flex h-11 items-center gap-1.5 rounded-xl bg-slate-800 px-4 font-semibold text-white shadow-sm hover:bg-slate-900"><span aria-hidden>🧾</span>{t('btPrint.button')}</button>}
-        <select aria-label={t('paper.label')} value={paper} onChange={(e) => { const next = e.target.value as Paper; setPaper(next); choosePaper(next) }} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
+        {!customer && <select aria-label={t('paper.label')} value={paper} onChange={(e) => { const next = e.target.value as Paper; setPaper(next); choosePaper(next) }} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
           <option value="a4">{t('paper.a4')}</option>
           <option value="a5">{t('paper.a5')}</option>
           <option value="80">{t('paper.r80')}</option>
           <option value="58">{t('paper.r58')}</option>
-        </select>
-        {tools}
+        </select>}
+        {!customer && tools}
       </div>
       {pdfState === 'saved' && (
         <p role="status" className="mb-3 flex flex-wrap items-center gap-3 text-sm print:hidden">{t('print.pdfSaved')}

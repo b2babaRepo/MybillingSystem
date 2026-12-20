@@ -1,3 +1,4 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -5,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useCustomers } from '../lib/data'
 import { formatPhone, formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
 import { shownError } from '../lib/notify'
@@ -102,7 +102,6 @@ export function TableBookingsScreen({ shopId, shopName }: { shopId: string; shop
 function NewTableBooking({ shopId, date, onDone }: { shopId: string; date: string; onDone: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const [d, setD] = useState({ date, time: '20:00', people: '', customerId: '', name: '', phone: '', occasion: 'none' as Occasion, cake: '', decoration: false, table: '', note: '' })
   const [message, setMessage] = useState('')
   const set = (key: keyof typeof d) => (e: { target: { value: string } }) => setD({ ...d, [key]: e.target.value })
@@ -125,18 +124,12 @@ function NewTableBooking({ shopId, date, onDone }: { shopId: string; date: strin
 
   return (
     <div className="flex flex-col gap-2 rounded-card bg-white p-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:first-child]:col-span-2">
         <Field label={t('tables.date')} type="date" value={d.date} onChange={set('date')} />
         <Field label={t('tables.time')} type="time" value={d.time} onChange={set('time')} />
         <Field label={t('tables.peopleField')} value={d.people} onChange={set('people')} inputMode="numeric" />
       </div>
-      <label className="block">
-        <span className="mb-1 block text-sm font-semibold text-muted">{t('jobs.customer')}</span>
-        <select value={d.customerId} onChange={set('customerId')} className={select}>
-          <option value="">{t('tables.notOnKhata')}</option>
-          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </label>
+      <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
       {!d.customerId && (
         <div className="grid grid-cols-2 gap-2">
           <Field label={t('tables.name')} value={d.name} onChange={set('name')} />

@@ -533,6 +533,11 @@ public static class JewelleryEndpoints
                 return Invalid("Rates", "Enter rates per gram above zero.");
             }
 
+            if (r.BuyPerGram > r.SellPerGram)
+            {
+                return Invalid("Rates", "The buying rate is above the selling rate. Check both.");
+            }
+
             db.MetalRates.Add(new MetalRate
             {
                 Metal = r.Metal, Purity = r.Purity, SellPerGram = decimal.Round(r.SellPerGram, 2),

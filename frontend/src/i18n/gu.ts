@@ -139,7 +139,7 @@ export const gu: Texts = {
     weeklyList: 'અઠવાડિયાની ખરીદી',
     monthlyHint: 'જરૂરી વસ્તુઓ: લોટ, ચોખા, દાળ, તેલ, મસાલા',
     weeklyHint: 'દૂધ, શાકભાજી, બ્રેડ',
-    itemsCount: '{{count}} વસ્તુ',
+    itemsCount_one: '{{count}} વસ્તુ', itemsCount_other: '{{count}} વસ્તુ',
     tickedOf: '{{count}} માંથી {{done}} ટિક',
     emptyList: 'હજી અહીં કંઈ નથી. દર વખતે જે ખરીદો તે ઉમેરો.',
     addPlaceholder: 'વસ્તુ ઉમેરો, જેમ કે તુવેર દાળ',

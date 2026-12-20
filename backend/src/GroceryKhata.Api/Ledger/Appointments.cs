@@ -169,6 +169,7 @@ public static class Appointments
         }
 
         if (name is null or { Length: 0 } && request.WalkIn) name = "Walk-in";
+        if (!string.IsNullOrWhiteSpace(request.Phone) && PhoneNumber.Normalize(request.Phone) is null) errors["Phone"] = ["Enter a valid mobile number, or leave it empty."];
         if (name is not { Length: >= 2 and <= 80 }) errors["Name"] = ["Whose appointment is it?"];
         if (request.Note?.Length > 200) errors["Note"] = ["Keep the note under 200 letters."];
         if (errors.Count > 0)
