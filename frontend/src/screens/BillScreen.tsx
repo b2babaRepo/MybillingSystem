@@ -1283,17 +1283,24 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               ) : !fromEstimate && (
                 <button type="button" onClick={() => setDescribing(i)} className="mt-0.5 block text-xs font-semibold text-brand-strong">+ {t('estimatePart.addDetails')}</button>
               )}
-              <label className="flex items-center gap-1 text-xs text-muted xl:hidden">
-                ₹
-                <PriceInput
-                  value={l.unitPrice}
-                  onChange={(p) => setPrice(i, p)}
-                  aria-label={`${t('price')}: ${l.name}`}
-                  placeholder={t('price')}
-                  className={`h-11 w-16 rounded-md border px-1 lg:h-8 ${l.unitPrice > 0 ? 'border-line' : 'border-udhaar'}`}
-                />
-                /{t(`units.${l.unit}`)}
-              </label>
+              {(() => {
+                // Under 1 kg or 1 L the rate is the price of that quantity (50 g → ₹25); it is still kept per kg / L.
+                const small = (l.unit === 'kg' || l.unit === 'litre') && l.quantity < 1 && !l.bags
+                const k = small ? 1 / l.quantity : 1
+                return (
+                  <label className="flex items-center gap-1 text-xs text-muted xl:hidden">
+                    ₹
+                    <PriceInput
+                      value={round2(l.unitPrice / k)}
+                      onChange={(p) => setPrice(i, round2(p * k))}
+                      aria-label={`${t('price')}: ${l.name}`}
+                      placeholder={t('price')}
+                      className={`h-11 w-16 rounded-md border px-1 lg:h-8 ${l.unitPrice > 0 ? 'border-line' : 'border-udhaar'}`}
+                    />
+                    /{small ? `${Math.round(l.quantity * 1000)} ${l.unit === 'kg' ? 'g' : 'ml'}` : t(`units.${l.unit}`)}
+                  </label>
+                )
+              })()}
               {/* One seller per bill ("किसने बेचा" below). A line shows its own seller only when it differs (set on an older bill). */}
               {sellers.length > 1 && !!l.salespersonId && l.salespersonId !== soldBy && (
                 <select value={l.salespersonId || soldBy} onChange={(e) => setCart((c) => c.map((x, j) => (j === i ? { ...x, salespersonId: e.target.value === soldBy ? null : e.target.value } : x)))}
