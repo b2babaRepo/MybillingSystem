@@ -1,21 +1,22 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '../lib/api'
+import { adminReason, api } from '../lib/api'
 import { shownError } from '../lib/notify'
 import { ListError, parseList, readListFile, textCells, type ParsedList } from '../lib/subsidyList'
 import { Button, Drawer, Input } from './ui'
 
 interface Loaded extends ParsedList { key: string; file: string }
-interface Result { created: number; updated: number; newlySelected: number; erased: number; problems: string[] }
+interface Result { created: number; updated: number; newlySelected: number; erased: number; problems: string[]; shops?: { id: string; name: string; created: number; updated: number }[] }
 const PART = 500
 const AREA = ['district', 'block', 'panchayat'] as const
 
 /**
  * Adds the lists the owner downloaded from the government portal: several panchayats at once, counted by machine before
  * anything is saved. Uses the text of SubsidyFarmersScreen ("sf."), which opens it.
+ * `platform`: the platform team adds it once and each shop gets its own area (one reason for the whole upload).
  */
-export function FarmerListUpload({ shopId, onClose }: { shopId: string; onClose: () => void }) {
+export function FarmerListUpload({ shopId, platform, onClose }: { shopId: string; platform?: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [lists, setLists] = useState<Loaded[]>([])
@@ -72,13 +73,18 @@ export function FarmerListUpload({ shopId, onClose }: { shopId: string; onClose:
     setError('')
     const sum: Result = { created: 0, updated: 0, newlySelected: 0, erased: 0, problems: [] }
     try {
+      const why = platform ? await adminReason() : undefined
       for (let i = 0; i < rows.length; i += PART) {
-        const part = await api<Result>('/v1/subsidy-farmers/import', 'POST', { importId: importId.current, rows: rows.slice(i, i + PART) })
+        const part = await api<Result>(platform ? '/v1/platform/subsidy-list' : '/v1/subsidy-farmers/import', 'POST', { importId: importId.current, rows: rows.slice(i, i + PART) }, why)
         sum.created += part.created
         sum.updated += part.updated
         sum.newlySelected += part.newlySelected
         sum.erased += part.erased
         sum.problems.push(...part.problems)
+        for (const s of part.shops ?? []) {
+          const at = (sum.shops ??= []).find((x) => x.id === s.id)
+          if (at) { at.created += s.created; at.updated += s.updated } else sum.shops.push({ ...s })
+        }
       }
       importId.current = crypto.randomUUID()
       setResult(sum)
@@ -88,7 +94,7 @@ export function FarmerListUpload({ shopId, onClose }: { shopId: string; onClose:
       setError(shownError(e))
     } finally {
       setBusy(false)
-      void queryClient.invalidateQueries({ queryKey: [shopId, 'subsidy-farmers'] })
+      void queryClient.invalidateQueries({ queryKey: platform ? ['platform'] : [shopId, 'subsidy-farmers'] })
     }
   }
 
@@ -102,7 +108,10 @@ export function FarmerListUpload({ shopId, onClose }: { shopId: string; onClose:
             {result.newlySelected > 0 && <b className="text-blue-700">{t('sf.doneNew', { count: result.newlySelected })}</b>}
             {result.erased > 0 && <span>{t('sf.doneErased', { count: result.erased })}</span>}
             {result.problems.slice(0, 10).map((p) => <span key={p} className="text-due">{p}</span>)}
-            <Button className="mt-2" onClick={onClose}>{t('sf.seeFarmers')}</Button>
+            {platform && (result.shops?.length
+              ? result.shops.map((s) => <span key={s.id}><b>{s.name}</b>: {t('sf.doneCounts', { created: s.created, updated: s.updated })}</span>)
+              : <span className="font-semibold text-due">{t('sf.noShopGot')}</span>)}
+            <Button className="mt-2" onClick={onClose}>{platform ? t('a11y.close') : t('sf.seeFarmers')}</Button>
           </section>
         ) : (
           <ol className="list-decimal rounded-card bg-white py-3 pr-3 pl-8 text-muted">
@@ -142,16 +151,19 @@ export function FarmerListUpload({ shopId, onClose }: { shopId: string; onClose:
 
         {lists.length > 0 && (
           <section className="flex flex-col gap-2 rounded-card bg-white p-3">
-            <label className="flex min-h-10 items-center gap-2 font-semibold"><input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} className="h-5 w-5" />{t('sf.onlySelected')}</label>
-            <b>{t('sf.whichMachines')}</b>
-            <ul className="divide-y divide-line">
-              {machines.map(([name, n]) => (
-                <li key={name}><label className="flex min-h-10 items-center gap-2">
-                  <input type="checkbox" checked={!skip.includes(name)} onChange={(e) => setSkip(e.target.checked ? skip.filter((s) => s !== name) : [...skip, name])} className="h-5 w-5 shrink-0" />
-                  <span className="flex-1">{name}</span><span className="shrink-0 text-muted">{t('sf.machineCount', { selected: n.selected, total: n.total })}</span>
-                </label></li>
-              ))}
-            </ul>
+            {/* The platform keeps the whole list: what one shop sells says nothing about the others. */}
+            {!platform && <>
+              <label className="flex min-h-10 items-center gap-2 font-semibold"><input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} className="h-5 w-5" />{t('sf.onlySelected')}</label>
+              <b>{t('sf.whichMachines')}</b>
+              <ul className="divide-y divide-line">
+                {machines.map(([name, n]) => (
+                  <li key={name}><label className="flex min-h-10 items-center gap-2">
+                    <input type="checkbox" checked={!skip.includes(name)} onChange={(e) => setSkip(e.target.checked ? skip.filter((s) => s !== name) : [...skip, name])} className="h-5 w-5 shrink-0" />
+                    <span className="flex-1">{name}</span><span className="shrink-0 text-muted">{t('sf.machineCount', { selected: n.selected, total: n.total })}</span>
+                  </label></li>
+                ))}
+              </ul>
+            </>}
             {unfinished > 0 && <p className="text-muted">{t('sf.unfinished', { count: unfinished })}</p>}
             {damaged > 0 && <p className="font-semibold text-due">{t('sf.damaged', { count: damaged })}</p>}
             {noPlace && <p className="font-semibold text-due">{t('sf.fillPlace')}</p>}

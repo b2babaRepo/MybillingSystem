@@ -12,6 +12,7 @@ export function what(action: string, outcome: string | null): string {
   if (/block$/.test(action)) return 'block'
   if (/approve$/.test(action)) return 'approve'
   if (/people/.test(action)) return 'people'
+  if (/farmer-areas$/.test(action)) return 'farmers'
   if (/trades$/.test(action)) return 'trades'
   if (/payments|plan|complimentary|hold|release|refund|claims/.test(action)) return 'money'
   return 'change'

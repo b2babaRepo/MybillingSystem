@@ -157,14 +157,19 @@ function expiresSoon(session: AuthResponse) {
  * Calls the API as the signed-in user: refreshes the access token when it is about to expire, and once
  * more on a 401. Returns the raw response; throws {@link NetworkError} when there is no connection.
  */
+/** Asks an admin why, once; the headers go with every request of that one change (a long list sent in parts). */
+export async function adminReason(): Promise<Record<string, string>> {
+  const reason = await askReason(i18n.t('reason.ask'))
+  if (!reason) throw new Error(i18n.t('reason.cancelled'))
+  return { 'X-Admin-Reason': reason.reason, 'X-Admin-Note': encodeURIComponent(reason.note.trim()), ...(reason.caseRef ? { 'X-Admin-Case': /^\d+$/.test(reason.caseRef) ? `CASE-${reason.caseRef.padStart(6, '0')}` : reason.caseRef } : {}) }
+}
+
 /** `headers`: more to send (an outbox entry's bill passcode, typed when it was made offline). */
 export async function request(path: string, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<Response> {
   // Every platform-admin change says why (kept in the admin log); the last reason is offered again.
   if (method !== 'GET' && ADMIN_CHANGE.test(path) && !headers?.['X-Admin-Reason']) {
     // Asked fresh each time: a pre-filled reason gets clicked through without thinking.
-    const reason = await askReason(i18n.t('reason.ask'))
-    if (!reason) throw new Error(i18n.t('reason.cancelled'))
-    headers = { ...headers, 'X-Admin-Reason': reason.reason, 'X-Admin-Note': encodeURIComponent(reason.note.trim()), ...(reason.caseRef ? { 'X-Admin-Case': /^\d+$/.test(reason.caseRef) ? `CASE-${reason.caseRef.padStart(6, '0')}` : reason.caseRef } : {}) }
+    headers = { ...headers, ...(await adminReason()) }
   }
   let session = getSession()
   if (session && expiresSoon(session)) {
@@ -213,8 +218,8 @@ export class HeldError extends Error {
 }
 
 /** {@link request}, then the JSON body; throws {@link ApiError} for an error status. */
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const response = await request(path, method, body)
+export async function api<T>(path: string, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> {
+  const response = await request(path, method, body, headers)
   if (!response.ok) throw new ApiError(response.status, await readProblem(response))
   // 204 No Content: nothing to read (an action done, or nothing there yet).
   if (response.status === 204) return undefined as T

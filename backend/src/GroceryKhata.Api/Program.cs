@@ -250,6 +250,7 @@ app.MapAmcs();
 app.MapLeads();
 app.MapSubsidies();
 app.MapSubsidyFarmers();
+app.MapPortalApplications();
 app.MapServiceAssistant();
 app.MapPhotoSources();
 app.MapMasterPhotos();

@@ -21,6 +21,7 @@ import { getSession, setSession } from '../lib/session'
 import { MasterItemsPanel } from './PlatformMasterItems'
 import { PlatformMenuPanel } from './PlatformMenu'
 import { PlatformReferralsPanel } from './PlatformReferrals'
+import { PlatformFarmersPanel } from './PlatformFarmers'
 import { PlatformAccountsPanel } from './PlatformAccounts'
 import { RolesGrid, useRoles } from './PlatformRolesGrid'
 import { usePlatformCan, type Can } from '../lib/platformAccess'
@@ -64,7 +65,7 @@ interface Person { userId: string; membershipId: string; name: string; phone: st
 interface Detail { supportUntil?: string | null; type?: ShopType; extraTypes?: ShopType[] | null; requestedTypes?: ShopType[] | null; shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
 
 type Status = 'new' | 'active' | 'blocked' | 'all'
-type Section = 'work' | 'shops' | 'accounts' | 'plans' | 'markets' | 'items' | 'menu' | 'agents' | 'referrals' | 'ai' | 'admins'
+type Section = 'work' | 'shops' | 'accounts' | 'plans' | 'markets' | 'items' | 'menu' | 'agents' | 'referrals' | 'farmers' | 'ai' | 'admins'
 
 /**
  * The platform admin's view of every shop: counts at the top, then new / active / blocked shops with search. Open a
@@ -140,6 +141,7 @@ function PlatformHome() {
     shops: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6', plans: 'M3 6h18v12H3zM3 10h18M7 15h3',
     markets: 'M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 8a2 2 0 100 4 2 2 0 000-4', items: 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01', menu: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', referrals: 'M8 7a3 3 0 106 0 3 3 0 00-6 0M3 20c0-3 3-5 6-5M15 14l2 2 4-4', accounts: 'M16 11a4 4 0 10-8 0 4 4 0 008 0M4 21c0-4 4-6 8-6s8 2 8 6',
     agents: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21v-1a7 7 0 0114 0v1M17 3a4 4 0 010 8M22 21v-1a7 7 0 00-4-6', ai: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z',
+    farmers: 'M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 9c0-3 2-5 6-5 0 4-2 6-6 6M5 21h14',
     admins: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   }
   const queryClient = useQueryClient()
@@ -170,6 +172,7 @@ function PlatformHome() {
     { id: 'menu', label: t('platformNav.menu'), show: can('catalogue') },
     { id: 'agents', label: t('platformNav.agents'), show: can('agents.manage') || can('agents.money') || can('shops.review') },
     { id: 'referrals', label: t('platformNav.referrals'), show: can('catalogue') || can('billing') },
+    { id: 'farmers', label: t('sf.title'), show: can('support') },
     { id: 'accounts', label: t('platformNav.accounts'), show: true },
     { id: 'ai', label: t('platformNav.ai'), show: true },
     { id: 'admins', label: t('platformNav.admins'), show: can('admins.manage') },
@@ -316,6 +319,7 @@ function PlatformHome() {
           {section === 'items' && <MasterItemsPanel />}
           {section === 'menu' && <PlatformMenuPanel />}
           {section === 'referrals' && <PlatformReferralsPanel />}
+          {section === 'farmers' && <PlatformFarmersPanel />}
           {section === 'accounts' && <PlatformAccountsPanel can={can} />}
           {section === 'agents' && <>
             <div className="flex flex-wrap items-center gap-2">

@@ -163,6 +163,9 @@ public sealed class Shop : Entity
 
     public string? District { get; set; }
 
+    /// <summary>Farm equipment: the districts ("BUXAR") or blocks ("BUXAR|BRAHMPUR") whose subsidy farmers it gets. Null: its <see cref="District"/>.</summary>
+    public string[]? FarmerAreas { get; set; }
+
     public string? City { get; set; }
 
     public string? Village { get; set; }
