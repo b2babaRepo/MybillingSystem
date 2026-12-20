@@ -88,7 +88,7 @@ public sealed partial class LedgerService
 
                 // A free item on bill value: a ₹0 line, given only while the rest of the bill reaches the offer's amount.
                 bool IsFreeLine(BillLineRequest l) => l.OfferId is { } fid && offers.GetValueOrDefault(fid)?.Kind == SaleOfferKind.BillFreeItem;
-                var paidPart = request.Lines.Where(l => !IsFreeLine(l)).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));
+                var paidPart = request.Lines.Where(l => !IsFreeLine(l)).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice, l.Unit ?? products.GetValueOrDefault(l.ProductId ?? Guid.Empty)?.Unit));
                 var promotionsAllow = !isOwner && (billOffer is not null || loyaltyValue > 0 || offers.Values.Any(o => o.Kind is not (SaleOfferKind.Percent or SaleOfferKind.Amount or SaleOfferKind.BillFreeItem)))
                     && await PromotionsAllowAsync(request.Lines.Where(l => !IsFreeLine(l)).ToList(), products, billAt, cancellationToken, loyaltyValue);
 
@@ -229,7 +229,7 @@ public sealed partial class LedgerService
                             Bags = line.Bags is > 0 and <= 100_000 && product?.BagSize != null ? line.Bags : null,
                             Size = measured?.Label,
                             Pieces = measured is null ? null : line.Size!.Pieces,
-                            Amount = Money.LineAmount(line.Quantity, line.UnitPrice),
+                            Amount = Money.LineAmount(line.Quantity, line.UnitPrice, line.Unit ?? product?.Unit),
                             // Clothes: 5% or 18% by the piece price (GarmentGst); a bill re-made from a snapshot keeps its rates.
                             GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice, line.Quantity, line.FreeQuantity) : taxSnapshot[i].GstRate,
                             HsnCode = taxSnapshot is null ? product?.HsnCode : taxSnapshot[i].HsnCode,
@@ -258,6 +258,15 @@ public sealed partial class LedgerService
                             UnitPrice = amount, Amount = amount, SalespersonId = userId, GstRate = rate, HsnCode = rate is null ? null : main?.HsnCode, Charge = charge.Kind.ToString(),
                         });
                     }
+                }
+
+                // A bill from an app not yet updated (or queued there with no internet) was added up, and paid, by the old rule for odd
+                // grams. Paid in full by that rule, it keeps those amounts: the customer has gone, and a few paise must not refuse it.
+                var oldAmounts = lines.Where(l => l.Charge is null && Money.IsMeasured(l.Unit)).Select(l => (Line: l, Old: Money.LineAmount(l.Quantity, l.UnitPrice))).Where(x => x.Old != x.Line.Amount).ToList();
+                if (oldAmounts.Count > 0 && lines.Sum(l => l.Amount) + (request.RoundOff ?? 0m) is var asked && request.PaidAmount != asked
+                    && request.PaidAmount == asked + oldAmounts.Sum(x => x.Old - x.Line.Amount))
+                {
+                    oldAmounts.ForEach(x => x.Line.Amount = x.Old);
                 }
 
                 var total = lines.Sum(l => l.Amount);
@@ -932,10 +941,14 @@ public sealed partial class LedgerService
         }
 
         decimal? balance = bill.CustomerId is { } customerId ? await BalanceAsync(customerId, cancellationToken) : null;
+        // Part strips print as tablets, so the bill needs to know how many are in one.
+        var partPacks = bill.Lines.Where(l => l.ProductId != null && l.Quantity % 1 != 0).Select(l => l.ProductId!.Value).ToList();
+        var packs = partPacks.Count == 0 ? [] : await db.Products.AsNoTracking().Where(p => partPacks.Contains(p.Id) && p.UnitsPerPack != null)
+            .ToDictionaryAsync(p => p.Id, p => p.UnitsPerPack, cancellationToken);
         return new BillDto(
             bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
             bill.Lines.OrderBy(l => l.LineNo)
-                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity, l.Size, l.Pieces)).ToList(),
+                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity, l.Size, l.Pieces, l.ProductId is { } pid ? packs.GetValueOrDefault(pid) : null)).ToList(),
             balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, bill.CancelledAt, bill.CancelReason, bill.BuyerGstin, bill.BillOfSupply,
             await db.BillPrescriptions.AsNoTracking().Where(r => r.BillId == id)
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),
@@ -1059,8 +1072,8 @@ public sealed partial class LedgerService
             .Select(g => new Promotions.Line(g.Key, products.GetValueOrDefault(g.Key)?.Category, products.GetValueOrDefault(g.Key)?.SellingPrice ?? 0, g.Sum(l => l.Quantity), products.GetValueOrDefault(g.Key)?.NoOffers == true,
                 products.GetValueOrDefault(g.Key)?.CategoryId is { } cid ? above?.GetValueOrDefault(cid) : null, products.GetValueOrDefault(g.Key)?.Manufacturer)).ToList();
         var priced = Promotions.Apply(cart, rules, at);
-        var floor = priced.Parts.Sum(ps => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice))) - (priced.Bill?.Amount ?? 0) - pointsOff;
-        var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));
+        var floor = priced.Parts.Select((ps, i) => ps.Sum(p => Money.LineAmount(p.Quantity, p.UnitPrice, products.GetValueOrDefault(cart[i].ProductId ?? Guid.Empty)?.Unit))).Sum() - (priced.Bill?.Amount ?? 0) - pointsOff;
+        var asked = requested.Where(l => l.ProductId is not null).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice, l.Unit ?? products.GetValueOrDefault(l.ProductId ?? Guid.Empty)?.Unit));
         return asked >= floor - (0.01m * requested.Count);
     }
 

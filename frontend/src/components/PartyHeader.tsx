@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
@@ -60,6 +60,20 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
     : customers.map((c) => ({ id: c.id, name: c.name, sub: c.phone ?? '' }))
   const hits = text === null ? [] : all.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sub.includes(q) || (!!p.also && p.also.includes(q))).slice(0, 6)
   const [addError, setAddError] = useState('')
+  // A distributor buying from for the first time: the name is enough, the rest is filled in on their page later.
+  const queryClient = useQueryClient()
+  const newSupplier = buying && q.length >= 2 && hits.length === 0 ? (text ?? '').trim() : null
+  const addSupplier = async (supplierName: string) => {
+    try {
+      const newId = crypto.randomUUID()
+      await api('/v1/suppliers', 'POST', { id: newId, name: supplierName })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
+      setBillParty({ supplierId: newId })
+      setText(null)
+    } catch (e) {
+      shownError(e)
+    }
+  }
   const startAdding = (phone: string) => { setAdding({ phone, name: '' }); setAddError(''); setText(null) }
   const addNew = async () => {
     if (!adding || !adding.name.trim()) return
@@ -116,6 +130,12 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
             <button onMouseDown={(e) => { e.preventDefault(); startAdding(fresh) }}
               className="absolute z-30 mt-1 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
               {t('partyHead.newByPhone', { phone: fresh })} <span className="text-xs font-normal text-gray-400">Enter</span>
+            </button>
+          )}
+          {newSupplier && (
+            <button onMouseDown={(e) => { e.preventDefault(); void addSupplier(newSupplier) }}
+              className="absolute z-30 mt-1 min-h-11 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
+              {t('stripSale.newSupplier', { name: newSupplier })}
             </button>
           )}
           {adding && (

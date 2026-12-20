@@ -418,7 +418,7 @@ public static class Bookings
             registered |= stayTax is not null;
         }
 
-        var total = lines.Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice));
+        var total = lines.Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice, l.Unit));
 
         var result = await ledger.CreateBillAsync(
             new BillRequest(request.BillId, booking.CustomerId, lines, Math.Min(total, request.PaidAmount + fromDeposit), request.Mode, null),

@@ -87,7 +87,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
                 </td>
                 {rateLabel && <>
                   <td className="p-1"><input aria-label={rateLabel} inputMode="decimal" value={l.rate} onChange={(e) => set(i, { rate: e.target.value })} className={cell} /></td>
-                  <td className="p-1 pt-3 text-right">{p && q ? formatRupees(lineAmount(q, Number(l.rate || 0))) : ''}</td>
+                  <td className="p-1 pt-3 text-right">{p && q ? formatRupees(lineAmount(q, Number(l.rate || 0), p.unit)) : ''}</td>
                 </>}
                 {extra.map((c) => <td key={c.header} className="p-1">{c.render(l, i)}</td>)}
                 <td className="p-1 pt-2">{l.productId && <button type="button" onClick={() => remove(i)} aria-label={t('grid.remove')} className="h-8 w-8 rounded-lg text-muted hover:bg-ground">×</button>}</td>
@@ -103,7 +103,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
           <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:items-stretch">
             <ItemInfoPanel shopId={shopId} product={byId.get(line.productId)} batchId={line.batchId || null} batchNo={line.batchNo} rate={rateLabel ? Number(line.rate) || null : null} className="flex-1" />
             {totals && <BillTotalsBox interState={totals.interState}
-              lines={priced.map((l) => ({ amount: lineAmount(lineQty(l, byId.get(l.productId)) ?? 0, Number(l.rate)), gstRate: byId.get(l.productId)?.gstRate, includesGst: !totals.beforeGst }))} />}
+              lines={priced.map((l) => ({ amount: lineAmount(lineQty(l, byId.get(l.productId)) ?? 0, Number(l.rate), byId.get(l.productId)?.unit), gstRate: byId.get(l.productId)?.gstRate, includesGst: !totals.beforeGst }))} />}
           </div>
         )
       })()}

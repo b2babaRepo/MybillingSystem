@@ -242,7 +242,7 @@ export async function saveBill(
 ) {
   const id = uuidv7()
   // Freight, packing and the like are lines the server adds: they count in the total (and the khata) here too.
-  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice), 0) + (extras.charges ?? []).reduce((sum, c) => sum + c.amount, 0) + (extras.roundOff ?? 0))
+  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0) + (extras.charges ?? []).reduce((sum, c) => sum + c.amount, 0) + (extras.roundOff ?? 0))
   await enqueue({
     id,
     shopId,
@@ -274,6 +274,8 @@ export interface NewProduct {
   isService?: boolean
   durationMinutes?: number | null
   mrp?: number | null
+  /** Tablets in a strip, for a medicine also sold loose. */
+  unitsPerPack?: number | null
   billName?: string | null
   styleName?: string | null
   size?: string | null

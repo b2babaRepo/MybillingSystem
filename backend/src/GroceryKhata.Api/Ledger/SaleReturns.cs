@@ -250,7 +250,7 @@ public static class SaleReturns
             });
         }
 
-        record.Total = record.Lines.Sum(l => Money.LineAmount(l.Quantity, l.Rate));
+        record.Total = record.Lines.Sum(l => Money.LineAmount(l.Quantity, l.Rate, products[l.ProductId].Unit));
         db.SaleReturns.Add(record);
         record.CreditLater = request.CreditLater && request.CustomerId is not null;
         if (record.CreditLater)

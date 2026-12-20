@@ -16,7 +16,7 @@ describe('loose goods', () => {
         const w = worthOf(rupees, rate)
         if ((rupees / rate) * 1000 < 3) continue
         expect(w, `₹${rupees} at ₹${rate}`).not.toBeNull()
-        expect(lineAmount(w!.quantity, w!.unitPrice)).toBe(rupees)
+        expect(lineAmount(w!.quantity, w!.unitPrice, 'kg')).toBe(rupees)
         expect(Math.abs(w!.quantity * 1000 - (rupees / rate) * 1000)).toBeLessThan(Math.max(4, (rupees / rate) * 5))
       }
     }
@@ -61,7 +61,8 @@ describe('loose goods', () => {
   it('is for shops that weigh over the counter, or an item given its own buttons', () => {
     expect(sellsLoose({ unit: 'kg' }, ['kirana'])).toBe(true)
     expect(sellsLoose({ unit: 'piece' }, ['kirana'])).toBe(false)
-    expect(sellsLoose({ unit: 'kg' }, ['hardware'])).toBe(false)
-    expect(sellsLoose({ unit: 'kg', looseButtons: '50|10' }, ['hardware'])).toBe(true)
+    expect(sellsLoose({ unit: 'kg' }, ['hardware'])).toBe(true)
+    expect(sellsLoose({ unit: 'litre' }, ['hardware'])).toBe(false)
+    expect(sellsLoose({ unit: 'litre', looseButtons: '50|10' }, ['hardware'])).toBe(true)
   })
 })

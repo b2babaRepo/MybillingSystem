@@ -40,13 +40,17 @@ import { RETURN_REASONS } from '../lib/returnReasons'
 import { upiUri } from '../lib/reports'
 import { measure, sizeFits } from '../lib/format'
 import { shortQty } from '../lib/loose'
+import { stripText } from '../lib/stripSale'
+import { useProducts } from '../lib/data'
 import type { Unit } from '../lib/types'
 
 
 type Say = (key: string, options?: { count: number }) => string
 /** "50 g" for 0.05 kg, as it was asked for at the counter; its rate then says what it is per ("₹240/kg"). */
-const soldQty = (l: { quantity: number; unit: Unit }, t: Say) => { const s = shortQty(l.quantity, l.unit); return `${s.n} ${t(`units.${s.unit}`, { count: s.n })}` }
-const perOf = (l: { quantity: number; unit: Unit }, t: Say) => (shortQty(l.quantity, l.unit).unit === l.unit ? '' : `/${t(`units.${l.unit}`, { count: 1 })}`)
+/** Tablets in the strip, when the line is whole tablets of it (an old bill keeps its own figure if the strip changed since). */
+const packOf = (l: { quantity: number; unitsPerPack?: number | null }) => { const n = l.unitsPerPack ?? 0; return n > 1 && l.quantity % 1 !== 0 && Math.abs(Math.round(Math.round(l.quantity * n) / n * 1000) / 1000 - l.quantity) < 1e-6 ? n : null }
+const soldQty = (l: { quantity: number; unit: Unit; unitsPerPack?: number | null }, t: Say) => { const pack = packOf(l); if (pack) return stripText(l.quantity, pack, l.unit, t); const s = shortQty(l.quantity, l.unit); return `${s.n} ${t(`units.${s.unit}`, { count: s.n })}` }
+const perOf = (l: { quantity: number; unit: Unit; unitsPerPack?: number | null }, t: Say) => (!packOf(l) && shortQty(l.quantity, l.unit).unit === l.unit ? '' : `/${t(`units.${l.unit}`, { count: 1 })}`)
 /** What the customer saved on a line. Under 50 paise is only the rate moved to make "₹15 worth" come to ₹15. */
 const savedOn = (l: { listPrice?: number | null; unitPrice: number; quantity: number }) => { const off = l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0; return off >= 0.5 ? off : 0 }
 
@@ -396,6 +400,7 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   const { t } = useTranslation()
   // Kept on the device once seen, so goods can be taken back on it with no internet.
   const query = useQuery({ queryKey: ['print', 'bill', billId], queryFn: () => cachedGet<BillView>(shopId, `bill:${billId}`, `/v1/bills/${billId}`), retry: false })
+  const { products } = useProducts(shopId)
   const filings = useGstFilings()
   const [attached, setAttached] = useState(false)
   // The server doesn't have it (not sent yet, or no connection): it may still be waiting on this device.
@@ -409,7 +414,7 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   const link = useQuery({ queryKey: ['bill-link', billId], queryFn: () => api<{ shopSlug: string; billId: string; token: string }>(`/v1/bills/${billId}/link`, 'POST'), enabled: !!query.data, staleTime: Infinity, retry: false })
   if (query.isError) {
     if (waiting.isPending) return <p className="p-6">…</p>
-    if (waiting.data) return <ProvisionalPrint shopName={shopName} bill={waiting.data} />
+    if (waiting.data) return <ProvisionalPrint shopName={shopName} bill={{ ...waiting.data, lines: waiting.data.lines.map((l) => ({ ...l, unitsPerPack: products.find((p) => p.id === l.productId)?.unitsPerPack })) }} />
     return query.error instanceof ApiError && query.error.status === 404 ? <NotFound text={t('hwp2.billMissing')} back="/find-bill" /> : <Problem error={query.error} />
   }
   const view = query.data
@@ -788,7 +793,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
               <tr className="border-b-2 border-black font-bold">
                 <td className="a4-only" />
                 <td className="cell-item py-1.5">{t('print.total')}</td>
-                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && goods.length > 0 ? soldQty({ quantity: totalQty, unit: goods[0].unit }, t) : ''}</td>
+                <td className="py-1.5 text-right whitespace-nowrap">{sameUnit && goods.length > 0 && !goods.some(packOf) ? soldQty({ quantity: totalQty, unit: goods[0].unit }, t) : ''}</td>
                 <td className="cell-rate" />
                 {showTax && <td className="a4-only" />}
                 {showTax && <td className="a4-only py-1.5 text-right whitespace-nowrap">{formatRupees(totalGst)}</td>}

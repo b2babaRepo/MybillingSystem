@@ -130,7 +130,7 @@ public static class DisputeEndpoints
     /// <summary>How much of a line is in question: all of it, or the part not received.</summary>
     private static decimal Disputed(BillLine line, DisputeItem item) =>
         item.Problem == ItemProblem.Short && item.ReceivedQuantity is { } got
-            ? Money.LineAmount(line.Quantity - got, line.UnitPrice)
+            ? Money.LineAmount(line.Quantity - got, line.UnitPrice, line.Unit)
             : line.Amount;
 
     /// <summary>Disputes as both sides see them, with their items named from the bill.</summary>

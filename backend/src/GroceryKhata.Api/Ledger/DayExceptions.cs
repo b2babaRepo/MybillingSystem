@@ -70,7 +70,7 @@ public static class DayExceptions
         foreach (var x in bills)
         {
             var costed = x.b.Lines.Where(l => Cost(l) is not null).ToList();
-            decimal? cost = costed.Count == 0 ? null : costed.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value));
+            decimal? cost = costed.Count == 0 ? null : costed.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value, l.Unit));
             decimal? profit = cost is null ? null : costed.Sum(Sales) - cost;
             var costedSales = costed.Sum(Sales);
             profitBills.Add(new DayProfitBill(x.b.Id, x.b.BillNo, x.b.OccurredAt, x.Customer, x.b.Lines.Sum(Sales), cost, profit,

@@ -51,7 +51,7 @@ public static class OrderLines
             line.Unit = offered.Unit;
             line.Quantity = q;
             line.UnitPrice = offered.SellingPrice;
-            line.ExpectedAmount = Money.LineAmount(q, offered.SellingPrice);
+            line.ExpectedAmount = Money.LineAmount(q, offered.SellingPrice, offered.Unit);
         }
 
         return line;
@@ -112,7 +112,7 @@ public static class OrderLines
 
         var askFirst = line.Preference == ReplacePreference.AskMe && (replaced || line.RequestedProductId is null);
         var priceMoved = line.ExpectedAmount is { } expected && line.UnitPrice is { } price
-            && Math.Abs(Money.LineAmount(line.PackedQuantity ?? line.Quantity, price) - expected) > PriceTolerance(expected);
+            && Math.Abs(Money.LineAmount(line.PackedQuantity ?? line.Quantity, price, line.Unit) - expected) > PriceTolerance(expected);
         return (askFirst || priceMoved, null);
     }
 }

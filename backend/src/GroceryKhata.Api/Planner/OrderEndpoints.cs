@@ -318,7 +318,7 @@ public static class OrderEndpoints
 
     /// <summary>The packed items plus the delivery charge fixed at ordering.</summary>
     internal static decimal FinalAmount(Order order) =>
-        order.Lines.Where(l => !l.Removed).Sum(l => Money.LineAmount(l.PackedQuantity!.Value, l.UnitPrice!.Value)) + order.DeliveryFee;
+        order.Lines.Where(l => !l.Removed).Sum(l => Money.LineAmount(l.PackedQuantity!.Value, l.UnitPrice!.Value, l.Unit)) + order.DeliveryFee;
 
     /// <summary>Only this shop's orders: the shop's staff never see what a household sent elsewhere.</summary>
     private static Task<Order?> FindAsync(AppDbContext db, ITenantContext tenant, Guid id, CancellationToken ct, bool tracked)

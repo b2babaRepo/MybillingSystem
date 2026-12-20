@@ -1,3 +1,4 @@
+import { lineAmount } from './stripQty'
 import type { CartLine } from './data'
 import type { OutboxOp } from './outbox'
 import type { PaymentMode } from './types'
@@ -19,7 +20,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 export function provisionalBill(op: OutboxOp | undefined): ProvisionalBill | null {
   if (!op) return null
   const body = op.body as { lines: CartLine[]; paidAmount: number; paymentMode: PaymentMode; payments?: { mode: PaymentMode; amount: number }[]; occurredAt: string }
-  const lines = body.lines.map((l) => ({ ...l, amount: round2(l.quantity * l.unitPrice) }))
+  const lines = body.lines.map((l) => ({ ...l, amount: lineAmount(l.quantity, l.unitPrice, l.unit) }))
   return {
     occurredAt: body.occurredAt,
     customerName: op.customerName ?? null,

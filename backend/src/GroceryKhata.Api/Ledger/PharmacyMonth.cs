@@ -47,7 +47,7 @@ public static class PharmacyMonth
         var returnedTaxable = notes.SelectMany(n => n.Lines).Sum(l => l.TaxableValue);
         var returnedGst = notes.SelectMany(n => n.Lines).Sum(l => l.Cgst + l.Sgst + l.Igst);
         var returnedCost = notes.Where(n => n.Restocked).SelectMany(n => n.Lines.Select(l => (n.BillId, l)))
-            .Sum(x => soldLines.TryGetValue((x.BillId, x.l.BillLineNo), out var sold) && sold.UnitCost is { } c ? Money.LineAmount(x.l.Quantity, c) : 0);
+            .Sum(x => soldLines.TryGetValue((x.BillId, x.l.BillLineNo), out var sold) && sold.UnitCost is { } c ? Money.LineAmount(x.l.Quantity, c, sold.Unit) : 0);
         var salesTaxable = taxed.Sum(t => t.Item1) - returnedTaxable;
         var outputGst = taxed.Sum(t => t.Item2) - returnedGst;
 
@@ -56,7 +56,7 @@ public static class PharmacyMonth
         var inputGst = composition ? 0 : purchases.Sum(p => p.Lines.Sum(l => l.Gst));
         var payable = Math.Max(0, outputGst - inputGst);
 
-        var costOfSales = lines.Sum(x => x.Line.UnitCost is { } c ? Money.LineAmount(x.Line.Quantity, c) : 0) - returnedCost;
+        var costOfSales = lines.Sum(x => x.Line.UnitCost is { } c ? Money.LineAmount(x.Line.Quantity, c, x.Line.Unit) : 0) - returnedCost;
         var noCost = lines.Count(x => x.Line.UnitCost is null && x.Line.ProductId is not null);
         var gross = salesTaxable - costOfSales;
         var settled = await db.SupplierReturns.AsNoTracking().Where(r => r.SettledAt >= start && r.SettledAt < end).Select(r => new { r.Value, r.CreditAmount }).ToListAsync(ct);

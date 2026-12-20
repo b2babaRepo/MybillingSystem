@@ -33,6 +33,10 @@ describe('rankItems', () => {
     const meds = [item('Dolo 650', { salt: 'Paracetamol 650 mg' }), item('Calpol 650', { salt: 'Paracetamol 650 mg' }), item('Crocin Cold')]
     expect(rankItems(meds, 'paracetamol', null).map((p) => p.name)).toEqual(['Calpol 650', 'Dolo 650'])
   })
+  it('matches words in any order, as a customer says them', () => {
+    const shirts = ['Cotton shirt Red M', 'Cotton shirt Red L', 'Cotton shirt Blue M'].map((n) => item(n))
+    expect(rankItems(shirts, 'shirt m red', null).map((p) => p.name)).toEqual(['Cotton shirt Red M'])
+  })
   it('shows nothing for an empty box', () => {
     expect(rankItems(items, '', null)).toEqual([])
   })

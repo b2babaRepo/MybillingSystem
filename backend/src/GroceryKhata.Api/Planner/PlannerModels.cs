@@ -108,7 +108,7 @@ public sealed record OrderDto(
         o.Status, o.FinalAmount, o.CreatedAt, o.PackedAt, o.DeliveredAt, o.CancelledAt,
         o.Lines.OrderBy(l => l.LineNo).Select(l => new OrderLineDto(
             l.Id, l.LineNo, l.Name, l.Quantity, l.Unit, l.Note, l.PackedQuantity, l.UnitPrice, l.Removed, l.ShopNote,
-            l.Removed || l.UnitPrice is null ? null : Money.LineAmount(l.PackedQuantity ?? l.Quantity, l.UnitPrice.Value),
+            l.Removed || l.UnitPrice is null ? null : Money.LineAmount(l.PackedQuantity ?? l.Quantity, l.UnitPrice.Value, l.Unit),
             l.ProductId, l.RequestedProductId, l.RequestedName, l.Preference, l.ExpectedAmount, l.Approval, l.AiConfidence)).ToList(),
         o.Source,
         o.Address,

@@ -124,7 +124,8 @@ public static class Batches
 
         var onShelf = lots.Where(b => b.Quantity > 0).ToList();
         var lowestBefore = onShelf.Count > 0 ? onShelf.Min(b => b.Mrp) : product.Mrp;
-        var atMrp = product.SellingPrice <= 0 || lowestBefore is null || product.SellingPrice >= lowestBefore;
+        // No MRP known before: the price is the shop's own, so it stays (it may sell under the MRP).
+        var atMrp = product.SellingPrice <= 0 || product.SellingPrice >= lowestBefore;
         if (mrp is not { } packMrp)
         {
             if (lots.Count == 0 || product.Mrp is not { } itemMrp) return (null, null);
@@ -230,7 +231,8 @@ public static class Batches
     /// </summary>
     public static async Task FollowMrpAsync(AppDbContext db, Product product, decimal mrp, DateOnly today, CancellationToken ct)
     {
-        var atMrp = product.SellingPrice <= 0 || product.Mrp is null || product.SellingPrice >= product.Mrp;
+        // No MRP known before: the price is the shop's own, so it stays.
+        var atMrp = product.SellingPrice <= 0 || product.SellingPrice >= product.Mrp;
         var onShelf = await db.ProductBatches.AsNoTracking().Where(b => b.ProductId == product.Id && b.Quantity > 0 && b.Expiry >= today).MinAsync(b => (decimal?)b.Mrp, ct);
         product.SellingPrice = atMrp ? Math.Min(mrp, onShelf ?? mrp) : Math.Min(product.SellingPrice, mrp);
         // The item's MRP is the ceiling for any pack of it: the highest MRP still printed on stock in hand, so older packs

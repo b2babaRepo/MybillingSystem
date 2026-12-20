@@ -330,7 +330,7 @@ public static class TradeEndpoints
         {
             var product = l.ProductId is { } id ? products[id] : null;
             var name = string.IsNullOrWhiteSpace(l.Name) ? product?.Name ?? "Item" : l.Name.Trim()[..Math.Min(l.Name.Trim().Length, 120)];
-            return new BillLineDto(l.ProductId, name, l.Quantity, l.Unit ?? product?.Unit ?? Unit.Piece, l.UnitPrice, Money.LineAmount(l.Quantity, l.UnitPrice),
+            return new BillLineDto(l.ProductId, name, l.Quantity, l.Unit ?? product?.Unit ?? Unit.Piece, l.UnitPrice, Money.LineAmount(l.Quantity, l.UnitPrice, l.Unit ?? product?.Unit),
                 product?.GstRate, product?.HsnCode);
         }).ToList();
 
@@ -449,7 +449,7 @@ public static class TradeEndpoints
         }
 
         var challanLines = challans.SelectMany(c => Lines(c).Select((l, i) => (Line: l, Qty: take[c.Id][i]))).Where(x => x.Qty > 0)
-            .Select(x => x.Line with { Quantity = x.Qty, Amount = Money.LineAmount(x.Qty, x.Line.UnitPrice) }).ToList();
+            .Select(x => x.Line with { Quantity = x.Qty, Amount = Money.LineAmount(x.Qty, x.Line.UnitPrice, x.Line.Unit) }).ToList();
         var lines = challanLines.Select(l => new BillLineRequest(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice)).ToList();
         var sites = challans.Select(c => c.Site).Distinct().ToList();
         // The vehicle and the state the goods went to carry onto the invoice when every challan agrees.
@@ -1081,6 +1081,6 @@ public static class TradeEndpoints
         var settled = Settlements(c);
         var status = c.ClosedAt is not null ? "cleared" : settled.Count > 0 ? "partly" : "pending";
         return new(c.Id, c.CustomerId, c.OccurredAt, lines, c.Total, c.Site, c.VehicleNumber, c.InvoiceId, c.PlaceOfSupply,
-            left, status, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice)).Sum(), settled);
+            left, status, lines.Select((l, i) => Money.LineAmount(left[i], l.UnitPrice, l.Unit)).Sum(), settled);
     }
 }

@@ -27,9 +27,11 @@ import { isOutToday } from '../lib/local'
 import { imageUrl } from '../lib/images'
 import { itemArt } from '../lib/itemArt'
 import { UnitSelect } from './BillScreen'
+import { LowStockNote } from '../components/LowStockNote'
+import { typedNumber } from '../lib/typedNumber'
 import { DataTable } from '../components/DataTable'
 import { ItemPanel } from '../components/ItemPanel'
-import { shownError } from '../lib/notify'
+import { notify, shownError } from '../lib/notify'
 import { useBackToClose } from '../lib/backClose'
 
 interface SuggestedItem { id: number; trade: string; category: string; name: string; nameHi: string | null; packSizes: string[]; imageAt?: string | null; popular?: boolean }
@@ -41,6 +43,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const { t } = useTranslation()
   const { products, isLoading } = useProducts(shopId)
   const [adding, setAdding] = useState(false)
+  // Phone: the ways to fill the list and the stock pages stay behind one button, so the items come first.
+  const [tools, setTools] = useState(false)
   const [search, setSearch] = useState('')
   // The Categories screen sends the shop here with a filter on: its ungrouped items, or one group's (by id).
   const [category, setCategory] = useState<string | null>(() => { try { const o = sessionStorage.getItem('items.open'); sessionStorage.removeItem('items.open'); if (o === 'nogroup') return '\u0000none'; if (o?.startsWith('group:')) return o.slice(6) } catch { /* storage off */ } return null })
@@ -110,12 +114,13 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   ]
   // Shelf value at cost: what the stock cost the shop.
   const value = products.reduce((n, p) => n + (!p.isService && !p.uncounted && p.stock > 0 && p.costPrice ? p.stock * p.costPrice : 0), 0)
-  const card = (on: boolean) => `flex min-h-[84px] flex-col justify-between rounded-card p-3 text-left shadow-sm transition ${on ? 'ring-2 ring-brand' : 'ring-1 ring-black/5 hover:ring-brand-line'}`
+  const card = (on: boolean) => `flex min-h-[84px] flex-col justify-between rounded-card p-3 text-left max-md:min-h-11 max-md:flex-row max-md:items-center max-md:rounded-xl max-md:px-2.5 max-md:py-1 max-md:[&>b]:text-lg shadow-sm transition ${on ? 'ring-2 ring-brand' : 'ring-1 ring-black/5 hover:ring-brand-line'}`
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-28">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-extrabold">{t('items')}</h1>
+        <button onClick={() => setTools(!tools)} aria-expanded={tools} className="min-h-11 rounded-xl border border-line bg-white px-4 text-sm font-semibold md:hidden">{t('stripSale.tools')} {tools ? '▴' : '▾'}</button>
         <div role="group" aria-label={t('itemPanel.layout')} className="hidden overflow-hidden rounded-xl border border-line bg-white text-sm font-semibold md:flex">
           {(['old', 'new'] as const).map((l) => (
             <button key={l} aria-pressed={layout === l} onClick={() => setLayout(l)} className={`min-h-11 px-4 ${layout === l ? 'bg-brand text-white' : 'text-ink'}`}>{t(`itemPanel.layout_${l}`)}</button>
@@ -124,7 +129,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         <Button className="hidden h-12 px-5 text-base lg:block" onClick={() => setAdding(true)}>+ {t('addItem')}</Button>
       </div>
 
-      <div className={`grid grid-cols-2 gap-2 ${actions.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+      <div className={`grid grid-cols-2 gap-2 ${tools ? '' : 'max-md:hidden'} ${actions.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
         {actions.map((a) => (
           <button key={a.to} onClick={() => navigate(a.to)} className={`flex min-h-[52px] items-center gap-2.5 rounded-2xl px-3 text-left text-sm font-bold transition active:scale-[0.98] ${a.tone}`}>
             <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon(a.d)}</span>
@@ -133,7 +138,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-3 gap-2 md:grid-cols-4">
         <button onClick={() => { setFilter('all'); setCategory(null) }} className={`${card(filter === 'all' && category === null)} bg-white`}>
           <span className="text-xs font-semibold text-muted">{t('items3.total')}</span><b className="text-2xl">{products.length}</b>
         </button>
@@ -143,12 +148,12 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         <button onClick={() => setFilter(filter === 'out' ? 'all' : 'out')} className={`${card(filter === 'out')} bg-due-soft`}>
           <span className="text-xs font-semibold text-due">{t('stock.out')}</span><b className="text-2xl text-due">{outCount}</b>
         </button>
-        <div className={`${card(false)} bg-white`}>
+        <div className={`${card(false)} bg-white max-md:col-span-3 ${tools ? '' : 'max-md:hidden'}`}>
           <span className="text-xs font-semibold text-muted">{t('items3.value')}</span><b className="text-xl">{formatRupees(Math.round(value))}</b>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className={`flex flex-wrap gap-2 ${tools ? '' : 'max-md:hidden'}`}>
         {reports.map((r) => (
           <button key={r.to} onClick={() => navigate(r.to)} className="flex min-h-10 items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-sm font-semibold text-ink hover:bg-[#f6faf9]">
             <span className="text-brand">{icon(r.d, 16)}</span>{r.label}
@@ -301,8 +306,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
               return th ? <img src={th} alt="" loading="lazy" width={52} height={52} className="h-[52px] w-[52px] shrink-0 rounded-xl border border-line bg-white object-contain" />
                 : <span aria-hidden className="art-tint flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-xl text-[26px]" style={{ background: art.tint }}>{art.emoji}</span> })()}
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="truncate text-[16px] font-semibold">{entry.name}</span>
+              <span className="flex items-baseline justify-between gap-2 max-lg:flex-wrap max-lg:justify-start">
+                <span className="truncate text-[16px] font-semibold max-lg:basis-full">{entry.name}</span>
                 <span className="shrink-0 text-[13px] text-muted">{t('styles.total', { count: entry.items.reduce((n, x) => n + Math.max(0, x.stock), 0) })}</span>
                 {isOwner && <button onClick={() => navigate(`/tags/${entry.items.map((x) => x.id).join(',')}`)} className="min-h-9 shrink-0 rounded-lg border border-line px-2 text-[13px] font-semibold">{t('tags.short')}</button>}
                 {isOwner && <button onClick={() => setReceiving(entry.name)} className={`min-h-9 shrink-0 px-2.5 text-[13px] rounded-xl ${btn.solid}`}>{products.some((p) => p.styleName?.trim() === entry.name && p.sellingPrice <= 0) ? t('styles.setPrice') : t('styles.receive')}</button>}
@@ -359,7 +364,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       <Button className="fixed right-[max(1rem,calc(50vw-17rem))] bottom-24 h-14 lg:hidden rounded-full! px-6 shadow-[0_6px_16px_rgba(15,118,110,0.35)]" onClick={() => setAdding(true)}>
         + {t('addItem')}
       </Button>
-      {adding && <AddProductSheet shopId={shopId} onClose={() => setAdding(false)} />}
+      {adding && <AddProductSheet medical={shopType === 'medical'} shopId={shopId} onClose={() => setAdding(false)} />}
       {receiving && <ReceiveSizesSheet shopId={shopId} styleName={receiving} items={sortVariants(products.filter((p) => p.styleName?.trim() === receiving))} onClose={() => setReceiving(null)} />}
       {zoom && (
         <div role="dialog" aria-modal="true" aria-label={zoom.name} onClick={() => setZoom(null)} onKeyDown={(e) => e.key === 'Escape' && setZoom(null)} tabIndex={-1} ref={(el) => el?.focus()}
@@ -416,12 +421,13 @@ function Chip({ selected, onClick, children, tone = 'plain' }: { selected: boole
   )
 }
 
-function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => void }) {
+function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical: boolean; onClose: () => void }) {
   const groupRows = useCategories(shopId).data ?? []
   const { products: have } = useProducts(shopId)
   const { t } = useTranslation()
   const [name, setName] = useState('')
-  const [unit, setUnit] = useState<Unit>('piece')
+  const [unit, setUnit] = useState<Unit>(medical ? 'strip' : 'piece')
+  const [perPack, setPerPack] = useState('')
   const [price, setPrice] = useState('')
   const [cost, setCost] = useState('')
   const [category, setCategory] = useState('')
@@ -431,12 +437,15 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
   const [hsn, setHsn] = useState('')
   const [service, setService] = useState(false)
   const [minutes, setMinutes] = useState('')
+  const per = t(`units.${unit}`, { count: 1 })
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    const added = name.trim()
     await addProduct(shopId, {
-      name: name.trim(),
+      name: added,
       unit,
+      unitsPerPack: unit === 'strip' && Number(perPack) > 1 ? Math.floor(Number(perPack)) : null,
       sellingPrice: Number(price),
       costPrice: Number(cost) > 0 ? Number(cost) : null, // 0 or blank: no cost entered
       category: category.trim() || null,
@@ -447,11 +456,15 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
       isService: service,
       durationMinutes: service && Number(minutes) > 0 ? Number(minutes) : null,
     })
+    notify.success(t('notice.itemSaved', { name: added }))
     setName('')
     setPrice('')
     setCost('')
     setOpening('')
     setHsn('')
+    setPerPack('')
+    // The next item has its own level: 5 kg of sugar must not become 5 packets of biscuits.
+    setReorder('')
   }
 
   return (
@@ -462,9 +475,15 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
         {(() => { const like = similarNames(name, (have ?? []).map((p) => p.name)); return like.length > 0 && <p role="status" className="-mt-1 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('cat.alreadyLike', { names: like.join(', ') })}</p> })()}
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />
-          <Field label={t('stock.sellingPrice')} value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" required />
+          <Field label={service ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${per}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" required />
         </div>
-        <Field label={t('stock.buyingCost')} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" />
+        {unit === 'strip' && (
+          <div>
+            <Field label={t('stripSale.sizesOf')} value={perPack} onChange={(e) => setPerPack(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="10" maxLength={4} />
+            <p className="mt-1 text-sm text-muted">{t('stripSale.sizesHint')}</p>
+          </div>
+        )}
+        <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} inputMode="decimal" />
         <CategoryInput shopId={shopId} suggestFor={name} value={category} onChange={setCategory} onPick={(c) => {
           // The category's defaults (or the nearest group above's) fill what is still empty.
           const d = defaultsOf(groupRows, c)
@@ -474,9 +493,12 @@ function AddProductSheet({ shopId, onClose }: { shopId: string; onClose: () => v
         }} />
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>
         {service && <Field label={t('salon.min')} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" />}
-        {!service && <div className="grid grid-cols-2 gap-2">
-          <Field label={t('stock.openingStock')} value={opening} onChange={(e) => setOpening(e.target.value)} inputMode="decimal" />
-          <Field label={t('stock.reorderLevel')} value={reorder} onChange={(e) => setReorder(e.target.value)} inputMode="decimal" />
+        {!service && <div className="space-y-2">
+          <div className="grid grid-cols-2 items-end gap-2">
+            <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />
+            <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />
+          </div>
+          <LowStockNote unit={unit} level={reorder} stock={opening ? Number(opening) : null} />
         </div>}
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">

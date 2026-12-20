@@ -1203,7 +1203,8 @@ public sealed class ShopDayTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/suppliers/purchases", bill)).EnsureSuccessStatusCode();
         Assert.Equal(298m, (await shop.GetJsonAsync<SupplierDetail>($"/api/v1/suppliers/{supplier}")).Supplier.Due);
         var item = await Item(shop, med);
-        Assert.Equal((16m, 36m), (item.Stock, item.SellingPrice));
+        // The shop set ₹30 itself, before any MRP was known: the price stays.
+        Assert.Equal((16m, 30m), (item.Stock, item.SellingPrice));
         var batches = await shop.GetJsonAsync<List<BatchDto>>($"/api/v1/products/{med}/batches");
         Assert.Equal(("A1", 11m, 18m), (batches[0].BatchNo, batches[0].Quantity, batches[0].CostPrice));
 

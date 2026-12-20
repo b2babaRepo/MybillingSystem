@@ -436,7 +436,7 @@ public static class ReportEndpoints
             {
                 var sold = noteBill.GetValueOrDefault(line.BillLineNo);
                 var cost = sold is null ? null : sold.UnitCost ?? (sold.ProductId is { } pid && costs.TryGetValue(pid, out var c) ? c : (decimal?)null);
-                returns += note.Restocked && cost is { } each ? line.TaxableValue - Money.LineAmount(line.Quantity, each) : line.TaxableValue;
+                returns += note.Restocked && cost is { } each ? line.TaxableValue - Money.LineAmount(line.Quantity, each, sold!.Unit) : line.TaxableValue;
             }
         }
         StockReason[] lossReasons = [StockReason.Damage, StockReason.Wastage, StockReason.CountCorrection];
@@ -446,7 +446,7 @@ public static class ReportEndpoints
                            select new { m.Quantity, Cost = m.CostPrice ?? p.CostPrice }).ToListAsync(ct);
         var stockLoss = moved.Where(m => m.Cost != null).Sum(m => decimal.Round(-m.Quantity * m.Cost!.Value, 2));
         // Round-off to the rupee is the shop's own small income (or cost): not taxed, but it is money, so it counts.
-        var profit = costed.Sum(l => WithoutGst(l) - Money.LineAmount(l.Quantity, Cost(l)!.Value)) - returns - stockLoss + bills.Sum(b => b.RoundOff);
+        var profit = costed.Sum(l => WithoutGst(l) - Money.LineAmount(l.Quantity, Cost(l)!.Value, l.Unit)) - returns - stockLoss + bills.Sum(b => b.RoundOff);
         var sales = bills.Sum(b => b.Total);
 
         var days = Enumerable.Range(0, DateTime.DaysInMonth(period.Year, period.Month)).Select(i =>
@@ -477,7 +477,7 @@ public static class ReportEndpoints
         var linesTotal = lines.Sum(l => l.Amount);
         var statement = new MonthStatement(
             sales, sales - linesTotal, linesTotal - salesWithoutGst, salesWithoutGst,
-            salesWithoutGst - costed.Sum(WithoutGst), costed.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value)),
+            salesWithoutGst - costed.Sum(WithoutGst), costed.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value, l.Unit)),
             returns, stockLoss, profit, running, expenses, profit - expenses + bagsSold - bagsBought, notInProfit, bagsSold, bagsBought);
         // Today's figures, whichever month is open: stock at cost (items with a count and a cost) and what suppliers are owed.
         var stockValue = await db.Products.AsNoTracking().Where(p => p.IsActive && !p.Uncounted && p.Stock > 0 && p.CostPrice != null).SumAsync(p => (decimal?)(p.Stock * p.CostPrice!.Value), ct) ?? 0m;
@@ -597,12 +597,12 @@ public static class ReportEndpoints
         var lines = await (from l in db.BillLines.AsNoTracking()
                            join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
                            where b.OccurredAt >= start && b.OccurredAt < end && b.CancelledAt == null
-                           select new { b.Id, b.BillNo, b.OccurredAt, Seller = l.SalespersonId ?? b.CreatedByUserId, l.Name, l.Quantity, l.UnitPrice, l.ListPrice, l.Amount, l.OfferName, l.OfferId })
+                           select new { b.Id, b.BillNo, b.OccurredAt, Seller = l.SalespersonId ?? b.CreatedByUserId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.ListPrice, l.Amount, l.OfferName, l.OfferId })
             .ToListAsync(ct);
         var sellerIds = lines.Select(l => l.Seller).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => sellerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         var cut = lines.Where(l => l.ListPrice is { } list && list > l.UnitPrice)
-            .Select(l => new { l, Discount = Money.LineAmount(l.Quantity, l.ListPrice!.Value - l.UnitPrice) }).ToList();
+            .Select(l => new { l, Discount = Money.LineAmount(l.Quantity, l.ListPrice!.Value - l.UnitPrice, l.Unit) }).ToList();
         var cashiers = lines.GroupBy(l => l.Seller).Select(g =>
         {
             var mine = cut.Where(c => c.l.Seller == g.Key).ToList();
@@ -651,7 +651,7 @@ public static class ReportEndpoints
         {
             var sales = part.Sum(x => WithoutGst(x.Line));
             var costed = part.Where(x => Cost(x.Line) is not null).ToList();
-            decimal? cost = costed.Count == 0 ? null : costed.Sum(x => Money.LineAmount(x.Line.Quantity, Cost(x.Line)!.Value));
+            decimal? cost = costed.Count == 0 ? null : costed.Sum(x => Money.LineAmount(x.Line.Quantity, Cost(x.Line)!.Value, x.Line.Unit));
             var costedSales = costed.Sum(x => WithoutGst(x.Line));
             decimal? profit = cost is null ? null : costedSales - cost;
             decimal? margin = profit is null || costedSales == 0 ? null : decimal.Round(profit.Value / costedSales * 100, 1);
@@ -699,7 +699,7 @@ public static class ReportEndpoints
                 var sales = g.Sum(WithoutGst);
                 var costedLines = g.Where(l => Cost(l) is not null).ToList();
                 // Only lines with a cost count towards the profit; an item partly costed shows the profit on that part.
-                decimal? cost = costedLines.Count == 0 ? null : costedLines.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value));
+                decimal? cost = costedLines.Count == 0 ? null : costedLines.Sum(l => Money.LineAmount(l.Quantity, Cost(l)!.Value, l.Unit));
                 decimal? profit = cost is null ? null : costedLines.Sum(WithoutGst) - cost;
                 var costedSales = costedLines.Sum(WithoutGst);
                 decimal? margin = profit is null || costedSales == 0 ? null : decimal.Round(profit.Value / costedSales * 100, 1);
@@ -718,7 +718,7 @@ public static class ReportEndpoints
             .ToDictionary(g => g.Key, g => (
                 Quantity: g.Sum(x => x.Line.Quantity),
                 Sales: g.Sum(x => x.Line.TaxableValue),
-                Cost: g.Where(x => x.Note.Restocked && Cost(x.Sold!) is not null).Sum(x => Money.LineAmount(x.Line.Quantity, Cost(x.Sold!)!.Value))));
+                Cost: g.Where(x => x.Note.Restocked && Cost(x.Sold!) is not null).Sum(x => Money.LineAmount(x.Line.Quantity, Cost(x.Sold!)!.Value, x.Sold!.Unit))));
         items = items.Select(i =>
         {
             var key = (i.ProductId?.ToString() ?? i.Name.Trim().ToLowerInvariant(), i.Unit);
