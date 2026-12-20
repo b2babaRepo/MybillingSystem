@@ -12,7 +12,7 @@ export function saveFace(face: SaleFace) { try { localStorage.setItem(KEY, face)
 
 /** Barcode-first trades and a keyboard-and-mouse computer start on the counter; touch shops start on the menu. */
 export function defaultFace(trades: string[], finePointer: boolean): SaleFace {
-  if (trades.some((t) => t === 'medical' || t === 'supermarket' || t === 'pharmacy')) return 'counter'
+  if (trades.some((t) => t === 'jewellery' || t === 'medical' || t === 'supermarket' || t === 'pharmacy')) return 'counter'
   return finePointer ? 'counter' : 'menu'
 }
 
@@ -22,11 +22,14 @@ export function allowedFaces(features: readonly string[] | undefined): SaleFace[
   return menu === counter ? ['menu', 'counter'] : menu ? ['menu'] : ['counter']
 }
 
-export function salePath(trades: string[], features?: readonly string[]): '/bill' | '/counter' {
+/** Gold is sold by weight at the day's rate: a jewellery shop's counter is its own, not the keyboard one. */
+export const counterPath = (gold: boolean) => (gold ? '/jewellery' : '/counter')
+
+export function salePath(trades: string[], features?: readonly string[]): '/bill' | '/counter' | '/jewellery' {
   const fine = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches
   const allowed = allowedFaces(features)
   const want = allowed.length === 1 ? allowed[0] : savedFace() ?? defaultFace(trades, fine)
-  return want === 'counter' && trades.some((t) => t !== 'jewellery') ? '/counter' : '/bill'
+  return want === 'counter' ? counterPath(trades.length > 0 && trades.every((t) => t === 'jewellery')) : '/bill'
 }
 
 /**

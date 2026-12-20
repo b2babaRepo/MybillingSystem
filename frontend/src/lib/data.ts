@@ -272,6 +272,7 @@ export interface NewProduct {
   gstRate?: number | null
   hsnCode?: string | null
   isService?: boolean
+  uncounted?: boolean
   durationMinutes?: number | null
   mrp?: number | null
   /** Tablets in a strip, for a medicine also sold loose. */

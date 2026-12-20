@@ -51,7 +51,9 @@ public sealed record ProductRequest(
     Unit? PackUnit = null,
     // What the style calls its two variant types ("Pack Weight", "Grade"); none: Size and Colour. Shared by the whole style.
     string? SizeLabel = null,
-    string? ColourLabel = null);
+    string? ColourLabel = null,
+    // A cooked dish or a loose thing nobody counts: it never runs out on a bill.
+    bool Uncounted = false);
 
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(

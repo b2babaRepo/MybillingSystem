@@ -449,7 +449,7 @@ function Rates({ shopId }: { shopId: string }) {
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h3 className="font-bold">{t('dairy.newPlan')}</h3>
         <p className="text-xs text-muted">{t('dairy.planHint')}</p>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:first-child]:col-span-2">
           <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('dairy.planFor')}</span>
             <select value={d.for} onChange={(e) => setD({ ...d, for: e.target.value as Plan['for'] })} className={select}><option value="farmers">{t('dairy.for_farmers')}</option><option value="dairy">{t('dairy.for_dairy')}</option></select>
           </label>

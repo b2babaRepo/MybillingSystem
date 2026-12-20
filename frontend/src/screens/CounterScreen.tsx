@@ -1,3 +1,4 @@
+import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
@@ -946,4 +947,9 @@ function LastBought({ shopId, productId, saleBeforeGst }: { shopId: string; prod
       )}
     </span>
   )
+}
+
+/** The keyboard counter with its Menu | Counter switch. */
+export function CounterFace({ face, ...p }: { face: boolean; shopId: string; isOwner: boolean }) {
+  return <div className="relative">{face && <SaleFaceSwitch shopId={p.shopId} face="counter" corner />}<CounterScreen {...p} switchGap={face} /></div>
 }

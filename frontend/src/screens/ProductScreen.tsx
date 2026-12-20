@@ -182,6 +182,7 @@ function MoveSheet({ shopId, product, kind, onClose }: { shopId: string; product
       }
       return
     }
+    if (kind === 'adjustment' && value > Math.max(0, product.stock)) { setError(t('pickCustomer.tooMany', { stock: Math.max(0, product.stock), unit: unitName })); return }
     await addStockMovement(
       shopId,
       product,

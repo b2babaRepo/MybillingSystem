@@ -18,7 +18,7 @@ import { lookOf } from '../../lib/tradeLook'
 import { ItemCard } from '../../components/ItemCard'
 import { allPhotos, imageUrl } from '../../lib/images'
 import { PhotoGallery } from '../../components/PhotoGallery'
-import { aisleOf } from '../../lib/itemArt'
+import { aisleOf, itemArt } from '../../lib/itemArt'
 import { shopDepartments, type ShopGroup } from '../../lib/shopTree'
 import { categoryOf, ICONS, kindOf, nameIn, shownTree, subName, type Category, type Department } from '../../lib/categoryTree'
 import { TRADE_MENUS } from '../../lib/tradeMenus'
@@ -43,7 +43,7 @@ import { api as apiCall } from '../../lib/api'
 import { festive } from '../../lib/festive'
 import type { Fulfilment, OrderPayment } from '../../lib/planner'
 import { useNow } from '../../lib/useNow'
-import { shownError } from '../../lib/notify'
+import { dismissErrors, shownError } from '../../lib/notify'
 import { useBackToClose } from '../../lib/backClose'
 
 // The shop's public online store at #/s/{slug}: no account, no app install. Guests browse, fill a cart, check
@@ -426,7 +426,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   for (const o of pastOrders.filter((o) => o.shopId === data.shopId)) for (const l of o.lines) if (l.productId) counts.set(l.productId, (counts.get(l.productId) ?? 0) + 1)
   const usual = visibleItems.filter((i) => counts.has(i.id) && i.available > 0).sort((a, b) => counts.get(b.id)! - counts.get(a.id)!).slice(0, 12)
   const offers = visibleItems.filter((i) => i.regularPrice && i.regularPrice > i.price && i.available > 0).slice(0, 12)
-  const fresh = visibleItems.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0)
+  const fresh = visibleItems.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0 && !(data.type === 'beauty' && i.serviceMinutes))
     .sort((a, b) => Date.parse(b.addedAt!) - Date.parse(a.addedAt!)).slice(0, 12)
   const front = category === 'all' && !q
   // The category browser, like the shop's own bill menu: departments of this shop's trade on the left (hardware gets
@@ -456,10 +456,10 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         {items.map((i) => (
           <div key={i.id} className="flex w-32 shrink-0 flex-col gap-1 rounded-2xl bg-white p-2 shadow-sm">
             <button onClick={() => setOpen(i)} className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-[#f6f8f7]" aria-label={i.name}>
-              {i.imageAt ? <img src={imageUrl(data.shopId, i.id, i.imageAt, 'thumb')} alt="" loading="lazy" className="h-full w-full object-contain" /> : <span aria-hidden className="text-3xl">🛍️</span>}
+              {i.imageAt ? <img src={imageUrl(data.shopId, i.id, i.imageAt, 'thumb')} alt="" loading="lazy" className="h-full w-full object-contain" /> : <span aria-hidden className="text-4xl">{itemArt(i).emoji}</span>}
             </button>
             <span className="line-clamp-2 min-h-[2.4em] text-xs font-semibold">{i.name}</span>
-            <b className="text-sm">{i.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(i.price)}</b>
+            <b className="text-sm">{i.priceOnRequest ? t('enquiry.priceOnRequest') : <>{formatRupees(i.price)}<span className="font-normal text-muted">/{t(`units.${i.unit}`)}</span></>}</b>
             {i.priceOnRequest ? <button onClick={() => setEnquiring(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{askLabel(i)}</button> : <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
               {(cart[i.id] ?? 0) > 0 ? `${cart[i.id]} ✓` : t('store.add')}
             </button>}
@@ -498,6 +498,9 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
             <button onClick={() => setEnquiring(item)} aria-label={`${askLabel(item)} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.solid}`}>{askLabel(item)}</button>
             {agri && <button onClick={() => setEnquiring(item, true)} aria-label={`${t('enquiry.bookDemo')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
           </span>
+        ) : data.type === 'beauty' && item.serviceMinutes ? (
+          // A haircut is booked for a time, not put in a cart.
+          signedIn ? <button onClick={() => setBooking(true)} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('cust5.bookTitle')}</button> : null
         ) : out ? (
           <span className="text-sm font-semibold text-due">{t('store.out')}</span>
         ) : inCart === 0 ? (
@@ -816,6 +819,8 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           onStep={change} onSet={setQuantity} onRemove={(item) => { const rest = { ...cart }; delete rest[item.id]; setCart(rest); if (lines.length <= 1) setCheckingOut(false) }}
           onPlaced={(placed) => {
             setCart({})
+            // Their Orders tab shows it at once, not after its next check.
+            if (signedIn) void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[1] === 'orders' })
             remember(`store.${slug}.orders`, [{ id: placed.order.id, token: placed.statusToken, at: placed.order.createdAt }, ...myOrders].slice(0, 10))
             navigate(`/s/${slug}/o/${placed.order.id}?t=${placed.statusToken}`)
           }} />
@@ -882,6 +887,8 @@ function Checkout({ store, lines, onClose, onPlaced, onStep, onSet, onRemove }: 
     e.preventDefault()
     setBusy(true)
     setError('')
+    // The last try's red message must not sit on top of "Order placed".
+    dismissErrors()
     try {
       remember(customerKey, { name: form.name, phone: form.phone, address: form.address })
       const placed = await storeApi<Placed>(`${store.slug}/orders`, 'POST', {
@@ -906,17 +913,20 @@ function Checkout({ store, lines, onClose, onPlaced, onStep, onSet, onRemove }: 
   return (
     <div className="fixed inset-0 z-30 flex items-end bg-black/40 lg:items-center lg:justify-center lg:p-6" onClick={onClose}>
       <form onSubmit={place} onClick={(e) => e.stopPropagation()} className="flex max-h-[92dvh] w-full flex-col gap-3 overflow-y-auto rounded-t-3xl bg-ground p-4 pb-8 lg:max-w-lg lg:rounded-3xl lg:p-6">
-        <h2 className="text-xl font-bold">{t('store.checkout')}</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-xl font-bold">{t('store.checkout')}</h2>
+          <button type="button" onClick={onClose} aria-label={t('a11y.close')} className="-mr-2 grid h-11 w-11 place-items-center rounded-full text-2xl text-muted">×</button>
+        </div>
         <ul className="rounded-[14px] bg-white px-3 text-sm">
           {lines.map((l) => (
             <li key={l.item.id} className="flex items-center gap-2 border-b border-[#edf2f1] py-2 last:border-0">
               <span className="min-w-0 flex-1">{l.item.name}<span className="block text-xs text-muted">{formatRupees(round2(l.quantity * l.item.price))}</span></span>
-              <span className="flex h-9 shrink-0 items-center rounded-lg border border-line">
-                <button type="button" onClick={() => onStep(l.item, -1)} aria-label={t('a11y.less')} className="h-full w-8 text-lg font-bold">−</button>
+              <span className="flex h-11 shrink-0 items-center rounded-lg border border-line">
+                <button type="button" onClick={() => onStep(l.item, -1)} aria-label={t('a11y.less')} className="h-full w-10 text-lg font-bold">−</button>
                 <QuantityBox value={l.quantity} unit={l.item.unit} max={l.item.available} onSet={(q) => onSet(l.item, q)} />
-                <button type="button" onClick={() => onStep(l.item, 1)} disabled={l.quantity >= l.item.available} aria-label={t('a11y.more')} className="h-full w-8 text-lg font-bold disabled:opacity-40">+</button>
+                <button type="button" onClick={() => onStep(l.item, 1)} disabled={l.quantity >= l.item.available} aria-label={t('a11y.more')} className="h-full w-10 text-lg font-bold disabled:opacity-40">+</button>
               </span>
-              <button type="button" onClick={() => onRemove(l.item)} aria-label={`${t('remove')} ${l.item.name}`} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-due hover:bg-due-soft">
+              <button type="button" onClick={() => onRemove(l.item)} aria-label={`${t('remove')} ${l.item.name}`} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-due hover:bg-due-soft">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg>
               </button>
             </li>

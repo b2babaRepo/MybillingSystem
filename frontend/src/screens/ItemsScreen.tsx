@@ -447,7 +447,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       </ul>
       <div ref={moreRef} aria-hidden className="h-px" />
       {filtering && <ItemFilterSheet products={searched} options={categoryOptions()} scopeOf={scopeOf} filter={itemFilter} onChange={setItemFilter} onClose={() => setFiltering(false)} />}
-      {adding && <AddProductSheet medical={shopType === 'medical'} shopId={shopId} onClose={() => setAdding(false)} />}
+      {adding && <AddProductSheet medical={shopType === 'medical'} dishes={shopType === 'restaurant'} shopId={shopId} onClose={() => setAdding(false)} />}
       {quick && <QuickStock shopId={shopId} product={quick} isOwner={isOwner} onClose={() => setQuick(null)} />}
       {receiving && <ReceiveSizesSheet shopId={shopId} styleName={receiving} items={sortVariants(products.filter((p) => p.styleName?.trim() === receiving))} onClose={() => setReceiving(null)} />}
       {zoom && (
@@ -514,7 +514,7 @@ function Chip({ selected, onClick, children, tone = 'plain' }: { selected: boole
   )
 }
 
-function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical: boolean; onClose: () => void }) {
+function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string; medical: boolean; dishes: boolean; onClose: () => void }) {
   const groupRows = useCategories(shopId).data ?? []
   const { products: have } = useProducts(shopId)
   const { t } = useTranslation()
@@ -529,6 +529,8 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
   const [gst, setGst] = useState('')
   const [hsn, setHsn] = useState('')
   const [service, setService] = useState(false)
+  // A kitchen cooks its dishes to order: they aren't counted unless the shop says so (bottles, ice cream).
+  const [uncounted, setUncounted] = useState(dishes)
   const [minutes, setMinutes] = useState('')
   const per = t(`units.${unit}`, { count: 1 })
   const gstShop = !!useShopSettings(shopId).data?.gstin
@@ -579,8 +581,9 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
       sellingPrice: Number(price),
       costPrice: Number(cost) > 0 ? Number(cost) : null, // 0 or blank: no cost entered
       category: category.trim() || null,
-      openingStock: opening ? Number(opening) : null,
-      reorderLevel: reorder ? Number(reorder) : null,
+      openingStock: opening && !uncounted ? Number(opening) : null,
+      reorderLevel: reorder && !uncounted ? Number(reorder) : null,
+      uncounted: uncounted && !service,
       gstRate: gst === '' ? null : Number(gst),
       hsnCode: hsn.trim() || null,
       manufacturer: brand.trim() || null,
@@ -621,7 +624,8 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
             <p className="mt-1 text-sm text-muted">{t('stripSale.sizesHint')}</p>
           </div>
         )}
-        {!service && <div className="space-y-2">
+        {dishes && !service && !hasVariants && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={uncounted} onChange={(e) => setUncounted(e.target.checked)} className="h-5 w-5 shrink-0" />{t('stock.dontCount')}</label>}
+        {!service && (hasVariants || !uncounted) && <div className="space-y-2">
           <div className={`grid items-end gap-2 ${hasVariants ? '' : 'grid-cols-2'}`}>
             {!hasVariants && <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />}
             <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />

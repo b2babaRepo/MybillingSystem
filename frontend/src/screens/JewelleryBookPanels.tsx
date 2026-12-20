@@ -1,3 +1,4 @@
+import { StackTable } from '../components/StackTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -117,7 +118,7 @@ export function GirviPanel({ shopId, shopName, isOwner }: { shopId: string; shop
       {list.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl2.noGirvi')}</p>}
       {list.length > 0 && (
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <table className="w-full min-w-[860px] border-collapse text-sm">
+          <StackTable className="w-full min-w-[860px] border-collapse text-sm">
             <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
               <tr><th className="px-3 py-2.5">#</th><th className="px-2 py-2.5">{t('jwl2.customer')}</th><th className="px-2 py-2.5">{t('jwl2.pledged')}</th><th className="px-2 py-2.5 text-right">{t('jwl2.lent')}</th>
                 <th className="px-2 py-2.5">{t('jwl2.interest')}</th><th className="px-2 py-2.5 text-right">{t('jwl2.toClose')}</th><th className="px-2 py-2.5">{t('jwl2.due')}</th><th className="px-3 py-2.5" /></tr>
@@ -142,7 +143,7 @@ export function GirviPanel({ shopId, shopName, isOwner }: { shopId: string; shop
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
 
@@ -248,7 +249,7 @@ export function SchemesPanel({ shopId, isOwner }: { shopId: string; isOwner: boo
       </div>
       {members.length > 0 && (
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <table className="w-full min-w-[760px] border-collapse text-sm">
+          <StackTable className="w-full min-w-[760px] border-collapse text-sm">
             <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
               <tr><th className="px-3 py-2.5">#</th><th className="px-2 py-2.5">{t('jwl2.customer')}</th><th className="px-2 py-2.5">{t('jwl2.scheme')}</th><th className="px-2 py-2.5">{t('jwl2.paid')}</th><th className="px-2 py-2.5">{t('jwl2.nextDue')}</th><th className="px-3 py-2.5" /></tr>
             </thead>
@@ -268,7 +269,7 @@ export function SchemesPanel({ shopId, isOwner }: { shopId: string; isOwner: boo
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
       {error && <p className="text-sm font-semibold text-due">{error}</p>}

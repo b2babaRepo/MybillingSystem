@@ -30,7 +30,7 @@ export function JewelleryHomeCard({ shopId, isOwner }: { shopId: string; isOwner
   const last = rates.current.reduce<string | null>((a, r) => (!a || r.setAt > a ? r.setAt : a), null)
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="mx-4 mt-4 flex flex-col gap-3">
       {!setToday && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border-2 border-due bg-due-soft p-4">
           <span aria-hidden className="text-2xl">⚠</span>

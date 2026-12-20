@@ -1,3 +1,4 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -5,7 +6,6 @@ import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useCustomers } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { JobPage } from './JobsScreen'
 import { NewStayInline } from './RoomsScreen'
@@ -102,7 +102,6 @@ function AddVenue({ shopId, first = false }: { shopId: string; first?: boolean }
 function NewBooking({ shopId, venues, onDone }: { shopId: string; venues: Venue[]; onDone: (id?: string) => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const [d, setD] = useState({ venueId: venues[0]?.id ?? '', date: '', slot: 'evening' as Slot, occasion: 'wedding' as Occasion, customerId: '', guests: '', plateRate: '', hallRent: '', deposit: '', note: '', hold: false })
   const [message, setMessage] = useState('')
   const estimate = (Number(d.hallRent) || 0) + (Number(d.guests) || 0) * (Number(d.plateRate) || 0)
@@ -133,18 +132,14 @@ function NewBooking({ shopId, venues, onDone }: { shopId: string; venues: Venue[
         {labelled(t('bookings.slotLabel'), <select value={d.slot} onChange={set('slot')} className={select}>{SLOTS.map((s) => <option key={s} value={s}>{t(`bookings.slot.${s}`)}</option>)}</select>)}
         {labelled(t('bookings.occasionLabel'), <select value={d.occasion} onChange={set('occasion')} className={select}>{OCCASIONS.map((o) => <option key={o} value={o}>{t(`bookings.occasion.${o}`)}</option>)}</select>)}
       </div>
-      {labelled(t('jobs.customer'), (
-        <select value={d.customerId} onChange={set('customerId')} className={select}>
-          <option value="">{t('bookings.noCustomer')}</option>
-          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      ))}
+      <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('bookings.guaranteed')} value={d.guests} onChange={set('guests')} inputMode="numeric" />
         <Field label={t('bookings.plateRate')} value={d.plateRate} onChange={set('plateRate')} inputMode="decimal" />
         <Field label={t('bookings.hallRent')} value={d.hallRent} onChange={set('hallRent')} inputMode="decimal" />
         <Field label={t('bookings.deposit')} value={d.deposit} onChange={set('deposit')} inputMode="decimal" />
       </div>
+      {(() => { const hall = venues.find((v) => v.id === d.venueId); return hall?.capacity && Number(d.guests) > hall.capacity ? <p role="status" className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('pickCustomer.overHall', { hall: hall.name, seats: hall.capacity })}</p> : null })()}
       <Field label={t('bookings.note')} value={d.note} onChange={set('note')} placeholder={t('bookings.noteHint')} />
       <p className="font-bold">{t('bookings.estimate', { amount: formatRupees(estimate) })}</p>
       <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={d.hold} onChange={(e) => setD({ ...d, hold: e.target.checked })} className="h-5 w-5" />{t('bookings.holdOnly')}</label>

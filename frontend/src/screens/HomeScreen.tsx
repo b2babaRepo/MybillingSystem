@@ -1,5 +1,4 @@
 import { OwnerTiles } from '../components/OwnerTiles'
-import { JewelleryHomeCard } from '../components/JewelleryHomeCard'
 import { btn } from '../lib/buttonStyles'
 import { shownLocale } from '../i18n'
 import { lazy, Suspense } from 'react'
@@ -23,6 +22,7 @@ import { useNow } from '../lib/useNow'
 // Last week's summary, on Mondays and Tuesdays only: loaded then, not with the app.
 const WeekSummaryCard = lazy(() => import('./SalesInsightsScreens').then((module) => ({ default: module.WeekSummaryCard })))
 // Each trade's card comes with its whole screen, so only the shops of that trade fetch it.
+const JewelleryHomeCard = lazy(() => import('../components/JewelleryHomeCard').then((module) => ({ default: module.JewelleryHomeCard })))
 const SalonHomeCard = lazy(() => import('./SalonSetupScreen').then((module) => ({ default: module.SalonHomeCard })))
 const MedicalHomeCard = lazy(() => import('./MedicalScreen').then((module) => ({ default: module.MedicalHomeCard })))
 const DairyHomeCard = lazy(() => import('./DairyScreen').then((module) => ({ default: module.DairyHomeCard })))
@@ -75,6 +75,14 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
     select: (s) => ({ ...s, days: s.lastBackupAt ? Math.floor((Date.now() - new Date(s.lastBackupAt).getTime()) / 86_400_000) : null }),
   }).data
   const backupDays = backup?.days ?? null
+  const tradeWork = [
+    ...(types.includes('lodge') ? [{ to: '/rooms', label: t('rooms.link'), icon: 'M3 18V7M3 13h18v5M21 18v-5a3 3 0 00-3-3h-7v3' }] : []),
+    ...(types.includes('restaurant') ? [{ to: '/running-tables', label: t('kot.link'), icon: 'M4 10h16M6 10v9M18 10v9M8 6h8' }, { to: '/tables', label: t('tables.link'), icon: 'M7 3v8M5 3v5a2 2 0 004 0V3M7 11v10M17 3c-2 2-2 6 0 8v10' }] : []),
+    ...(types.includes('beauty') ? [{ to: '/appointments', label: t('appointments.link'), icon: 'M5 4h14v16H5zM5 9h14M9 2v4M15 2v4' }] : []),
+    ...(types.includes('dairy') ? [{ to: '/dairy', label: t('dairy.homeTitle'), icon: 'M8 3h8M9 3v4l-2 4v10h10V11l-2-4V3M7 14h10' }] : []),
+    ...(types.includes('jewellery') ? [{ to: '/jewellery', label: t('jwl.title'), icon: 'M7 4h10l4 5-9 11L3 9zM3 9h18' }] : []),
+    ...(types.includes('banquet') ? [{ to: '/bookings', label: t('bookings.link'), icon: 'M5 4h14v16H5zM5 9h14M9 2v4M15 2v4' }] : []),
+  ]
 
   return (
     <div className="pb-4">
@@ -100,6 +108,17 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {profit && profit.linesWithoutCost > 0 && <p className="text-xs text-muted">{t('profitToday.noCost', { count: profit.linesWithoutCost })}</p>}
       </section>
 
+      {/* The trade's own daily work first: a lodge opens its rooms, a restaurant its tables. */}
+      {tradeWork.length > 0 && (
+        <section className="mx-4 mt-4 grid gap-3 lg:grid-cols-4">
+          {tradeWork.map((w) => (
+            <button key={w.to} onClick={() => navigate(w.to)} className="flex min-h-16 items-center gap-3 rounded-[20px] bg-brand px-4 text-left text-lg font-bold text-white shadow-sm hover:bg-brand-strong">
+              <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/20"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={w.icon} /></svg></span>
+              <span className="flex-1 leading-tight">{w.label}</span><span aria-hidden className="text-2xl">›</span>
+            </button>
+          ))}
+        </section>
+      )}
       <section className="mx-4 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Action label={t('newBill')} to="/bill" tone="bg-brand-strong text-white shadow-lg shadow-brand-strong/30 hover:bg-brand-deep" dot="bg-white/20" icon={<BillIcon size={26} />} />
         <Action label={t('addUdhaar')} to="/khata" tone="bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]" icon={<PlusIcon size={26} />} />
@@ -107,7 +126,13 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         <Action label={t('customers')} to="/khata" tone="bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]" icon={<CustomersIcon size={26} />} />
       </section>
 
-      {types.includes('jewellery') && <JewelleryHomeCard shopId={shopId} isOwner={isOwner} />}
+      <Suspense fallback={null}>
+        {types.includes('jewellery') && <JewelleryHomeCard shopId={shopId} isOwner={isOwner} />}
+        {types.includes('medical') && <MedicalHomeCard shopId={shopId} />}
+        {types.includes('dairy') && <DairyHomeCard shopId={shopId} />}
+        {servesUnits(types) && <ServiceHomeCard isOwner={isOwner} />}
+        {types.includes('beauty') && <SalonHomeCard shopId={shopId} isOwner={isOwner} />}
+      </Suspense>
       {isOwner && <PlanBanner shopId={shopId} />}
       {isOwner && <BalanceAlert />}
       {isOwner && <Suspense fallback={null}><TodaySummary today={today} shopName={settings?.name ?? ''} lowCount={lowCount} /></Suspense>}
@@ -154,10 +179,6 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {isOwner && <Tile to="/reports" icon="M4 20V10M10 20V4M16 20v-7M22 20H2" tone="bg-blue-50 text-blue-700">{t('reports.link')}</Tile>}
         <Tile to="/store" icon="M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6" tone="bg-violet-50 text-violet-700">{t('myStore.link')}</Tile>
         {types.includes('jewellery') && <Tile to="/jewellery" icon="M6 3h12l3 6-9 12L3 9zM3 9h18M9 3l3 6 3-6M12 9v12" tone="bg-warn-soft text-warn">{t('jwl.title')}</Tile>}
-        {types.includes('lodge') && <Tile to="/rooms" icon="M3 18V7M3 13h18v5M21 18v-5a3 3 0 00-3-3h-7v3" tone="bg-sky-50 text-sky-700">{t('rooms.link')}</Tile>}
-        {types.includes('restaurant') && <Tile to="/running-tables" icon="M4 10h16M6 10v9M18 10v9M8 6h8" tone="bg-brand-soft text-brand-strong">{t('kot.link')}</Tile>}
-        {types.includes('restaurant') && <Tile to="/tables" icon="M7 3v8M5 3v5a2 2 0 004 0V3M7 11v10M17 3c-2 2-2 6 0 8v10" tone="bg-warn-soft text-warn">{t('tables.link')}</Tile>}
-        {types.includes('banquet') && <Tile to="/bookings" icon="M3 21l5-14 9 9zM14 4l1 2M19 5l-2 2M20 10l-2-1" tone="bg-pink-50 text-pink-700">{t('bookings.link')}</Tile>}
         {(types.includes('woodwork') || servesUnits(types) || types.includes('clothes')) && <Tile to="/jobs" icon="M14 6a4 4 0 005 5l-8 8-3-3 8-8a4 4 0 01-2-2zM5 19l-2 2" tone="bg-slate-100 text-slate-700">{t(types.includes('clothes') && !types.includes('woodwork') && !servesUnits(types) ? 'alter.link' : 'jobs.link')}</Tile>}
         {servesUnits(types) && <Tile to="/leads" icon="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2M15 3h6v6M21 3l-6 6" tone="bg-teal-50 text-teal-700" sub={<LeadsDue shopId={shopId} />}>{t('leads.link')}</Tile>}
         {types.includes('agri_equipment') && <Tile to="/subsidies/farmers" icon="M4 20c0-4 3-6 7-6s7 2 7 6M11 11a4 4 0 100-8 4 4 0 000 8M17 8l2 2 3-4" tone="bg-brand-soft text-brand">{t('subsidy.farmers')}</Tile>}
@@ -173,10 +194,6 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
       <Suspense fallback={null}>
         {/* A helper's request the owner has to approve, or the helper's own, approved and ready to run. */}
         <ShopApprovalsCard isOwner={isOwner} />
-        {types.includes('medical') && <MedicalHomeCard shopId={shopId} />}
-        {types.includes('dairy') && <DairyHomeCard shopId={shopId} />}
-        {servesUnits(types) && <ServiceHomeCard isOwner={isOwner} />}
-        {types.includes('beauty') && <SalonHomeCard shopId={shopId} isOwner={isOwner} />}
       </Suspense>
 
       <section className="mx-4 mt-4 flex flex-col rounded-card bg-white px-4 py-3.5 shadow-sm">

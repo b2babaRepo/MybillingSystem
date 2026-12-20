@@ -166,6 +166,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.WeightKg = request.WeightKg is > 0 and <= 100_000 && !request.IsService ? request.WeightKg : null;
         product.Description = Short(request.Description, 1000);
         product.PriceOnRequest = request.PriceOnRequest;
+        product.Uncounted = request.Uncounted && !request.IsService;
         (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, request.FreeServices, request.FreeServiceEveryDays);
         (product.Salt, product.Manufacturer, product.Rack, product.Ptr) = (Short(request.Salt, 120), Short(request.Manufacturer, 80), Short(request.Rack, 20), CleanPtr(request.Ptr));
         await Brands.LinkAsync(db, product, ct);
@@ -352,9 +353,16 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             return (null, errors, false);
         }
 
-        if (await db.Products.AsNoTracking().Where(p => p.Id == request.ProductId).Select(p => new { p.CostPrice, p.SellingPrice }).SingleOrDefaultAsync(ct) is not { } item)
+        if (await db.Products.AsNoTracking().Where(p => p.Id == request.ProductId).Select(p => new { p.CostPrice, p.SellingPrice, p.Name, p.Stock, p.Uncounted }).SingleOrDefaultAsync(ct) is not { } item)
         {
             return (null, null, true);
+        }
+
+        // Taking off more than there is would leave the stock below zero, as the bill also refuses to.
+        if (request.Quantity < 0 && !item.Uncounted && item.Stock + request.Quantity < 0
+            && await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.BlockBelowStock).SingleAsync(ct))
+        {
+            return (null, new() { [nameof(request.Quantity)] = [$"Only {Math.Max(0, item.Stock):0.###} of {item.Name} in stock: take off that much or less."] }, false);
         }
 
         // A helper may change stock by hand only so much either way (valued at cost, or the selling price when no cost

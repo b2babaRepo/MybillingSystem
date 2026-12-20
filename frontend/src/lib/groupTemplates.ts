@@ -1,3 +1,4 @@
+import type { ShopType } from './reports'
 /**
  * Ready-made group trees per trade, so a shop starts with Category › Item › Type › Sub-type filled in rather than an
  * empty list (reports/Shop product category hierarchy.md). Names are English, as items are; the shop renames any of
@@ -95,4 +96,33 @@ export const templateSize = (tree: TemplateNode[]): number => tree.reduce((n, x)
 export function templatesFor(shopType: string | undefined) {
   const mine = GROUP_TEMPLATES.filter((x) => !!shopType && x.trades.includes(shopType))
   return { mine, others: GROUP_TEMPLATES.filter((x) => !mine.includes(x)) }
+}
+
+/** An example group for the empty name box, in the shop's own trade: a chemist must not be shown "Dal & pulses". */
+export const GROUP_EXAMPLES: Record<ShopType, { en: string; hi: string; gu: string }> = {
+  kirana: { en: 'Dal & pulses', hi: 'दाल और दलहन', gu: 'દાળ અને કઠોળ' },
+  water_supply: { en: '20 L jars', hi: '20 लीटर जार', gu: '20 લિટર જાર' },
+  beauty: { en: 'Hair care', hi: 'बालों की देखभाल', gu: 'વાળની સંભાળ' },
+  sweets: { en: 'Milk sweets', hi: 'दूध की मिठाई', gu: 'દૂધની મીઠાઈ' },
+  toys: { en: 'Soft toys', hi: 'सॉफ्ट टॉय', gu: 'સોફ્ટ ટોય' },
+  clothes: { en: 'Saree', hi: 'साड़ी', gu: 'સાડી' },
+  building_materials: { en: 'Cement', hi: 'सीमेंट', gu: 'સિમેન્ટ' },
+  paint: { en: 'Exterior paint', hi: 'बाहर का पेंट', gu: 'બહારનો રંગ' },
+  hardware: { en: 'Pipes & fittings', hi: 'पाइप और फिटिंग', gu: 'પાઇપ અને ફિટિંગ' },
+  electrical: { en: 'Wires & cables', hi: 'तार और केबल', gu: 'વાયર અને કેબલ' },
+  woodwork: { en: 'Plywood', hi: 'प्लाईवुड', gu: 'પ્લાયવુડ' },
+  banquet: { en: 'Decoration', hi: 'सजावट', gu: 'સજાવટ' },
+  restaurant: { en: 'Starters', hi: 'स्टार्टर', gu: 'સ્ટાર્ટર' },
+  lodge: { en: 'Toiletries', hi: 'साबुन-शैम्पू', gu: 'સાબુ-શેમ્પૂ' },
+  medical: { en: 'Tablets', hi: 'गोलियाँ', gu: 'ગોળીઓ' },
+  dairy: { en: 'Ghee & butter', hi: 'घी और मक्खन', gu: 'ઘી અને માખણ' },
+  sales_service: { en: 'Pumps & motors', hi: 'पंप और मोटर', gu: 'પંપ અને મોટર' },
+  jewellery: { en: 'Rings', hi: 'अंगूठी', gu: 'વીંટી' },
+  agri_equipment: { en: 'Sprayers', hi: 'स्प्रेयर', gu: 'સ્પ્રેયર' },
+  hygiene: { en: 'Floor cleaners', hi: 'फ़र्श क्लीनर', gu: 'ફ્લોર ક્લીનર' },
+  other: { en: 'Stationery', hi: 'स्टेशनरी', gu: 'સ્ટેશનરી' },
+}
+export const groupExample = (type: ShopType | undefined, language: string) => {
+  const x = GROUP_EXAMPLES[type ?? 'other'] ?? GROUP_EXAMPLES.other
+  return language.startsWith('hi') ? x.hi : language.startsWith('gu') ? x.gu : x.en
 }

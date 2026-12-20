@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { getSession } from './session'
 
 /**
  * The party chosen in the bill header: a customer for the sale tabs, a supplier for the buying tabs. Kept for this browser tab.
@@ -9,10 +10,15 @@ export interface BillParty { customerId: string; supplierId: string; billDate: s
 const KEY = 'gk-bill-party'
 const EVENT = 'gk-bill-party'
 let cache: BillParty | null = null
+/** The shop the party was picked in: after switching shops, another shop's customer must not be on the bill. */
+let cacheShop: string | null = null
+const shopNow = () => { return getSession()?.shopId ?? '' }
 
 function read(): BillParty {
-  if (cache) return cache
-  try { cache = { customerId: '', supplierId: '', billDate: '', ...JSON.parse(sessionStorage.getItem(KEY) ?? '{}') } } catch { cache = { customerId: '', supplierId: '', billDate: '' } }
+  const shop = shopNow()
+  if (cache && cacheShop === shop) return cache
+  cacheShop = shop
+  try { const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Partial<BillParty> & { shop?: string }; cache = { customerId: '', supplierId: '', billDate: '', ...(saved.shop === shop ? { customerId: saved.customerId ?? '', supplierId: saved.supplierId ?? '', billDate: saved.billDate ?? '' } : {}) } } catch { cache = { customerId: '', supplierId: '', billDate: '' } }
   return cache!
 }
 
@@ -20,7 +26,7 @@ export function setBillParty(patch: Partial<BillParty>) {
   const now = read()
   if (Object.entries(patch).every(([k, v]) => now[k as keyof BillParty] === v)) return
   cache = { ...now, ...patch }
-  try { sessionStorage.setItem(KEY, JSON.stringify(cache)) } catch { /* private mode: keep it in memory */ }
+  try { sessionStorage.setItem(KEY, JSON.stringify({ ...cache, shop: cacheShop })) } catch { /* private mode: keep it in memory */ }
   window.dispatchEvent(new Event(EVENT))
 }
 

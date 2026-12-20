@@ -383,7 +383,9 @@ public static class MasterItems
         var hindi = await db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.PreferredLanguage).SingleOrDefaultAsync(ct) == "hi";
         string NameOf(MasterItem i) => hindi ? i.NameHi ?? i.Name : i.Name;
         var rows = items.SelectMany(i => i.PackSizes.Count == 0
-            ? [new ImportRow(NameOf(i), i.Unit, 0, null, i.Category, null, null, i.CatalogueItemId, GstRate: i.GstRate, HsnCode: i.HsnCode, MasterItemId: i.Id, Schedule: ScheduleOf(i))]
+            ? [new ImportRow(NameOf(i), i.Unit, 0, null, i.Category, null, null, i.CatalogueItemId, GstRate: i.GstRate, HsnCode: i.HsnCode, MasterItemId: i.Id, Schedule: ScheduleOf(i),
+                // Dishes are cooked to order: nobody counts them, so a new kitchen can bill them at once.
+                Uncounted: i.Trade == ShopTypes.Name(ShopType.Restaurant))]
             : SizesFor(i, sizes).Select(size => new ImportRow($"{NameOf(i)} {size}", PackUnit(i.Unit), 0, null, i.Category, null, null, i.CatalogueItemId, GstRate: i.GstRate, HsnCode: i.HsnCode, MasterItemId: i.Id,
                 // Clothes sizes make one style: "Men jeans" in 30, 32, 34. Grocery pack sizes stay separate items.
                 StyleName: IsWearSize(i) ? NameOf(i) : null, Size: IsWearSize(i) ? size : null, Schedule: ScheduleOf(i))))

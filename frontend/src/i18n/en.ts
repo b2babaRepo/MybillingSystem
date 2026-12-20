@@ -137,7 +137,7 @@ export const en = {
     weeklyList: 'Weekly shopping',
     monthlyHint: 'Staples: atta, rice, dal, oil, masala',
     weeklyHint: 'Milk, vegetables, bread',
-    itemsCount: '{{count}} items',
+    itemsCount_one: '{{count}} item', itemsCount_other: '{{count}} items',
     tickedOf: '{{done}} of {{count}} ticked',
     emptyList: 'Nothing here yet. Add what you buy every time.',
     addPlaceholder: 'Add item, e.g. Toor dal',

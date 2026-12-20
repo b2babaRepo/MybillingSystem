@@ -104,7 +104,7 @@ public static class StoreEndpoints
         var items = await db.Products.AsNoTracking()
             .Where(p => p.IsActive && (p.SellingPrice > 0 || p.PriceOnRequest))
             .OrderBy(p => p.Category).ThenBy(p => p.Name)
-            .Select(p => new StoreItemDto(p.Id, p.Name, p.Category, p.Unit, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted ? StoreStock.Uncounted : p.Stock - p.Reserved, p.CatalogueItemId,
+            .Select(p => new StoreItemDto(p.Id, p.Name, p.Category, p.Unit, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted || p.IsService ? StoreStock.Uncounted : p.Stock - p.Reserved, p.CatalogueItemId,
                 p.ImageAt ?? (p.MasterItem != null ? p.MasterItem.ImageAt : null), p.Mrp, p.PackSize, p.PackUnit,
                 p.ImageAt != null ? p.ImageCredit : p.MasterItem != null && p.MasterItem.ImageAt != null ? p.MasterItem.ImageCredit ?? Catalogue.MasterPhotos.Representative : null,
                 null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest, p.CategoryId, p.Manufacturer))

@@ -139,7 +139,7 @@ export const hi: Texts = {
     weeklyList: 'हफ़्ते का सामान',
     monthlyHint: 'आटा, चावल, दाल, तेल, मसाले',
     weeklyHint: 'दूध, सब्ज़ी, ब्रेड',
-    itemsCount: '{{count}} सामान',
+    itemsCount_one: '{{count}} सामान', itemsCount_other: '{{count}} सामान',
     tickedOf: '{{count}} में से {{done}} पक्के',
     emptyList: 'अभी कुछ नहीं। जो हर बार लेते हैं, जोड़ें।',
     addPlaceholder: 'सामान जोड़ें, जैसे: तूर दाल',

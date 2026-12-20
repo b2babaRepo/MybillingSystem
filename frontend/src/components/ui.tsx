@@ -56,10 +56,10 @@ export function Field({ label, ...props }: InputHTMLAttributes<HTMLInputElement>
 }
 
 /** Balance with colour and words: red "owes", green "advance". */
-export function Balance({ amount, large = false }: { amount: number; large?: boolean }) {
+export function Balance({ amount, large = false, owes }: { amount: number; large?: boolean; owes?: string }) {
   const { t } = useTranslation()
   const tone = amount > 0 ? 'text-due' : amount < 0 ? 'text-jama' : 'text-muted'
-  const label = amount > 0 ? t('owes') : amount < 0 ? t('advance') : t('settled')
+  const label = amount > 0 ? owes ?? t('owes') : amount < 0 ? t('advance') : t('settled')
   return (
     <div className={`text-right ${tone}`}>
       <div className={large ? 'text-4xl font-bold' : 'text-lg font-bold'}>{formatRupees(Math.abs(amount))}</div>

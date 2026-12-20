@@ -74,7 +74,7 @@ public static class CustomerAccount
             var ids = lines.Select(l => l.ProductId).ToList();
             // Read as that shop (its items are behind row security), each shop in its own scope.
             var products = await CustomerExtras.ReadAsShopAsync(scopes, cart.ShopId, shopDb => shopDb.Products.AsNoTracking().Where(p => ids.Contains(p.Id) && p.IsActive && p.SellingPrice > 0)
-                .Select(p => new { p.Id, p.Name, p.Unit, p.SellingPrice, Available = p.Uncounted ? 9999 : p.Stock - p.Reserved, p.ImageAt }).ToDictionaryAsync(p => p.Id, ct));
+                .Select(p => new { p.Id, p.Name, p.Unit, p.SellingPrice, Available = p.Uncounted || p.IsService ? 9999 : p.Stock - p.Reserved, p.ImageAt }).ToDictionaryAsync(p => p.Id, ct));
             var items = lines.Where(l => products.ContainsKey(l.ProductId)).Select(l =>
             {
                 var p = products[l.ProductId];

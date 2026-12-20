@@ -1,5 +1,7 @@
+import { StackTable } from '../components/StackTable'
 import { RateCardImage } from '../components/RateCardImage'
-import { useShopSettings } from '../lib/reports'
+import { shopTypes, useShopSettings } from '../lib/reports'
+import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -41,27 +43,42 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
   const { t } = useTranslation()
   const rates = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') })
   const due = useDueToday(shopId, shopName)
+  const settings = useShopSettings(shopId).data
+  const onlyGold = !!settings && shopTypes(settings).every((x) => x === 'jewellery')
   // Opened from a Home card: straight to that tab, once.
+  const [more, setMore] = useState(false)
   const [tab, setTab] = useState<Tab | null>(() => {
     try { const v = sessionStorage.getItem('gk-jwl-tab'); sessionStorage.removeItem('gk-jwl-tab'); return (v as Tab | null) || null } catch { return null }
   })
   const shown: Tab = tab ?? (rates.data && rates.data.current.length === 0 ? 'rates' : 'bill')
-  const tabs: { key: Tab; label: string; d: string; on: string; off: string }[] = [
-    { key: 'bill', label: t('jwl.newBill'), d: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4', on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
-    { key: 'today', label: due.length ? `${t('jwl5.todayTab')} · ${due.length}` : t('jwl5.todayTab'), d: 'M12 8v4l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18', on: 'bg-[#be123c] text-white shadow-lg shadow-[#be123c]/30', off: due.some((d) => d.overdue) ? 'bg-[#fde8ec] text-[#be123c] ring-2 ring-[#be123c]/40 hover:bg-[#fbd5dd]' : 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
-    { key: 'stock', label: t('jwl.stock'), d: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10', on: 'bg-[#6d28d9] text-white shadow-lg shadow-[#6d28d9]/30', off: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
-    { key: 'rates', label: t('jwl.rates'), d: 'M3 17l6-6 4 4 8-8M15 7h6v6', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
-    { key: 'orders', label: t('jwl2.tabOrders'), d: 'M9 3h6l1 3H8zM5 6h14v15H5zM9 11h6M9 15h4', on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe6fc]' },
-    { key: 'schemes', label: t('jwl2.tabSchemes'), d: 'M4 7h16v12H4zM4 11h16M8 3v4M16 3v4', on: 'bg-brand-strong text-white shadow-lg shadow-brand-strong/30', off: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
-    { key: 'girvi', label: t('jwl2.tabGirvi'), d: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', on: 'bg-[#be123c] text-white shadow-lg shadow-[#be123c]/30', off: 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
-    { key: 'approvals', label: t('jwl2.tabApprovals'), d: 'M14 3H6v18h12V7zM14 3v4h4M9 13l2 2 4-4', on: 'bg-[#6d28d9] text-white shadow-lg shadow-[#6d28d9]/30', off: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
-    { key: 'workshop', label: t('jwl3.tabWorkshop'), d: 'M14 7l3-3 3 3-3 3zM4 20l9-9M12 4l8 8M3 13l4 4', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
-    { key: 'trays', label: t('jwl3.tabTrays'), d: 'M3 7h18v4H3zM5 11v8h14v-8M9 15h6', on: 'bg-[#33423d] text-white shadow-lg shadow-[#33423d]/30', off: 'bg-[#edf2f1] text-[#33423d] hover:bg-[#e2eae8]' },
-    { key: 'buyOld', label: t('jwl5.tab'), d: 'M12 3v12M7 10l5 5 5-5M4 19h16', on: 'bg-[#a1460a] text-white shadow-lg shadow-[#a1460a]/30', off: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' },
-    ...(isOwner ? [{ key: 'lots' as const, label: t('jwl8.lotTab'), d: 'M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4', on: 'bg-[#33423d] text-white shadow-lg shadow-[#33423d]/30', off: 'bg-[#edf2f1] text-[#33423d] hover:bg-[#e2eae8]' }] : []),
-    { key: 'takeBack', label: t('jwl8.tab'), d: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', on: 'bg-[#be123c] text-white shadow-lg shadow-[#be123c]/30', off: 'bg-[#fde8ec] text-[#be123c] hover:bg-[#fbd5dd]' },
-    { key: 'reports', label: t('jwl4.tab'), d: 'M4 20V10M10 20V4M16 20v-7M22 20H2', on: 'bg-[#1d4ed8] text-white shadow-lg shadow-[#1d4ed8]/30', off: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe6fc]' },
+  const tabs: { key: Tab; label: string; d: string }[] = [
+    { key: 'bill', label: t('jwl.newBill'), d: 'M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4' },
+    { key: 'today', label: due.length ? `${t('jwl5.todayTab')} · ${due.length}` : t('jwl5.todayTab'), d: 'M12 8v4l3 2M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18' },
+    { key: 'stock', label: t('jwl.stock'), d: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10' },
+    { key: 'rates', label: t('jwl.rates'), d: 'M3 17l6-6 4 4 8-8M15 7h6v6' },
+    { key: 'orders', label: t('jwl2.tabOrders'), d: 'M9 3h6l1 3H8zM5 6h14v15H5zM9 11h6M9 15h4' },
+    { key: 'schemes', label: t('jwl2.tabSchemes'), d: 'M4 7h16v12H4zM4 11h16M8 3v4M16 3v4' },
+    { key: 'girvi', label: t('jwl2.tabGirvi'), d: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4' },
+    { key: 'approvals', label: t('jwl2.tabApprovals'), d: 'M14 3H6v18h12V7zM14 3v4h4M9 13l2 2 4-4' },
+    { key: 'workshop', label: t('jwl3.tabWorkshop'), d: 'M14 7l3-3 3 3-3 3zM4 20l9-9M12 4l8 8M3 13l4 4' },
+    { key: 'trays', label: t('jwl3.tabTrays'), d: 'M3 7h18v4H3zM5 11v8h14v-8M9 15h6' },
+    { key: 'buyOld', label: t('jwl5.tab'), d: 'M12 3v12M7 10l5 5 5-5M4 19h16' },
+    ...(isOwner ? [{ key: 'lots' as const, label: t('jwl8.lotTab'), d: 'M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4' }] : []),
+    { key: 'takeBack', label: t('jwl8.tab'), d: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3' },
+    { key: 'reports', label: t('jwl4.tab'), d: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   ]
+  const of = (...keys: Tab[]) => tabs.filter((x) => keys.includes(x.key))
+  // The three jobs done all day stay in sight; the rest sit under a heading that says what they are for.
+  const daily = of('bill', 'stock', 'today')
+  const groups = [
+    { title: t('jwlNav.customers'), tone: 'bg-[#e8effd] text-[#1d4ed8]', items: of('orders', 'approvals', 'buyOld', 'takeBack') },
+    { title: t('jwlNav.money'), tone: 'bg-[#fdf1e3] text-[#a1460a]', items: of('girvi', 'schemes') },
+    { title: t('jwlNav.back'), tone: 'bg-[#f1eafd] text-[#6d28d9]', items: of('workshop', 'lots', 'trays') },
+    { title: t('jwlNav.owner'), tone: 'bg-[#edf2f1] text-[#33423d]', items: of('rates', 'reports') },
+  ]
+  const elsewhere = daily.some((x) => x.key === shown) ? null : tabs.find((x) => x.key === shown)
+  const overdue = due.some((d) => d.overdue)
+  const open = (key: Tab) => { setTab(key); setMore(false) }
   const gold22 = rates.data?.current.find((r) => r.metal === 'gold' && r.purity === 916)
   const stampDue = useScales(shopId).filter((s) => s.isActive && s.stampedUntil && s.daysLeft <= 30)
   const silver = rates.data?.current.find((r) => r.metal === 'silver' && r.purity === 999)
@@ -70,18 +87,48 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
     <div className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl font-extrabold">{t('jwl.title')}</h1>
-        {gold22 && <span className="rounded-full bg-[#fdf1e3] px-3 py-1 text-sm font-bold text-[#a1460a]">22K {formatRupees(gold22.sellPerGram * 10)}/10 g</span>}
-        {silver && <span className="rounded-full bg-[#edf2f1] px-3 py-1 text-sm font-bold">{t('jwl.silver')} {formatRupees(silver.sellPerGram * 1000)}/kg</span>}
-        {stampDue.map((s) => <button key={s.id} onClick={() => setTab('trays')} className="rounded-full bg-due-soft px-3 py-1 text-sm font-bold text-due">{s.daysLeft < 0 ? t('jwl3.stampChipExpired', { name: s.name }) : t('jwl3.stampChip', { name: s.name, days: s.daysLeft })}</button>)}
+        {onlyGold && <SaleFaceSwitch shopId={shopId} face="counter" gold />}
+        {/* The rate is checked and changed every morning: tap it to set it. */}
+        <button onClick={() => open('rates')} className={`flex min-h-11 flex-wrap items-center gap-x-2 rounded-xl border px-3 text-sm font-bold ${shown === 'rates' ? 'border-brand bg-brand-soft' : 'border-line bg-white'}`}>
+          {gold22 ? <span className="text-[#a1460a]">22K {formatRupees(gold22.sellPerGram * 10)}/10 g</span> : <span>{t('jwl.rates')}</span>}
+          {silver && <span className="text-muted">{t('jwl.silver')} {formatRupees(silver.sellPerGram * 1000)}/kg</span>}
+          <span className="text-brand underline">{t('jwl.edit')}</span>
+        </button>
+        {stampDue.map((s) => <button key={s.id} onClick={() => open('trays')} className="rounded-full bg-due-soft px-3 py-1 text-sm font-bold text-due">{s.daysLeft < 0 ? t('jwl3.stampChipExpired', { name: s.name }) : t('jwl3.stampChip', { name: s.name, days: s.daysLeft })}</button>)}
       </div>
-      <div role="tablist" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        {tabs.map((x) => (
-          <button key={x.key} role="tab" aria-selected={shown === x.key} onClick={() => setTab(x.key)}
-            className={`flex min-h-[52px] items-center justify-center gap-2.5 rounded-2xl px-3 text-sm font-bold transition active:scale-[0.98] ${shown === x.key ? x.on : x.off}`}>
-            <span aria-hidden className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full ${shown === x.key ? 'bg-white/20' : 'bg-white'}`}>{icon(x.d)}</span>{x.label}
+      <nav aria-label={t('jwl.title')} className="flex flex-col gap-3">
+        <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white p-1 shadow-sm">
+          {daily.map((x) => (
+            <button key={x.key} aria-current={shown === x.key ? 'page' : undefined} onClick={() => open(x.key)}
+              className={`relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-[13px] leading-tight font-bold lg:min-h-12 lg:flex-row lg:gap-2 lg:text-sm ${shown === x.key ? 'bg-brand text-white' : 'text-ink hover:bg-[#f1f5f4]'}`}>
+              {icon(x.d, 22)}{x.label}
+              {x.key === 'today' && overdue && <span aria-hidden className="absolute top-2 right-3 h-2.5 w-2.5 rounded-full bg-due" />}
+            </button>
+          ))}
+          {/* More opens the rest; while one of them is open the button carries its name, so it is clear where you are. */}
+          <button aria-expanded={more} onClick={() => setMore(!more)}
+            className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-[13px] leading-tight font-bold lg:min-h-12 lg:flex-row lg:gap-2 lg:text-sm ${elsewhere ? 'bg-brand text-white' : more ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-[#f1f5f4]'}`}>
+            {icon(elsewhere ? elsewhere.d : 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', 22)}<span>{elsewhere ? elsewhere.label : t('jwlNav.more')} <span aria-hidden>{more ? '▴' : '▾'}</span></span>
           </button>
-        ))}
-      </div>
+        </div>
+        {more && (
+          <div className="grid gap-4 rounded-2xl bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+            {groups.map((g) => g.items.length > 0 && (
+              <section key={g.title} aria-label={g.title}>
+                <h2 className="mb-1 text-sm font-bold text-muted">{g.title}</h2>
+                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-1">
+                  {g.items.map((x) => (
+                    <button key={x.key} aria-current={shown === x.key ? 'page' : undefined} onClick={() => open(x.key)}
+                      className={`flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4] ${shown === x.key ? 'bg-brand-soft text-brand-strong' : ''}`}>
+                      <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon(x.d, 20)}</span>{x.label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </nav>
       {shown === 'rates' && <RatesPanel shopId={shopId} shopName={shopName} isOwner={isOwner} rates={rates.data} />}
       {shown === 'stock' && <StockPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'bill' && <BillPanel shopId={shopId} isOwner={isOwner} />}
@@ -152,7 +199,7 @@ function RatesPanel({ shopId, shopName, isOwner, rates }: { shopId: string; shop
     <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
       <p className="text-sm text-muted">{t('jwl.ratesHint')}</p>
       <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="w-full min-w-[560px] border-collapse text-sm">
+        <StackTable className="w-full min-w-[560px] border-collapse text-sm">
           <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
             <tr><th className="px-3 py-2.5">{t('jwl.purity')}</th><th className="px-2 py-2.5">{t('jwl.sellRate')}</th><th className="px-2 py-2.5">{t('jwl.buyRate')}</th><th className="px-3 py-2.5 text-right">{t('jwl.now')}</th></tr>
           </thead>
@@ -172,7 +219,7 @@ function RatesPanel({ shopId, shopName, isOwner, rates }: { shopId: string; shop
               )
             })}
           </tbody>
-        </table>
+        </StackTable>
       </div>
       {isOwner
         ? <Button className="self-start px-8" busy={busy} onClick={() => void save()}>{t('jwl.saveRates')}</Button>
@@ -259,7 +306,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       {list.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl.noPieces')}</p>}
       {list.length > 0 && (
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <table className="w-full min-w-[820px] border-collapse text-sm">
+          <StackTable className="w-full min-w-[820px] border-collapse text-sm">
             <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
               <tr>
                 <th className="w-10 px-3 py-2.5"><input type="checkbox" aria-label={t('jwl.tickAll')} className="h-5 w-5" checked={list.every((p) => picked.includes(p.id))} onChange={(e) => setPicked(e.target.checked ? list.map((p) => p.id) : [])} /></th>
@@ -284,7 +331,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </StackTable>
         </div>
       )}
 
@@ -560,7 +607,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
 
         {qd && qd.lines.length > 0 && (
           <section className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <table className="w-full min-w-[680px] text-sm">
+            <StackTable className="w-full min-w-[680px] text-sm">
               <thead className="bg-[#f6faf9] text-left text-xs font-bold text-muted">
                 <tr><th className="px-3 py-2.5">{t('jwl.colItem')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colNet')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colRate')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colMetal')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colWastage')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colMaking')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colStones')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colTotal')}</th><th className="w-20" /></tr>
               </thead>
@@ -599,7 +646,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
                   )
                 })}
               </tbody>
-            </table>
+            </StackTable>
           </section>
         )}
         {lines.length > 0 && !qd && quote.isError && <p className="rounded-card bg-due-soft p-3 text-sm font-semibold text-due">{quote.error.message}</p>}

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { ScanBuffer, allowedFaces, defaultFace } from './saleFace'
+import { ScanBuffer, allowedFaces, defaultFace, salePath } from './saleFace'
 describe('defaultFace', () => {
   it('touch kirana opens the menu', () => expect(defaultFace(['kirana'], false)).toBe('menu'))
   it('a computer opens the counter', () => expect(defaultFace(['kirana'], true)).toBe('counter'))
   it('a medical shop opens the counter on a phone too', () => expect(defaultFace(['medical'], false)).toBe('counter'))
+})
+describe('salePath', () => {
+  it('a jewellery shop bills at its own counter', () => expect(salePath(['jewellery'])).toBe('/jewellery'))
+  it('a medical shop bills at the keyboard counter', () => expect(salePath(['medical'])).toBe('/counter'))
+  it('a plan with the menu only opens the menu', () => expect(salePath(['jewellery'], ['sale_menu'])).toBe('/bill'))
 })
 describe('ScanBuffer', () => {
   const feed = (keys: string, gap: number) => { const b = new ScanBuffer(); let t = 0, out: string | null = null; for (const k of keys) { out = b.key(k, (t += gap)) } return b.key('Enter', t + gap) ?? out }

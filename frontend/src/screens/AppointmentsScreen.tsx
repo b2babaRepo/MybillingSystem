@@ -1,3 +1,4 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -5,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useCustomers, useProducts } from '../lib/data'
+import { useProducts } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
 import { shownError } from '../lib/notify'
@@ -131,7 +132,6 @@ export function AppointmentsScreen({ shopId, shopName }: { shopId: string; shopN
 function NewAppointment({ shopId, date, walkIn, stylists, onDone }: { shopId: string; date: string; walkIn: boolean; stylists: { id: string; name: string }[]; onDone: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const services = useProducts(shopId).products.filter((p) => p.isService)
   const [d, setD] = useState({ date, start: '11:00', stylistId: '', customerId: '', name: '', phone: '', note: '' })
   const [chosen, setChosen] = useState<string[]>([])
@@ -163,9 +163,7 @@ function NewAppointment({ shopId, date, walkIn, stylists, onDone }: { shopId: st
       <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('appointments.stylist')}</span>
         <select value={d.stylistId} onChange={set('stylistId')} className={select}><option value="">{t('appointments.anyStylist')}</option>{stylists.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       </label>
-      <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('jobs.customer')}</span>
-        <select value={d.customerId} onChange={set('customerId')} className={select}><option value="">{t('tables.notOnKhata')}</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-      </label>
+      <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
       {!d.customerId && <div className="grid grid-cols-2 gap-2"><Field label={t('tables.name')} value={d.name} onChange={set('name')} placeholder={walkIn ? t('appointments.walkInName') : ''} /><Field label={t('tables.phone')} value={d.phone} onChange={set('phone')} inputMode="tel" /></div>}
       <p className="text-sm font-semibold text-muted">{t('appointments.services')}</p>
       {services.length === 0 && <p className="text-sm text-due">{t('appointments.noServices')}</p>}

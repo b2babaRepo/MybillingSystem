@@ -356,6 +356,11 @@ public static class Dairy
             return Invalid("Name", "Enter the farmer's name.");
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Phone) && PhoneNumber.Normalize(request.Phone) is null)
+        {
+            return Invalid("Phone", "Enter a valid mobile number, or leave it empty.");
+        }
+
         var phone = PhoneNumber.Normalize(request.Phone) ?? (string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim()[..Math.Min(20, request.Phone.Trim().Length)]);
         var village = string.IsNullOrWhiteSpace(request.Village) ? null : request.Village.Trim()[..Math.Min(60, request.Village.Trim().Length)];
         var farmer = await db.DairyFarmers.SingleOrDefaultAsync(f => f.Id == request.Id, ct);
@@ -542,6 +547,12 @@ public static class Dairy
         if (request.Id == Guid.Empty) return Invalid("Id", "The app must send an ID for every new record.");
         if (!await db.DairyFarmers.AnyAsync(f => f.Id == id, ct)) return TypedResults.NotFound();
         if (request.Amount <= 0 || !Money.IsValidAmount(request.Amount)) return Invalid("Amount", "Enter the amount.");
+        // Money before the milk is an advance; a payout settles what is owed, so more than that is a slip of the finger.
+        if (request.Kind == FarmerEntryKind.Payout && (await DuesAsync(db, null, ct)).GetValueOrDefault(id) is var owed && request.Amount > owed)
+        {
+            return Invalid("Amount", owed > 0 ? $"Only ₹{owed:0.##} is due to this farmer. For more, record an advance." : "Nothing is due to this farmer now. Record it as an advance.");
+        }
+
         var (userId, now) = (user.UserId()!.Value, clock.GetUtcNow());
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim()[..Math.Min(120, request.Note.Trim().Length)];
         db.DairyFarmerEntries.Add(new DairyFarmerEntry

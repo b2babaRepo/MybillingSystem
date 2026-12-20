@@ -72,9 +72,9 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
   const items = e.bill?.items ?? []
   return (
     <div className={e.isReversed ? 'opacity-40' : ''}>
-      <div className="flex items-center gap-3 p-3">
+      <div className={`flex items-center gap-3 p-3 ${onDispute ? 'max-sm:flex-wrap max-sm:gap-y-0' : ''}`}>
         <button
-          className="flex flex-1 items-center gap-3 text-left"
+          className={`flex flex-1 items-center gap-3 text-left ${onDispute ? 'max-sm:basis-full' : ''}`}
           onClick={items.length ? onToggle : undefined}
           aria-expanded={items.length ? open : undefined}
         >
@@ -113,7 +113,7 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
           </div>
         </button>
         {onDispute && (
-          <button className={`min-h-11 px-1 text-sm ${btn.dangerOutline}`} onClick={onDispute}>
+          <button className={`min-h-11 px-3 text-sm max-sm:ml-auto ${btn.dangerOutline}`} onClick={onDispute}>
             {t('dispute.raise')}
           </button>
         )}

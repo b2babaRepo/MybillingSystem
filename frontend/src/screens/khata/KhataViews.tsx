@@ -188,7 +188,7 @@ function KhataBody({ view, disputePath, paidPath, queryKey, extra }: { view: Kha
           <div className="text-sm text-muted">{[view.shopName, view.shopArea].filter(Boolean).join(' · ')}</div>
           <div className="text-2xl font-bold">{customer.name}</div>
         </div>
-        <Balance amount={customer.balance} large />
+        <Balance amount={customer.balance} large owes={t('myKhata.youOwe')} />
       </div>
       <p className="rounded-[14px] bg-brand-soft p-3 text-sm text-brand-deep">{t('myKhata.readOnly', { shop: view.shopName })}</p>
       {view.shopPhone && (

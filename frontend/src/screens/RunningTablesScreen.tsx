@@ -1,3 +1,4 @@
+import { PickCustomer } from '../components/PickCustomer'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -5,7 +6,7 @@ import { shownLocale } from '../i18n'
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useCustomers, useProducts } from '../lib/data'
+import { useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { ask, confirmAsk } from '../lib/ask'
 import { shownDone, shownError } from '../lib/notify'
@@ -122,7 +123,6 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { products } = useProducts(shopId)
-  const { customers } = useCustomers(shopId)
   const [draft, setDraft] = useState<Draft[]>([])
   const [search, setSearch] = useState('')
   const [extra, setExtra] = useState({ name: '', price: '' })
@@ -325,10 +325,7 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
               </>
             )}
             {pay.mode === 'khata' && (
-              <select value={pay.customerId} onChange={(e) => setPay({ ...pay, customerId: e.target.value })} aria-label={t('jobs.customer')} className="h-12 w-full rounded-xl border border-line bg-white px-2">
-                <option value="">{t('jobs.customer')}</option>
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <PickCustomer shopId={shopId} value={pay.customerId} onChange={(customerId) => setPay({ ...pay, customerId })} />
             )}
             <Button disabled={draft.length > 0 || (pay.mode === 'khata' && !pay.customerId) || (pay.mode === 'room' && !pay.stayId)} onClick={() => void settle()}>{t('kot.settle')} · {formatRupees(billTotal)}</Button>
           </section>

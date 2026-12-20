@@ -121,6 +121,7 @@ public static class TableBookings
             if (!await db.Customers.AnyAsync(c => c.Id == customer, ct)) errors["CustomerId"] = ["Customer not found."];
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Phone) && PhoneNumber.Normalize(request.Phone) is null) errors["Phone"] = ["Enter a valid mobile number, or leave it empty."];
         if (name is not { Length: >= 2 and <= 80 }) errors["Name"] = ["Whose booking is it?"];
         if (request.Cake?.Length > 120 || request.Note?.Length > 200 || request.Table?.Length > 30) errors["Note"] = ["Keep the notes short."];
         if (errors.Count > 0)
@@ -129,6 +130,18 @@ public static class TableBookings
         }
 
         static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        // One party at a table: a meal takes about two hours.
+        if (Clean(request.Table) is { } wanted)
+        {
+            var sameTable = await db.TableBookings.AsNoTracking()
+                .Where(b => b.Date == request.Date && b.Table != null && b.Table.ToLower() == wanted.ToLower() && (b.Status == TableBookingStatus.Booked || b.Status == TableBookingStatus.Seated))
+                .Select(b => new { b.Number, b.Name, b.Time }).ToListAsync(ct);
+            if (sameTable.FirstOrDefault(b => Math.Abs((b.Time.ToTimeSpan() - request.Time.ToTimeSpan()).TotalMinutes) < 120) is { } taken)
+            {
+                return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, title: $"{wanted} is booked for {taken.Name} at {taken.Time:h:mm tt} (booking #{taken.Number}). Choose another table or time.");
+            }
+        }
+
         var booking = new TableBooking
         {
             Id = request.Id, Number = await db.NextNumberAsync<TableBooking>(ct), Date = request.Date, Time = request.Time,

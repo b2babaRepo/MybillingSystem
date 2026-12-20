@@ -1,3 +1,5 @@
+import { useCustomers } from '../lib/data'
+import { PickCustomer } from '../components/PickCustomer'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -6,7 +8,6 @@ import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
 import { shrinkPhoto } from '../lib/images'
-import { useCustomers } from '../lib/data'
 import { formatPhone, formatRupees } from '../lib/format'
 import { navigate } from '../router'
 import { ask, confirmAsk } from '../lib/ask'
@@ -115,7 +116,7 @@ function AddRoom({ shopId, first = false }: { shopId: string; first?: boolean })
   return (
     <div className="flex flex-col gap-2 rounded-card bg-white p-3">
       <h3 className="font-bold">{t(first ? 'rooms.firstRoom' : 'rooms.addRoom')}</h3>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:first-child]:col-span-2">
         <Field label={t('rooms.roomName')} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="101" />
         <Field label={t('rooms.kind')} value={d.kind} onChange={(e) => setD({ ...d, kind: e.target.value })} placeholder={t('rooms.kindHint')} />
         <Field label={t('rooms.rate')} value={d.rate} onChange={(e) => setD({ ...d, rate: e.target.value })} inputMode="decimal" />
@@ -131,7 +132,6 @@ function NewStay({ shopId, rooms, roomId, onDone, bookingId, startDate }: { shop
   const nowMs = useNow()
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const { customers } = useCustomers(shopId)
   const tomorrow = (() => { const d = new Date(nowMs); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
   const firstRoom = rooms.find((r) => r.id === roomId) ?? rooms[0]
   const next = (iso: string) => { const x = new Date(`${iso}T00:00`); x.setDate(x.getDate() + 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}` }
@@ -164,19 +164,14 @@ function NewStay({ shopId, rooms, roomId, onDone, bookingId, startDate }: { shop
   const labelled = (label: string, node: React.ReactNode) => <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{label}</span>{node}</label>
   return (
     <div className="flex flex-col gap-2 rounded-card bg-white p-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:first-child]:col-span-2">
         {labelled(t('rooms.room'), <select value={d.roomId} onChange={(e) => setD({ ...d, roomId: e.target.value })} className={select}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>)}
         <Field label={t('rooms.checkIn')} type="date" value={d.checkIn} onChange={set('checkIn')} />
         <Field label={t('rooms.checkOut')} type="date" value={d.checkOut} onChange={set('checkOut')} />
       </div>
-      {labelled(t('jobs.customer'), (
-        <select value={d.customerId} onChange={set('customerId')} className={select}>
-          <option value="">{t('tables.notOnKhata')}</option>
-          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      ))}
+      <PickCustomer shopId={shopId} value={d.customerId} onChange={(customerId) => setD({ ...d, customerId })} />
       {!d.customerId && <div className="grid grid-cols-2 gap-2"><Field label={t('rooms.guestName')} value={d.guestName} onChange={set('guestName')} /><Field label={t('tables.phone')} value={d.phone} onChange={set('phone')} inputMode="tel" /></div>}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:last-child]:col-span-2">
         <Field label={t('rooms.guests')} value={d.guests} onChange={set('guests')} inputMode="numeric" />
         <Field label={t('rooms.ownRate')} value={d.rate} onChange={set('rate')} inputMode="decimal" placeholder={quote ? formatRupees(Math.round(quote.total / Math.max(quote.nights, 1))) : ''} />
         {labelled(t('rooms.sourceLabel'), <select value={d.source} onChange={set('source')} className={select}>{SOURCES.map((s) => <option key={s} value={s}>{t(`rooms.source.${s}`)}</option>)}</select>)}
@@ -199,6 +194,10 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const stay = useQuery({ queryKey: [shopId, 'stay', id], queryFn: () => api<Stay>(`/v1/stays/${id}`) }).data
+  // What the guest has paid ahead sits on their khata; it comes off the bill at checkout.
+  const guest = useCustomers(shopId).customers.find((c) => c.id === stay?.customerId)
+  const held = Math.max(0, -(guest?.balance ?? 0))
+  const left = Math.max(0, Math.round(((stay?.total ?? 0) - held) * 100) / 100)
   const [form, setForm] = useState<'checkin' | 'charge' | 'advance' | 'checkout' | 'move' | null>(null)
   const rooms = useQuery({ queryKey: [shopId, 'rooms'], queryFn: () => api<Room[]>('/v1/rooms') }).data ?? []
   const [move, setMove] = useState({ roomId: '', keepRate: true })
@@ -280,6 +279,8 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
           {line(t('rooms.roomLine', { count: s.nights, rate: formatRupees(s.rate) }), formatRupees(s.roomTotal))}
           {s.charges.map((c) => <div key={c.id}>{line(c.gstRate != null ? `${c.name} · ${t('rooms.gstAt', { rate: c.gstRate })}` : c.name, formatRupees(c.amount))}</div>)}
           {line(t('total'), formatRupees(s.total), true)}
+          {live && held > 0 && line(t('jobs.advance'), `−${formatRupees(Math.min(held, s.total))}`)}
+          {live && held > 0 && line(t('pickCustomer.leftToPay'), formatRupees(left), true)}
           {s.commission > 0 && line(t('rooms.commissionLine'), formatRupees(s.commission))}
         </div>
       </div>
@@ -288,9 +289,9 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
         <div className="grid grid-cols-2 gap-2">
           {s.status === 'booked' && <Button onClick={() => setForm('checkin')}>{t('rooms.checkInButton')}</Button>}
           <Button tone="plain" onClick={() => setForm('charge')}>{t('rooms.addCharge')}</Button>
-          {s.customerId && <Button tone="plain" onClick={() => setForm('advance')}>{t('rooms.takeAdvance')}</Button>}
+          {<Button tone="plain" onClick={() => setForm('advance')}>{t('rooms.takeAdvance')}</Button>}
           <Button tone="plain" onClick={() => { setForm('move'); setMove({ roomId: rooms.find((r) => r.id !== s.roomId)?.id ?? '', keepRate: true }) }}>{t('rooms.moveButton')}</Button>
-          {s.status === 'checked_in' && <Button onClick={() => { setForm('checkout'); setF({ ...f, amount: s.customerId ? '' : String(s.total) }) }}>{t('rooms.checkoutButton')}</Button>}
+          {s.status === 'checked_in' && <Button onClick={() => { setForm('checkout'); setF({ ...f, amount: String(left) }) }}>{t('rooms.checkoutButton')}</Button>}
         </div>
       )}
       {s.billId && <Button tone="plain" onClick={() => navigate(`/print/bill/${s.billId}`)}>{t('print.viewBill')}</Button>}
@@ -313,7 +314,7 @@ function StayPage({ shopId, id, onBack }: { shopId: string; id: string; onBack: 
                 <div className="flex flex-col gap-2 border-t border-line pt-2">
                   <p className="font-semibold">{t('rooms.otherGuests')}</p>
                   {others.map((o, i) => (
-                    <div key={i} className="grid grid-cols-3 gap-2">
+                    <div key={i} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 max-sm:[&>*:first-child]:col-span-2">
                       <Field label={t('rooms.otherName')} value={o.name} onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
                       <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('rooms.idType')}</span>
                         <select value={o.idType} onChange={(e) => setOthers(others.map((x, j) => (j === i ? { ...x, idType: e.target.value } : x)))} className="h-12 w-full rounded-xl border border-line bg-white px-2">

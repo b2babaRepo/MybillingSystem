@@ -1,7 +1,7 @@
 import { controlSm } from '../components/ui'
 import { BrandsCard } from '../components/BrandsCard'
 import { useShopSettings } from '../lib/reports'
-import { templatesFor, templateSize, type GroupTemplate, type TemplateNode } from '../lib/groupTemplates'
+import { groupExample, templatesFor, templateSize, type GroupTemplate, type TemplateNode } from '../lib/groupTemplates'
 import { btn } from '../lib/buttonStyles'
 import { GroupIcon } from '../lib/groupIcon'
 import { useEffect, useState } from 'react'
@@ -30,7 +30,7 @@ const draftOf = (c: CategoryRow): Draft => ({
  * put a group under another, set the order of the chips, and set defaults that new items in it take.
  */
 export function CategoriesScreen({ shopId }: { shopId: string }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const categories = useCategories(shopId)
   const rows = categories.data ?? []
@@ -45,7 +45,8 @@ export function CategoriesScreen({ shopId }: { shopId: string }) {
   const [addNames, setAddNames] = useState('')
   const [adding, setAdding] = useState<string | null>(null)
   // The shop's own trade's set is offered; other trades' sets stay behind a link, so a kirana isn't handed clothes groups.
-  const sets = templatesFor(useShopSettings(shopId).data?.type)
+  const shopType = useShopSettings(shopId).data?.type
+  const sets = templatesFor(shopType)
   const [otherTrades, setOtherTrades] = useState(false)
   const { products } = useProducts(shopId)
   const [adder, setAdder] = useState(false) // the "+ group" sheet
@@ -538,7 +539,7 @@ export function CategoriesScreen({ shopId }: { shopId: string }) {
               </select>
             </label>
             <div className="flex gap-2">
-              <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={200} placeholder={newParent ? t('cat.addUnderPlaceholder') : t('cat.newPlaceholder')} aria-label={t('cat.new')} className={`${input} flex-1`} />
+              <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={200} placeholder={newParent ? t('cat.addUnderPlaceholder') : t('cat.newPlaceholder', { name: groupExample(shopType, i18n.language) })} aria-label={t('cat.new')} className={`${input} flex-1`} />
               <button className={`h-11 px-4 rounded-xl ${btn.solid}`}>{t('cat.add')}</button>
             </div>
           </form>

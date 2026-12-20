@@ -232,7 +232,7 @@ const flat: Record<string, string> = {
   'plan.weeklyList': 'Hafte ki shopping',
   'plan.monthlyHint': 'Raashan: aata, chawal, daal, tel, masala',
   'plan.weeklyHint': 'Doodh, sabzi, bread',
-  'plan.itemsCount': '{{count}} saamaan',
+  'plan.itemsCount_one': '{{count}} saamaan', 'plan.itemsCount_other': '{{count}} saamaan',
   'plan.tickedOf': '{{count}} mein se {{done}} tick',
   'plan.emptyList': 'Abhi kuch nahi. Jo har baar lete hain woh jodein.',
   'plan.addPlaceholder': 'Saamaan jodein, jaise Toor daal',

@@ -16,7 +16,6 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
-const SaleFaceSwitch = lazy(() => import('./components/SaleFaceSwitch').then((m) => ({ default: m.SaleFaceSwitch })))
 // Only on bill screens, so it loads with them rather than with the app.
 const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
 // Only bill screens show it (with the GST state list): fetched with them, not on first load.
@@ -28,7 +27,7 @@ import { useAccountLanguage } from './i18n'
 const AuthScreen = lazy(() => import('./screens/AuthScreen').then((module) => ({ default: module.AuthScreen })))
 const ShopPicker = lazy(() => import('./screens/AuthScreen').then((module) => ({ default: module.ShopPicker })))
 const billScreen = () => import('./screens/BillScreen')
-const BillScreen = lazy(() => billScreen().then((module) => ({ default: module.BillScreen })))
+const BillScreen = lazy(() => billScreen().then((module) => ({ default: module.BillFace })))
 const CustomerScreen = lazy(() => import('./screens/CustomerScreen').then((module) => ({ default: module.CustomerScreen })))
 const DisputesScreen = lazy(() => import('./screens/DisputesScreen').then((module) => ({ default: module.DisputesScreen })))
 const CommonListScreen = lazy(() => import('./screens/CommonListScreen').then((module) => ({ default: module.CommonListScreen })))
@@ -76,7 +75,7 @@ const DuesScreen = lazy(() => import('./screens/DuesScreen').then((module) => ({
 const StaffSalesScreen = lazy(() => import('./screens/StaffSalesScreen').then((module) => ({ default: module.StaffSalesScreen })))
 const CustomerReturnScreen = lazy(() => import('./screens/CustomerReturnScreen').then((module) => ({ default: module.CustomerReturnScreen })))
 const XRegisterScreen = lazy(() => import('./screens/XRegisterScreen').then((module) => ({ default: module.XRegisterScreen })))
-const CounterScreen = lazy(() => import('./screens/CounterScreen').then((module) => ({ default: module.CounterScreen })))
+const CounterScreen = lazy(() => import('./screens/CounterScreen').then((module) => ({ default: module.CounterFace })))
 const JewelleryScreen = lazy(() => import('./screens/JewelleryScreen').then((module) => ({ default: module.JewelleryScreen })))
 const JewelleryTagsScreen = lazy(() => import('./screens/JewelleryTagsScreen').then((module) => ({ default: module.JewelleryTagsScreen })))
 const TagsScreen = lazy(() => import('./screens/TagsScreen').then((module) => ({ default: module.TagsScreen })))
@@ -354,8 +353,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   // Each group folds, and its + starts the group's most common job.
   // The shop's trades decide the trade-only pages: batches and the H1 register for a medical shop, empty bags for grocery.
   const trades = shopTypes(useShopSettings(shopId).data)
-  // Which sale screens the plan opens is checked inside SaleFaceSwitch (loaded later), to keep the first load small.
   const sells = trades.some((x) => x !== 'jewellery')
+  const on = path === (sells ? '/counter' : '/jewellery') ? '/bill' : path
   const medical = trades.includes('medical')
   const sideGroups: { key: string; title: string; add?: { path: string; label: string }; links: { path: string; label: string }[] }[] = [
     { key: 'sell', title: t('menu.sell'), add: { path: '/bill', label: t('menu.addBill') }, links: [
@@ -674,7 +673,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/painters' ? (
           <PaintersScreen shopId={shopId} shopName={shopName} />
         ) : path === '/counter' ? (
-          <div className="relative">{sells && <SaleFaceSwitch shopId={shopId} face="counter" corner />}<CounterScreen shopId={shopId} isOwner={isOwner} switchGap={sells} /></div>
+          <CounterScreen shopId={shopId} isOwner={isOwner} face={sells} />
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (
@@ -742,7 +741,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/disputes' ? (
           <DisputesScreen isOwner={isOwner} />
         ) : path === '/bill' ? (
-          <div className="relative">{sells && <SaleFaceSwitch shopId={shopId} face="menu" corner />}<BillScreen shopId={shopId} shopName={shopName} isOwner={isOwner} switchGap={sells} /></div>
+          <BillScreen shopId={shopId} shopName={shopName} isOwner={isOwner} gold={!sells} />
         ) : path === '/items' ? (
           <ItemsScreen shopId={shopId} isOwner={isOwner} />
         ) : path === '/sync' ? (
@@ -769,9 +768,9 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
             key={tab.path}
             onClick={() => tab.path === '/bill' ? void import('./lib/saleFace').then((m) => navigate(m.salePath(trades))) : navigate(tab.path)}
             title={tab.label}
-            aria-current={(path === '/counter' ? '/bill' : path) === tab.path ? 'page' : undefined}
+            aria-current={on === tab.path ? 'page' : undefined}
             className={`relative flex flex-col items-center justify-center gap-0.5 text-[13px] lg:flex-row ${menuOpen ? 'lg:justify-start lg:px-4' : 'lg:justify-center lg:px-0'} lg:gap-3 lg:rounded-xl lg:text-base ${
-              (path === '/counter' ? '/bill' : path) === tab.path ? 'font-bold text-brand lg:bg-brand-soft' : 'font-semibold text-muted lg:hover:bg-[#f1f5f4]'
+              on === tab.path ? 'font-bold text-brand lg:bg-brand-soft' : 'font-semibold text-muted lg:hover:bg-[#f1f5f4]'
             }`}
           >
             {tab.icon}

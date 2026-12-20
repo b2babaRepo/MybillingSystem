@@ -1,3 +1,4 @@
+import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { lineAmount } from '../lib/stripQty'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { ownerCreditReason } from '../lib/creditReason'
@@ -2076,3 +2077,8 @@ function SerialPicker({ shopId, productId, name, quantity, chosen, onChange }: {
 }
 
 /** The phone camera reading a barcode (BarcodeDetector, in Chrome on Android and some others). */
+
+/** The bill screen with its Menu | Counter switch. gold: a jewellery-only shop, whose counter is the jewellery one. */
+export function BillFace({ gold, ...p }: { gold: boolean; shopId: string; shopName: string; isOwner: boolean }) {
+  return <div className="relative"><SaleFaceSwitch shopId={p.shopId} face="menu" corner gold={gold} /><BillScreen {...p} switchGap /></div>
+}

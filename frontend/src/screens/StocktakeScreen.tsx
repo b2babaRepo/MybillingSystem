@@ -301,8 +301,9 @@ export function StocktakeScreen({ shopId }: { shopId: string }) {
         {packGroups(items).flatMap((g) => [
           ...(g.items.length > 1 ? [<li key={'pack-' + g.stem} className="bg-ground px-4 pb-1 pt-2.5 text-sm font-bold">{g.stem} <span className="font-normal text-muted">· {t('opening.sizes', { count: g.items.length })}</span></li>] : []),
           ...g.items.map((p) => (
-          <li key={p.id} className={`flex items-center gap-3 py-2.5 pr-4 lg:py-1.5 ${g.items.length > 1 ? 'pl-7' : 'pl-4'}`}>
-            <span className="flex min-w-0 flex-1 flex-col">
+          <li key={p.id} className={`flex items-center justify-end gap-3 py-2.5 pr-4 max-sm:flex-wrap lg:py-1.5 ${g.items.length > 1 ? 'pl-7' : 'pl-4'}`}>
+            {/* On a phone the bags and loose boxes go under the name and prices when both don't fit on one line. */}
+            <span className="flex min-w-0 flex-1 flex-col max-sm:min-w-[10rem]">
               <span className="truncate font-semibold">{g.items.length > 1 ? sizeOf(itemName(p), g.stem) : itemName(p)}</span>
               <PriceBoxes p={p} parts={parts[p.id] ?? {}} onChange={(next) => setCount(p.id, counts[p.id] ?? '', next)} />
               <span className="text-xs text-muted">{t('stock.books')}: {p.stock} {t(`units.${p.unit}`, { count: p.stock })}
