@@ -118,6 +118,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
 
     public DbSet<SubsidyFarmer> SubsidyFarmers => Set<SubsidyFarmer>();
 
+    public DbSet<PortalApplication> PortalApplications => Set<PortalApplication>();
+
     public DbSet<SubsidyFarmerNote> SubsidyFarmerNotes => Set<SubsidyFarmerNote>();
 
     public DbSet<TripEntry> TripEntries => Set<TripEntry>();

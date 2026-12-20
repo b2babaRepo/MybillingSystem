@@ -135,7 +135,11 @@ public sealed record FarmerRow(
     DateOnly? AppliedOn, string? Scheme, string? Status);
 
 /// <summary>One part of a list. All parts of one upload carry the same <paramref name="ImportId"/>.</summary>
-public sealed record FarmerImportRequest(Guid ImportId, IReadOnlyList<FarmerRow>? Rows);
+public sealed record FarmerImportRequest(Guid ImportId, IReadOnlyList<FarmerRow>? Rows) : Shops.ILoggedShort
+{
+    /// <summary>How many, never who: the admin log can't be cleaned, so a farmer erased later must not stay in it.</summary>
+    object Shops.ILoggedShort.ForLog => new { ImportId, Farmers = Rows?.Count ?? 0 };
+}
 
 public sealed record FarmerImportResult(int Created, int Updated, int NewlySelected, int Erased, IReadOnlyList<string> Problems);
 
@@ -165,7 +169,7 @@ public sealed record FarmerSummary(
 
 public static class SubsidyFarmers
 {
-    private const int MaxRows = 1000;
+    internal const int MaxRows = 1000;
     private const int PageSize = 100;
 
     public static IEndpointRouteBuilder MapSubsidyFarmers(this IEndpointRouteBuilder app)
@@ -181,7 +185,7 @@ public static class SubsidyFarmers
         return app;
     }
 
-    private static string? Clean(string? text, int max = 80)
+    internal static string? Clean(string? text, int max = 80)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
         var one = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
@@ -450,9 +454,12 @@ public static class SubsidyFarmers
         if (request.ImportId == Guid.Empty) return Invalid("ImportId", "The app must send an ID for every upload.");
         if (request.Rows is not { Count: > 0 } sent) return Invalid("Rows", "The list is empty.");
         if (sent.Count > MaxRows) return Invalid("Rows", $"Send at most {MaxRows} rows at a time.");
+        return TypedResults.Ok(await AddRowsAsync(request.ImportId, sent, db, clock, ct));
+    }
 
-        var shopId = db.ShopIdNow;
-        var problems = new List<string>();
+    /// <summary>The rows that can be matched later, by application number; the others are named in <paramref name="problems"/>.</summary>
+    internal static Dictionary<string, FarmerRow> Usable(IEnumerable<FarmerRow> sent, List<string> problems)
+    {
         var rows = new Dictionary<string, FarmerRow>();
         foreach (var row in sent)
         {
@@ -461,6 +468,15 @@ public static class SubsidyFarmers
             else if (Clean(row.Name) is null || Clean(row.Implement, 200) is null) problems.Add($"{number}: name or machine is missing");
             else rows[number] = row;
         }
+        return rows;
+    }
+
+    /// <summary>Adds the rows to the shop <paramref name="db"/> works in (its owner's upload, or its area of the platform's list).</summary>
+    internal static async Task<FarmerImportResult> AddRowsAsync(Guid importId, IEnumerable<FarmerRow> sent, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var shopId = db.ShopIdNow;
+        var problems = new List<string>();
+        var rows = Usable(sent, problems);
 
         var numbers = rows.Keys.ToList();
         var regs = rows.Values.Select(r => Clean(r.RegistrationId, 30)).OfType<string>().Distinct().ToList();
@@ -471,7 +487,7 @@ public static class SubsidyFarmers
         var people = (await db.SubsidyFarmers.AsNoTracking().Where(f => !f.Erased && f.RegistrationId != null && regs.Contains(f.RegistrationId)).ToListAsync(ct))
             .GroupBy(f => f.RegistrationId!).ToDictionary(g => g.Key, g => g.OrderByDescending(f => f.UpdatedAt).First());
         // Panchayats an earlier list already covered: a selected farmer appearing there for the first time is news.
-        var known = (await db.SubsidyFarmers.AsNoTracking().Where(f => !f.Erased && f.FirstImportId != request.ImportId)
+        var known = (await db.SubsidyFarmers.AsNoTracking().Where(f => !f.Erased && f.FirstImportId != importId)
             .Select(f => new { f.District, f.Block, f.Panchayat }).Distinct().ToListAsync(ct)).Select(p => (p.District, p.Block, p.Panchayat)).ToHashSet();
 
         var now = clock.GetUtcNow();
@@ -488,7 +504,7 @@ public static class SubsidyFarmers
             var scheme = Clean(row.Scheme, 40);
             if (!have.TryGetValue(number, out var farmer))
             {
-                farmer = new SubsidyFarmer { ReferenceNo = number, Name = "", Implement = "", FirstImportId = request.ImportId, CreatedAt = now, UpdatedAt = now };
+                farmer = new SubsidyFarmer { ReferenceNo = number, Name = "", Implement = "", FirstImportId = importId, CreatedAt = now, UpdatedAt = now };
                 if (reg is not null && people.TryGetValue(reg, out var person))
                 {
                     (farmer.Phone, farmer.PermissionHow, farmer.PermissionOn) = (person.Phone, person.PermissionHow, person.PermissionOn);
@@ -529,6 +545,6 @@ public static class SubsidyFarmers
         }
 
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new FarmerImportResult(created, updated, fresh, erased, problems));
+        return new FarmerImportResult(created, updated, fresh, erased, problems);
     }
 }

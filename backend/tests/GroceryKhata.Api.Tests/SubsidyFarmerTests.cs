@@ -1,6 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using GroceryKhata.Api.Catalogue;
+using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Ledger;
+using Npgsql;
 
 namespace GroceryKhata.Api.Tests;
 
@@ -120,5 +123,58 @@ public sealed class SubsidyFarmerTests(ApiFactory api)
         Assert.Equal((0, 2), (again.Created, again.Erased));
         Assert.Empty(await ListAsync(shop));
         Assert.Equal(1, (await AddAsync(other, Row("001703202600000041", "Sample One", "SMAM"))).Created);
+    }
+
+    [Fact]
+    public async Task One_platform_upload_gives_each_farm_shop_only_its_own_area()
+    {
+        var phone = ApiFactory.NewPhone();
+        var (_, auth) = await api.SignUpAsync("Farmer List Admin", phone);
+        await using var db = new NpgsqlConnection(api.AdminConnectionString + ";Database=grocery_khata");
+        await db.OpenAsync();
+        async Task RunAsync(string sql) => await new NpgsqlCommand(sql, db).ExecuteNonQueryAsync();
+        await RunAsync($"INSERT INTO platform_admins (id, user_id, role, created_at, updated_at) VALUES (gen_random_uuid(), '{auth.User.Id}', 'support', now(), now())");
+        var signedIn = await (await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-in", new { phone, password = "secret123" })).ReadAsync<AuthResponse>();
+        var admin = api.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signedIn.AccessToken);
+
+        var (buxar, buxarAuth) = await api.SignUpAsync("Kisan Buxar");
+        var (gaya, gayaAuth) = await api.SignUpAsync("Kisan Gaya");
+        var (kirana, kiranaAuth) = await api.SignUpAsync("Kirana Buxar");
+        await RunAsync($"UPDATE shops SET extra_types = ARRAY['agri_equipment'], district = 'Buxar District' WHERE id = '{buxarAuth.ShopId}'");
+        await RunAsync($"UPDATE shops SET extra_types = ARRAY['agri_equipment'], district = 'Gaya' WHERE id = '{gayaAuth.ShopId}'");
+        await RunAsync($"UPDATE shops SET district = 'Buxar' WHERE id = '{kiranaAuth.ShopId}'");
+        const string list = "/api/v1/platform/subsidy-list";
+        object[] rows = [Row("001703202600000051", "Unloggable Farmer"), Row("001703202600000052", "Second Farmer", "SMAM", "2321000000052")];
+        Task<HttpResponseMessage> UploadAsync(HttpClient who, params object[] r) => who.PostJsonAsync(list, new { importId = Guid.CreateVersion7(), rows = r });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await UploadAsync(buxar, rows)).StatusCode);
+        var first = await (await UploadAsync(admin, rows)).ReadAsync<PortalImportResult>();
+        Assert.Equal(2, first.Created);
+        Assert.Equal((buxarAuth.ShopId!.Value, 2), (first.Shops.Single(s => s.Name == "Kisan Buxar").Id, first.Shops.Single(s => s.Name == "Kisan Buxar").Created));
+        Assert.Empty(await ListAsync(gaya));
+        Assert.Empty(await ListAsync(kirana));
+
+        // The shop's follow-up stays its own through the next upload, which marks the newly selected one.
+        var one = (await ListAsync(buxar)).Single(f => f.Scheme is null);
+        await buxar.PutJsonAsync($"{Url}/{one.Id}", new { step = "visited" });
+        var next = await (await UploadAsync(admin, Row("001703202600000051", "Unloggable Farmer", "SMAM"))).ReadAsync<PortalImportResult>();
+        Assert.Equal((0, 1, 1), (next.Created, next.Updated, next.NewlySelected));
+        var now = (await ListAsync(buxar)).Single(f => f.Id == one.Id);
+        Assert.Equal((FarmerStage.Visited, true), (now.Stage, now.NewlySelected));
+
+        // A shop given a block later gets what is already on the list, without another upload.
+        var areas = $"/api/v1/platform/shops/{gayaAuth.ShopId}/farmer-areas";
+        Assert.Equal(0, (await (await admin.PutJsonAsync(areas, new { areas = new[] { "BUXAR|NAWANAGAR" } })).ReadAsync<PortalShopShare>()).Created);
+        Assert.Equal(2, (await (await admin.PutJsonAsync(areas, new { areas = new[] { "Buxar|Brahmpur" } })).ReadAsync<PortalShopShare>()).Created);
+        Assert.All(await ListAsync(gaya), f => Assert.Equal(FarmerStage.OnList, f.Stage));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutJsonAsync($"/api/v1/platform/shops/{kiranaAuth.ShopId}/farmer-areas", new { areas = new[] { "BUXAR" } })).StatusCode);
+        Assert.Contains((await admin.GetJsonAsync<PortalOverview>(list)).Places, p => p.Key == "BUXAR|BRAHMPUR" && p.Total >= 2);
+
+        // The log says how many, never who.
+        var logged = (string)(await new NpgsqlCommand($"SELECT string_agg(detail::text, ' ') FROM platform_activities WHERE admin_user_id = '{auth.User.Id}'", db).ExecuteScalarAsync())!;
+        Assert.Contains("farmers", logged);
+        Assert.DoesNotContain("Unloggable", logged);
+        Assert.DoesNotContain("001703202600000051", logged);
     }
 }

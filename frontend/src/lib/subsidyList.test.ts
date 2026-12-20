@@ -11,6 +11,10 @@ const html = (rows: string[][]) => `<style>td{}</style><div><span>District :</sp
  ${rows.map((r) => `<tr>${r.map((c) => `<td>\n <a href="x">${c || '&nbsp;'}</a></td>`).join('')}</tr>`).join('')}</table>`
 const enc = new TextEncoder()
 
+it('says when a report has only totals and no farmers', () => {
+  expect(() => parseList(textCells('Sl No\tDistrict Name\tTotal App.\tFinalize By Farmer\n1\tAraria\t5444\t4906'))).toThrow('totals')
+})
+
 describe('the portal list', () => {
   const check = (list: ReturnType<typeof parseList>) => {
     expect(list.rows.map((r) => [r.referenceNo, r.name, r.scheme, r.implement, r.appliedOn])).toEqual([

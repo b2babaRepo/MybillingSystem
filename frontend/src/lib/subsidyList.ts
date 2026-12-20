@@ -27,7 +27,7 @@ export interface ParsedList {
   damaged: number
 }
 
-export type ListProblem = 'oldExcel' | 'notList' | 'noNumbers'
+export type ListProblem = 'oldExcel' | 'notList' | 'noNumbers' | 'totals'
 export class ListError extends Error {
   problem: ListProblem
   constructor(problem: ListProblem) {
@@ -96,7 +96,8 @@ function areaAbove(cells: string[]): ListArea {
 
 export function parseList(cells: string[][]): ParsedList {
   const headAt = cells.findIndex((r) => r.some((c) => HEADS.implement.test(plain(c))) && r.some((c) => HEADS.name.test(plain(c))))
-  if (headAt < 0) throw new ListError('notList')
+  // The district, block and panchayat reports only count applications; the farmers are one step further down.
+  if (headAt < 0) throw new ListError(cells.some((r) => r.some((c) => /^total(app|application)s?$/.test(plain(c)))) ? 'totals' : 'notList')
   const at = {} as Record<Head, number>
   for (const key of Object.keys(HEADS) as Head[]) at[key] = cells[headAt].findIndex((c) => HEADS[key].test(plain(c)))
   // The "DDAE Verified Applications" list has no application number, so a farmer on it can't be matched next time.

@@ -46,6 +46,12 @@ public sealed class PlatformActivity : Entity
     public string? Hash { get; set; }
 }
 
+/// <summary>A request whose full body must not go into the admin log (a list of people): <see cref="ForLog"/> is written instead.</summary>
+public interface ILoggedShort
+{
+    object ForLog { get; }
+}
+
 public sealed record PlatformActivityDto(Guid Id, DateTimeOffset At, string Admin, string Action, Guid? ShopId, string? ShopName, JsonElement Detail, string? Reason = null, string? ReasonNote = null, long Seq = 0, string? Outcome = null);
 
 /// <summary><see cref="FirstBroken"/>: the first row whose fingerprint or number doesn't fit the chain (a row changed or removed); null: all fine.</summary>
@@ -305,7 +311,7 @@ public static class PlatformActivityLog
             {
                 merged[p[i].Name!] = JsonSerializer.SerializeToNode(value, JsonOptions);
             }
-            else if (record && JsonSerializer.SerializeToNode(value, JsonOptions) is System.Text.Json.Nodes.JsonObject fields)
+            else if (record && JsonSerializer.SerializeToNode(value is ILoggedShort shorter ? shorter.ForLog : value, JsonOptions) is System.Text.Json.Nodes.JsonObject fields)
             {
                 foreach (var (key, field) in fields.ToList())
                 {
