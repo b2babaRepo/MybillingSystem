@@ -24,7 +24,7 @@ import { getSession } from '../lib/session'
 import { ApiError, api } from '../lib/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { currentExchange, endExchange, startExchange, type Exchange } from '../lib/exchange'
-import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
+import { groupStyles, sortVariants, variantLabel, typeNames } from '../lib/styles'
 import { billNameFor } from '../lib/billNames'
 import { billTax, garmentRate } from '../lib/gst'
 import { billProfit } from '../lib/billProfit'
@@ -1057,7 +1057,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
 
       {stylePick && (
         <Sheet title={stylePick} onClose={() => setStylePick(null)}>
-          <p className="-mt-1 mb-2 text-sm text-muted">{t('styles.pick')}</p>
+          <p className="-mt-1 mb-2 text-sm text-muted">{(() => { const own = products.find((p) => p.styleName?.trim() === stylePick && (p.sizeLabel || p.colourLabel)); const n = typeNames(own, t); return own ? t('styles.pickOf', { names: `${n.size} · ${n.colour}` }) : t('styles.pick') })()}</p>
           <div className="grid grid-cols-3 gap-2">
             {sortVariants(products.filter((p) => p.styleName?.trim() === stylePick)).map((p) => {
               const out = !p.isService && !p.uncounted && p.stock <= 0

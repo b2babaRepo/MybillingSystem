@@ -209,6 +209,14 @@ public sealed class Product : Entity, ITenantOwned
 
     public string? Colour { get; set; }
 
+    /// <summary>
+    /// What this style calls <see cref="Size"/> and <see cref="Colour"/>: "Pack Weight" and "Grade" for rice. Null: Size
+    /// and Colour. Every item of a style has the same names (<see cref="StockService"/> keeps them so).
+    /// </summary>
+    public string? SizeLabel { get; set; }
+
+    public string? ColourLabel { get; set; }
+
     /// <summary>The pack's barcode (EAN-13 on Indian packs), when the shop has given it.</summary>
     public string? Barcode { get; set; }
 

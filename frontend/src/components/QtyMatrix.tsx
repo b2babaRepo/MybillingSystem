@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { btn } from '../lib/buttonStyles'
-import { compareSizes, variantLabel } from '../lib/styles'
+import { compareSizes, typeNames, variantLabel } from '../lib/styles'
 import type { Product } from '../lib/types'
 
 /**
@@ -31,7 +31,7 @@ export function QtyMatrix({ items, qty, setQty }: { items: Product[]; qty: Recor
         <table className="text-sm">
           <thead>
             <tr>
-              <th className="px-1 py-1 text-left">{t('styles.size')}</th>
+              <th className="px-1 py-1 text-left">{typeNames(items[0], t).size}</th>
               {colours.map((c) => <th key={c} className="px-1 py-1">{c || '—'}</th>)}
               {colours.length > 1 && <th className="px-1 py-1">{t('qtyGrid.total')}</th>}
             </tr>

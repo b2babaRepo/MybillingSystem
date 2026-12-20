@@ -1,15 +1,23 @@
 import { SuggestGroupsSheet } from '../components/SuggestGroupsSheet'
 import { BelowZeroCard } from '../components/BelowZeroCard'
-import { itemName, nameMatches } from '../lib/itemName'
+import { itemFound, itemName } from '../lib/itemName'
+import { useGrowing } from '../lib/growing'
 import { CategoryInput } from '../components/CategoryInput'
-import { defaultsOf, groupDrill, orderedNames, useCategories } from '../lib/categories'
+import { defaultsOf, groupDrill, orderedNames, treeOrder, useCategories } from '../lib/categories'
 import { hasShopTree } from '../lib/shopTree'
 import { PacksFromNames } from '../components/PacksFromNames'
 import { MoveItemsSheet } from '../components/MoveItemsSheet'
 import { useShopSettings } from '../lib/reports'
-import { groupStyles, sortVariants, variantLabel } from '../lib/styles'
+import { groupStyles, sortVariants, typeNames, variantLabel } from '../lib/styles'
 import { QtyMatrix } from '../components/QtyMatrix'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { NO_VARIANTS, VariantFields } from '../components/VariantFields'
+import { missingCells } from '../components/SizeGrid'
+import { brandsOf } from '../lib/brands'
+import { itemForBarcode } from '../lib/barcode'
+import { cellKey, MAX_VARIANTS, variantItems, variantProblems } from '../lib/variantForm'
+import { AppliedFilters, ItemFilterSheet, StyleBadge } from '../components/ItemFilterSheet'
+import { countTicks, isLowOnly, isOut, matchesFilter, NO_FILTER, type ItemFilter, type Scope } from '../lib/itemFilter'
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { GST_RATES } from '../lib/gst'
 import { HsnRateWarning } from '../components/HsnRateWarning'
 import { useTranslation } from 'react-i18next'
@@ -37,7 +45,10 @@ import { useBackToClose } from '../lib/backClose'
 
 interface SuggestedItem { id: number; trade: string; category: string; name: string; nameHi: string | null; packSizes: string[]; imageAt?: string | null; popular?: boolean }
 
-/** The catalogue with what's on the shelf: search, category chips, low-stock filter. */
+/** The search and filters left when an item was opened from the list, so Back returns to the same narrowed list. */
+let kept: { shopId: string; search: string; filter: ItemFilter } | null = null
+
+/** The catalogue with what's on the shelf: search, category chips, and filters by stock, size, colour or grade, and brand. */
 export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwner?: boolean }) {
   const shopType = useShopSettings(shopId).data?.type ?? 'kirana'
   const isKirana = shopType === 'kirana'
@@ -48,13 +59,27 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const [quick, setQuick] = useState<Product | null>(null)
   // Phone: the ways to fill the list and the stock pages stay behind one button, so the items come first.
   const [tools, setTools] = useState(false)
-  const [search, setSearch] = useState('')
+  const back = kept?.shopId === shopId ? kept : null
+  const [search, setSearch] = useState(back?.search ?? '')
   // The Categories screen sends the shop here with a filter on: its ungrouped items, or one group's (by id).
-  const [category, setCategory] = useState<string | null>(() => { try { const o = sessionStorage.getItem('items.open'); sessionStorage.removeItem('items.open'); if (o === 'nogroup') return '\u0000none'; if (o?.startsWith('group:')) return o.slice(6) } catch { /* storage off */ } return null })
-  const [filter, setFilter] = useState<'all' | 'low' | 'out' | 'suggested'>('all')
+  const [category, setCategory] = useState<string | null>(() => { try { const o = sessionStorage.getItem('items.open'); sessionStorage.removeItem('items.open'); if (o === 'nogroup') return '\u0000none'; if (o?.startsWith('group:')) return o.slice(6) } catch { /* storage off */ } return back?.filter.category ?? null })
+  const [filter, setFilter] = useState<'all' | 'low' | 'out' | 'suggested'>(back?.filter.state ?? 'all')
+  const [ticks, setTicks] = useState(back?.filter.ticks ?? NO_FILTER.ticks)
+  const [filtering, setFiltering] = useState(false)
+  const itemFilter: ItemFilter = { state: filter === 'suggested' ? 'all' : filter, category, ticks }
+  const setItemFilter = (f: ItemFilter) => { setFilter(f.state); setCategory(f.category); setTicks(f.ticks) }
+  const latest = useRef({ search, filter: itemFilter })
+  useEffect(() => { latest.current = { search, filter: itemFilter } })
+  useEffect(() => {
+    kept = null
+    return () => { if (window.location.hash.startsWith('#/p/')) kept = { shopId, ...latest.current } }
+  }, [shopId])
   // Wide screens: the new list-and-item layout, or the old full table. Kept per device so the owner can compare.
   const [layout, setLayoutState] = useState<'new' | 'old'>(() => { try { return localStorage.getItem('itemsLayout') === 'old' ? 'old' : 'new' } catch { return 'new' } })
   const setLayout = (l: 'new' | 'old') => { setLayoutState(l); try { localStorage.setItem('itemsLayout', l) } catch { /* private mode */ } }
+  // Only the layout this screen shows is drawn: the computer's table behind a phone's list doubled the work.
+  const [wide, setWide] = useState(() => window.matchMedia('(min-width: 768px)').matches)
+  useEffect(() => { const q = window.matchMedia('(min-width: 768px)'); const on = () => setWide(q.matches); q.addEventListener('change', on); return () => q.removeEventListener('change', on) }, [])
   const [picked, setPicked] = useState<string | null>(null)
   const [moving, setMoving] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
@@ -71,7 +96,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   }
 
   const categoryRows = useCategories(shopId).data
-  const categories = orderedNames(categoryRows, products.map((p) => p.category))
+  const categories = useMemo(() => orderedNames(categoryRows, products.map((p) => p.category)), [categoryRows, products])
   // A shop with groups inside groups drills down instead: the picked group covers everything below it.
   const nested = hasShopTree(categoryRows)
   // "No group": items in no group at all (they land under "More items" on the bill menu), to sort into one.
@@ -80,15 +105,37 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const ungroupedCount = products.filter(ungrouped).length
   const drill = nested ? groupDrill(categoryRows!, products.map((p) => p.categoryId), category === NONE ? null : category) : null
   const query = search.trim().toLowerCase()
-  const isOut = (p: Product) => !p.isService && !p.uncounted && p.stock <= 0
-  const shown = products.filter((p) =>
-    (!query || nameMatches(p, query)) && (!category || (category === NONE ? ungrouped(p) : drill ? !!drill.covers?.has(p.categoryId ?? '') : p.category === category))
-    && (filter === 'all' || (filter === 'out' ? isOut(p) : p.isLow && !isOut(p))))
-  const lowCount = products.filter((p) => p.isLow && !isOut(p)).length
+  const searched = query ? products.filter((p) => itemFound(p, query)) : products
+  // Which items a category covers: the ungrouped ones, a group (by id) with everything under it, or a plain name.
+  const scopeOf = (c: string | null): Scope => {
+    if (!c) return null
+    if (c === NONE) return ungrouped
+    if (!nested) return (p) => p.category === c
+    const covers = c === category ? drill?.covers : groupDrill(categoryRows!, products.map((p) => p.categoryId), c).covers
+    return (p) => !!covers?.has(p.categoryId ?? '')
+  }
+  const scope = scopeOf(category)
+  const now = searched.filter((p) => matchesFilter(p, itemFilter, scope))
+  // The box or button tapped answers first; a list of thousands follows a moment later.
+  const shown = useDeferredValue(now)
+  const ticked = countTicks(itemFilter)
+  const narrowed = !!query || ticked > 0
+  const categoryName = (c: string) => (c === NONE ? t('items2.noGroup') : nested ? categoryRows!.find((r) => r.id === c)?.name ?? c : c)
+  const categoryOptions = () => [
+    ...(ungroupedCount > 0 && (categoryRows?.length ?? 0) > 0 ? [{ value: NONE, label: t('items2.noGroup') }] : []),
+    ...(nested ? treeOrder(categoryRows!.filter((r) => r.isActive)).map(({ row, path }) => ({ value: row.id, label: [...path, row.name].join(' › ') })) : categories.map((c) => ({ value: c, label: c }))),
+  ]
+  // Every variant of each style: its badge tells the whole truth even while the list shows only some.
+  const styles = useMemo(() => new Map(groupStyles(products).flatMap((e) => (e.kind === 'style' ? [[e.name, e.items] as const] : []))), [products])
+  const styleItems = (name: string) => styles.get(name) ?? []
+  const groups = useMemo(() => groupStyles(shown), [shown])
+  const lowCount = useMemo(() => products.filter(isLowOnly).length, [products])
+  // A big shop's list is drawn a screen or two at a time, the rest as it is scrolled to.
+  const { count: drawn, more: moreRef } = useGrowing(`${query}|${JSON.stringify(itemFilter)}`, Math.max(groups.length, shown.length))
   // Suggested: the trade's popular master items this shop doesn't have yet (matched by name, as the picker does).
   const queryClient = useQueryClient()
   const master = useQuery({ queryKey: ['master-items'], queryFn: () => api<SuggestedItem[]>('/v1/master-items'), enabled: isOwner, staleTime: 600_000 }).data ?? []
-  const owned = new Set(products.map((p) => p.name.trim().toLowerCase()))
+  const owned = useMemo(() => new Set(products.map((p) => p.name.trim().toLowerCase())), [products])
   const has = (m: SuggestedItem) => [m.nameHi ?? m.name, m.name].some((n) => owned.has(n.toLowerCase()) || (m.packSizes.length > 0 && owned.has(`${n} ${m.packSizes[0]}`.toLowerCase())))
   const trade = shopType
   const suggested = master.filter((m) => m.popular && m.trade === trade && !has(m)).slice(0, 30)
@@ -142,7 +189,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       </div>
 
       <div className="grid grid-cols-3 gap-2 md:grid-cols-4">
-        <button onClick={() => { setFilter('all'); setCategory(null) }} className={`${card(filter === 'all' && category === null)} bg-white`}>
+        <button onClick={() => setItemFilter(NO_FILTER)} className={`${card(filter !== 'suggested' && ticked === 0)} bg-white`}>
           <span className="text-xs font-semibold text-muted">{t('items3.total')}</span><b className="text-2xl">{products.length}</b>
         </button>
         <button onClick={() => setFilter(filter === 'low' ? 'all' : 'low')} className={`${card(filter === 'low')} bg-warn-soft`}>
@@ -164,7 +211,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         ))}
       </div>
 
-      <div className="relative">
+      <div className="flex gap-2">
+      <div className="relative min-w-0 flex-1">
         <span aria-hidden className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-muted">{icon('M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-3.5-3.5')}</span>
         <input
           value={search}
@@ -175,9 +223,16 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         />
         {search && <button onClick={() => setSearch('')} aria-label={t('cancel')} className="absolute top-1/2 right-2 h-9 w-9 -translate-y-1/2 rounded-full text-muted">✕</button>}
       </div>
+      {products.length > 0 && (
+        <button type="button" onClick={() => { if (filter === 'suggested') setFilter('all'); setFiltering(true) }} aria-haspopup="dialog"
+          className={`flex h-12 shrink-0 items-center gap-2 rounded-2xl border px-4 font-bold shadow-sm ${ticked > 0 ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line bg-white text-ink'}`}>
+          {icon('M4 6h16M7 12h10M10 18h4')}{t('itemFilter.button')}{ticked > 0 && <span className="rounded-full bg-brand px-2 text-sm text-white">{ticked}</span>}
+        </button>
+      )}
+      </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <Chip selected={filter === 'all' && category === null} onClick={() => { setFilter('all'); setCategory(null) }}>{t('stock.all')} · {products.length}</Chip>
+        <Chip selected={filter !== 'suggested' && ticked === 0} onClick={() => setItemFilter(NO_FILTER)}>{t('stock.all')} · {products.length}</Chip>
         {isOwner && suggested.length > 0 && <Chip selected={filter === 'suggested'} onClick={() => setFilter(filter === 'suggested' ? 'all' : 'suggested')} tone="warn">{t('items2.suggested')} · {suggested.length}</Chip>}
         {(categoryRows?.length ?? 0) > 0 && ungroupedCount > 0 && (
           <Chip selected={category === NONE} tone="warn" onClick={() => setCategory(category === NONE ? null : NONE)}>{t('items2.noGroup')} · {ungroupedCount}</Chip>
@@ -194,8 +249,9 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         ))}
       </div>
 
-      <BelowZeroCard shopId={shopId} products={products} />
-      {isOwner && <PacksFromNames shopId={shopId} />}
+      {/* Phone: the shop's notices show on the full list only, and the tidying-up one under Tools, so a search shows its items. */}
+      <div className={narrowed ? 'max-md:hidden' : 'contents'}><BelowZeroCard shopId={shopId} products={products} /></div>
+      {isOwner && <div className={tools ? 'contents' : 'max-md:hidden'}><PacksFromNames shopId={shopId} /></div>}
       {isOwner && (categoryRows?.length ?? 0) > 0 && shown.length > 0 && (
         <button onClick={() => setMoving(true)} className={`self-start rounded-full border border-brand-line bg-white px-4 py-2 text-sm font-semibold text-brand-strong ${tools ? '' : 'max-md:hidden'}`}>🗂️ {t('moveItems.open')}</button>
       )}
@@ -204,8 +260,11 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         <button onClick={() => setSuggesting(true)} className={`self-start rounded-full px-4 py-2 text-sm font-bold ${btn.solid}`}>✨ {t('suggestGroups.open')}</button>
       )}
       {suggesting && <SuggestGroupsSheet shopId={shopId} items={shown} all={products} onClose={() => setSuggesting(false)} />}
+      {filter !== 'suggested' && <AppliedFilters categoryName={categoryName} products={products} filter={itemFilter} onChange={setItemFilter} />}
+      {filter !== 'suggested' && ticked > 0 && shown.length > 0 && <p className="text-sm text-muted lg:hidden">{t('items2.count', { count: shown.length })}</p>}
+
       {isOwner && lowCount + outCount > 0 && (
-        <button onClick={() => navigate('/reorder')} className="flex min-h-14 items-center gap-3 rounded-2xl bg-[#fdf1e3] px-4 text-left font-bold text-[#a1460a] shadow-sm ring-1 ring-amber-200 hover:bg-[#fbe6cc]">
+        <button onClick={() => navigate('/reorder')} className={`${narrowed ? 'max-md:hidden' : ''} flex min-h-14 items-center gap-3 rounded-2xl bg-[#fdf1e3] px-4 text-left font-bold text-[#a1460a] shadow-sm ring-1 ring-amber-200 hover:bg-[#fbe6cc]`}>
           <span aria-hidden className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-white">{icon('M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01')}</span>
           <span className="flex-1">{t('reorder.linkAll', { count: lowCount + outCount })}</span><span aria-hidden>›</span>
         </button>
@@ -243,23 +302,35 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       )}
       {isOwner && filter === 'out' && <button onClick={() => void stopCounting()} className={`min-h-11 rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold text-brand-strong ${tools ? '' : 'max-md:hidden'}`}>{t('stock.stopCountingEmpty')}</button>}
       {/* A computer: every item as a row to sort, filter and download. */}
-      {filter !== 'suggested' && shown.length > 0 && (() => {
+      {wide && filter !== 'suggested' && shown.length > 0 && (() => {
         const stockState = (p: Product) => (p.isService || p.uncounted ? 'uncounted' : p.stock <= 0 ? 'out' : p.isLow ? 'low' : 'ok')
         const margin = (p: Product) => (p.costPrice && p.sellingPrice > 0 ? Math.round(((p.sellingPrice - p.costPrice) / p.sellingPrice) * 1000) / 10 : null)
         const daysLeft = (p: Product) => ((p.dailySales ?? 0) > 0 && p.stock > 0 ? Math.floor(p.stock / p.dailySales!) : null)
         if (layout === 'new') {
-          const current = shown.find((p) => p.id === picked) ?? shown[0]
+          const first = groups[0]
+          const current = shown.find((p) => p.id === picked) ?? (first.kind === 'style' ? first.items[0] : first.product)
+          // A variant sits under its product's name, so its row says only "1 kg · Premium".
+          const pickRow = (p: Product, variant?: string) => (
+            <li key={p.id}>
+              <button onClick={() => setPicked(p.id)} aria-current={p.id === current.id} className={`flex w-full items-center gap-2 py-2.5 pr-3 text-left ${variant === undefined ? 'pl-3' : 'pl-7'} ${p.id === current.id ? 'bg-brand-soft' : 'hover:bg-[#f6faf9]'}`}>
+                <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{variant || itemName(p)}</span><span className="text-xs text-muted">{p.sellingPrice > 0 ? `${formatRupees(p.sellingPrice)}/${t(`units.${p.unit}`)}` : t('stock.noPrice')}</span></span>
+                <StockPill product={p} />
+              </button>
+            </li>
+          )
           return (
             <div className="hidden overflow-hidden rounded-card bg-[#f6faf9] shadow-sm ring-1 ring-black/5 md:grid md:grid-cols-[minmax(240px,320px)_minmax(0,1fr)] lg:grid-cols-[minmax(300px,360px)_minmax(0,1fr)] 2xl:grid-cols-[400px_minmax(0,1fr)]">
               <ul aria-label={t('items2.colName')} className="max-h-[calc(100dvh-8rem)] divide-y divide-[#edf2f1] overflow-y-auto bg-white">
                 <li aria-hidden className="sticky top-0 flex justify-between bg-[#f6faf9] px-3 py-2 text-[13px] font-semibold text-muted"><span>{t('items2.colName')}</span><span>{t('items2.colStock')}</span></li>
-                {shown.map((p) => (
-                  <li key={p.id}>
-                    <button onClick={() => setPicked(p.id)} aria-current={p.id === current.id} className={`flex w-full items-center gap-2 px-3 py-2.5 text-left ${p.id === current.id ? 'bg-brand-soft' : 'hover:bg-[#f6faf9]'}`}>
-                      <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{itemName(p)}</span><span className="text-xs text-muted">{p.sellingPrice > 0 ? `${formatRupees(p.sellingPrice)}/${t(`units.${p.unit}`)}` : t('stock.noPrice')}</span></span>
-                      <StockPill product={p} />
-                    </button>
-                  </li>
+                {groups.slice(0, drawn).map((entry) => entry.kind === 'item' ? pickRow(entry.product) : (
+                  <Fragment key={`style-${entry.name}`}>
+                    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 bg-[#f6faf9] px-3 pt-2.5 pb-1.5">
+                      <span className="min-w-0 flex-1 truncate font-bold">{entry.name}</span>
+                      <StyleBadge items={styleItems(entry.name)} />
+                      <PartShown shown={entry.items.length} all={styleItems(entry.name).length} />
+                    </li>
+                    {entry.items.map((p) => pickRow(p, variantLabel(p)))}
+                  </Fragment>
                 ))}
               </ul>
               <div className="max-h-[calc(100dvh-8rem)] overflow-y-auto"><ItemPanel shopId={shopId} product={current} /></div>
@@ -303,23 +374,27 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
             <span className="w-28 text-right">{t('items2.colStock')}</span>
           </li>
         )}
-        {groupStyles(shown).map((entry) => entry.kind === 'style' ? (
+        {groups.slice(0, drawn).map((entry) => entry.kind === 'style' ? (
           <li key={`style-${entry.name}`} className="flex items-start gap-3 px-3 py-2.5">
             {(() => { const first = entry.items.find((x) => x.imageAt) ?? entry.items[0]; const th = imageUrl(shopId, first.id, first.imageAt, 'thumb'); const art = itemArt({ name: entry.name })
               return th ? <img src={th} alt="" loading="lazy" width={52} height={52} className="h-[52px] w-[52px] shrink-0 rounded-xl border border-line bg-white object-contain" />
                 : <span aria-hidden className="art-tint flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-xl text-[26px]" style={{ background: art.tint }}>{art.emoji}</span> })()}
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <span className="flex items-baseline justify-between gap-2 max-lg:flex-wrap max-lg:justify-start">
-                <span className="truncate text-[16px] font-semibold max-lg:basis-full">{entry.name}</span>
-                <span className="shrink-0 text-[13px] text-muted">{t('styles.total', { count: entry.items.reduce((n, x) => n + Math.max(0, x.stock), 0) })}</span>
+                <span className="min-w-0 flex-1 truncate text-[16px] font-semibold max-lg:flex-none max-lg:basis-full">{entry.name}</span>
                 {isOwner && <button onClick={() => navigate(`/tags/${entry.items.map((x) => x.id).join(',')}`)} className="min-h-9 shrink-0 rounded-lg border border-line px-2 text-[13px] font-semibold">{t('tags.short')}</button>}
-                {isOwner && <button onClick={() => setReceiving(entry.name)} className={`min-h-9 shrink-0 px-2.5 text-[13px] rounded-xl ${btn.solid}`}>{products.some((p) => p.styleName?.trim() === entry.name && p.sellingPrice <= 0) ? t('styles.setPrice') : t('styles.receive')}</button>}
+                {isOwner && <button onClick={() => setReceiving(entry.name)} className={`min-h-9 shrink-0 px-2.5 text-[13px] rounded-xl ${btn.solid}`}>{styleItems(entry.name).some((p) => p.sellingPrice <= 0) ? t('styles.setPrice') : t('styles.receive')}</button>}
+              </span>
+              <span className="flex flex-wrap items-center gap-2">
+                <StyleBadge items={styleItems(entry.name)} />
+                <span className="shrink-0 text-[13px] text-muted">{t('styles.total', { count: entry.items.reduce((n, x) => n + Math.max(0, x.stock), 0) })}</span>
+                <PartShown shown={entry.items.length} all={styleItems(entry.name).length} />
               </span>
               <span className="flex flex-wrap gap-1.5">
                 {entry.items.map((x) => (
-                  <button key={x.id} onClick={() => navigate(`/p/${x.id}`)}
-                    className={`min-h-9 rounded-lg border px-2 text-[13px] font-semibold ${!x.uncounted && x.stock <= 0 ? 'border-red-200 bg-due-soft text-due' : x.isLow ? 'border-amber-200 bg-warn-soft text-udhaar' : 'border-line bg-white'}`}>
-                    {variantLabel(x) || x.name} <span className="font-normal">· {x.stock}</span>
+                  <button key={x.id} onClick={() => (counted(x) && window.matchMedia('(max-width: 1023px)').matches ? setQuick(x) : navigate(`/p/${x.id}`))}
+                    className={`min-h-11 lg:min-h-9 rounded-lg border px-2 text-[13px] font-semibold ${!x.uncounted && x.stock <= 0 ? 'border-red-200 bg-due-soft text-due' : x.isLow ? 'border-amber-200 bg-warn-soft text-udhaar' : 'border-line bg-white'}`}>
+                    {variantLabel(x) || x.name} <span className="font-normal">· {Math.max(0, x.stock)}</span>
                   </button>
                 ))}
               </span>
@@ -370,6 +445,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
           )
         })(entry.product))}
       </ul>
+      <div ref={moreRef} aria-hidden className="h-px" />
+      {filtering && <ItemFilterSheet products={searched} options={categoryOptions()} scopeOf={scopeOf} filter={itemFilter} onChange={setItemFilter} onClose={() => setFiltering(false)} />}
       {adding && <AddProductSheet medical={shopType === 'medical'} shopId={shopId} onClose={() => setAdding(false)} />}
       {quick && <QuickStock shopId={shopId} product={quick} isOwner={isOwner} onClose={() => setQuick(null)} />}
       {receiving && <ReceiveSizesSheet shopId={shopId} styleName={receiving} items={sortVariants(products.filter((p) => p.styleName?.trim() === receiving))} onClose={() => setReceiving(null)} />}
@@ -387,6 +464,12 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
 
 const counted = (p: Product) => !p.isService && !p.uncounted && !isOutToday(p.outOn)
 
+/** "2 of 4 shown", when a filter or search hides some of a style's variants. */
+function PartShown({ shown, all }: { shown: number; all: number }) {
+  const { t } = useTranslation()
+  return shown < all ? <span className="text-[12px] text-muted">{t('itemFilter.part', { some: shown, all })}</span> : null
+}
+
 /** The list's stock: a coloured pill with words, so it reads at a glance and without colour too. */
 function StockPill({ product }: { product: Product }) {
   const { t } = useTranslation()
@@ -395,8 +478,9 @@ function StockPill({ product }: { product: Product }) {
   const tone = out ? 'bg-due-soft text-due' : product.isLow ? 'bg-warn-soft text-udhaar' : 'bg-brand-soft text-brand-strong'
   return (
     <span className={`flex shrink-0 flex-col items-center rounded-xl px-2.5 py-1 ${tone}`}>
-      <span className="text-[17px] leading-tight font-bold">{product.stock} {t(`units.${product.unit}`, { count: product.stock })}</span>
-      <span className="text-[11px] font-semibold">{out ? t('stock.out') : product.isLow ? t('stock.low') : t('stock.inStock')}</span>
+      <span className="text-[17px] leading-tight font-bold">{Math.max(0, product.stock)} {t(`units.${product.unit}`, { count: Math.max(0, product.stock) })}</span>
+      {/* Sold more than was entered: "-4 kg" tells a shopkeeper nothing, so it asks for a count instead. */}
+      <span className="text-[11px] font-semibold">{product.stock < 0 ? t('quickStock.checkCount') : out ? t('stock.out') : product.isLow ? t('stock.low') : t('stock.inStock')}</span>
     </span>
   )
 }
@@ -451,8 +535,42 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
   const [more, setMore] = useState<boolean | null>(null)
   const showMore = more ?? gstShop
 
+  const [brand, setBrand] = useState('')
+  const [hasVariants, setHasVariants] = useState(false)
+  const [draft, setDraft] = useState(NO_VARIANTS)
+  const [saving, setSaving] = useState(false)
+  const { products } = useProducts(shopId)
+  // Typing a product the shop already has in variants adds to it: what it has is left out of the table.
+  const style = name.trim().replace(/\s+/g, ' ')
+  const siblings = hasVariants && style ? products.filter((p) => p.styleName?.trim().toLowerCase() === style.toLowerCase()) : []
+  const names = typeNames({ sizeLabel: draft.labels.size || siblings[0]?.sizeLabel, colourLabel: draft.labels.colour || siblings[0]?.colourLabel }, t)
+  const cells = hasVariants ? missingCells(draft.sizes, draft.colours, siblings) : []
+  const problems = variantProblems(cells, draft.inputs, { price }, (code) => !!itemForBarcode(products, code))
+  const toMake = cells.filter((c) => !draft.inputs[cellKey(c)]?.off).length
+  const ready = hasVariants ? toMake > 0 && cells.length <= MAX_VARIANTS && problems.size === 0 : Number(price) > 0
+
+  async function saveVariants() {
+    setSaving(true)
+    try {
+      const items = variantItems(siblings[0]?.styleName?.trim() ?? style, cells, draft.inputs, { price, cost }, {
+        unit, category: category.trim() || null, reorderLevel: reorder ? Number(reorder) : null, gstRate: gst === '' ? null : Number(gst), hsnCode: hsn.trim() || null,
+        manufacturer: brand.trim() || null, sizeLabel: draft.labels.size.trim() || null, colourLabel: draft.labels.colour.trim() || null,
+      })
+      for (const item of items) await addProduct(shopId, item)
+      notify.success(t('sizeGrid.done', { count: items.length }))
+      setName('')
+      setPrice('')
+      setCost('')
+      // The type names stay for the next product; its values and prices are its own.
+      setDraft({ ...NO_VARIANTS, labels: draft.labels })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (hasVariants) return saveVariants()
     const added = name.trim()
     await addProduct(shopId, {
       name: added,
@@ -465,6 +583,7 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
       reorderLevel: reorder ? Number(reorder) : null,
       gstRate: gst === '' ? null : Number(gst),
       hsnCode: hsn.trim() || null,
+      manufacturer: brand.trim() || null,
       isService: service,
       durationMinutes: service && Number(minutes) > 0 ? Number(minutes) : null,
     })
@@ -487,22 +606,29 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
         {(() => { const like = similarNames(name, (have ?? []).map((p) => p.name)); return like.length > 0 && <p role="status" className="-mt-1 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('cat.alreadyLike', { names: like.join(', ') })}</p> })()}
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />
-          <Field label={service ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${per}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" required />
+          <Field label={service ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${per}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" required={!hasVariants} placeholder={hasVariants ? t('variantForm.forAll') : ''} />
         </div>
-        {unit === 'strip' && (
+        {!service && (
+          <label className="flex min-h-14 items-center gap-3 rounded-2xl bg-brand-soft px-3">
+            <input type="checkbox" checked={hasVariants} onChange={(e) => setHasVariants(e.target.checked)} className="h-5 w-5" />
+            <span><span className="block font-bold text-brand-strong">{t('variantForm.has')}</span><span className="block text-sm text-muted">{t('variantForm.hasHint')}</span></span>
+          </label>
+        )}
+        {hasVariants && <VariantFields draft={draft} onChange={setDraft} names={names} cells={cells} problems={problems} all={{ price, cost }} existing={siblings.length} />}
+        {unit === 'strip' && !hasVariants && (
           <div>
             <Field label={t('stripSale.sizesOf')} value={perPack} onChange={(e) => setPerPack(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="10" maxLength={4} />
             <p className="mt-1 text-sm text-muted">{t('stripSale.sizesHint')}</p>
           </div>
         )}
         {!service && <div className="space-y-2">
-          <div className="grid grid-cols-2 items-end gap-2">
-            <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />
+          <div className={`grid items-end gap-2 ${hasVariants ? '' : 'grid-cols-2'}`}>
+            {!hasVariants && <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />}
             <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />
           </div>
-          <LowStockNote unit={unit} level={reorder} stock={opening ? Number(opening) : null} />
+          <LowStockNote unit={unit} level={reorder} stock={opening && !hasVariants ? Number(opening) : null} />
         </div>}
-        <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} inputMode="decimal" />
+        <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} inputMode="decimal" placeholder={hasVariants ? t('variantForm.forAll') : ''} />
         {/* What a new shopkeeper doesn't need to sell the item; open by itself for a GST-registered shop. */}
         <button type="button" onClick={() => setMore(!showMore)} aria-expanded={showMore} className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold">{showMore ? '▴' : '▾'} {t('quickStock.moreFields')}</button>
         {showMore && <>
@@ -513,7 +639,9 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
           if (d.gst != null && gst === '') setGst(String(d.gst))
           if (d.hsn && hsn === '') setHsn(d.hsn)
         }} />
-        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>
+        {!service && <Field label={t('brand.label')} value={brand} onChange={(e) => setBrand(e.target.value)} list="new-item-brands" maxLength={80} />}
+        <datalist id="new-item-brands">{brandsOf(products).map((b) => <option key={b} value={b} />)}</datalist>
+        {!hasVariants && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>}
         {service && <Field label={t('salon.min')} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" />}
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
@@ -529,7 +657,7 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
         </>}
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           <Button type="button" tone="plain" onClick={onClose}>{t('cancel')}</Button>
-          <Button type="submit" disabled={!name.trim() || !(Number(price) > 0)}>{t('save')}</Button>
+          <Button type="submit" disabled={saving || !name.trim() || !ready}>{hasVariants && toMake > 0 ? t('sizeGrid.save', { count: toMake }) : t('save')}</Button>
         </div>
       </form>
     </Sheet>

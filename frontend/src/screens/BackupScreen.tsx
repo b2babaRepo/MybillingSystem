@@ -87,6 +87,8 @@ export function BackupScreen({ shopId }: { shopId: string }) {
           found.push(`${t('backup.itemsFailed', { from: rows[0].name, to: rows[rows.length - 1].name })} ${err instanceof Error ? err.message : ''}`)
         }
       }
+      if (file.mrpLeftOff.length > 0) found.unshift(t('backup.mrpLeftOff', { items: file.mrpLeftOff.join(', ') }))
+      if (file.codeLeftOff.length > 0) found.unshift(t('backup.codeLeftOff', { items: file.codeLeftOff.join(', ') }))
       setMessage(t('backup.restored', done))
       setFile(null)
     } catch (err) {

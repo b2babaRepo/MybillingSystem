@@ -19,7 +19,7 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000
 export function QuickStock({ shopId, product, isOwner, onClose }: { shopId: string; product: Product; isOwner: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const [mode, setMode] = useState<'in' | 'count'>('in')
+  const [mode, setMode] = useState<'in' | 'count'>(product.stock < 0 ? 'count' : 'in')
   const [qty, setQty] = useState('')
   const was = product.sellingPrice > 0 ? String(product.sellingPrice) : ''
   const [price, setPrice] = useState(was)
@@ -55,7 +55,9 @@ export function QuickStock({ shopId, product, isOwner, onClose }: { shopId: stri
   return (
     <Sheet title={itemName(product)} onClose={onClose}>
       <form onSubmit={save} className="flex flex-col gap-3">
-        <p className="-mt-3 text-muted">{t('quickStock.now')} <b className="text-ink">{product.stock} {unit(product.stock)}</b></p>
+        {product.stock < 0
+          ? <p className="-mt-2 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('quickStock.below', { over: `${-product.stock} ${unit(-product.stock)}` })}</p>
+          : <p className="-mt-3 text-muted">{t('quickStock.now')} <b className="text-ink">{product.stock} {unit(product.stock)}</b></p>}
         <div role="group" className="flex gap-1 rounded-[14px] bg-line p-1">
           {(['in', 'count'] as const).map((m) => (
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setQty('') }} className={`min-h-12 flex-1 rounded-[11px] px-2 font-bold ${mode === m ? 'bg-white text-brand shadow-sm' : 'text-muted'}`}>{t(`quickStock.${m}`)}</button>

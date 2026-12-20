@@ -2477,6 +2477,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("colour");
 
+                    b.Property<string>("ColourLabel")
+                        .HasColumnType("text")
+                        .HasColumnName("colour_label");
+
                     b.Property<decimal?>("CostPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -2678,6 +2682,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<string>("Size")
                         .HasColumnType("text")
                         .HasColumnName("size");
+
+                    b.Property<string>("SizeLabel")
+                        .HasColumnType("text")
+                        .HasColumnName("size_label");
 
                     b.Property<decimal>("Stock")
                         .HasPrecision(12, 3)

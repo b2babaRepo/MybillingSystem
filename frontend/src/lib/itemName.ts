@@ -18,3 +18,10 @@ export function itemName(item: Named, language: string = i18n.language ?? 'en'):
 /** Whether a search matches the item by any of its names, so "atta" finds आटा and the other way round. */
 export const nameMatches = (item: Named, query: string) =>
   [item.name, item.nameEn, item.nameHi].some((n) => !!n && n.toLowerCase().includes(query))
+
+/** The items page's search: every word typed, in any order, in the name, brand, size, colour or barcode. */
+export function itemFound(item: Named & { manufacturer?: string | null; size?: string | null; colour?: string | null; barcode?: string | null }, query: string) {
+  if (nameMatches(item, query)) return true
+  const text = [item.name, item.nameEn, item.nameHi, item.manufacturer, item.size, item.colour, item.barcode].filter(Boolean).join(' ').toLowerCase()
+  return query.split(/\s+/).every((word) => text.includes(word))
+}

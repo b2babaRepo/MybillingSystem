@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field } from './ui'
 import { addProduct } from '../lib/data'
-import { compareSizes } from '../lib/styles'
+import { compareSizes, typeNames } from '../lib/styles'
+import { TypeNameFields } from './TypeNameFields'
 import { PLY_GRADES } from '../lib/format'
 import { shownError } from '../lib/notify'
 import type { Product } from '../lib/types'
@@ -31,17 +32,29 @@ export function missingCells(sizes: string[], colours: string[], existing: Pick<
 }
 
 /**
+ * The MRP a new size starts with: what was typed for it, or this item's own when the size is the same (another colour).
+ * Never another size's: a 5 kg pack doesn't carry the 1 kg pack's MRP.
+ */
+export function mrpForSize(size: string, typed: string, from: Pick<Product, 'size' | 'mrp'>): number | null {
+  if (Number(typed) > 0) return Number(typed)
+  return size.trim().toUpperCase() === (from.size ?? '').trim().toUpperCase() ? from.mrp ?? null : null
+}
+
+/**
  * Make a whole style at once, as Marg's size-colour grid does: type the sizes and colours, tick the boxes, give a
- * price per size (bigger sizes often cost more), and every ticked box becomes its own item with the style's details.
+ * price and MRP per size (bigger sizes often cost more), and every ticked box becomes its own item with the style's details.
  */
 export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
   shopId: string; product: Product; siblings: Product[]; onClose: () => void; onDone: (count: number) => void
 }) {
   const { t } = useTranslation()
   const style = product.styleName?.trim() || product.name
+  const [labels, setLabels] = useState({ size: product.sizeLabel ?? '', colour: product.colourLabel ?? '' })
+  const names = typeNames({ sizeLabel: labels.size, colourLabel: labels.colour }, t)
   const [sizesText, setSizesText] = useState(product.size ? `${product.size}` : '')
   const [coloursText, setColoursText] = useState(product.colour ?? '')
   const [prices, setPrices] = useState<Record<string, string>>({})
+  const [mrps, setMrps] = useState<Record<string, string>>({})
   const [off, setOff] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -53,6 +66,9 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
   const key = (c: { size: string; colour: string }) => `${c.size}|${c.colour}`
   const picked = cells.filter((c) => !off.has(key(c)))
   const priceFor = (size: string) => Number(prices[size] ?? '') || product.sellingPrice
+  const mrpFor = (size: string) => mrpForSize(size, mrps[size] ?? '', product)
+  // The server leaves off an MRP below the price, so say it here instead of losing it quietly.
+  const lowMrp = [...new Set(picked.map((c) => c.size))].filter((size) => { const mrp = mrpFor(size); return mrp != null && mrp < priceFor(size) })
 
   async function save() {
     setSaving(true)
@@ -63,8 +79,10 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
         await addProduct(shopId, {
           name: [style, c.colour, c.size].filter(Boolean).join(' '), unit: product.unit, sellingPrice: priceFor(c.size),
           costPrice: product.costPrice ?? null, category: product.category ?? null, reorderLevel: product.reorderLevel ?? null,
-          openingStock: null, gstRate: product.gstRate ?? null, hsnCode: product.hsnCode ?? null, mrp: product.mrp ?? null,
+          openingStock: null, gstRate: product.gstRate ?? null, hsnCode: product.hsnCode ?? null, mrp: mrpFor(c.size),
           billName: product.billName ?? null, styleName: style, size: c.size, colour: c.colour || null,
+          // An emptied name goes as '' (clear it); one never set goes as null (the style's own name stays).
+          sizeLabel: labels.size.trim() || (product.sizeLabel ? '' : null), colourLabel: labels.colour.trim() || (product.colourLabel ? '' : null),
         })
         made++
       }
@@ -80,7 +98,8 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
     <Drawer title={t('sizeGrid.title', { name: style })} onClose={onClose} wide>
       <div className="flex flex-col gap-3 p-4">
         <p className="text-sm text-muted">{t('sizeGrid.hint')}</p>
-        <Field label={t('sizeGrid.sizes')} value={sizesText} onChange={(e) => setSizesText(e.target.value)} placeholder="S, M, L, XL" />
+        <TypeNameFields value={labels} onChange={setLabels} />
+        <Field label={labels.size.trim() ? t('sizeGrid.listOf', { name: names.size }) : t('sizeGrid.sizes')} value={sizesText} onChange={(e) => setSizesText(e.target.value)} placeholder="S, M, L, XL" />
         <div className="flex flex-wrap gap-2">
           {Object.entries(SIZE_SETS).map(([name, list]) => (
             <button key={name} type="button" className="min-h-9 rounded-xl border border-line bg-white px-3 text-sm" onClick={() => setSizesText(list)}>
@@ -88,7 +107,7 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
             </button>
           ))}
         </div>
-        <Field label={t('sizeGrid.colours')} value={coloursText} onChange={(e) => setColoursText(e.target.value)} placeholder={t('sizeGrid.coloursHint')} />
+        <Field label={labels.colour.trim() ? t('sizeGrid.listOfOptional', { name: names.colour }) : t('sizeGrid.colours')} value={coloursText} onChange={(e) => setColoursText(e.target.value)} placeholder={t('sizeGrid.coloursHint')} />
         <button type="button" className="min-h-9 self-start rounded-xl border border-line bg-white px-3 text-sm" onClick={() => setColoursText(PLY_GRADES)}>
           {t('ply.grades')}: {PLY_GRADES}
         </button>
@@ -97,18 +116,23 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
             <table className="text-sm">
               <thead>
                 <tr>
-                  <th className="px-2 py-1 text-left">{t('styles.size')}</th>
+                  <th className="px-2 py-1 text-left">{names.size}</th>
                   <th className="px-2 py-1 text-left">{t('sizeGrid.price')}</th>
+                  <th className="px-2 py-1 text-left">{t('sizeGrid.mrp')}</th>
                   {(colours.length ? colours : ['']).map((c) => <th key={c} className="px-2 py-1">{c || t('sizeGrid.oneColour')}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {sizes.map((size) => (
                   <tr key={size} className="border-t border-line">
-                    <td className="px-2 py-1 font-semibold">{size}</td>
+                    <td className="px-2 py-1 font-semibold whitespace-nowrap">{size}</td>
                     <td className="px-2 py-1">
                       <input aria-label={t('sizeGrid.priceFor', { size })} inputMode="decimal" value={prices[size] ?? ''} placeholder={String(product.sellingPrice)}
-                        onChange={(e) => setPrices({ ...prices, [size]: e.target.value })} className="h-9 w-24 rounded-xl border border-line px-2" />
+                        onChange={(e) => setPrices({ ...prices, [size]: e.target.value })} className="h-9 w-16 rounded-xl border border-line px-2 sm:w-24" />
+                    </td>
+                    <td className="px-2 py-1">
+                      <input aria-label={t('sizeGrid.mrpFor', { size })} inputMode="decimal" value={mrps[size] ?? ''} placeholder={String(mrpForSize(size, '', product) ?? '')}
+                        onChange={(e) => setMrps({ ...mrps, [size]: e.target.value })} className="h-9 w-16 rounded-xl border border-line px-2 sm:w-24" />
                     </td>
                     {(colours.length ? colours : ['']).map((colour) => {
                       const k = key({ size, colour })
@@ -128,8 +152,9 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
             </table>
           </div>
         )}
+        {lowMrp.length > 0 && <p className="text-sm text-due">{t('sizeGrid.mrpLow', { sizes: lowMrp.join(', ') })}</p>}
         {error && <p className="text-sm text-due">{error}</p>}
-        <Button className="w-full" disabled={saving || picked.length === 0} onClick={() => void save()}>
+        <Button className="w-full" disabled={saving || picked.length === 0 || lowMrp.length > 0} onClick={() => void save()}>
           {saving ? t('sizeGrid.saving') : t('sizeGrid.save', { count: picked.length })}
         </Button>
       </div>

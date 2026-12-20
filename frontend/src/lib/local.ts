@@ -55,9 +55,11 @@ export function mergeProducts(server: Product[], ops: OutboxOp[]): Product[] {
   for (const op of live(ops)) {
     if (op.kind === 'product' && !byId.has(op.id)) {
       const body = op.body as { id: string; name: string; unit: Product['unit']; sellingPrice: number; costPrice: number | null; category?: string | null; reorderLevel?: number | null; openingStock?: number | null }
+        & Pick<Product, 'styleName' | 'size' | 'colour' | 'sizeLabel' | 'colourLabel' | 'mrp' | 'barcode' | 'manufacturer'>
       const stock = body.openingStock ?? 0
       const reorderLevel = body.reorderLevel ?? null
-      byId.set(op.id, { id: body.id, name: body.name, unit: body.unit, sellingPrice: body.sellingPrice, costPrice: body.costPrice, category: body.category ?? null, stock, reorderLevel, isLow: isLow(stock, reorderLevel), pending: true })
+      // Everything typed, so a variant added offline already sits with its product, scans and filters.
+      byId.set(op.id, { ...body, category: body.category ?? null, stock, reorderLevel, isLow: isLow(stock, reorderLevel), pending: true })
     }
   }
 

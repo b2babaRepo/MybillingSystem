@@ -157,6 +157,9 @@ export interface Product {
   styleName?: string | null
   size?: string | null
   colour?: string | null
+  /** What its style calls size and colour ("Pack Weight", "Grade"); none: Size and Colour. See typeNames in lib/styles.ts. */
+  sizeLabel?: string | null
+  colourLabel?: string | null
   barcode?: string | null
   /** More codes that scan as this item (a new pack design, a carton). */
   extraBarcodes?: string[] | null
