@@ -27,6 +27,8 @@ import { isOutToday } from '../lib/local'
 import { imageUrl } from '../lib/images'
 import { itemArt } from '../lib/itemArt'
 import { UnitSelect } from './BillScreen'
+import { LowStockNote } from '../components/LowStockNote'
+import { typedNumber } from '../lib/typedNumber'
 import { DataTable } from '../components/DataTable'
 import { ItemPanel } from '../components/ItemPanel'
 import { notify, shownError } from '../lib/notify'
@@ -435,6 +437,7 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
   const [hsn, setHsn] = useState('')
   const [service, setService] = useState(false)
   const [minutes, setMinutes] = useState('')
+  const per = t(`units.${unit}`, { count: 1 })
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -460,6 +463,8 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
     setOpening('')
     setHsn('')
     setPerPack('')
+    // The next item has its own level: 5 kg of sugar must not become 5 packets of biscuits.
+    setReorder('')
   }
 
   return (
@@ -470,7 +475,7 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
         {(() => { const like = similarNames(name, (have ?? []).map((p) => p.name)); return like.length > 0 && <p role="status" className="-mt-1 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('cat.alreadyLike', { names: like.join(', ') })}</p> })()}
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />
-          <Field label={t('stock.sellingPrice')} value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" required />
+          <Field label={service ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${per}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" required />
         </div>
         {unit === 'strip' && (
           <div>
@@ -478,7 +483,7 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
             <p className="mt-1 text-sm text-muted">{t('stripSale.sizesHint')}</p>
           </div>
         )}
-        <Field label={t('stock.buyingCost')} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" />
+        <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} inputMode="decimal" />
         <CategoryInput shopId={shopId} suggestFor={name} value={category} onChange={setCategory} onPick={(c) => {
           // The category's defaults (or the nearest group above's) fill what is still empty.
           const d = defaultsOf(groupRows, c)
@@ -488,9 +493,12 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
         }} />
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>
         {service && <Field label={t('salon.min')} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" />}
-        {!service && <div className="grid grid-cols-2 gap-2">
-          <Field label={t('stock.openingStock')} value={opening} onChange={(e) => setOpening(e.target.value)} inputMode="decimal" />
-          <Field label={t('stock.reorderLevel')} value={reorder} onChange={(e) => setReorder(e.target.value)} inputMode="decimal" />
+        {!service && <div className="space-y-2">
+          <div className="grid grid-cols-2 items-end gap-2">
+            <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />
+            <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />
+          </div>
+          <LowStockNote unit={unit} level={reorder} stock={opening ? Number(opening) : null} />
         </div>}
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">

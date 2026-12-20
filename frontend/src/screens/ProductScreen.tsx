@@ -1,4 +1,6 @@
 import { LooseSetup } from '../components/LooseSetup'
+import { LowStockNote } from '../components/LowStockNote'
+import { typedNumber } from '../lib/typedNumber'
 import { sellsLoose } from '../lib/loose'
 import { ItemMonths } from '../components/ItemMonths'
 import { ItemLevels } from '../components/ItemLevels'
@@ -421,8 +423,11 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       <Field label={t('itemName')} value={form.name} onChange={set('name')} />
       <div className="grid grid-cols-2 gap-2">
         <UnitSelect value={form.unit} onChange={(unit) => setForm({ ...form, unit })} />
-        <Field label={t('stock.sellingPrice')} value={form.price} onChange={set('price')} inputMode="decimal" />
+        <Field label={product.isService ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${t(`units.${form.unit}`, { count: 1 })}`} value={form.price} onChange={(e) => setForm({ ...form, price: typedNumber(e.target.value) })} inputMode="decimal" />
       </div>
+      {form.unit !== product.unit && !product.isService && (
+        <p role="status" className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('stripSale.unitChanged', { from: `${product.stock} ${t(`units.${product.unit}`, { count: product.stock })}`, to: `${product.stock} ${t(`units.${form.unit}`, { count: product.stock })}` })}</p>
+      )}
       {sellsLoose({ unit: form.unit, isService: product.isService, looseButtons: form.looseButtons || null }, types) && (
         <LooseSetup unit={form.unit} price={form.price} onPrice={(price) => setForm((f) => ({ ...f, price }))} value={form.looseButtons} onChange={(looseButtons) => setForm((f) => ({ ...f, looseButtons }))} />
       )}
@@ -465,8 +470,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />
-        <Field label={t('stock.reorderLevel')} value={form.reorder} onChange={set('reorder')} inputMode="decimal" />
+        <Field label={product.isService ? t('stock.reorderLevel') : `${t('stock.reorderLevel')} (${t(`units.${form.unit}`, { count: 1 })})`} value={form.reorder} onChange={(e) => setForm({ ...form, reorder: typedNumber(e.target.value) })} inputMode="decimal" />
       </div>
+      {!product.isService && !form.uncounted && <LowStockNote unit={form.unit} level={form.reorder} stock={product.stock} />}
       {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} />}
       {/* Marg's item max discount and minimum margin: what a helper may do with this item's price. */}
       <div className="grid grid-cols-2 gap-2">
