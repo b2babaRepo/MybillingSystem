@@ -89,6 +89,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const [pick, setPick] = useState(0)
   const [paying, setPaying] = useState(false)
   const [pay, setPay] = useState<Record<string, string>>({})
+  // How the bill is paid: one way (most bills), on khata, or split between ways.
+  const [payWay, setPayWay] = useState<PaymentMode | 'udhaar' | 'split'>('cash')
   const [busy, setBusy] = useState(false)
   const [lastSaved, setLastSaved] = useState<string | null>(null)
   const [miss, setMiss] = useState<string | null>(null)
@@ -440,6 +442,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   function openPay() {
     if (tab.cart.length === 0) return
     setPay({ cash: String(total) })
+    setPayWay('cash')
     setPaying(true)
   }
 
@@ -624,20 +627,27 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
           {/* On a phone this is a bar fixed above the menu: the total and the save button stay under the thumb on a long bill. */}
           <div data-salebar className={`${card} p-1.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[68px] max-lg:mx-auto max-lg:max-w-xl max-lg:z-10 max-lg:max-h-[60vh] max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:px-3 max-lg:py-2 max-lg:shadow-[0_-6px_20px_rgba(0,0,0,0.12)] ${tab.cart.length || lastSaved ? '' : 'max-lg:hidden'}`}>
             {paying && (
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                {/* Most bills are paid one way: one tap puts all of it there. */}
-                <div role="group" aria-label={t('stripSale.allBy')} className="flex w-full items-center gap-2">
-                  <span className={`text-sm ${muted}`}>{t('stripSale.allBy')}</span>
-                  {PAY_MODES.map((m) => <button key={m} onClick={() => setPay({ [m]: String(total) })} aria-pressed={Number(pay[m] || 0) === total} className={`h-11 flex-1 rounded-xl px-2 text-sm font-semibold lg:flex-none lg:px-4 ${Number(pay[m] || 0) === total ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t(m)}</button>)}
-                  {customer && <button onClick={() => setPay({})} aria-pressed={paid === 0} className={`h-11 flex-1 rounded-xl px-2 text-sm font-semibold lg:flex-none lg:px-4 ${paid === 0 ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('stripSale.udhaar')}</button>}
+              <div className="mb-2 flex flex-col gap-2">
+                {/* Says what is paid and what is left at every step: one way for most bills, the boxes only when it is split. */}
+                <div className="flex items-baseline justify-between gap-2"><p className="font-bold">{t('payPanel.title')}</p><p className="text-xl font-bold tabular-nums">{formatRupees(total)}</p></div>
+                <div role="group" aria-label={t('payPanel.title')} className="grid grid-cols-3 gap-2">
+                  {PAY_MODES.map((m) => <button key={m} onClick={() => { setPayWay(m); setPay({ [m]: String(total) }) }} aria-pressed={payWay === m} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === m ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t(m)}</button>)}
+                  {customer && <button onClick={() => { setPayWay('udhaar'); setPay({}) }} aria-pressed={payWay === 'udhaar'} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === 'udhaar' ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('stripSale.udhaar')}</button>}
+                  <button onClick={() => { setPayWay('split'); setPay({}) }} aria-pressed={payWay === 'split'} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === 'split' ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('payPanel.split')}</button>
                 </div>
-                {PAY_MODES.map((m) => (
-                  <label key={m} className="flex w-40 items-center gap-2"><span className="w-12 text-sm font-semibold">{t(m)}</span>
-                    <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className={cell} /></label>
+                {payWay === 'split' && <p className={`text-sm ${muted}`}>{t('payPanel.splitHint')}</p>}
+                {(payWay === 'split' ? PAY_MODES : payWay === 'cash' ? (['cash'] as PaymentMode[]) : []).map((m) => (
+                  <label key={m} className="flex items-center gap-2"><span className="w-14 text-sm font-semibold">{payWay === 'cash' ? t('payPanel.got') : t(m)}</span>
+                    <span className="relative flex-1">
+                      <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className={`${cell} w-full`} />
+                      {payWay === 'split' && !Number(pay[m] || 0) && left > 0 && <button type="button" onClick={() => setPay((x) => ({ ...x, [m]: String(left) }))} className={`absolute left-1.5 top-1/2 h-8 -translate-y-1/2 rounded-lg px-2 text-xs font-semibold ${ghost}`}>{t('payPanel.fill', { amount: formatRupees(left) })}</button>}
+                    </span></label>
                 ))}
-                {left > 0 ? <p className="text-sm font-bold text-[var(--bl-due)]">{customer ? t('billCounter.onKhata', { amount: formatRupees(left) }) : t('billCounter.needCustomer')}</p>
-                  : cashGiven > 0 && left < 0 ? <p className="text-lg font-bold text-[var(--bl-accent)]">{t('billCounter.change', { amount: formatRupees(-left) })}</p> : null}
+                <p role="status" className={`rounded-lg px-3 py-2 text-sm font-bold ${left > 0 ? 'bg-amber-50 text-amber-900' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
+                  {left > 0 ? (customer ? t('payPanel.toKhata', { amount: formatRupees(left), name: customer.name }) : payWay === 'split' ? t('payPanel.left', { amount: formatRupees(left) }) : t('payPanel.pickCustomer', { amount: formatRupees(left) }))
+                    : left < 0 && cashGiven > 0 ? t('payPanel.change', { amount: formatRupees(-left) }) : t('payPanel.allPaid')}
+                </p>
               </div>
             )}
             {(() => {

@@ -993,6 +993,7 @@ const guFarm = {
     priceOnRequest: 'ભાવ પૂછો', enquire: 'પૂછપરછ કરો', title: '{{item}} વિશે પૂછો', message: 'સંદેશ (જરૂરી નથી)', messageHint: 'ભાવ, EMI, ડિલિવરી…',
     wantsDemo: 'મારે ડેમો જોઈએ છે', send: 'પૂછપરછ મોકલો', thanks: 'આભાર! દુકાન તમને જલ્દી ફોન કરશે.', close: 'બંધ કરો',
   },
+  payPanel: { got: 'મળ્યા', title: 'ચુકવણી કેવી રીતે કરી?', split: 'વહેંચો', splitHint: 'દરેક રીતે આવેલી રકમ લખો. બાકી ખાતામાં જશે.', fill: 'બાકી {{amount}}', allPaid: 'પૂરી ચુકવણી થઈ', left: '{{amount}} ચૂકવવાના બાકી', change: '{{amount}} પાછા આપો', toKhata: '{{amount}} {{name}} ના ખાતામાં જશે', pickCustomer: '{{amount}} બાકી: ખાતામાં નાખવા ગ્રાહક પસંદ કરો' },
 }
 
 export const guMore: TextsMore = { ...guFarm, ...guMoreA, ...guMoreB, ...notifyText.gu }

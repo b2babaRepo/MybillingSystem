@@ -1577,4 +1577,5 @@ export const hiMore: TextsMore = {
     allCategories: 'सभी श्रेणियाँ', shopKind: 'आज क्या ख़रीदना है?', allKinds: 'सभी दुकानें',
     kindShops: '{{kind}} की दुकानें', noKindShops: 'यहाँ अभी ऐप पर {{kind}} की कोई दुकान नहीं है।', noKindSaved: 'आपकी दुकानों में {{kind}} की कोई दुकान नहीं है।',
   },
+  payPanel: { got: 'मिले', title: 'भुगतान कैसे किया?', split: 'बाँटें', splitHint: 'हर तरीक़े से आई रकम लिखें। बाक़ी खाते में जाएगा।', fill: 'बाक़ी {{amount}}', allPaid: 'पूरा भुगतान हो गया', left: '{{amount}} देना बाक़ी', change: '{{amount}} वापस दें', toKhata: '{{amount}} {{name}} के खाते में जाएगा', pickCustomer: '{{amount}} बाक़ी: खाते में डालने के लिए ग्राहक चुनें' },
 }
