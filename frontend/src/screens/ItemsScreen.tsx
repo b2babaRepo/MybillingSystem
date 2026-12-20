@@ -27,6 +27,7 @@ import { isOutToday } from '../lib/local'
 import { imageUrl } from '../lib/images'
 import { itemArt } from '../lib/itemArt'
 import { UnitSelect } from './BillScreen'
+import { QuickStock } from '../components/QuickStock'
 import { LowStockNote } from '../components/LowStockNote'
 import { typedNumber } from '../lib/typedNumber'
 import { DataTable } from '../components/DataTable'
@@ -43,6 +44,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const { t } = useTranslation()
   const { products, isLoading } = useProducts(shopId)
   const [adding, setAdding] = useState(false)
+  // The item whose stock is being changed from the list.
+  const [quick, setQuick] = useState<Product | null>(null)
   // Phone: the ways to fill the list and the stock pages stay behind one button, so the items come first.
   const [tools, setTools] = useState(false)
   const [search, setSearch] = useState('')
@@ -117,7 +120,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   const card = (on: boolean) => `flex min-h-[84px] flex-col justify-between rounded-card p-3 text-left max-md:min-h-11 max-md:flex-row max-md:items-center max-md:rounded-xl max-md:px-2.5 max-md:py-1 max-md:[&>b]:text-lg shadow-sm transition ${on ? 'ring-2 ring-brand' : 'ring-1 ring-black/5 hover:ring-brand-line'}`
 
   return (
-    <div className="flex flex-col gap-3 p-4 pb-28">
+    <div className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-extrabold">{t('items')}</h1>
         <button onClick={() => setTools(!tools)} aria-expanded={tools} className="min-h-11 rounded-xl border border-line bg-white px-4 text-sm font-semibold md:hidden">{t('stripSale.tools')} {tools ? '▴' : '▾'}</button>
@@ -126,7 +129,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
             <button key={l} aria-pressed={layout === l} onClick={() => setLayout(l)} className={`min-h-11 px-4 ${layout === l ? 'bg-brand text-white' : 'text-ink'}`}>{t(`itemPanel.layout_${l}`)}</button>
           ))}
         </div>
-        <Button className="hidden h-12 px-5 text-base lg:block" onClick={() => setAdding(true)}>+ {t('addItem')}</Button>
+        <Button className="h-11 px-4 text-base lg:h-12 lg:px-5" onClick={() => setAdding(true)}>+ {t('addItem')}</Button>
       </div>
 
       <div className={`grid grid-cols-2 gap-2 ${tools ? '' : 'max-md:hidden'} ${actions.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
@@ -194,7 +197,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       <BelowZeroCard shopId={shopId} products={products} />
       {isOwner && <PacksFromNames shopId={shopId} />}
       {isOwner && (categoryRows?.length ?? 0) > 0 && shown.length > 0 && (
-        <button onClick={() => setMoving(true)} className="self-start rounded-full border border-brand-line bg-white px-4 py-2 text-sm font-semibold text-brand-strong">🗂️ {t('moveItems.open')}</button>
+        <button onClick={() => setMoving(true)} className={`self-start rounded-full border border-brand-line bg-white px-4 py-2 text-sm font-semibold text-brand-strong ${tools ? '' : 'max-md:hidden'}`}>🗂️ {t('moveItems.open')}</button>
       )}
       {moving && <MoveItemsSheet shopId={shopId} items={shown} onClose={() => setMoving(false)} />}
       {isOwner && category === NONE && shown.length > 0 && (
@@ -238,7 +241,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       {filter !== 'suggested' && (
         <span className="hidden text-sm text-muted lg:block">{t('items2.count', { count: shown.length })}</span>
       )}
-      {isOwner && filter === 'out' && <button onClick={() => void stopCounting()} className="min-h-11 rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold text-brand-strong">{t('stock.stopCountingEmpty')}</button>}
+      {isOwner && filter === 'out' && <button onClick={() => void stopCounting()} className={`min-h-11 rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold text-brand-strong ${tools ? '' : 'max-md:hidden'}`}>{t('stock.stopCountingEmpty')}</button>}
       {/* A computer: every item as a row to sort, filter and download. */}
       {filter !== 'suggested' && shown.length > 0 && (() => {
         const stockState = (p: Product) => (p.isService || p.uncounted ? 'uncounted' : p.stock <= 0 ? 'out' : p.isLow ? 'low' : 'ok')
@@ -354,17 +357,21 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
                   {p.sellingPrice > 0 ? <><b>{formatRupees(p.sellingPrice)}</b><span className="text-[13px] text-muted">/{t(`units.${p.unit}`)}</span></> : <span className="text-[13px] font-semibold text-udhaar">{t('stock.noPrice')}</span>}
                 </span>
                 <span className="hidden w-44 shrink-0 truncate text-[14px] text-muted lg:block">{p.category ?? '—'}</span>
-                <span className="flex shrink-0 justify-end lg:w-28"><StockPill product={p} /></span>
-                <span aria-hidden className="text-muted lg:hidden">›</span>
+                <span className={`flex shrink-0 justify-end lg:w-28 ${counted(p) ? 'max-lg:hidden' : ''}`}><StockPill product={p} /></span>
+                <span aria-hidden className={`text-muted lg:hidden ${counted(p) ? 'hidden' : ''}`}>›</span>
               </button>
+              {/* Phone: the stock itself is the button to add to it. */}
+              {counted(p) && (
+                <button onClick={() => setQuick(p)} aria-label={t('quickStock.open', { name: itemName(p) })} className="flex min-h-12 shrink-0 items-center gap-1 lg:hidden">
+                  <StockPill product={p} /><span aria-hidden className="grid h-9 w-9 place-items-center rounded-full bg-brand text-xl font-bold text-white">+</span>
+                </button>
+              )}
             </li>
           )
         })(entry.product))}
       </ul>
-      <Button className="fixed right-[max(1rem,calc(50vw-17rem))] bottom-24 h-14 lg:hidden rounded-full! px-6 shadow-[0_6px_16px_rgba(15,118,110,0.35)]" onClick={() => setAdding(true)}>
-        + {t('addItem')}
-      </Button>
       {adding && <AddProductSheet medical={shopType === 'medical'} shopId={shopId} onClose={() => setAdding(false)} />}
+      {quick && <QuickStock shopId={shopId} product={quick} isOwner={isOwner} onClose={() => setQuick(null)} />}
       {receiving && <ReceiveSizesSheet shopId={shopId} styleName={receiving} items={sortVariants(products.filter((p) => p.styleName?.trim() === receiving))} onClose={() => setReceiving(null)} />}
       {zoom && (
         <div role="dialog" aria-modal="true" aria-label={zoom.name} onClick={() => setZoom(null)} onKeyDown={(e) => e.key === 'Escape' && setZoom(null)} tabIndex={-1} ref={(el) => el?.focus()}
@@ -377,6 +384,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
     </div>
   )
 }
+
+const counted = (p: Product) => !p.isService && !p.uncounted && !isOutToday(p.outOn)
 
 /** The list's stock: a coloured pill with words, so it reads at a glance and without colour too. */
 function StockPill({ product }: { product: Product }) {
@@ -438,6 +447,9 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
   const [service, setService] = useState(false)
   const [minutes, setMinutes] = useState('')
   const per = t(`units.${unit}`, { count: 1 })
+  const gstShop = !!useShopSettings(shopId).data?.gstin
+  const [more, setMore] = useState<boolean | null>(null)
+  const showMore = more ?? gstShop
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -483,7 +495,17 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
             <p className="mt-1 text-sm text-muted">{t('stripSale.sizesHint')}</p>
           </div>
         )}
+        {!service && <div className="space-y-2">
+          <div className="grid grid-cols-2 items-end gap-2">
+            <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />
+            <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />
+          </div>
+          <LowStockNote unit={unit} level={reorder} stock={opening ? Number(opening) : null} />
+        </div>}
         <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} inputMode="decimal" />
+        {/* What a new shopkeeper doesn't need to sell the item; open by itself for a GST-registered shop. */}
+        <button type="button" onClick={() => setMore(!showMore)} aria-expanded={showMore} className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold">{showMore ? '▴' : '▾'} {t('quickStock.moreFields')}</button>
+        {showMore && <>
         <CategoryInput shopId={shopId} suggestFor={name} value={category} onChange={setCategory} onPick={(c) => {
           // The category's defaults (or the nearest group above's) fill what is still empty.
           const d = defaultsOf(groupRows, c)
@@ -493,13 +515,6 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
         }} />
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>
         {service && <Field label={t('salon.min')} value={minutes} onChange={(e) => setMinutes(e.target.value)} inputMode="numeric" />}
-        {!service && <div className="space-y-2">
-          <div className="grid grid-cols-2 items-end gap-2">
-            <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />
-            <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />
-          </div>
-          <LowStockNote unit={unit} level={reorder} stock={opening ? Number(opening) : null} />
-        </div>}
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-muted">{t('stock.gst')}</span>
@@ -511,6 +526,7 @@ function AddProductSheet({ shopId, medical, onClose }: { shopId: string; medical
           <Field label={t('stock.hsn')} value={hsn} onChange={(e) => setHsn(e.target.value)} inputMode="numeric" maxLength={8} />
         </div>
         <HsnRateWarning hsn={hsn} gst={gst} />
+        </>}
         <div className="grid grid-cols-[1fr_2fr] gap-2">
           <Button type="button" tone="plain" onClick={onClose}>{t('cancel')}</Button>
           <Button type="submit" disabled={!name.trim() || !(Number(price) > 0)}>{t('save')}</Button>
