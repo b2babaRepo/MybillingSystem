@@ -453,7 +453,13 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     // Nothing sells above its MRP: a "rate + GST" price can cross it, so say so here, not after the bill is sent.
     const aboveMrp = gstUp(billed.lines).find((l) => { const m = l.productId ? productById.get(l.productId)?.mrp : null; return !!m && l.unitPrice > m })
     if (rxMissing) { notify.error(new Error(t(needsAddress ? 'rx.neededH1' : 'rx.needed'))); showRx(); return }
-    if (aboveMrp) { notify.error(new Error(t('billLook.aboveMrp', { name: aboveMrp.name, mrp: formatRupees(productById.get(aboveMrp.productId!)!.mrp!) }))); return }
+    if (aboveMrp) {
+      // Under 1 kg / 1 L the rate box shows the price of those grams, so the MRP is told for the same grams (₹27.50 for 50 g, not ₹550/kg).
+      const mrp = productById.get(aboveMrp.productId!)!.mrp!
+      const grams = (aboveMrp.unit === 'kg' || aboveMrp.unit === 'litre') && aboveMrp.quantity > 0 && aboveMrp.quantity < 1
+      notify.error(new Error(t('billLook.aboveMrp', { name: aboveMrp.name, mrp: grams ? `${formatRupees(Math.round(mrp * aboveMrp.quantity * 100) / 100)} (${Math.round(aboveMrp.quantity * 1000)} ${aboveMrp.unit === 'kg' ? 'g' : 'ml'})` : formatRupees(mrp) })))
+      return
+    }
     // Marg's below-cost alert: a rate (before GST) under what the item cost is asked about, not stopped.
     const belowCost = gstUp(billed.lines).filter((l) => belowCostOf(l) !== null)
     if (belowCost.length && !(await confirmAsk(t('belowCost.confirm', { names: belowCost.map((l) => l.name).join(', ') })))) return
