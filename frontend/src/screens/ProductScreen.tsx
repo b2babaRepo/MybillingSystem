@@ -31,7 +31,9 @@ import { UnitSelect } from './BillScreen'
 import { StockBadge } from './ItemsScreen'
 import { ItemCard } from '../components/ItemCard'
 import { ItemPanel } from '../components/ItemPanel'
-import { SizeGrid } from '../components/SizeGrid'
+import { SizeGrid, mrpForSize } from '../components/SizeGrid'
+import { TypeNameFields } from '../components/TypeNameFields'
+import { typeNames } from '../lib/styles'
 import { SheetStock } from '../components/SheetStock'
 import { sheetSized } from '../lib/format'
 import { imageUrl, itemPhotos, allPhotos, extraPhotoUrl } from '../lib/images'
@@ -262,20 +264,22 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
   const siblings = product.styleName?.trim() ? allProducts.filter((p) => p.id !== product.id && p.styleName?.trim() === product.styleName?.trim()) : []
 
   async function addVariant() {
-    const size = (await ask(t('styles.askSize')))?.trim()
+    const size = (await ask(product.sizeLabel || t('styles.askSize')))?.trim()
     if (size === undefined || size === null) return
-    const colour = (await ask(t('styles.askColour')))?.trim() ?? ''
+    const colour = (await ask(product.colourLabel || t('styles.askColour')))?.trim() ?? ''
     if (!size && !colour) return
     const style = product.styleName?.trim() || product.name.replace(new RegExp(`\\s+${(product.size ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), '').trim()
     const name = [style, size, colour].filter(Boolean).join(' ')
+    const mrp = mrpForSize(size, '', product)
     await addProduct(shopId, {
       name, unit: product.unit, sellingPrice: product.sellingPrice, costPrice: product.costPrice ?? null, category: product.category ?? null,
       reorderLevel: product.reorderLevel ?? null, openingStock: null, gstRate: product.gstRate ?? null, hsnCode: product.hsnCode ?? null,
-      mrp: product.mrp ?? null, billName: product.billName ?? null, styleName: style, size: size || null, colour: colour || null,
+      mrp, billName: product.billName ?? null, styleName: style, size: size || null, colour: colour || null,
+      sizeLabel: product.sizeLabel ?? null, colourLabel: product.colourLabel ?? null,
     })
     // This item joins the style too, if it wasn't in one yet.
     if (!product.styleName?.trim()) setForm((f) => ({ ...f, styleName: style }))
-    setMessage(shownDone(t('styles.added', { name })))
+    setMessage(shownDone(t(product.mrp && mrp == null ? 'styles.addedNoMrp' : 'styles.added', { name })))
   }
 
   // The shop's brand list (one spelling each, after renames and merges); the items' own brands until it loads.
@@ -314,6 +318,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     styleName: product.styleName ?? '',
     size: product.size ?? '',
     colour: product.colour ?? '',
+    // Null: not touched here, so it shows the item's own, even when the size grid or another item changes it meanwhile.
+    sizeLabel: null as string | null,
+    colourLabel: null as string | null,
     uncounted: !!product.uncounted,
     bagSize: product.bagSize ? String(product.bagSize) : '',
     bagPrice: product.bagPrice ? String(product.bagPrice) : '',
@@ -329,6 +336,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
   const pointsOn = !!shopSettings?.loyaltyEarnPer
   const medical = types.includes('medical')
   const service = servesUnits(types)
+  const labels = { size: form.sizeLabel ?? product.sizeLabel ?? '', colour: form.colourLabel ?? product.colourLabel ?? '' }
+  const names = typeNames({ sizeLabel: labels.size, colourLabel: labels.colour }, t)
   const [message, setMessage] = useState('')
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
 
@@ -348,6 +357,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     styleName: form.styleName.trim(),
     size: form.size.trim(),
     colour: form.colour.trim(),
+    // Sent only when changed here: a name belongs to the whole style, and may have been changed on another of its items.
+    sizeLabel: form.sizeLabel?.trim(),
+    colourLabel: form.colourLabel?.trim(),
     uncounted: form.uncounted,
     bagSize: Number(form.bagSize) || 0,
     // 0 clears the bag price (a bag then costs the loose rate times its size).
@@ -445,9 +457,12 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       {!product.isService && (
         <div className="grid grid-cols-[2fr_1fr_1fr] gap-2">
           <Field label={t('styles.style')} value={form.styleName} onChange={set('styleName')} maxLength={120} />
-          <Field label={t('styles.size')} value={form.size} onChange={set('size')} maxLength={20} />
-          <Field label={t('styles.colour')} value={form.colour} onChange={set('colour')} maxLength={30} />
+          <Field label={names.size} value={form.size} onChange={set('size')} maxLength={20} />
+          <Field label={names.colour} value={form.colour} onChange={set('colour')} maxLength={30} />
         </div>
+      )}
+      {!product.isService && (form.styleName || form.size || form.colour) && (
+        <TypeNameFields value={labels} onChange={(v) => setForm({ ...form, sizeLabel: v.size === labels.size ? form.sizeLabel : v.size, colourLabel: v.colour === labels.colour ? form.colourLabel : v.colour })} />
       )}
       {!product.isService && <BarcodeRow product={product} />}
       {!product.isService && (
@@ -466,7 +481,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       )}
       {grid && (
         <SizeGrid shopId={shopId} product={product} siblings={siblings} onClose={() => setGrid(false)}
-          onDone={(count) => { setGrid(false); if (count > 0 && emptyOriginal) { void retire(count); return } if (!product.styleName?.trim()) setForm((f) => ({ ...f, styleName: product.name })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
+          onDone={(count) => { setGrid(false); if (count > 0 && emptyOriginal) { void retire(count); return } setForm((f) => ({ ...f, styleName: product.styleName?.trim() ? f.styleName : product.name, sizeLabel: null, colourLabel: null })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />

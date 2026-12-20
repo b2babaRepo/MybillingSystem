@@ -48,7 +48,10 @@ public sealed record ProductRequest(
     bool? Narcotic = null,
     // What one pack holds (5 kg bag), for the price per kg. On an update, null keeps it; 0 clears it.
     decimal? PackSize = null,
-    Unit? PackUnit = null);
+    Unit? PackUnit = null,
+    // What the style calls its two variant types ("Pack Weight", "Grade"); none: Size and Colour. Shared by the whole style.
+    string? SizeLabel = null,
+    string? ColourLabel = null);
 
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(
@@ -78,7 +81,10 @@ public sealed record ProductUpdate(
     bool? Narcotic = null,
     // What one pack holds (5 kg bag), for the price per kg. On an update, null keeps it; 0 clears it.
     decimal? PackSize = null,
-    Unit? PackUnit = null);
+    Unit? PackUnit = null,
+    // What the style calls its two variant types ("Pack Weight", "Grade"); none: Size and Colour. Shared by the whole style.
+    string? SizeLabel = null,
+    string? ColourLabel = null);
 
 /// <summary><see cref="IsLow"/>: out of stock, or at/below the reorder level.</summary>
 public sealed record ProductDto(
@@ -164,7 +170,10 @@ public sealed record ProductDto(
     // The shop group it sits in (names can repeat under different parents, so screens place it by this).
     Guid? CategoryId = null,
     // Sold loose: its own weight and rupee buttons on the bill ("50,100|5,10"); null: the usual ones.
-    string? LooseButtons = null);
+    string? LooseButtons = null,
+    // What the style calls its two variant types ("Pack Weight", "Grade"); none: Size and Colour. Shared by the whole style.
+    string? SizeLabel = null,
+    string? ColourLabel = null);
 
 public sealed record OutTodayRequest(bool Out);
 
@@ -224,9 +233,12 @@ public sealed record ImportRow(
     decimal? Ptr = null,
     decimal? MaxStock = null,
     bool? Narcotic = null,
-    // From a spreadsheet import: the pack's barcode and its MRP.
+    // From a spreadsheet import or a backup: the pack's barcode and its MRP.
     string? Barcode = null,
-    decimal? Mrp = null);
+    decimal? Mrp = null,
+    string? Colour = null,
+    string? SizeLabel = null,
+    string? ColourLabel = null);
 
 /// <summary>One item's new rate on the "today's rates" screen.</summary>
 /// <summary><see cref="CostPrice"/>: the buying cost too, when sent (null keeps it).</summary>

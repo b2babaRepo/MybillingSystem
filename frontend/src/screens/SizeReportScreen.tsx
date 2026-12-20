@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { localeOf } from '../i18n'
 import { api } from '../lib/api'
 import { useProducts } from '../lib/data'
-import { groupStyles, variantLabel } from '../lib/styles'
+import { groupStyles, typeNames, variantLabel } from '../lib/styles'
 import { navigate } from '../router'
 
 interface ItemMargin { productId: string | null; quantity: number }
@@ -52,7 +52,7 @@ export function SizeReportScreen({ shopId }: { shopId: string }) {
               <span className="text-[13px] text-muted">{t('sizeReport.summary', { sold: totalSold, left: totalLeft })}</span>
             </div>
             <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 text-[15px]">
-              <span className="text-xs font-semibold text-muted">{t('styles.size')}</span>
+              <span className="text-xs font-semibold text-muted">{typeNames(s.items[0], t).size}</span>
               <span className="text-right text-xs font-semibold text-muted">{t('sizeReport.sold')}</span>
               <span className="text-right text-xs font-semibold text-muted">{t('sizeReport.left')}</span>
               {rows.map(({ p, sold: n, left }) => (

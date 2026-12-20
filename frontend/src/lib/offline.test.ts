@@ -135,6 +135,12 @@ describe('importing items', () => {
 })
 
 describe('stock offline', () => {
+  it('keeps a variant added offline with its product, its type names, MRP and barcode', () => {
+    const body = { id: 'v1', name: 'Rice 5 kg', unit: 'packet', sellingPrice: 520, costPrice: null, openingStock: 4, styleName: 'Rice', size: '5 kg', colour: null, sizeLabel: 'Pack Weight', mrp: 560, barcode: '8901234567890', manufacturer: 'Demo' }
+    const [rice] = mergeProducts([], [{ id: 'v1', shopId: 's', kind: 'product', path: '', body, label: '', createdAt: '', attempts: 0, status: 'pending' }])
+    expect(rice).toMatchObject({ pending: true, stock: 4, styleName: 'Rice', size: '5 kg', sizeLabel: 'Pack Weight', mrp: 560, barcode: '8901234567890', manufacturer: 'Demo' })
+  })
+
   it('moves the shelf count for unsynced purchases, adjustments and bills', () => {
     const server = [{ id: 'atta', name: 'Atta', category: null, unit: 'kg' as const, sellingPrice: 44, costPrice: null, stock: 6, reorderLevel: 5, isLow: false }]
     const [atta] = mergeProducts(server, [

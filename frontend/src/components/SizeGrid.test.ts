@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { missingCells, splitList } from './SizeGrid'
+import { missingCells, mrpForSize, splitList } from './SizeGrid'
 
 describe('size grid', () => {
   it('splits a typed list without repeats', () => {
@@ -14,5 +14,12 @@ describe('size grid', () => {
   })
   it('uses one box per size when there are no colours', () => {
     expect(missingCells(['30', '28'], [], [{ size: '30', colour: null }])).toEqual([{ size: '28', colour: '' }])
+  })
+  it('never gives a new size the first pack\'s MRP, but keeps it for another colour of the same size', () => {
+    const pack = { size: '1 kg', mrp: 120 }
+    expect(mrpForSize('5 kg', '', pack)).toBeNull()
+    expect(mrpForSize('5 kg', '560', pack)).toBe(560)
+    expect(mrpForSize('1 KG', '', pack)).toBe(120)
+    expect(mrpForSize('L', '', { size: null, mrp: 999 })).toBeNull()
   })
 })

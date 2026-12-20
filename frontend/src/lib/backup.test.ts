@@ -29,6 +29,29 @@ describe('parseBackup', () => {
     expect(b.history).toEqual({ bills: 2, entries: 3, expenses: 0 })
   })
 
+  it('keeps colour, barcode, MRP, brand and the other item details', () => {
+    const item = {
+      name: 'Rice 1 kg Premium', unit: 'packet', sellingPrice: 110, stock: 6, styleName: 'Rice', size: '1 kg', colour: 'Premium', sizeLabel: 'Pack Weight', colourLabel: 'Grade', barcode: '8901234567890',
+      mrp: 120, manufacturer: 'Annapurna', salt: null, rack: 'A3', ptr: 90, maxStock: 40, narcotic: false, uncounted: false, freeServices: 2, freeServiceEveryDays: 90,
+    }
+    const b = parseBackup(JSON.stringify({ ...file, products: [item, { name: 'Thali', unit: 'piece', sellingPrice: 120, stock: 0, uncounted: true }] }))
+    if ('error' in b) throw new Error(b.error)
+    const { stock: _, ...kept } = item
+    expect(b.products[0]).toMatchObject({ ...kept, openingStock: 6 })
+    expect(b.products[1]).toMatchObject({ uncounted: true, openingStock: null, colour: null, barcode: null, mrp: null })
+    expect([b.mrpLeftOff, b.codeLeftOff]).toEqual([[], []])
+  })
+
+  it('leaves off an MRP or barcode the import would refuse, and says whose', () => {
+    const b = parseBackup(JSON.stringify({ ...file, products: [
+      { name: 'Above MRP', unit: 'piece', sellingPrice: 35, mrp: 30, barcode: '8901234567890' },
+      { name: 'Bad code', unit: 'piece', sellingPrice: 10, mrp: 10, barcode: '8901234567897' },
+    ] }))
+    if ('error' in b) throw new Error(b.error)
+    expect(b.products.map((p) => [p.mrp, p.barcode])).toEqual([[null, '8901234567890'], [10, null]])
+    expect([b.mrpLeftOff, b.codeLeftOff]).toEqual([['Above MRP'], ['Bad code']])
+  })
+
   it('refuses files that are not backups', () => {
     expect(parseBackup('not json')).toEqual({ error: 'backup.notJson' })
     expect(parseBackup(JSON.stringify({ format: 'something-else' }))).toEqual({ error: 'backup.notBackup' })

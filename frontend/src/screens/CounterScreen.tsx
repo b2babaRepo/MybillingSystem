@@ -573,7 +573,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                 <li key={p.id} role="option" aria-selected={i === pick}>
                   <button onClick={() => { pickItem(p, qty); if (!onPhone() || !(sellsLoose(p, trades) || inStrips(p))) focusBox() }} className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
                     <span className="min-w-0"><span className="font-semibold">{itemName(p)}</span> <span className={`text-xs ${muted}`}>{[p.barcode && /^\d{1,6}$/.test(p.barcode) ? `#${p.barcode}` : null, p.category].filter(Boolean).join(' · ')}</span></span>
-                    <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(p.stock, p.unitsPerPack) })}</span>
+                    <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(Math.max(0, p.stock), p.unitsPerPack) })}</span>
                     <span className="text-right font-bold tabular-nums">{formatRupees(p.sellingPrice)}{p.mrp && p.mrp > p.sellingPrice ? <span className={`block text-xs font-normal line-through ${muted}`}>{formatRupees(p.mrp)}</span> : null}</span>
                   </button>
                 </li>

@@ -280,6 +280,10 @@ export interface NewProduct {
   styleName?: string | null
   size?: string | null
   colour?: string | null
+  sizeLabel?: string | null
+  colourLabel?: string | null
+  /** The brand or company. */
+  manufacturer?: string | null
 }
 
 export async function addProduct(shopId: string, product: NewProduct) {

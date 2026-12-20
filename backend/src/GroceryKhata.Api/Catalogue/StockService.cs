@@ -158,6 +158,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         product.Mrp = CleanMrp(request.Mrp, request.SellingPrice);
         product.BillName = BillNames.Clean(request.BillName);
         (product.StyleName, product.Size, product.Colour) = (Short(request.StyleName, 120), Short(request.Size, 20), Short(request.Colour, 30));
+        await SetTypeNamesAsync(product, request.SizeLabel, request.ColourLabel, joins: true, ct);
         product.Barcode = barcode.Length > 0 ? barcode : null;
         product.BagSize = request.BagSize is > 0 and <= 100_000 && !request.IsService ? request.BagSize : null;
         // "बोरी" is the plain bag: kept as no purchase unit, as an edit does (else the bill treats it like a carton).
@@ -270,9 +271,11 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         // Null keeps it (older apps); an empty string clears it.
         product.BillName = request.BillName is null ? product.BillName : BillNames.Clean(request.BillName);
         // Style, size and colour: null keeps them (older apps); an empty string clears them.
+        var styleBefore = product.StyleName;
         product.StyleName = request.StyleName is null ? product.StyleName : Short(request.StyleName, 120);
         product.Size = request.Size is null ? product.Size : Short(request.Size, 20);
         product.Colour = request.Colour is null ? product.Colour : Short(request.Colour, 30);
+        await SetTypeNamesAsync(product, request.SizeLabel, request.ColourLabel, product.StyleName != styleBefore, ct);
         product.BagSize = request.BagSize is { } bag ? (bag is > 0 and <= 100_000 && !product.IsService ? bag : null) : product.BagSize;
         product.PurchaseUnit = product.BagSize is null ? null : request.PurchaseUnit is { } pu ? (pu == product.Unit || pu == Unit.Bag ? null : pu) : product.PurchaseUnit;
         // Null keeps it; 0 clears it.
@@ -584,7 +587,10 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             await Categories.LinkAsync(db, product, ct, categoryCache);
             product.CatalogueItemId = row.CatalogueItemId ?? product.CatalogueItemId;
             product.MasterItemId = row.MasterItemId;
-            (product.StyleName, product.Size) = (Short(row.StyleName, 120), Short(row.Size, 20));
+            (product.StyleName, product.Size, product.Colour) = (Short(row.StyleName, 120), Short(row.Size, 20), Short(row.Colour, 30));
+            (product.SizeLabel, product.ColourLabel) = (Short(row.SizeLabel, 30), Short(row.ColourLabel, 30));
+            (product.Salt, product.Manufacturer, product.Rack, product.Ptr) = (Short(row.Salt, 120), Short(row.Manufacturer, 80), Short(row.Rack, 20), CleanPtr(row.Ptr));
+            (product.MaxStock, product.Narcotic) = (CleanMax(row.MaxStock), row.Narcotic ?? false);
             product.PackSize = row.PackSize is > 0 ? row.PackSize : null;
             product.PackUnit = product.PackSize is null ? null : row.PackUnit;
             // A blank GST or HSN in the file takes the group's (or the nearest group above's), as a typed-in item does.
@@ -767,6 +773,32 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         return errors;
     }
 
+    /// <summary>
+    /// The names of a style's two variant types, the same on every item of it. A name sent changes the whole style (empty
+    /// clears it); one not sent is kept, and an item just joining a style takes the style's.
+    /// </summary>
+    private async Task SetTypeNamesAsync(Product product, string? sizeLabel, string? colourLabel, bool joins, CancellationToken ct)
+    {
+        product.SizeLabel = sizeLabel is null ? product.SizeLabel : Short(sizeLabel, 30);
+        product.ColourLabel = colourLabel is null ? product.ColourLabel : Short(colourLabel, 30);
+        if (product.StyleName is null || (sizeLabel is null && colourLabel is null && !joins))
+        {
+            return;
+        }
+
+        var others = await db.Products.Where(p => p.StyleName == product.StyleName && p.Id != product.Id).ToListAsync(ct);
+        if (joins && others.Count > 0)
+        {
+            product.SizeLabel = sizeLabel is null ? others.Select(p => p.SizeLabel).FirstOrDefault(l => l is not null) : product.SizeLabel;
+            product.ColourLabel = colourLabel is null ? others.Select(p => p.ColourLabel).FirstOrDefault(l => l is not null) : product.ColourLabel;
+        }
+
+        foreach (var other in others)
+        {
+            (other.SizeLabel, other.ColourLabel) = (product.SizeLabel, product.ColourLabel);
+        }
+    }
+
     private static string? Short(string? text, int max) => string.IsNullOrWhiteSpace(text) ? null : text.Trim()[..Math.Min(max, text.Trim().Length)];
 
     private static Product NewProduct(Guid id, string name, string? category, Unit unit, decimal price, decimal? cost, decimal? reorderLevel) => new()
@@ -841,7 +873,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
         p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
-        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId, p.LooseButtons);
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId, p.LooseButtons, p.SizeLabel, p.ColourLabel);
 
     /// <summary>A max stock level above 0 (three decimals at most); 0 or less clears it.</summary>
     /// <summary>A pack of a weight, volume or count (5 kg, 500 ml, 12 pieces); anything else, or 0, clears it.</summary>
