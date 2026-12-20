@@ -1575,6 +1575,7 @@ export const enMore = {
     allCategories: 'All categories', shopKind: 'What are you shopping for?', allKinds: 'All shops',
     kindShops: '{{kind}} shops', noKindShops: 'No {{kind}} shops on the app here yet.', noKindSaved: 'None of your shops is a {{kind}} shop.',
   },
+  payPanel: { got: 'Got', title: 'How did they pay?', split: 'Split', splitHint: 'Type what came in each way. The rest goes on the khata.', fill: 'Rest {{amount}}', allPaid: 'Fully paid', left: '{{amount}} still to pay', change: 'Give back {{amount}}', toKhata: '{{amount}} goes on {{name}}’s khata', pickCustomer: '{{amount}} not paid: pick the customer to put it on khata' },
 }
 
 export type TextsMore = typeof enMore
