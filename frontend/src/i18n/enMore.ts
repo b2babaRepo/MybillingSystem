@@ -76,6 +76,7 @@ export const enMore = {
     balanceAfter: 'Balance {{amount}}',
     billTotal: 'Bill total',
     paidAtCounter: 'Paid at the counter',
+    paidBill: 'Paid bill', billPaidPart: 'Bill {{total}} · paid {{paid}} at the counter',
     linkHint: 'The customer can see this khata on their phone, exactly as you see it.',
     shareLink: 'Send khata link',
     linkMessage: 'Namaste {{name}} ji, see your khata at {{shop}} any time, with every item and payment: {{url}}',

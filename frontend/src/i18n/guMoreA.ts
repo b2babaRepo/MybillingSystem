@@ -306,6 +306,7 @@ export const guMoreA = {
     balanceAfter: 'બાકી {{amount}}',
     billTotal: 'બિલનો કુલ',
     paidAtCounter: 'કાઉન્ટર પર ચૂકવ્યા',
+    paidBill: 'બિલ ચૂકવ્યું', billPaidPart: 'બિલ {{total}} · કાઉન્ટર પર {{paid}} ચૂકવ્યા',
     linkHint: 'ગ્રાહક આ ખાતું તેમના ફોન પર, તમે જુઓ છો બરાબર એવું જ જોઈ શકે છે.',
     shareLink: 'ખાતાની લિંક મોકલો',
     linkMessage: 'નમસ્તે {{name}}જી, {{shop}} માં તમારું ખાતું ગમે ત્યારે જુઓ, દરેક વસ્તુ અને ચુકવણી સાથે: {{url}}',
