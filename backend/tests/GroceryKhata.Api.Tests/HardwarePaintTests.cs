@@ -84,7 +84,12 @@ public sealed class HardwarePaintTests(ApiFactory api)
     public async Task A_colourant_in_bottles_comes_off_by_the_ml()
     {
         var shop = await SignUpAsync();
-        async Task<Guid> Add(string name) => (await (await shop.PostJsonAsync("/api/v1/products", new { name, unit = "piece", sellingPrice = 100m, openingStock = 10m })).ReadAsync<ProductDto>()).Id;
+        async Task<Guid> Add(string name)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/products", new { id, name, unit = "piece", sellingPrice = 100m, openingStock = 10m })).EnsureSuccessStatusCode();
+            return id;
+        }
         var (tin, stainer) = (await Add("Emulsion 4 L"), await Add("Stainer 200 ml"));
         (await shop.PutJsonAsync("/api/v1/tint-recipes", new { shade = "7B23", parts = new[] { new { colourantId = stainer, perLitre = 5m } } })).EnsureSuccessStatusCode();
         (await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = tin, name = "Emulsion 4 L · Shade 7B23", quantity = 1m, unitPrice = 100m } }, paidAmount = 100m })).EnsureSuccessStatusCode();
