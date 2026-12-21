@@ -17,14 +17,14 @@ const shortDay = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(sh
 const day = (iso: string) => new Date(`${iso}T00:00`).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** On a sales & service shop's home. */
-export function ServiceHomeCard({ isOwner }: { isOwner: boolean }) {
+export function ServiceHomeCard({ isOwner, subsidies = false }: { isOwner: boolean; subsidies?: boolean }) {
   const { t } = useTranslation()
   const link = (path: string, label: string) => (
     <button onClick={() => navigate(path)} className="mx-4 mt-3 flex min-h-12 w-[calc(100%-2rem)] items-center justify-between rounded-card bg-white px-4 text-left font-semibold">
       <span>{label}</span><span aria-hidden="true">→</span>
     </button>
   )
-  return <>{link('/serials', `🔌 ${t('serials.link')}`)}{link('/trips', `🚐 ${t('trips.link')}`)}{link('/amc', `📅 ${t('amc.link')}`)}{link('/leads', `📞 ${t('leads.link')}`)}{link('/subsidies', `🌾 ${t('subsidy.link')}`)}{isOwner && link('/claims', `🧾 ${t('claims.link')}`)}{isOwner && link('/service-desk', `🔎 ${t('desk.link')}`)}</>
+  return <>{link('/serials', `🔌 ${t('serials.link')}`)}{link('/trips', `🚐 ${t('trips.link')}`)}{link('/amc', `📅 ${t('amc.link')}`)}{link('/leads', `📞 ${t('leads.link')}`)}{subsidies && link('/subsidies', `🌾 ${t('subsidy.link')}`)}{isOwner && link('/claims', `🧾 ${t('claims.link')}`)}{isOwner && link('/service-desk', `🔎 ${t('desk.link')}`)}</>
 }
 
 /** Serial numbers: note them when units come in, and look any unit up (who bought it, warranty till when). */

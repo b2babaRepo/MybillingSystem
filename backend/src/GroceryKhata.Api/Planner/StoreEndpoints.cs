@@ -278,7 +278,7 @@ public static class StoreEndpoints
         var settings = OrderUpdates.SettingsOf(shopRow);
         if (settings.MinOrder is > 0 and var min && itemTotal < min)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = [$"{shop.Name} takes online orders of ₹{min:0.##} or more."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = [$"{shop.Name} takes online orders of ₹{Money.Rs(min)} or more."] });
         }
 
         var fee = OrderUpdates.DeliveryFee(settings, fulfilment, itemTotal);

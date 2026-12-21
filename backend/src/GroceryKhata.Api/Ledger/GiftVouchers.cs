@@ -125,7 +125,7 @@ public static class GiftVouchers
                 .ExecuteUpdateAsync(s => s.SetProperty(v => v.Balance, v => v.Balance - part.Amount), ct);
             if (taken == 0)
             {
-                return $"Gift voucher {code} isn't valid here, has expired, or holds less than ₹{part.Amount:0.##}.";
+                return $"Gift voucher {code} isn't valid here, has expired, or holds less than ₹{Money.Rs(part.Amount)}.";
             }
         }
 

@@ -352,8 +352,8 @@ public static class Batches
             // Each pack's own MRP is the limit, and an older one can be lower than the item's.
             if (taken.Select(t => t.Batch).FirstOrDefault(b => line.UnitPrice > b.Mrp) is { } lower)
             {
-                if (IsMrpLot(lower)) return $"{line.Name}: the packs at MRP ₹{lower.Mrp:0.##} sell first, so the price can't be above ₹{lower.Mrp:0.##}.";
-                return $"{line.Name}: batch {lower.BatchNo} has MRP ₹{lower.Mrp:0.##}, so the price can't be above it.";
+                if (IsMrpLot(lower)) return $"{line.Name}: the packs at MRP ₹{Money.Rs(lower.Mrp)} sell first, so the price can't be above ₹{Money.Rs(lower.Mrp)}.";
+                return $"{line.Name}: batch {lower.BatchNo} has MRP ₹{Money.Rs(lower.Mrp)}, so the price can't be above it.";
             }
 
             line.Batch = Label(taken.Select(t => (t.Batch.BatchNo, t.Batch.Expiry)));

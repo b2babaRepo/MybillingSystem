@@ -530,7 +530,7 @@ public static class Dairy
         if (await PriceOnAsync(db, r, request.Kind, request.Litres, request.Fat, snf ?? 0, ct) is not { } priced) return Invalid("Rate", "The rate chart has no rate for this fat and SNF.");
         var (amount, perLitre, below) = priced;
         var when = clock.GetUtcNow().ToOffset(IndiaTime.Offset);
-        string Show(MilkCollection x) => $"{x.Kind} {x.Litres:0.##} L {x.Fat:0.##} fat {x.Snf:0.##} snf{(x.Rejected ? " rejected" : "")} ₹{x.Amount:0.##}";
+        string Show(MilkCollection x) => $"{x.Kind} {x.Litres:0.##} L {x.Fat:0.##} fat {x.Snf:0.##} snf{(x.Rejected ? " rejected" : "")} ₹{Money.Rs(x.Amount)}";
         var before = Show(c);
         (c.Kind, c.Litres, c.Fat, c.Snf, c.Clr, c.Rejected, c.BelowStandard) = (request.Kind, request.Litres, request.Fat, snf, request.Clr, request.Rejected, below);
         (c.Rate, c.Amount) = request.Rejected ? (0, 0) : (perLitre, amount);
@@ -550,7 +550,7 @@ public static class Dairy
         // Money before the milk is an advance; a payout settles what is owed, so more than that is a slip of the finger.
         if (request.Kind == FarmerEntryKind.Payout && (await DuesAsync(db, null, ct)).GetValueOrDefault(id) is var owed && request.Amount > owed)
         {
-            return Invalid("Amount", owed > 0 ? $"Only ₹{owed:0.##} is due to this farmer. For more, record an advance." : "Nothing is due to this farmer now. Record it as an advance.");
+            return Invalid("Amount", owed > 0 ? $"Only ₹{Money.Rs(owed)} is due to this farmer. For more, record an advance." : "Nothing is due to this farmer now. Record it as an advance.");
         }
 
         var (userId, now) = (user.UserId()!.Value, clock.GetUtcNow());

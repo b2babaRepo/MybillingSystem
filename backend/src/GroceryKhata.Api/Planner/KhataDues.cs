@@ -143,7 +143,7 @@ public static class KhataDues
 
     public static (string Title, string Body) Message(string lang, string shop, decimal amount, bool today)
     {
-        var rupees = $"₹{amount:0.##}";
+        var rupees = $"₹{Money.Rs(amount)}";
         return lang switch
         {
             "hi" => ($"{shop}: खाता", today ? $"{rupees} आज चुकाने हैं।" : $"{rupees} कल चुकाने हैं।"),

@@ -1,18 +1,18 @@
 name,name_hi,category,unit,gst,hsn,packs
-Wire 1.0 sq mm (90 m coil),,House wire,box,,8544,
-Wire 1.5 sq mm (90 m coil),,House wire,box,,8544,
-Wire 2.5 sq mm (90 m coil),,House wire,box,,8544,
+Wire 1.0 sq mm (90 m coil),,House wire,coil,,8544,
+Wire 1.5 sq mm (90 m coil),,House wire,coil,,8544,
+Wire 2.5 sq mm (90 m coil),,House wire,coil,,8544,
 Wire 1.5 sq mm (per metre),,House wire,metre,,8544,
-Wire 0.75 sq mm (90 m coil),,House wire,box,,8544,
-Wire 4 sq mm (90 m coil),,House wire,box,,8544,
-Wire 6 sq mm (90 m coil),,House wire,box,,8544,
-Wire 10 sq mm (90 m coil),,House wire,box,,8544,
-FRLS copper wire 1.5 sq mm,,House wire,box,,8544,90 m|180 m
-FRLS copper wire 2.5 sq mm,,House wire,box,,8544,90 m|180 m
-FRLS copper wire 4 sq mm,,House wire,box,,8544,90 m|180 m
-"FR-LSH / HFFR wire (low smoke, halogen free)",,House wire,box,,8544,90 m|180 m
-Aluminium wire (single core),,House wire,box,,8544,90 m|180 m
-Earthing wire (green),,House wire,box,,8544,90 m|180 m
+Wire 0.75 sq mm (90 m coil),,House wire,coil,,8544,
+Wire 4 sq mm (90 m coil),,House wire,coil,,8544,
+Wire 6 sq mm (90 m coil),,House wire,coil,,8544,
+Wire 10 sq mm (90 m coil),,House wire,coil,,8544,
+FRLS copper wire 1.5 sq mm,,House wire,coil,,8544,90 m|180 m
+FRLS copper wire 2.5 sq mm,,House wire,coil,,8544,90 m|180 m
+FRLS copper wire 4 sq mm,,House wire,coil,,8544,90 m|180 m
+"FR-LSH / HFFR wire (low smoke, halogen free)",,House wire,coil,,8544,90 m|180 m
+Aluminium wire (single core),,House wire,coil,,8544,90 m|180 m
+Earthing wire (green),,House wire,coil,,8544,90 m|180 m
 Wire 1.0 sq mm (per metre),,House wire,metre,,8544,
 Wire 2.5 sq mm (per metre),,House wire,metre,,8544,
 Wire 4 sq mm (per metre),,House wire,metre,,8544,

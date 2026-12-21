@@ -260,7 +260,7 @@ export const hi: Texts = {
   },
   suppliers: { title: 'सप्लायर', },
   digest: { title: 'आज ध्यान दें', oldDues_one: '{{count}} ग्राहक पर 30 दिन से ज़्यादा बाकी', oldDues_other: '{{count}} ग्राहकों पर 30 दिन से ज़्यादा बाकी', suppliers: 'सप्लायर को देना है' },
-  jobs: { link: 'जॉब: फर्नीचर और ऑर्डर का काम' },
+  jobs: { link: 'जॉब: फर्नीचर और ऑर्डर का काम', repairLink: 'जॉब: मरम्मत और ऑर्डर का काम' },
   bookings: { link: 'बुकिंग: शादी, पार्टी और फंक्शन' },
   tables: { link: 'टेबल बुकिंग और पार्टी' },
   rooms: { link: 'कमरे: बुकिंग, चेक-इन और चेक-आउट' },

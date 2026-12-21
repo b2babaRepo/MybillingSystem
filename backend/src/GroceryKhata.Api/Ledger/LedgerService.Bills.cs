@@ -141,7 +141,7 @@ public sealed partial class LedgerService
                     var freeProblem = line.OfferId is { } freeId && offers.GetValueOrDefault(freeId) is { Kind: SaleOfferKind.BillFreeItem } free
                         ? offer is null ? $"{free.Name} is over, or isn't on {name}." 
                         : line.Quantity > (free.GetQty ?? 0) ? $"{free.Name} gives {free.GetQty} free, not {line.Quantity:0.###}."
-                        : paidPart + loyaltyValue < (free.MinBill ?? 0) ? $"{name} is free only on a bill of ₹{free.MinBill:0.##} or more. This bill is ₹{paidPart:0.##}: take the free item off."
+                        : paidPart + loyaltyValue < (free.MinBill ?? 0) ? $"{name} is free only on a bill of ₹{Money.Rs(free.MinBill)} or more. This bill is ₹{Money.Rs(paidPart)}: take the free item off."
                         : null
                         : null;
                     // Sold by size: the pieces times one piece must make the quantity (3 × 8×4 = 96 sq ft).
@@ -192,7 +192,7 @@ public sealed partial class LedgerService
                     else if (product?.Mrp is { } mrp && mrp > 0 && line.UnitPrice > mrp)
                     {
                         // Legal Metrology: nothing may be sold above the MRP printed on it.
-                        errors[field] = [$"{name} has MRP ₹{mrp:0.##}: the price can't be above it."];
+                        errors[field] = [$"{name} has MRP ₹{Money.Rs(mrp)}: the price can't be above it."];
                     }
                     // The owner set the offer's price before billing, so a helper may sell at it, past their own limit.
                     // So did a wholesale price, for a line that takes at least its quantity.
@@ -317,7 +317,7 @@ public sealed partial class LedgerService
                 var due = total - exchangeCredit;
                 if (request.PaidAmount < 0 || decimal.Round(request.PaidAmount, 2) != request.PaidAmount || request.PaidAmount > due)
                 {
-                    errors[nameof(request.PaidAmount)] = [exchange is null ? "Paid amount must be between ₹0 and the bill total." : $"With the exchange credit, at most ₹{due:0.##} is left to pay."];
+                    errors[nameof(request.PaidAmount)] = [exchange is null ? "Paid amount must be between ₹0 and the bill total." : $"With the exchange credit, at most ₹{Money.Rs(due)} is left to pay."];
                 }
                 else if (request.PaidAmount < due && tenant.IsBlocked(Identity.StaffLimits.Udhaar))
                 {

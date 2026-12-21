@@ -291,13 +291,15 @@ public enum Unit
     Set,
     /// <summary>A strip of tablets or capsules.</summary>
     Strip,
+    /// <summary>A coil or roll of wire, cable or pipe.</summary>
+    Coil,
 }
 
 public static class Units
 {
     /// <summary>Units that only come whole: half a carton or 2.5 pieces is a typing slip.</summary>
     public static bool IsWhole(Unit unit) => unit is Unit.Piece or Unit.Packet or Unit.Bag or Unit.Pair or Unit.Box or Unit.Jar
-        or Unit.Carton or Unit.Bottle or Unit.Set or Unit.Strip;
+        or Unit.Carton or Unit.Bottle or Unit.Set or Unit.Strip or Unit.Coil;
 
     /// <summary>
     /// Kilograms in a quantity of the item: exact for weight units, from <paramref name="weightKg"/> (kg in one unit) for

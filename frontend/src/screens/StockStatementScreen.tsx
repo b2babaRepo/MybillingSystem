@@ -1,3 +1,4 @@
+import { inPacks } from '../lib/packs'
 import { useItemName } from '../lib/useItemName'
 import { orderedNames, useCategories, namesUnder, rollupNames } from '../lib/categories'
 import { useMemo, useState } from 'react'
@@ -110,7 +111,7 @@ export function StockStatementScreen({ shopId }: { shopId: string }) {
       case 'bought': return <td key={c} className="px-2 text-jama">{i.purchased || ''}</td>
       case 'sold': return <td key={c} className="px-2 text-udhaar">{i.sold || ''}</td>
       case 'lost': return <td key={c} className="px-2 text-due">{i.lost || ''}</td>
-      case 'closing': return <td key={c} className={`px-2 font-bold ${i.closing < 0 ? 'text-due' : ''}`}>{i.closing}{i.closingBags != null && <span className="block text-xs font-normal text-muted">{t('bag.inBags', { count: i.closingBags })}</span>}</td>
+      case 'closing': return <td key={c} className={`px-2 font-bold ${i.closing < 0 ? 'text-due' : ''}`}>{i.closing}{i.closingBags != null && <span className="block text-xs font-normal text-muted">{inPacks(i.closingBags, i.unit, t)}</span>}</td>
       case 'value': return <td key={c} className="px-2 font-semibold">{i.value !== null ? formatRupees(i.value) : '—'}</td>
       case 'inShop': return <td key={c} className={`px-2 ${i.inShop < 0 ? 'text-due' : ''}`}>{i.inShop}</td>
       case 'promised': return <td key={c} className="px-2 text-warn">{i.promised + i.reserved || ''}</td>

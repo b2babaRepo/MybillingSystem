@@ -1,3 +1,4 @@
+import { packOf } from '../lib/packs'
 import { formatRupees } from '../lib/format'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type KeyboardEvent } from 'react'
@@ -73,6 +74,8 @@ function CountBox({ p, value, parts, onChange, big, batches }: {
   }
   if (p.bagSize) {
     const size = p.bagSize
+    const pack = packOf(p.unit, p.purchaseUnit)
+    const packs = pack === 'bag' ? t('opening.bags') : t(`units.${pack}`, { count: 2 })
     const set = (next: Count) => {
       const bags = Number(next.bags || 0)
       const loose = Number(next.loose || 0)
@@ -82,8 +85,8 @@ function CountBox({ p, value, parts, onChange, big, batches }: {
     return (
       <span className="flex flex-wrap items-center justify-end gap-1 text-sm">
         <input value={parts.bags ?? ''} onChange={(e) => set({ ...parts, bags: e.target.value.replace(/[^\d]/g, '') })} inputMode="numeric"
-          aria-label={`${t('opening.bags')}: ${p.name}`} placeholder="0" className={`${box} w-14`} />
-        <span className="text-muted">{t('opening.bags')} +</span>
+          aria-label={`${packs}: ${p.name}`} placeholder="0" className={`${box} w-14`} />
+        <span className="text-muted">{packs} +</span>
         <input value={parts.loose ?? ''} onChange={(e) => set({ ...parts, loose: e.target.value })} inputMode="decimal"
           aria-label={`${t('opening.loose')}: ${p.name}`} placeholder="0" className={`${box} w-16`} />
         <span className="text-muted">{unit}</span>

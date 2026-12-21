@@ -226,7 +226,7 @@ public static class AgentPerformance
         var due = stats.Earned - stats.Paid;
         if (request.Amount <= 0 || decimal.Round(request.Amount, 2) != request.Amount || request.Amount > due)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Amount"] = [$"Pay between ₹1 and what is due (₹{due:0.##})."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Amount"] = [$"Pay between ₹1 and what is due (₹{Money.Rs(due)})."] });
         }
 
         db.AgentPayouts.Add(new AgentPayout { AgentId = agentId, Amount = request.Amount, Reference = request.Reference?.Trim(), PaidByUserId = admin.UserId()!.Value });

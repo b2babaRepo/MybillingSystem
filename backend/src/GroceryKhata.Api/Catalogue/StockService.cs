@@ -82,7 +82,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         return list.Select(p => (daily.TryGetValue(p.Id, out var d) && d > 0 ? p with { DailySales = decimal.Round(d, 3) } : p) with
         {
             MrpLots = inLots.Contains(p.Id),
-            Bags = SealedBags(bags.GetValueOrDefault(p.Id), p.Stock, p.BagSize), Promised = promised.GetValueOrDefault(p.Id), ExtraPhotos = photos.GetValueOrDefault(p.Id),
+            Bags = SealedBags(bags.GetValueOrDefault(p.Id), p.Stock, p.BagSize, p.PurchaseUnit), Promised = promised.GetValueOrDefault(p.Id), ExtraPhotos = photos.GetValueOrDefault(p.Id),
         }).ToList();
     }
 
@@ -370,7 +370,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         if (!isOwner && request.Kind == StockMovementKind.Adjustment
             && Math.Abs(request.Quantity) * (item.CostPrice ?? item.SellingPrice) > await WriteOffLimitAsync(ct))
         {
-            return (null, new() { ["Quantity"] = [$"Changing stock by more than ₹{await WriteOffLimitAsync(ct):0.##} needs the shop owner."] }, false);
+            return (null, new() { ["Quantity"] = [$"Changing stock by more than ₹{Money.Rs(await WriteOffLimitAsync(ct))} needs the shop owner."] }, false);
         }
 
         try
@@ -455,12 +455,12 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         var gainAtCost = lines.Where(l => l.Difference > 0).Sum(l => l.Difference * Worth(l));
         if (!isOwner && lossAtCost > await WriteOffLimitAsync(ct))
         {
-            return (null, new() { ["Counts"] = [$"This count writes off ₹{lossAtCost:0.##} at cost, more than a helper may (₹{await WriteOffLimitAsync(ct):0.##}). Ask the shop owner to save it."] });
+            return (null, new() { ["Counts"] = [$"This count writes off ₹{Money.Rs(lossAtCost)} at cost, more than a helper may (₹{Money.Rs(await WriteOffLimitAsync(ct))}). Ask the shop owner to save it."] });
         }
 
         if (!isOwner && gainAtCost > await WriteOffLimitAsync(ct))
         {
-            return (null, new() { ["Counts"] = [$"This count adds ₹{gainAtCost:0.##} of stock, more than a helper may (₹{await WriteOffLimitAsync(ct):0.##}). Ask the shop owner to save it."] });
+            return (null, new() { ["Counts"] = [$"This count adds ₹{Money.Rs(gainAtCost)} of stock, more than a helper may (₹{Money.Rs(await WriteOffLimitAsync(ct))}). Ask the shop owner to save it."] });
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -656,8 +656,8 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             return null;
         }
 
-        var item = await db.Products.AsNoTracking().Where(p => p.Id == productId).Select(p => new { p.Stock, p.BagSize }).SingleAsync(ct);
-        var sealedBags = SealedBags(await db.StockMovements.Where(m => m.ProductId == productId && m.Bags != null).SumAsync(m => (decimal?)m.Bags, ct) ?? 0, item.Stock, item.BagSize);
+        var item = await db.Products.AsNoTracking().Where(p => p.Id == productId).Select(p => new { p.Stock, p.BagSize, p.PurchaseUnit }).SingleAsync(ct);
+        var sealedBags = SealedBags(await db.StockMovements.Where(m => m.ProductId == productId && m.Bags != null).SumAsync(m => (decimal?)m.Bags, ct) ?? 0, item.Stock, item.BagSize, item.PurchaseUnit);
         if (sealedBags < request.Bags)
         {
             return $"Only {sealedBags:0.##} sealed bags are on hand.";
@@ -679,10 +679,11 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
     /// </summary>
     /// <summary>
     /// Sealed bags on hand: those counted in and out, never more than the stock can hold. A grain bag's weight varies
-    /// (49.4 kg in a "50 kg" bori), so a bag counts as full from 95% of its size.
+    /// (49.4 kg in a "50 kg" bori), so a bag counts as full from 95% of its size. A coil, carton or strip holds exactly what
+    /// it says: 347.5 m can't be 4 sealed coils of 90 m.
     /// </summary>
-    internal static decimal SealedBags(decimal counted, decimal stock, decimal? bagSize) =>
-        bagSize is > 0 and var size ? Math.Max(0, Math.Min(counted, Math.Floor(stock / (size * 0.95m)))) : counted;
+    public static decimal SealedBags(decimal counted, decimal stock, decimal? bagSize, Unit? pack = null) =>
+        bagSize is > 0 and var size ? Math.Max(0, Math.Min(counted, Math.Floor(stock / (pack is null or Unit.Bag ? size * 0.95m : size)))) : counted;
 
     /// <summary>
     /// Bags to open when stock goes down to <paramref name="stockAfter"/> with <paramref name="sealedAfter"/> bags still

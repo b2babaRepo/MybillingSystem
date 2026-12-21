@@ -383,9 +383,9 @@ public static class StarterItems
 
     private static readonly ImportRow[] Electrical =
     [
-        Item("Wire 1.0 sq mm (90 m coil)", "House wire", Unit.Box, 18, "8544"),
-        Item("Wire 1.5 sq mm (90 m coil)", "House wire", Unit.Box, 18, "8544"),
-        Item("Wire 2.5 sq mm (90 m coil)", "House wire", Unit.Box, 18, "8544"),
+        Item("Wire 1.0 sq mm (90 m coil)", "House wire", Unit.Coil, 18, "8544"),
+        Item("Wire 1.5 sq mm (90 m coil)", "House wire", Unit.Coil, 18, "8544"),
+        Item("Wire 2.5 sq mm (90 m coil)", "House wire", Unit.Coil, 18, "8544"),
         Item("Wire 1.5 sq mm (per metre)", "House wire", Unit.Metre, 18, "8544"),
         Item("Switch 6 A", "Switches", Unit.Piece, 18, "8536"),
         Item("Socket 6 A", "Sockets, plugs and extensions", Unit.Piece, 18, "8536"),

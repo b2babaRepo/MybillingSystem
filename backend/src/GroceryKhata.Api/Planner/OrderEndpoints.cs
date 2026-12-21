@@ -144,7 +144,7 @@ public static class OrderEndpoints
             }
             else if (line.ProductId is { } mrpId && options[mrpId].Mrp is > 0 and var mrp && price > mrp)
             {
-                errors[field] = [$"{line.Name} has MRP ₹{mrp:0.##}: the price can't be above it."];
+                errors[field] = [$"{line.Name} has MRP ₹{Money.Rs(mrp)}: the price can't be above it."];
             }
             else if (!isOwner && price != quoted && line.ProductId is { } pricedId && LedgerService.DiscountProblem(line.Name, options[pricedId], price, maxDiscount) is { } tooLow)
             {

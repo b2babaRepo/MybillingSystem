@@ -11,7 +11,13 @@ public static class Money
 
     private static readonly System.Globalization.NumberFormatInfo Lakhs = new() { NumberGroupSizes = [3, 2], NumberGroupSeparator = ",", NumberDecimalSeparator = "." };
 
-    /// <summary>An amount as India writes it: 1,34,848, never 134,848.</summary>
+    /// <summary>An amount for a message: ₹ as India writes it, with paise only when there are any (3,200 or 3,200.50).</summary>
+    public static string Rs(decimal amount) => Inr(amount, decimal.Round(amount, 0) == amount ? 0 : 2);
+
+    /// <summary>The same, nothing when there is no amount.</summary>
+    public static string Rs(decimal? amount) => amount is { } a ? Rs(a) : "";
+
+    /// <summary>An amount as India writes it, with so many decimals: 1,34,848, never 134,848.</summary>
     public static string Inr(decimal amount, int decimals = 0) => amount.ToString("N" + decimals, Lakhs);
 
     /// <summary>A positive amount in rupees with at most two decimals (paise).</summary>
