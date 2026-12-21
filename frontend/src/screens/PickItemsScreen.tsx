@@ -1,3 +1,4 @@
+import { listName } from '../lib/listName'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { navigate } from '../router'
 import { categoryOf, nameIn } from '../lib/categoryTree'
@@ -189,7 +190,7 @@ export function PickItemsScreen({ shopId }: { shopId: string }) {
       <div className="-mx-4 -mt-4 lg:mx-0 lg:mt-0 lg:rounded-[22px] lg:pt-3 flex items-center justify-between gap-2 rounded-b-[22px] bg-brand px-4 pb-4 pt-1 text-white">
         <span className="flex flex-col">
           <h1 className="text-xl font-extrabold leading-tight">{t('pick.titleShort')}</h1>
-          <span className="text-sm opacity-90">{t('pick.listCount', { trade: t(`shopType.${activeTrade}`), count: tradeItems.length })}</span>
+          <span className="text-sm opacity-90">{t('pick.listCount', { trade: listName(t, activeTrade), count: tradeItems.length })}</span>
         </span>
         {changes.length > 0 && (
           <button onClick={() => setShowChanges(true)} className="flex min-h-9 shrink-0 items-center gap-1 rounded-full bg-white/20 px-3 text-sm font-semibold text-white">
@@ -213,7 +214,7 @@ export function PickItemsScreen({ shopId }: { shopId: string }) {
       <p className="text-sm text-muted">{t('pick.hint2')}</p>
       {trades.length > 1 && (
         <div className="flex gap-2 overflow-x-auto">
-          {trades.map((x) => <button key={x} onClick={() => { setTrade(x); setCategory('') }} className={chip(x === activeTrade)}>{t(`shopType.${x}`)}</button>)}
+          {trades.map((x) => <button key={x} onClick={() => { setTrade(x); setCategory('') }} className={chip(x === activeTrade)}>{listName(t, x)}</button>)}
         </div>
       )}
       <input value={q} onChange={(e) => setQ(e.target.value)} type="search" placeholder={searchHint ? t('pick.searchAny', { hint: searchHint }) : t('pick.search')} aria-label={t('pick.search')} className="h-12 rounded-xl border border-line bg-white px-4 text-[16px]" />

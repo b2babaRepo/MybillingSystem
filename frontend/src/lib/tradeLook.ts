@@ -17,7 +17,7 @@ export interface TradeLook {
 const LOOKS: Record<string, TradeLook> = {
   kirana: { ink: '#8a5a00', soft: '#fff1cc', icon: 'sack', names: { hi: 'किराना', en: 'Grocery', gu: 'કરિયાણું' } },
   clothes: { ink: '#33409a', soft: '#e6e9fa', icon: 'shirt', names: { hi: 'कपड़े', en: 'Clothes', gu: 'કપડાં' } },
-  hardware: { ink: '#3a5468', soft: '#e3ebf1', icon: 'wrench', names: { hi: 'हार्डवेयर', en: 'Hardware', gu: 'હાર્ડવેર' } },
+  hardware: { ink: '#3a5468', soft: '#e3ebf1', icon: 'wrench', names: { hi: 'हार्डवेयर, पेंट', en: 'Hardware & paint', gu: 'હાર્ડવેર, રંગ' } },
   building_materials: { ink: '#4f4a40', soft: '#ece8e0', icon: 'screw', names: { hi: 'बिल्डिंग मटीरियल', en: 'Building material', gu: 'બિલ્ડિંગ મટીરિયલ' } },
   paint: { ink: '#a1285f', soft: '#fbe3ee', icon: 'brush', names: { hi: 'पेंट', en: 'Paint', gu: 'રંગ' } },
   electrical: { ink: '#9a4d00', soft: '#ffe9d1', icon: 'bulb', names: { hi: 'इलेक्ट्रिकल', en: 'Electrical', gu: 'ઇલેક્ટ્રિકલ' } },
@@ -54,5 +54,5 @@ const PLAIN: TradeLook = { ink: '#0f6b5c', soft: '#e3f3ef', icon: 'box' }
 export const lookOf = (type: string | null | undefined): TradeLook => (type && LOOKS[type]) || PLAIN
 
 /** The kinds of shop a customer picks from on Home, most-visited first. */
-export const SHOP_KINDS = ['kirana', 'clothes', 'hardware', 'medical', 'electrical', 'paint', 'dairy', 'sweets', 'beauty', 'jewellery', 'toys',
+export const SHOP_KINDS = ['kirana', 'clothes', 'hardware', 'medical', 'electrical', 'dairy', 'sweets', 'beauty', 'jewellery', 'toys',
   'restaurant', 'building_materials', 'woodwork', 'water_supply', 'sales_service', 'agri_equipment', 'hygiene'] as const

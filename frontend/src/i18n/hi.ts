@@ -194,7 +194,7 @@ export const hi: Texts = {
     kirana: 'किराना',
     building_materials: 'सीमेंट और बिल्डिंग मटीरियल',
     paint: 'पेंट',
-    hardware: 'हार्डवेयर',
+    hardware: 'हार्डवेयर और पेंट',
     electrical: 'इलेक्ट्रिकल',
     woodwork: 'लकड़ी का काम (प्लाई, लकड़ी, फर्नीचर)',
     banquet: 'बैंक्वेट / मैरिज हॉल / पार्टी हॉल',

@@ -7,7 +7,7 @@ import { ICONS, nameIn, type Category, type Department } from '../lib/categoryTr
 import { shrinkPhoto } from '../lib/images'
 import { applyMenu, baseTree, menuNodesQuery, menuPicture, menuTradeOf, useMenuNodes, type MenuNode } from '../lib/menuConfig'
 import { KINDS_MENU, kindPicture, lookOf, SHOP_KINDS } from '../lib/tradeLook'
-import { SHOP_TYPES, type ShopType } from '../lib/reports'
+import { LIST_TRADES, type ShopType } from '../lib/reports'
 import { TRADE_MENUS } from '../lib/tradeMenus'
 import { shownError } from '../lib/notify'
 
@@ -27,7 +27,7 @@ const slug = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a
 export function PlatformMenuPanel() {
   const { t, i18n } = useTranslation()
   // Every trade with a menu; trades sharing a tree (hardware, building material) show once.
-  const tradeList = useMemo(() => SHOP_TYPES.filter((x) => TRADE_MENUS[x] && menuTradeOf(x) === x), [])
+  const tradeList = useMemo(() => LIST_TRADES.filter((x) => TRADE_MENUS[x] && menuTradeOf(x) === x), [])
   const [trade, setTrade] = useState<ShopType>('kirana')
   const base = baseTree(trade)
   const queryClient = useQueryClient()

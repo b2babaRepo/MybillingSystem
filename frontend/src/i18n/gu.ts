@@ -194,7 +194,7 @@ export const gu: Texts = {
     kirana: 'કરિયાણું / ગ્રોસરી',
     building_materials: 'સિમેન્ટ અને બાંધકામ સામગ્રી',
     paint: 'પેઇન્ટ',
-    hardware: 'હાર્ડવેર',
+    hardware: 'હાર્ડવેર અને પેઇન્ટ',
     electrical: 'ઇલેક્ટ્રિકલ',
     woodwork: 'લાકડાનું કામ (પ્લાયવુડ, લાકડું, ફર્નિચર)',
     banquet: 'બેન્ક્વેટ / લગ્ન હોલ / પાર્ટી હોલ',

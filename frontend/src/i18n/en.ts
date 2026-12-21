@@ -192,7 +192,7 @@ export const en = {
     kirana: 'Kirana / grocery',
     building_materials: 'Cement & building material',
     paint: 'Paint',
-    hardware: 'Hardware',
+    hardware: 'Hardware & paint',
     electrical: 'Electrical',
     woodwork: 'Wood work (plywood, timber, furniture)',
     banquet: 'Banquet / marriage hall / party hall',

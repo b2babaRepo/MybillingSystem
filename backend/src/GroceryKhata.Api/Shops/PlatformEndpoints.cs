@@ -538,7 +538,7 @@ public static class PlatformEndpoints
         return await ChangeAsync(id, db, ct, shop =>
         {
             shop.Type = request.Type;
-            shop.ExtraTypes = (request.ExtraTypes ?? []).Where(x => x != request.Type).Distinct().Select(ShopTypes.Name).ToArray();
+            shop.ExtraTypes = (request.ExtraTypes ?? []).Select(ShopTypes.Current).Where(x => x != ShopTypes.Current(request.Type)).Distinct().Select(ShopTypes.Name).ToArray();
             shop.RequestedTypes = null;
         }, scopes, user, "trades");
     }

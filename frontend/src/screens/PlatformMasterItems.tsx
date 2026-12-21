@@ -1,4 +1,5 @@
-import { SHOP_TYPES, type ShopType } from '../lib/reports'
+import { listName } from '../lib/listName'
+import { LIST_TRADES, type ShopType } from '../lib/reports'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -38,7 +39,7 @@ function SuggestionsQueue({ onDone }: { onDone: () => void }) {
       <ul className="mt-2 flex flex-col gap-1">
         {rows.map((r) => (
           <li key={r.id} className="flex items-center gap-2 rounded-xl bg-white px-2">
-            <span className="min-w-0 flex-1">{r.name}<span className="block text-xs text-muted">{t(`shopType.${r.trade}`)} · {r.category} · {t(`units.${r.unit}`)} · {r.shopName}{r.note ? ` · ${r.note}` : ''}</span></span>
+            <span className="min-w-0 flex-1">{r.name}<span className="block text-xs text-muted">{listName(t, r.trade)} · {r.category} · {t(`units.${r.unit}`)} · {r.shopName}{r.note ? ` · ${r.note}` : ''}</span></span>
             <button onClick={() => void decide(r, true)} className="min-h-11 px-2 font-semibold text-brand">{t('masterItems.approve')}</button>
             <button onClick={() => void decide(r, false)} className="min-h-11 px-2 font-semibold">{t('masterItems.reject')}</button>
           </li>
@@ -111,9 +112,9 @@ export function MasterItemsPanel() {
         <div className="flex min-h-[76px] flex-col justify-between rounded-[18px] bg-[#edf2f1] p-3 text-[#33423d]"><span className="text-[13px] font-bold">{t('plat5.off')}</span><b className="text-2xl">{rows.filter((r) => !r.isActive).length}</b></div>
       </div>
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
-        {SHOP_TYPES.filter((x) => x !== 'other').map((x) => (
+        {LIST_TRADES.filter((x) => x !== 'other').map((x) => (
           <button key={x} onClick={() => { setTrade(x); setEditing(null) }} aria-pressed={trade === x}
-            className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap transition ${trade === x ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'border border-line bg-white'}`}>{t(`shopType.${x}`)}</button>
+            className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-semibold whitespace-nowrap transition ${trade === x ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'border border-line bg-white'}`}>{listName(t, x)}</button>
         ))}
       </div>
       <span className="relative block">

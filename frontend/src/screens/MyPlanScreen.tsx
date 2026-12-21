@@ -9,7 +9,7 @@ import { priceFor, useSubscription, type PlanTerm, type Quote } from '../lib/bil
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { shownError, shownDone } from '../lib/notify'
-import { SHOP_TYPES, shopTypes, useShopSettings, type ShopType } from '../lib/reports'
+import { LIST_TRADES, shopTypes, useShopSettings, type ShopType } from '../lib/reports'
 
 const STATUS_STYLE: Record<string, string> = {
   trial: 'bg-brand-soft text-brand-deep', active: 'bg-emerald-50 text-emerald-900', complimentary: 'bg-violet-50 text-violet-900',
@@ -41,7 +41,7 @@ export function MyPlanScreen({ shopId, welcome = false }: { shopId: string; welc
   // A paying shop renews or moves up: its own plan and those above it, nothing below.
   const paying = s.status === 'active' || s.status === 'grace'
   // A trade's own plan (Jewellery) shows only to shops of that trade, or to a shop already on it.
-  const onSale = s.plans.filter((p) => p.code !== 'free' && (!(SHOP_TYPES as string[]).includes(p.code) || trades.includes(p.code as ShopType) || p.code === s.planCode))
+  const onSale = s.plans.filter((p) => p.code !== 'free' && (!(LIST_TRADES as string[]).includes(p.code) || trades.includes(p.code as ShopType) || p.code === s.planCode))
   const offered = paying ? onSale.slice(Math.max(0, onSale.findIndex((p) => p.code === s.planCode))) : onSale
   const planCode = picked ?? (offered.some((p) => p.code === s.chosenPlanCode) ? s.chosenPlanCode : null) ?? (s.status !== 'trial' && s.planCode !== 'free' ? s.planCode : 'basic')
   const terms: PlanTerm[] = s.monthlyAvailable ? ['monthly', 'year1', 'year3', 'year5'] : ['year1', 'year3', 'year5']

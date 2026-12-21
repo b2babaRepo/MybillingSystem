@@ -109,7 +109,7 @@ export function TradeBillPanel({ shopId, shopType, customer, onKhata, products, 
   onAddLine: (line: CartLine) => void
 }) {
   const { t } = useTranslation()
-  const paint = shopType === 'paint'
+  const paint = shopType === 'hardware' || shopType === 'paint'
   // Painters bring paint customers, electricians bring electrical ones: the same commission.
   const fitters = paint || shopType === 'electrical' || shopType === 'woodwork'
   const painters = useQuery({ queryKey: [shopId, 'painters'], queryFn: () => api<Painter[]>('/v1/painters'), enabled: fitters }).data

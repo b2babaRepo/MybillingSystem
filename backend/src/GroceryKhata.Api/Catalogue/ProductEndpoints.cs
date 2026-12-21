@@ -338,9 +338,10 @@ public static class ProductEndpoints
         {
             // One of the shop's own trades ("sweets"), else its main one.
             var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Type, s.ExtraTypes }).SingleAsync(ct);
-            var asked = Enum.TryParse<GroceryKhata.Api.Shops.ShopType>(type?.Replace("_", ""), ignoreCase: true, out var t) ? t : shop.Type;
+            var asked = GroceryKhata.Api.Shops.ShopTypes.Current(Enum.TryParse<GroceryKhata.Api.Shops.ShopType>(type?.Replace("_", ""), ignoreCase: true, out var t) ? t : shop.Type);
             var trade = asked == shop.Type || shop.ExtraTypes.Contains(GroceryKhata.Api.Shops.ShopTypes.Name(asked)) ? asked : shop.Type;
-            var rows = StarterItems.For(trade);
+            // A hardware and paint shop starts with both sets.
+            IReadOnlyList<ImportRow> rows = trade == GroceryKhata.Api.Shops.ShopType.Hardware ? [.. StarterItems.For(trade), .. StarterItems.For(GroceryKhata.Api.Shops.ShopType.Paint)] : StarterItems.For(trade);
             if (rows.Count == 0)
             {
                 return Results.Ok(new ImportResult(0, 0));

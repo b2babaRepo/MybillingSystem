@@ -311,7 +311,7 @@ public static class MasterItems
     private static async Task<IReadOnlyList<MasterItemDto>> ShopListAsync(string? trade, AppDbContext db, ITenantContext tenant, CancellationToken ct)
     {
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Type, s.ExtraTypes }).SingleAsync(ct);
-        var trades = shop.ExtraTypes.Append(ShopTypes.Name(shop.Type)).ToList();
+        var trades = ShopTypes.Lists(shop.Type, shop.ExtraTypes);
         if (trade is not null)
         {
             trades = trades.Where(t => t == trade).ToList();
@@ -359,8 +359,8 @@ public static class MasterItems
         scope.ServiceProvider.GetRequiredService<TenantContext>().SetShop(shopId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var trade = await db.Shops.AsNoTracking().Where(s => s.Id == shopId).Select(s => s.Type).SingleAsync(ct);
-        var name = ShopTypes.Name(trade);
-        var ids = await db.MasterItems.AsNoTracking().Where(i => i.IsActive && i.Trade == name).Select(i => i.Id).ToListAsync(ct);
+        var lists = ShopTypes.Lists(trade, []);
+        var ids = await db.MasterItems.AsNoTracking().Where(i => i.IsActive && lists.Contains(i.Trade)).Select(i => i.Id).ToListAsync(ct);
         if (ids.Count > 0)
         {
             await AddToShopAsync(ids, userId, db, scope.ServiceProvider.GetRequiredService<ITenantContext>(), scope.ServiceProvider.GetRequiredService<StockService>(), ct);
@@ -371,7 +371,7 @@ public static class MasterItems
         IReadOnlyDictionary<int, IReadOnlyList<string>>? sizes = null)
     {
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Type, s.ExtraTypes }).SingleAsync(ct);
-        var trades = shop.ExtraTypes.Append(ShopTypes.Name(shop.Type)).ToList();
+        var trades = ShopTypes.Lists(shop.Type, shop.ExtraTypes);
         var items = await db.MasterItems.AsNoTracking().Where(i => ids.Contains(i.Id) && i.IsActive && trades.Contains(i.Trade)).ToListAsync(ct);
         if (items.Count == 0)
         {
@@ -479,7 +479,7 @@ public static class MasterItems
     private static async Task<(List<(Product Product, MasterItem Master)> Changed, List<MasterItem> Fresh)> CompareAsync(AppDbContext db, ITenantContext tenant, bool track, CancellationToken ct)
     {
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Type, s.ExtraTypes }).SingleAsync(ct);
-        var trades = shop.ExtraTypes.Append(ShopTypes.Name(shop.Type)).ToList();
+        var trades = ShopTypes.Lists(shop.Type, shop.ExtraTypes);
         var masters = await db.MasterItems.AsNoTracking().Where(i => i.IsActive && trades.Contains(i.Trade)).ToListAsync(ct);
         var products = await (track ? db.Products : db.Products.AsNoTracking()).Where(p => p.IsActive).ToListAsync(ct);
 
@@ -593,7 +593,7 @@ public static class MasterItems
     public static async Task<int> LinkByNameAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct)
     {
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Type, s.ExtraTypes }).SingleAsync(ct);
-        var trades = shop.ExtraTypes.Append(ShopTypes.Name(shop.Type)).ToList();
+        var trades = ShopTypes.Lists(shop.Type, shop.ExtraTypes);
         var unlinked = await db.Products.AsNoTracking().Where(p => p.IsActive && p.MasterItemId == null).Select(p => new { p.Id, p.Name }).ToListAsync(ct);
         if (unlinked.Count == 0)
         {
@@ -642,7 +642,7 @@ public static class MasterItems
     private static async Task<IResult> SuggestAsync(SuggestRequest request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
     {
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.Name, s.Type, s.ExtraTypes }).SingleAsync(ct);
-        var trades = shop.ExtraTypes.Append(ShopTypes.Name(shop.Type)).ToList();
+        var trades = ShopTypes.Lists(shop.Type, shop.ExtraTypes);
         var trade = request.Trade ?? ShopTypes.Name(shop.Type);
         var errors = Check(new MasterItemRequest(trade, request.Category, request.Name, null, request.Unit, null, null));
         if (!trades.Contains(trade)) errors["Trade"] = ["Suggest for one of your shop's trades."];
