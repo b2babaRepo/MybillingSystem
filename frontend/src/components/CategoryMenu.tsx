@@ -1,3 +1,4 @@
+import { inPacks } from '../lib/packs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
@@ -443,7 +444,7 @@ function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, onSet, bags = 0, o
       {onAddBag && p.bagSize ? (
         // Items kept in bags: a whole sealed bag at the bag price, beside the loose stepper.
         <button onClick={() => onAddBag(p)} className={`mt-1 flex h-9 items-center justify-center gap-1 rounded-[10px] border-[1.5px] text-sm font-bold ${bags > 0 ? 'border-warn bg-warn-soft text-warn-ink' : 'border-brand-line text-brand-strong'}`}>
-          {t('bag.sellBag')}{p.bagPrice ? ` · ₹${p.bagPrice}` : ''}{bags > 0 ? ` (${bags})` : ''}
+          + {inPacks(1, p.unit, t, p.purchaseUnit)}{p.bagPrice ? ` · ₹${p.bagPrice}` : ''}{bags > 0 ? ` (${bags})` : ''}
         </button>
       ) : null}
     </article>

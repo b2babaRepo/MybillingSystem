@@ -337,7 +337,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   const customerMatch = path.match(/^\/c\/([0-9a-f-]+)(?:\?e=([0-9a-f-]+))?$/)
   const orderMatch = path.match(/^\/o\/([0-9a-f-]+)$/)
   const productMatch = path.match(/^\/p\/([0-9a-f-]+)$/)
-  const tagsMatch = path.match(/^\/tags\/([0-9a-f,-]+)$/)
+  const tagsMatch = path.match(/^\/tags(?:\/([0-9a-f,-]+))?$/)
   const jwlTagsMatch = path.match(/^\/jewellery\/tags(?:\/([0-9a-f,-]+))?$/)
   const printMatch = path.match(/^\/print\/(statement|bill|supplier|slip)\/([0-9a-f-]+)(?:\/(\d{4}-\d{2}))?$/)
   const isItemsPage = !!productMatch || path === '/items/pick' || path === '/stocktake' || path === '/stock-statement' || path === '/stock-health' || path === '/categories' || path === '/import' || path === '/items/common'
@@ -679,7 +679,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : jwlTagsMatch ? (
           <JewelleryTagsScreen shopId={shopId} shopName={shopName} ids={jwlTagsMatch[1] ? jwlTagsMatch[1].split(',') : []} />
         ) : tagsMatch && isOwner ? (
-          <TagsScreen shopId={shopId} shopName={shopName} ids={tagsMatch[1].split(',')} />
+          <TagsScreen shopId={shopId} shopName={shopName} ids={tagsMatch[1]?.split(',') ?? []} />
         ) : productMatch ? (
           <ProductScreen shopId={shopId} productId={productMatch[1]} isOwner={isOwner} />
         ) : path === '/stocktake' ? (
