@@ -1,4 +1,4 @@
-import { lineAmount } from './stripQty'
+import { cartAmount } from './stripQty'
 import type { OutboxOp } from './outbox'
 import type { Customer, LedgerEntryKind, Product, Statement, StatementLine, Today } from './types'
 
@@ -131,8 +131,8 @@ export function mergeToday(server: Today | undefined, ops: OutboxOp[]): Today | 
       else if (body.paymentMode === 'cheque') today.chequesPending = round2((today.chequesPending ?? 0) + body.amount)
       else today.cash = round2(today.cash + body.amount)
     } else if (op.kind === 'bill') {
-      const body = op.body as { customerId: string | null; lines: { quantity: number; unitPrice: number; unit?: string }[]; paidAmount: number; paymentMode: 'cash' | 'upi'; payments?: { mode: string; amount: number }[] }
-      const total = round2(body.lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
+      const body = op.body as { customerId: string | null; lines: { quantity: number; unitPrice: number; unit?: string; bags?: number | null; packPrice?: number | null }[]; paidAmount: number; paymentMode: 'cash' | 'upi'; payments?: { mode: string; amount: number }[] }
+      const total = round2(body.lines.reduce((sum, l) => sum + cartAmount(l), 0))
       today.sales = round2(today.sales + total)
       today.bills += 1
       for (const p of body.payments ?? [{ mode: body.paymentMode, amount: body.paidAmount }]) {

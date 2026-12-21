@@ -43,6 +43,30 @@ public sealed class ElectricalShopTests(ApiFactory api)
         Assert.True(Units.IsWhole(Unit.Coil));
     }
 
+    [Fact]
+    public async Task A_coil_comes_to_exactly_its_price_and_a_changed_rate_is_worked_out_as_usual()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Bijli Electricals");
+        var wire = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = wire, name = "Wire 2.5 sq mm", unit = "metre", sellingPrice = 35m, gstRate = 18m, hsnCode = "8544", bagSize = 90m, purchaseUnit = "coil", bagPrice = 2900m })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/stock-movements", new { id = Guid.CreateVersion7(), productId = wire, kind = "purchase", quantity = 450m, bags = 5m })).EnsureSuccessStatusCode();
+        async Task<BillDto> Sell(object line, decimal paid)
+        {
+            var made = await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), paidAmount = paid, paymentMode = "cash", lines = new[] { line } });
+            Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync());
+            return await made.ReadAsync<BillDto>();
+        }
+
+        var coil = await Sell(new { productId = wire, quantity = 90m, unitPrice = 32.22m, bags = 1m, packPrice = 2900m }, 2900m);
+        Assert.Equal(2900m, coil.Total);
+        Assert.Equal(2900m, coil.Lines[0].TaxableValue + coil.Lines[0].Cgst + coil.Lines[0].Sgst);
+        Assert.Equal(2700m, (await Sell(new { productId = wire, quantity = 90m, unitPrice = 30m, bags = 1m, packPrice = 2900m }, 2700m)).Total);
+        // A short coil (88 m) isn't a whole one: it goes by its metres.
+        Assert.Equal(2899.60m, (await Sell(new { productId = wire, quantity = 88m, unitPrice = 32.95m, bags = 1m, packPrice = 2900m }, 2899.60m)).Total);
+        // An app not updated yet sends no pack price: as before.
+        Assert.Equal(2899.80m, (await Sell(new { productId = wire, quantity = 90m, unitPrice = 32.22m, bags = 1m }, 2899.80m)).Total);
+    }
+
     [Theory]
     [InlineData(false, SerialStatus.Defective)]
     [InlineData(true, SerialStatus.InStock)]

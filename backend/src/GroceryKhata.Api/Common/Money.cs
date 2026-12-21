@@ -34,6 +34,16 @@ public static class Money
     public static decimal LineAmount(decimal quantity, decimal unitPrice, Unit? unit = null) =>
         decimal.Round((IsMeasured(unit) ? quantity : ExactQuantity(quantity)) * unitPrice, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// The amount of a line sold in whole packs at the pack's price: a 90 m coil at ₹2,900 is ₹2,900, though ₹2,900 ÷ 90 rounds to
+    /// ₹32.22 a metre and 90 of those are ₹2,899.80. Only when the rate is that pack price to the paisa; a rate changed since
+    /// (a discount, an offer, GST on top) is worked out the ordinary way.
+    /// </summary>
+    public static decimal PackAmount(decimal quantity, decimal unitPrice, Unit? unit, decimal? packs, decimal? packPrice) =>
+        packs is > 0 && packPrice is > 0 && Math.Abs((packs.Value * packPrice.Value) - (quantity * unitPrice)) <= (quantity * 0.005m) + 0.005m
+            ? decimal.Round(packs.Value * packPrice.Value, 2, MidpointRounding.AwayFromZero)
+            : LineAmount(quantity, unitPrice, unit);
+
     /// <summary>Goods weighed or measured: three decimals are the gram, the ml or the mm, never a part of a pack.</summary>
     public static bool IsMeasured(Unit? unit) =>
         unit is Unit.Kg or Unit.G or Unit.Litre or Unit.Ml or Unit.Tonne or Unit.Quintal or Unit.Metre;

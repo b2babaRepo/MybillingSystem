@@ -88,7 +88,7 @@ public sealed partial class LedgerService
 
                 // A free item on bill value: a ₹0 line, given only while the rest of the bill reaches the offer's amount.
                 bool IsFreeLine(BillLineRequest l) => l.OfferId is { } fid && offers.GetValueOrDefault(fid)?.Kind == SaleOfferKind.BillFreeItem;
-                var paidPart = request.Lines.Where(l => !IsFreeLine(l)).Sum(l => Money.LineAmount(l.Quantity, l.UnitPrice, l.Unit ?? products.GetValueOrDefault(l.ProductId ?? Guid.Empty)?.Unit));
+                var paidPart = request.Lines.Where(l => !IsFreeLine(l)).Sum(l => Money.PackAmount(l.Quantity, l.UnitPrice, l.Unit ?? products.GetValueOrDefault(l.ProductId ?? Guid.Empty)?.Unit, l.Bags, l.PackPrice));
                 var promotionsAllow = !isOwner && (billOffer is not null || loyaltyValue > 0 || offers.Values.Any(o => o.Kind is not (SaleOfferKind.Percent or SaleOfferKind.Amount or SaleOfferKind.BillFreeItem)))
                     && await PromotionsAllowAsync(request.Lines.Where(l => !IsFreeLine(l)).ToList(), products, billAt, cancellationToken, loyaltyValue);
 
@@ -230,7 +230,7 @@ public sealed partial class LedgerService
                             Bags = line.Bags is > 0 and <= 100_000 && product?.BagSize != null ? line.Bags : null,
                             Size = measured?.Label,
                             Pieces = measured is null ? null : line.Size!.Pieces,
-                            Amount = Money.LineAmount(line.Quantity, line.UnitPrice, line.Unit ?? product?.Unit),
+                            Amount = Money.PackAmount(line.Quantity, line.UnitPrice, line.Unit ?? product?.Unit, product?.BagSize is { } holds && line.Quantity == line.Bags * holds ? line.Bags : null, line.PackPrice),
                             // Clothes: 5% or 18% by the piece price (GarmentGst); a bill re-made from a snapshot keeps its rates.
                             GstRate = taxSnapshot is null ? GarmentGst.RateFor(product?.HsnCode, product?.GstRate, line.UnitPrice, line.Quantity, line.FreeQuantity) : taxSnapshot[i].GstRate,
                             HsnCode = taxSnapshot is null ? product?.HsnCode : taxSnapshot[i].HsnCode,
@@ -263,7 +263,7 @@ public sealed partial class LedgerService
 
                 // A bill from an app not yet updated (or queued there with no internet) was added up, and paid, by the old rule for odd
                 // grams. Paid in full by that rule, it keeps those amounts: the customer has gone, and a few paise must not refuse it.
-                var oldAmounts = lines.Where(l => l.Charge is null && Money.IsMeasured(l.Unit)).Select(l => (Line: l, Old: Money.LineAmount(l.Quantity, l.UnitPrice))).Where(x => x.Old != x.Line.Amount).ToList();
+                var oldAmounts = lines.Where(l => l.Charge is null && l.Bags is null && Money.IsMeasured(l.Unit)).Select(l => (Line: l, Old: Money.LineAmount(l.Quantity, l.UnitPrice))).Where(x => x.Old != x.Line.Amount).ToList();
                 if (oldAmounts.Count > 0 && lines.Sum(l => l.Amount) + (request.RoundOff ?? 0m) is var asked && request.PaidAmount != asked
                     && request.PaidAmount == asked + oldAmounts.Sum(x => x.Old - x.Line.Amount))
                 {
