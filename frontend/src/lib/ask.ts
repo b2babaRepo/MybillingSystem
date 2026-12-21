@@ -13,30 +13,43 @@ export type AdminReason = { reason: string; note: string; caseRef?: string }
 
 /** The admin's reason for a change; null when cancelled. The answer comes back as JSON from the box. */
 export function askReason(message: string, last?: AdminReason): Promise<AdminReason | null> {
-  return new Promise((done) => (show
-    ? show({ message, kind: 'reason', value: last ? JSON.stringify(last) : undefined, done: (a) => done(a ? (JSON.parse(a) as AdminReason) : null) })
-    : done(null)))
+  return new Promise((done) => put({ message, kind: 'reason', value: last ? JSON.stringify(last) : undefined, done: (a) => done(a ? (JSON.parse(a) as AdminReason) : null) }))
 }
 
 let show: ((q: Question) => void) | null = null
 
+/** Asked before the box was there (it loads just after the first screen): shown once it is, never taken as a no. */
+let early: Question | null = null
+
+function put(q: Question) {
+  if (show) return show(q)
+  early?.done(null)
+  early = q
+}
+
 /** AskHost registers how it shows a question; null when it goes away. */
-export function setAskHost(host: ((q: Question) => void) | null) { show = host }
+export function setAskHost(host: ((q: Question) => void) | null) {
+  show = host
+  if (!host || !early) return
+  const q = early
+  early = null
+  host(q)
+}
 
 export function ask(message: string, value?: string): Promise<string | null> {
-  return new Promise((done) => (show ? show({ message, value, kind: 'text', done }) : done(null)))
+  return new Promise((done) => put({ message, value, kind: 'text', done }))
 }
 
 export function confirmAsk(message: string): Promise<boolean> {
-  return new Promise((done) => (show ? show({ message, kind: 'confirm', done: (a) => done(a !== null) }) : done(false)))
+  return new Promise((done) => put({ message, kind: 'confirm', done: (a) => done(a !== null) }))
 }
 
 /** A passcode: digits only, hidden as they are typed. Null when cancelled. */
 export function askSecret(message: string): Promise<string | null> {
-  return new Promise((done) => (show ? show({ message, kind: 'secret', done }) : done(null)))
+  return new Promise((done) => put({ message, kind: 'secret', done }))
 }
 
 /** A message with just OK, in place of the browser's alert(). */
 export function tell(message: string): Promise<void> {
-  return new Promise((done) => (show ? show({ message, kind: 'tell', done: () => done() }) : done()))
+  return new Promise((done) => put({ message, kind: 'tell', done: () => done() }))
 }
