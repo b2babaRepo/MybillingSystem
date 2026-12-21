@@ -1,8 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
-import { AskHost } from './components/Ask'
 import { Toaster } from './components/Toaster'
 import { AppLockGate } from './components/AppLock'
 import { i18nReady } from './i18n'
@@ -12,6 +11,14 @@ import { installSyncHandler } from './lib/data'
 import { installOutboxNotices } from './lib/outboxNotices'
 import { getSession, subscribeSession } from './lib/session'
 import './lib/pwa'
+import { setAskHost } from './lib/ask'
+
+// The question box: nothing asks on the first screen, so it comes just after (lib/ask keeps an early question for it).
+// If it can't be fetched, a question counts as cancelled rather than waiting for ever.
+const AskHost = lazy(() => import('./components/Ask').then((m) => ({ default: m.AskHost })).catch(() => {
+  setAskHost((q) => q.done(null))
+  return { default: () => null }
+}))
 
 // A tab left open across an update asks for files the update replaced: without this it goes white. Once only,
 // so a real outage shows its error instead of reloading for ever.
@@ -50,7 +57,7 @@ void i18nReady.then(() => createRoot(document.getElementById('root')!).render(
       {/* The passcode set on this phone, if any: asked on opening and after a while in the background. */}
       <AppLockGate><App /></AppLockGate>
       {/* The app's own question box (in place of browser pop-ups, which some browsers block). */}
-      <AskHost />
+      <Suspense fallback={null}><AskHost /></Suspense>
       {/* Done / didn't work messages after an add, change or removal (lib/notify). */}
       <Toaster />
     </QueryClientProvider>
