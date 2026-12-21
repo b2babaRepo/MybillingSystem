@@ -1,3 +1,4 @@
+import { packLitres } from '../lib/paintQuote'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -168,6 +169,10 @@ function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: s
   const [tint, setTint] = useState('')
   const [quantity, setQuantity] = useState('1')
   const base = products.find((p) => p.id === baseId)
+  // Paint comes in litres: a tin says so in its unit or name, so cement and nails stay out of these lists.
+  const inLitres = products.filter((p) => !p.isService && (p.unit === 'litre' || p.unit === 'ml' || packLitres(p.name)))
+  const tins = inLitres.length > 0 ? inLitres : products
+  const drop = (unit?: string | null) => t(`units.${unit === 'litre' ? 'litre' : 'ml'}`)
   // The shade's recipe (from the tinting machine's card): its colourants come off stock with the tin.
   const queryClient = useQueryClient()
   const recipes = useQuery({ queryKey: [shopId, 'tint-recipes'], queryFn: () => api<Recipe[]>('/v1/tint-recipes'), staleTime: 60_000 }).data ?? []
@@ -214,7 +219,7 @@ function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: s
           <span className="mb-1 block text-sm font-medium text-muted">{t('trade.base')}</span>
           <select value={baseId} onChange={(e) => setBaseId(e.target.value)} className="h-12 w-full rounded-xl border border-line bg-white px-3 text-lg">
             <option value="">—</option>
-            {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatRupees(p.sellingPrice)}</option>)}
+            {tins.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatRupees(p.sellingPrice)}</option>)}
           </select>
         </label>
         <div className="grid grid-cols-3 gap-2">
@@ -226,7 +231,7 @@ function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: s
         {code && !editing && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted">{recipe
-              ? t('tint.takesOff', { parts: recipe.parts.map((p) => `${p.name ?? ''} ${p.perLitre} ${p.unit ? t(`units.${p.unit}`, { defaultValue: p.unit }) : ''}`.trim()).join(', ') })
+              ? t('tint.takesOff', { parts: recipe.parts.map((p) => `${p.name ?? ''} ${p.perLitre} ${drop(p.unit)}`.trim()).join(', ') })
               : t('tint.noRecipe')}</span>
             <button type="button" onClick={() => setEditing(recipe ? recipe.parts.map((p) => ({ colourantId: p.colourantId, perLitre: String(p.perLitre) })) : [{ colourantId: '', perLitre: '' }])}
               className="min-h-11 rounded-xl border border-line px-3 font-semibold">{t(recipe ? 'tint.edit' : 'tint.add')}</button>
@@ -239,7 +244,7 @@ function TintSheet({ shopId, customerId, products, onClose, onAdd }: { shopId: s
               <div key={i} className="flex gap-2">
                 <select aria-label={t('tint.colourant')} value={p.colourantId} onChange={(e) => setEditing(editing.map((x, j) => j === i ? { ...x, colourantId: e.target.value } : x))} className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-2">
                   <option value="">{t('tint.colourant')}</option>
-                  {products.filter((x) => !x.isService).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  {tins.map((x) => <option key={x.id} value={x.id}>{x.name} ({drop(x.unit)})</option>)}
                 </select>
                 <input aria-label={t('tint.perLitre')} placeholder={t('tint.perLitre')} value={p.perLitre} inputMode="decimal"
                   onChange={(e) => setEditing(editing.map((x, j) => j === i ? { ...x, perLitre: e.target.value.replace(/[^\d.]/g, '') } : x))} className="h-11 w-28 rounded-xl border border-line px-2" />

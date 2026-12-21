@@ -81,6 +81,8 @@ export function usePopularOrder(shopId: string) {
   return useMemo(() => new Map((query.data ?? []).map((p, i) => [p.id, i])), [query.data])
 }
 
+const BY_NAME = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+
 export function useProducts(shopId: string) {
   const query = useQuery({
     queryKey: [shopId, 'products'],
@@ -88,7 +90,8 @@ export function useProducts(shopId: string) {
     queryFn: () => syncProducts(shopId),
   })
   const { ops } = useOutbox(shopId)
-  const products = useMemo(() => mergeProducts(query.data ?? [], ops), [query.data, ops])
+  // By name with numbers in order, so the tins read 1 L, 4 L, 10 L, 20 L.
+  const products = useMemo(() => mergeProducts(query.data ?? [], ops).sort((a, b) => BY_NAME.compare(a.name, b.name)), [query.data, ops])
   return { ...query, products }
 }
 

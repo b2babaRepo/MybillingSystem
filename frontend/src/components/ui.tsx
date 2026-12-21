@@ -78,7 +78,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 lg:items-center lg:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 lg:items-center lg:p-6" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[calc(100dvh-1.5rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl bg-ground p-4 pb-[calc(2rem+env(safe-area-inset-bottom))] lg:max-w-lg lg:rounded-3xl lg:p-5" onClick={(e) => e.stopPropagation()}>
         <div aria-hidden className="mx-auto -mt-1 mb-3 h-1.5 w-10 rounded-full bg-line lg:hidden" />
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -104,7 +104,7 @@ export function Drawer({ title, onClose, children, wide = false }: { title: stri
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/30 lg:items-stretch lg:justify-end print:hidden" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/30 lg:items-stretch lg:justify-end print:hidden" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
         className={`flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-ground shadow-2xl lg:h-full lg:max-h-none ${wide ? 'lg:max-w-6xl' : 'lg:max-w-xl'} lg:rounded-none`}>
         <div className="flex items-center justify-between gap-2 border-b border-line bg-white px-4 py-2">

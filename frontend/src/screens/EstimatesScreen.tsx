@@ -49,7 +49,10 @@ const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : is
 /** Estimates (quotations): open ones to print, share or turn into a bill, and the ones already billed or cancelled. */
 export function EstimatesScreen({ shopId, shopName = '' }: { shopId: string; shopName?: string }) {
   const { t } = useTranslation()
-  const paintShop = shopTypes(useShopSettings(shopId).data).some((x) => x === 'paint' || x === 'hardware' || x === 'building_materials')
+  const settings = useShopSettings(shopId).data
+  // Only a shop that charges GST has any inside its prices.
+  const chargesGst = !!settings?.gstin && !settings.gstComposition
+  const paintShop = shopTypes(settings).some((x) => x === 'paint' || x === 'hardware' || x === 'building_materials')
   const queryClient = useQueryClient()
   // Newest 100 first; "show older" brings 100 more each time (up to 1000).
   const [take, setTake] = useState(100)
@@ -187,8 +190,8 @@ export function EstimatesScreen({ shopId, shopName = '' }: { shopId: string; sho
           </p>
           {e.site && <p className="text-sm text-muted">🏗 {e.site}</p>}
           {phoneOf(e) && <p className="text-xs text-muted">📞 {phoneOf(e)}</p>}
-          <p className="mt-1"><b className="text-lg">{formatRupees(e.total)}</b> <span className="text-xs text-muted">{t('estList.withGst')}</span></p>
-          <p className="text-xs text-muted">{t('estList.splitLine', { base: formatRupees(split(e).base), gst: formatRupees(split(e).gst) })}</p>
+          <p className="mt-1"><b className="text-lg">{formatRupees(e.total)}</b>{chargesGst && <span className="text-xs text-muted"> {t('estList.withGst')}</span>}</p>
+          {chargesGst && <p className="text-xs text-muted">{t('estList.splitLine', { base: formatRupees(split(e).base), gst: formatRupees(split(e).gst) })}</p>}
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted">{t('estList.itemsCount', { count: e.lines.length })} · {stockChip(e)} · {day(e.createdAt)} · <span className={live(e) && daysLeft(e) < 0 ? 'text-due' : ''}>{untilText(e)}</span></p>
           {state(e) === 'partly' && <p className="text-xs font-semibold text-blue-800">{t('estimatePart.leftLine', { amount: formatRupees(e.leftAmount ?? 0), lines: e.lines.map((l, i) => (e.left?.[i] ?? 0) > 0 ? `${l.name} ${e.left?.[i]}` : null).filter(Boolean).join(', ') })}</p>}
           {sent(e) > 0 && <p className="text-xs font-semibold text-brand-strong">🚚 {left(e) > 0 ? t('hwp6.partly', { lines: e.lines.map((l, i) => `${l.name} ${e.delivered?.[i] ?? 0}/${l.quantity}`).join(' · ') }) : t('hwp6.all')}</p>}
@@ -205,7 +208,6 @@ export function EstimatesScreen({ shopId, shopName = '' }: { shopId: string; sho
       {list.length >= take && take < 1000 && (
         <button onClick={() => setTake((n) => n + 100)} className={`min-h-11 self-center rounded-xl px-4 ${btn.outline}`}>{t('estList.older')}</button>
       )}
-      {message && <p className="text-sm text-due">{message}</p>}
     </div>
   )
 }

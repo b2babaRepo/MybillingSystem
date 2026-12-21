@@ -120,7 +120,7 @@ public sealed record MasterImportRequest(string? Trade, string? Text);
 
 public sealed record MasterImportResult(int Added, int Updated, IReadOnlyList<string> Problems);
 
-public static class MasterItems
+public static partial class MasterItems
 {
     public static IEndpointRouteBuilder MapMasterItems(this IEndpointRouteBuilder app)
     {
@@ -305,7 +305,7 @@ public static class MasterItems
         ["Stomach"] = "Stomach & digestion", ["Vitamins"] = "Vitamins & supplements", ["Diabetes & BP"] = "Heart & BP",
     };
 
-    private static MasterItemDto ToDto(MasterItem i) => new(i.Id, i.Trade, i.Category, i.Name, i.NameHi, i.Unit, i.GstRate, i.HsnCode, i.IsActive, i.PackSizes, i.ImageAt, i.ImageCredit);
+    private static MasterItemDto ToDto(MasterItem i) => new(i.Id, i.Trade, i.Category, i.Name, i.NameHi, i.Unit, i.GstRate, i.HsnCode, i.IsActive, SizesOf(i), i.ImageAt, i.ImageCredit);
 
     /// <summary>A trade's active items, or every trade the shop works in.</summary>
     private static async Task<IReadOnlyList<MasterItemDto>> ShopListAsync(string? trade, AppDbContext db, ITenantContext tenant, CancellationToken ct)
@@ -325,8 +325,12 @@ public static class MasterItems
     /// <summary>The sizes to add for a picked item: the ones the shop chose (when it chose any that the item has), else all.</summary>
     private static IReadOnlyList<string> SizesFor(MasterItem item, IReadOnlyDictionary<int, IReadOnlyList<string>>? sizes)
     {
-        var chosen = sizes?.GetValueOrDefault(item.Id)?.Where(s => item.PackSizes.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
-        return chosen is { Count: > 0 } ? chosen : item.PackSizes;
+        var has = SizesOf(item);
+        // An app open since before the sizes were tidied still sends them as the list wrote them.
+        var chosen = sizes?.GetValueOrDefault(item.Id)?.Select(s => has.FirstOrDefault(h => string.Equals(h, s, StringComparison.OrdinalIgnoreCase))
+            ?? (item.PackSizes.FindIndex(raw => string.Equals(raw, s, StringComparison.OrdinalIgnoreCase)) is >= 0 and var at && at < has.Count ? has[at] : null))
+            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return chosen is { Count: > 0 } ? chosen : has;
     }
 
     /// <summary>Each trade's starter items, by name: the everyday items a new shop of that trade nearly always sells.</summary>
@@ -386,7 +390,7 @@ public static class MasterItems
             ? [new ImportRow(NameOf(i), i.Unit, 0, null, i.Category, null, null, i.CatalogueItemId, GstRate: i.GstRate, HsnCode: i.HsnCode, MasterItemId: i.Id, Schedule: ScheduleOf(i),
                 // Dishes are cooked to order: nobody counts them, so a new kitchen can bill them at once.
                 Uncounted: i.Trade == ShopTypes.Name(ShopType.Restaurant))]
-            : SizesFor(i, sizes).Select(size => new ImportRow($"{NameOf(i)} {size}", PackUnit(i.Unit), 0, null, i.Category, null, null, i.CatalogueItemId, GstRate: i.GstRate, HsnCode: i.HsnCode, MasterItemId: i.Id,
+            : SizesFor(i, sizes).Select(size => new ImportRow($"{NameOf(i)} {size}", IsTin(i) ? Unit.Piece : PackUnit(i.Unit), 0, null, i.Category, null, null, i.CatalogueItemId, GstRate: i.GstRate, HsnCode: i.HsnCode, MasterItemId: i.Id,
                 // Clothes sizes make one style: "Men jeans" in 30, 32, 34. Grocery pack sizes stay separate items.
                 StyleName: IsWearSize(i) ? NameOf(i) : null, Size: IsWearSize(i) ? size : null, Schedule: ScheduleOf(i))))
             .ToList();
@@ -465,6 +469,48 @@ public static class MasterItems
     private static bool IsWearSize(MasterItem item) => item.Trade == ShopTypes.Name(ShopType.Clothes);
 
     private static Unit PackUnit(Unit unit) => unit is Unit.Kg or Unit.G or Unit.Litre or Unit.Ml ? Unit.Packet : unit;
+
+    /// <summary>Paint by the litre comes in tins, counted as pieces, not packets.</summary>
+    private static bool IsTin(MasterItem item) => item.Trade == "paint" && item.Unit is (Unit.Litre or Unit.Ml);
+
+    /// <summary>
+    /// The item's sizes as a shop should read them. The lists were typed from catalogues, with a "?" where a size was not
+    /// sure and the unit written once at the end ("1 | 5 | 10 | 20? kg"): the mark goes, and each number takes the weight or
+    /// volume that follows it. Sizes that count something else (6 pads, Rs 10) stay as they are.
+    /// </summary>
+    public static List<string> SizesOf(MasterItem item)
+    {
+        var sizes = item.PackSizes.Select(s => s.Replace("(?)", "").Replace("?", "").Replace("  ", " ").Trim()).ToList();
+        if (item.Trade == ShopTypes.Name(ShopType.Clothes))
+        {
+            return sizes;
+        }
+
+        string? unit = sizes.Any(s => s.Any(char.IsLetter)) ? null : item.Unit switch { Unit.Litre => "L", Unit.Kg => "kg", _ => null };
+        for (var i = sizes.Count - 1; i >= 0; i--)
+        {
+            if (MeasuredSize().Match(sizes[i]) is { Success: true } m)
+            {
+                unit = m.Groups[1].Value;
+            }
+            else if (!BareNumber().IsMatch(sizes[i]))
+            {
+                unit = null;
+            }
+            else if (unit is not null)
+            {
+                sizes[i] = $"{sizes[i]} {unit}";
+            }
+        }
+
+        return sizes;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\d+(?:\.\d+)?\s*(kg|g|gm|ml|l|m)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex MeasuredSize();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\d+(?:\.\d+)?$")]
+    private static partial System.Text.RegularExpressions.Regex BareNumber();
 
     private static List<string> Sizes(IReadOnlyList<string>? sizes) =>
         (sizes ?? []).Select(s => s.Trim()).Where(s => s.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -577,7 +623,7 @@ public static class MasterItems
         foreach (var m in masters)
         {
             var name = m.NameHi ?? m.Name;
-            foreach (var n in m.PackSizes.Count == 0 ? [name, m.Name] : m.PackSizes.SelectMany(size => new[] { $"{name} {size}", $"{m.Name} {size}" }))
+            foreach (var n in m.PackSizes.Count == 0 ? [name, m.Name] : m.PackSizes.Union(SizesOf(m)).SelectMany(size => new[] { $"{name} {size}", $"{m.Name} {size}" }))
             {
                 byName.TryAdd(n, m);
             }

@@ -978,13 +978,18 @@ public static class TradeEndpoints
             .ToListAsync(ct);
         var allSales = await db.Bills.AsNoTracking().Where(b => b.PainterId != null && b.CancelledAt == null)
             .GroupBy(b => b.PainterId!.Value).Select(g => new { PainterId = g.Key, Sales = g.Sum(b => b.Total) }).ToListAsync(ct);
+        // Goods that came back (and price cuts) earn nothing: they come off in the month they came back.
+        var backs = await (from n in db.CreditNotes.AsNoTracking() join b in db.Bills.AsNoTracking() on n.BillId equals b.Id
+                           where b.PainterId != null && b.CancelledAt == null
+                           select new { PainterId = b.PainterId!.Value, n.Total, n.OccurredAt }).ToListAsync(ct);
         var payouts = await db.PainterPayouts.AsNoTracking().OrderByDescending(x => x.PaidOn).ThenByDescending(x => x.Id).ToListAsync(ct);
         var painters = await db.Painters.AsNoTracking().OrderBy(p => p.Name).ToListAsync(ct);
         return TypedResults.Ok(painters.Select(p =>
         {
             var s = sales.FirstOrDefault(x => x.PainterId == p.Id);
-            var total = s?.Sales ?? 0;
-            var earned = decimal.Round(allSales.Where(x => x.PainterId == p.Id).Sum(x => x.Sales) * p.CommissionPercent / 100, 2);
+            var back = backs.Where(x => x.PainterId == p.Id).ToList();
+            var total = (s?.Sales ?? 0) - back.Where(x => x.OccurredAt >= start && x.OccurredAt < end).Sum(x => x.Total);
+            var earned = decimal.Round((allSales.Where(x => x.PainterId == p.Id).Sum(x => x.Sales) - back.Sum(x => x.Total)) * p.CommissionPercent / 100, 2);
             var mine = payouts.Where(x => x.PainterId == p.Id).ToList();
             var paid = mine.Where(x => x.TokenBrand == null).Sum(x => x.Amount);
             return new PainterCommission(p.Id, p.Name, p.Phone, p.CommissionPercent, s?.Bills ?? 0, total, decimal.Round(total * p.CommissionPercent / 100, 2),
@@ -1023,6 +1028,8 @@ public static class TradeEndpoints
         }
 
         var sales = await db.Bills.AsNoTracking().Where(b => b.PainterId == id && b.CancelledAt == null).SumAsync(b => (decimal?)b.Total, ct) ?? 0;
+        sales -= await (from n in db.CreditNotes.AsNoTracking() join b in db.Bills.AsNoTracking() on n.BillId equals b.Id
+                        where b.PainterId == id && b.CancelledAt == null select (decimal?)n.Total).SumAsync(ct) ?? 0;
         var paid = await db.PainterPayouts.AsNoTracking().Where(x => x.PainterId == id && x.TokenBrand == null).SumAsync(x => (decimal?)x.Amount, ct) ?? 0;
         var due = decimal.Round(sales * painter.CommissionPercent / 100, 2) - paid;
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();

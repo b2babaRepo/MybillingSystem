@@ -66,7 +66,7 @@ export function PaintQuote({ shopId, onClose, onSaved }: { shopId: string; onClo
             <input value={r.name} onChange={(e) => set(i, { name: e.target.value })} aria-label={t('hwp7.room')} className="h-11 min-w-0 flex-1 rounded-xl border border-line px-3 font-semibold" />
             {rooms.length > 1 && <button onClick={() => setRooms(rooms.filter((_, k) => k !== i))} aria-label={t('hwp7.remove')} className="h-11 w-11 rounded-xl border border-line">✕</button>}
           </div>
-          <div className="grid grid-cols-4 gap-2 text-xs text-muted">
+          <div className="grid grid-cols-2 gap-2 text-xs text-muted sm:grid-cols-4">
             {(['length', 'width', 'height', 'openings'] as const).map((k) => (
               <label key={k}>{t(`hwp7.${k}`)}
                 <input value={String(r[k])} onChange={(e) => set(i, { [k]: num(e.target.value) })} inputMode="decimal" className={field} /></label>

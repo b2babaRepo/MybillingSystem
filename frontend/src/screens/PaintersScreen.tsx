@@ -135,7 +135,7 @@ export function PaintersScreen({ shopId, shopName }: { shopId: string; shopName:
       )}
 
       <section className="flex flex-col gap-3 rounded-card bg-white p-4">
-        <h2 className="text-lg font-bold">{t('painters.addTitle')}</h2>
+        <h2 className="text-lg font-bold">{t('influencer.add', { kind: t(`influencer.kinds.${kind}`) })}</h2>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-muted">{t('influencer.kind')}</span>
           <select value={kind} onChange={(e) => setKind(e.target.value)} className="h-12 rounded-xl border border-line bg-white px-3 text-lg">
@@ -148,7 +148,7 @@ export function PaintersScreen({ shopId, shopName }: { shopId: string; shopName:
           <Field label={t('painters.percent')} value={percent} onChange={(e) => setPercent(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" />
         </div>
         {message && <p className="text-sm text-due">{message}</p>}
-        <Button disabled={name.trim().length < 2} onClick={() => void add()}>{t('painters.add')}</Button>
+        <Button disabled={name.trim().length < 2} onClick={() => void add()}>{t('influencer.add', { kind: t(`influencer.kinds.${kind}`) })}</Button>
       </section>
     </div>
   )
