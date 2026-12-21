@@ -4,8 +4,10 @@ import { formatDateTime, formatRupees } from '../lib/format'
 import type { DisputeItemView, ItemOutcome, StatementLine } from '../lib/types'
 import { PendingDot } from './ui'
 import { btn } from '../lib/buttonStyles'
+import { foldCounterPayments, type MergedLine } from '../lib/khataMerge'
 
 type Line = StatementLine & { pending?: boolean }
+type Row = MergedLine<Line>
 
 /**
  * A khata, newest first: the same view for the shop, the customer's private link and the household app.
@@ -24,6 +26,7 @@ export function KhataHistory({ entries, canRemove, onRemove, onDispute, focusEnt
   const { t } = useTranslation()
   const [open, setOpen] = useState<string | null>(focusEntryId ?? null)
   const focused = useRef<HTMLLIElement>(null)
+  const rows = foldCounterPayments(entries)
   const loaded = entries.some((e) => e.id === focusEntryId)
   const [openedFor, setOpenedFor] = useState<string | null>(null)
   const focusKey = focusEntryId && loaded ? focusEntryId : null
@@ -37,10 +40,10 @@ export function KhataHistory({ entries, canRemove, onRemove, onDispute, focusEnt
   return (
     <ul className="divide-y divide-[#edf2f1] rounded-card bg-white px-1 shadow-sm">
       {entries.length === 0 && <li className="p-4 text-muted">{t('noEntries')}</li>}
-      {[...entries].reverse().map((e, i, newestFirst) => (
+      {[...rows].reverse().map((e, i, newestFirst) => (
         <li key={e.id} ref={e.id === focusEntryId ? focused : undefined} className={e.id === focusEntryId ? 'rounded-xl ring-2 ring-amber-400' : undefined}>
           {/* The account came back to zero here: everything below this line is settled. */}
-          {e.runningBalance === 0 && i > 0 && !e.isReversed && newestFirst.length > 1 && (
+          {e.runningBalance === 0 && e.amount !== 0 && i > 0 && !e.isReversed && newestFirst.length > 1 && (
             <div className="mx-2 mt-2 rounded-lg bg-brand-soft px-3 py-1.5 text-center text-sm font-semibold text-brand-strong">
               ✓ {t('ledgerView.settledDivider', { date: formatDateTime(e.occurredAt) })}
             </div>
@@ -49,7 +52,7 @@ export function KhataHistory({ entries, canRemove, onRemove, onDispute, focusEnt
             entry={e}
             open={open === e.id}
             onToggle={() => setOpen(open === e.id ? null : e.id)}
-            canRemove={!!onRemove && (canRemove?.(e) ?? true)}
+            canRemove={!!onRemove && e.paidNow == null && (canRemove?.(e) ?? true)}
             onRemove={() => onRemove?.(e)}
             onDispute={onDispute && e.kind !== 'reversal' && e.kind !== 'return' && !(e.dispute && !e.dispute.resolvedAt) ? () => onDispute(e) : undefined}
           />
@@ -61,7 +64,7 @@ export function KhataHistory({ entries, canRemove, onRemove, onDispute, focusEnt
 
 /** One khata line. A bill's udhaar opens to show what was taken: item, quantity × price, total, paid at the counter. */
 function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }: {
-  entry: StatementLine & { pending?: boolean }
+  entry: Row
   open: boolean
   canRemove: boolean
   onToggle: () => void
@@ -70,6 +73,9 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
 }) {
   const { t } = useTranslation()
   const items = e.bill?.items ?? []
+  // A bill paid in full at the counter: it never touched the khata balance.
+  const paidBill = e.paidNow != null && e.amount === 0
+  const modes = e.paidNow != null ? e.paidModes ?? [] : e.paymentMode ? [e.paymentMode] : []
   return (
     <div className={e.isReversed ? 'opacity-40' : ''}>
       <div className={`flex items-center gap-3 p-3 ${onDispute ? 'max-sm:flex-wrap max-sm:gap-y-0' : ''}`}>
@@ -78,13 +84,13 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
           onClick={items.length ? onToggle : undefined}
           aria-expanded={items.length ? open : undefined}
         >
-          <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold ${e.kind === 'reversal' ? 'bg-slate-100 text-muted' : e.amount > 0 ? 'bg-orange-50 text-udhaar' : 'bg-green-50 text-jama'}`}>
-            {e.kind === 'reversal' ? '↺' : e.amount > 0 ? '↑' : '↓'}
+          <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-lg font-bold ${e.kind === 'reversal' ? 'bg-slate-100 text-muted' : paidBill ? 'bg-green-50 text-jama' : e.amount > 0 ? 'bg-orange-50 text-udhaar' : 'bg-green-50 text-jama'}`}>
+            {e.kind === 'reversal' ? '↺' : paidBill ? '✓' : e.amount > 0 ? '↑' : '↓'}
           </span>
           <div className="min-w-0 flex-1">
             <div className={`flex flex-wrap items-center gap-x-2 font-semibold ${e.isReversed ? 'line-through' : ''}`}>
-              {e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.kind === 'tds' ? t('tdsIn.short') : e.amount > 0 ? t('creditShort') : t('paymentShort')}
-              {e.paymentMode && <span className="rounded-full bg-[#edf2f1] px-2 py-0.5 text-[11px] font-semibold text-muted uppercase">{t(e.paymentMode)}{e.chequeNo ? ` #${e.chequeNo}` : ''}</span>}
+              {paidBill ? t('ledgerView.paidBill') : e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.kind === 'tds' ? t('tdsIn.short') : e.amount > 0 ? t('creditShort') : t('paymentShort')}
+              {modes.map((m) => <span key={m} className="rounded-full bg-[#edf2f1] px-2 py-0.5 text-[11px] font-semibold text-muted uppercase">{t(m)}{e.chequeNo ? ` #${e.chequeNo}` : ''}</span>)}
               {e.chequeStatus && e.kind !== 'reversal' && <span className={`rounded px-1 text-xs font-normal ${e.chequeStatus === 'cleared' ? 'bg-emerald-50 text-emerald-800' : e.chequeStatus === 'bounced' ? 'bg-due-soft text-red-800' : 'bg-warn-soft text-warn'}`}>{t(`cheques.status.${e.chequeStatus}`)}</span>}
               {items.length > 0 && (
                 <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-strong">
@@ -100,15 +106,17 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
             {e.enteredLate && e.recordedAt && (
               <div className="text-xs font-semibold text-warn">{t('ledgerView.enteredLate', { date: formatDateTime(e.recordedAt) })}</div>
             )}
+            {e.paidNow != null && !paidBill && (
+              <div className="text-xs text-muted">{t('ledgerView.billPaidPart', { total: formatRupees(e.billAmount ?? 0), paid: formatRupees(e.paidNow) })}</div>
+            )}
             {e.note && (
               <div className={`text-xs ${e.kind === 'reversal' ? 'font-semibold text-due' : 'text-muted'}`}>
                 {e.kind === 'reversal' ? t('ledgerView.reason', { reason: e.note }) : e.note}
               </div>
             )}
           </div>
-          <div className={`shrink-0 text-right text-[17px] font-bold ${e.amount > 0 ? 'text-udhaar' : 'text-jama'}`}>
-            {e.amount > 0 ? '+' : '−'}
-            {formatRupees(Math.abs(e.amount))}
+          <div className={`shrink-0 text-right text-[17px] font-bold ${paidBill ? 'text-ink' : e.amount > 0 ? 'text-udhaar' : 'text-jama'}`}>
+            {paidBill ? formatRupees(e.billAmount ?? 0) : `${e.amount > 0 ? '+' : '−'}${formatRupees(Math.abs(e.amount))}`}
             <div className="text-xs font-normal text-muted">{e.runningBalance < 0 ? `${t('advance')} ${formatRupees(-e.runningBalance)}` : t('ledgerView.balanceAfter', { amount: formatRupees(e.runningBalance) })}</div>
           </div>
         </button>

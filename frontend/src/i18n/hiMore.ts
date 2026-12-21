@@ -78,6 +78,7 @@ export const hiMore: TextsMore = {
     balanceAfter: 'बाकी {{amount}}',
     billTotal: 'बिल कुल',
     paidAtCounter: 'काउंटर पर दिए',
+    paidBill: 'बिल चुकाया', billPaidPart: 'बिल {{total}} · काउंटर पर {{paid}} दिए',
     linkHint: 'ग्राहक अपने फ़ोन पर यही खाता देख सकते हैं, ठीक वैसे जैसे आप देखते हैं।',
     shareLink: 'खाते का लिंक भेजें',
     linkMessage: 'नमस्ते {{name}} जी, {{shop}} पर अपना खाता कभी भी देखें, हर सामान और भुगतान के साथ: {{url}}',
