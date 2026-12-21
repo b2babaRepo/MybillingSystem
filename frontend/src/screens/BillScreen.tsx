@@ -349,6 +349,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // A shop that charges GST can still make one bill without it.
   const [withoutGst, setWithoutGst] = useState(false)
   const taxInvoice = picksState && !withoutGst
+  // Profit takes the GST out, unless the shop is known to charge none on this bill (settings still loading: assume it does).
+  const priceHasGst = taxInvoice || !settings
   const sendsGoods = sendsToSites(shopType)
   const deliversGoods = settings?.deliversGoods ?? sendsGoods
   function currentDelivery(): Delivery | undefined {
@@ -511,8 +513,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const profit = useMemo(() => billProfit(billedLines.map((l) => {
     const p = products.find((x) => x.id === l.productId)
     return { quantity: l.quantity, unitPrice: l.unitPrice, cost: p?.costPrice ?? null, // No GST on the bill (no GSTIN, composition, or a bill without GST): none of the price is tax, so all of it counts.
-      gstRate: p && taxInvoice ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) ?? null : null }
-  }), roundOff), [billedLines, products, roundOff, taxInvoice])
+      gstRate: p && priceHasGst ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) ?? null : null }
+  }), roundOff), [billedLines, products, roundOff, priceHasGst])
   async function askCustomerCode() {
     try {
       await api(`/v1/customers/${customerId}/loyalty/code`, 'POST')
@@ -1379,7 +1381,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                 const p = l.productId ? products.find((x) => x.id === l.productId) : null
                 return p ? (
                   <LinePriceHints productId={p.id} customerId={customerId} isOwner={isOwner} price={l.unitPrice} cost={p.costPrice}
-                    gstRate={taxInvoice ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null} unitLabel={t(`units.${l.unit}`)} onPick={(price) => setPrice(i, price)} />
+                    gstRate={priceHasGst ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null} unitLabel={t(`units.${l.unit}`)} onPick={(price) => setPrice(i, price)} />
                 ) : null
               })()}
               {(() => {
