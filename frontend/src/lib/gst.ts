@@ -4,13 +4,22 @@ import type { BillLineView } from './types'
 export const GST_RATES = ['0', '5', '18', '40']
 
 /**
- * Clothes and footwear (HSN 61, 62, 64): 5% when a piece sells at up to ₹2,500 before GST, 18% above (from Sep 2025).
+ * Clothes and footwear (HSN 61 to 64): 5% when a piece sells at up to ₹2,500 before GST, 18% above (from Sep 2025).
  * The same rule as the server's GarmentGst, so the bill screen shows what the saved bill will charge.
  */
 export function garmentRate(hsnCode: string | null | undefined, itemRate: number | null | undefined, unitPrice: number) {
-  const garment = !!hsnCode && /^(61|62|64)/.test(hsnCode)
+  return pieceRate(hsnCode, itemRate, unitPrice / 1.05)
+}
+
+/** The same rule for a rate typed before GST ("rate + GST" bills). */
+export function garmentRateBeforeGst(hsnCode: string | null | undefined, itemRate: number | null | undefined, unitPrice: number) {
+  return pieceRate(hsnCode, itemRate, unitPrice)
+}
+
+function pieceRate(hsnCode: string | null | undefined, itemRate: number | null | undefined, beforeGst: number) {
+  const garment = !!hsnCode && /^6[1-4]/.test(hsnCode)
   if (!garment || !(itemRate === 5 || itemRate === 12 || itemRate === 18)) return itemRate ?? null
-  return unitPrice / 1.05 <= 2500 ? 5 : 18
+  return beforeGst <= 2500 ? 5 : 18
 }
 
 /**

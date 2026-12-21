@@ -20,6 +20,9 @@ public enum ReturnReason
     Expired,
     Damaged,
     Other,
+
+    /// <summary>Clothes and shoes: too big or too small.</summary>
+    SizeFit,
 }
 
 /// <summary>

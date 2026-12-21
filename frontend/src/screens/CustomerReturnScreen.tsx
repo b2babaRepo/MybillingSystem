@@ -1,6 +1,7 @@
 import { shownLocale } from '../i18n'
 import { useSyncedParty } from '../lib/billParty'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { shopTypes, useShopSettings } from '../lib/reports'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ItemGrid } from '../components/ItemGrid'
@@ -13,7 +14,8 @@ import { useProducts } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 import { lineAmount } from '../lib/stripQty'
-import { RETURN_REASONS, type ReturnReasonKind } from '../lib/returnReasons'
+import { keepsBatches } from '../lib/tradeWords'
+import { reasonsFor, type ReturnReasonKind } from '../lib/returnReasons'
 
 interface Saved { id: string; noteNo: string; reason: ReturnReasonKind; total: number; restocked: boolean; occurredAt: string; customerName: string | null; items: string[]; customerId?: string | null; awaitingCredit?: boolean }
 interface Apart { at: string; noteNo: string; name: string; quantity: number; value: number; reason: ReturnReasonKind; batchNo: string | null }
@@ -28,6 +30,8 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(shownLocale())
 export function CustomerReturnScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
+  const shop = useShopSettings(shopId).data
+  const batches = keepsBatches(shopTypes(shop))
   const { products } = useProducts(shopId)
   const saved = useQuery({ queryKey: [shopId, 'sale-returns'], queryFn: () => api<Saved[]>('/v1/returns') }).data ?? []
   const apart = useQuery({ queryKey: [shopId, 'sale-returns', 'apart'], queryFn: () => api<Apart[]>('/v1/returns/non-saleable') }).data ?? []
@@ -82,8 +86,8 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
       <ReturnAgainstBill shopId={shopId} />
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
         <h2 className="text-lg font-bold">{t('custReturn.title')}</h2>
-        <p className="text-xs text-muted">{t('custReturn.hint')}</p>
-        <ItemGrid shopId={shopId} products={products} lines={lines} onChange={setLines} totals={{ interState: false }} batchMode="free" rateLabel={t('custReturn.rate')} startRate={(p) => p.sellingPrice} />
+        <p className="text-xs text-muted">{t(batches ? 'custReturn.hint' : 'tradeWords.returnHint')}</p>
+        <ItemGrid shopId={shopId} products={products} lines={lines} onChange={setLines} totals={{ interState: false }} batchMode={batches ? 'free' : 'none'} rateLabel={t('custReturn.rate')} startRate={(p) => p.sellingPrice} />
         {styles.length > 0 && (
           <select aria-label={t('saleGrid.returnStyle')} value="" onChange={(e) => { if (e.target.value) { setStyleQty({}); setStyle(e.target.value) } }} className={`${cell} sm:w-72`}>
             <option value="">▦ {t('saleGrid.returnStyle')}</option>{styles.map((x) => <option key={x} value={x}>{x}</option>)}
@@ -106,7 +110,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
         })()}
         <div className="grid gap-2 sm:grid-cols-3">
           <select aria-label={t('returnReason.pick')} value={reason} onChange={(e) => setReason(e.target.value as ReturnReasonKind)} className={cell}>
-            <option value="">{t('returnReason.pick')}</option>{RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
+            <option value="">{t('returnReason.pick')}</option>{reasonsFor(shopTypes(shop)).map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
           </select>
           {!customerId && (
             <select aria-label={t('creditNote.refundBy')} value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} className={cell}>
@@ -142,7 +146,7 @@ export function CustomerReturnScreen({ shopId }: { shopId: string }) {
       )}
 
       <section className="flex flex-col gap-2 rounded-card bg-white p-3">
-        <h3 className="font-bold">{t('custReturn.apartTitle')}</h3>
+        <h3 className="font-bold">{t(batches ? 'custReturn.apartTitle' : 'tradeWords.apartTitle')}</h3>
         <p className="text-xs text-muted">{t('custReturn.apartHint')}</p>
         {apart.length === 0 && <p className="text-sm text-muted">{t('custReturn.apartNone')}</p>}
         {apart.map((a, i) => (

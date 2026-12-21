@@ -23,6 +23,7 @@ import { addProduct, addStockMovement, useProducts } from '../lib/data'
 import { brandInName, brandsOf, packInName, pricePerBase, type PackUnit } from '../lib/brands'
 import { ask, tell } from '../lib/ask'
 import { notify, shownError, shownDone } from '../lib/notify'
+import { eg, sellsPackedFood, sellsPacks } from '../lib/tradeWords'
 import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
 import { GST_RATES } from '../lib/gst'
 import { formatRupees } from '../lib/format'
@@ -336,6 +337,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
   const types = shopTypes(shopSettings)
   const pointsOn = !!shopSettings?.loyaltyEarnPer
   const medical = types.includes('medical')
+  // Bags, packs and a piece's weight: not asked of a clothes shop, unless an item already has one.
+  const packs = sellsPacks(types)
   const service = servesUnits(types)
   const labels = { size: form.sizeLabel ?? product.sizeLabel ?? '', colour: form.colourLabel ?? product.colourLabel ?? '' }
   const names = typeNames({ sizeLabel: labels.size, colourLabel: labels.colour }, t)
@@ -464,7 +467,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
         </div>
       )}
       {!product.isService && (form.styleName || form.size || form.colour) && (
-        <TypeNameFields value={labels} onChange={(v) => setForm({ ...form, sizeLabel: v.size === labels.size ? form.sizeLabel : v.size, colourLabel: v.colour === labels.colour ? form.colourLabel : v.colour })} />
+        <TypeNameFields clothes={types[0] === 'clothes'} value={labels} onChange={(v) => setForm({ ...form, sizeLabel: v.size === labels.size ? form.sizeLabel : v.size, colourLabel: v.colour === labels.colour ? form.colourLabel : v.colour })} />
       )}
       {!product.isService && <BarcodeRow product={product} />}
       {!product.isService && (
@@ -512,8 +515,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       {/* Brand or company (Supreme, Asian Paints, Polycab): brand reports, repricing and schemes group items by it. Medicines keep it as the maker, below. */}
       {!medical && (
         <>
-          <Field label={t('brand.label')} value={form.maker} onChange={set('maker')} list="item-brands" placeholder={t('brand.placeholder')} />
-          <PackField form={form} setForm={setForm} />
+          <Field label={t('brand.label')} value={form.maker} onChange={set('maker')} list="item-brands" placeholder={t(eg(types, 'brand'))} />
+          {(packs || form.packSize) && <PackField form={form} setForm={setForm} />}
           <datalist id="item-brands">{(brandList.data?.map((b) => b.name) ?? brandsOf(allProducts)).map((b) => <option key={b} value={b} />)}</datalist>
           {(() => {
             // The name already says the brand ("Aashirvaad atta 10 kg"): one tap fills it, the way the list spells it.
@@ -526,7 +529,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
           })()}
         </>
       )}
-      {!product.isService && (
+      {!product.isService && (packs || form.bagSize) && (
         <label className="block">
           <span className="mb-1 block text-sm font-semibold text-muted">🛍️ {t('bag.sizeLabel')}</span>
           <select aria-label={t('bag.buyIn')} value={form.purchaseUnit} onChange={set('purchaseUnit')} className="mr-2 h-12 rounded-2xl border-[1.5px] border-line bg-white px-2">
@@ -554,7 +557,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
           </label>
         )
       })()}
-      {!product.isService && !['kg', 'g', 'tonne', 'quintal'].includes(form.unit) && (
+      {!product.isService && (packs || form.weightKg) && !['kg', 'g', 'tonne', 'quintal'].includes(form.unit) && (
         <label className="block">
           <span className="mb-1 block text-sm font-semibold text-muted">⚖️ {t('weigh.label', { unit: t(`units.${form.unit}`) })}</span>
           <input value={form.weightKg} onChange={set('weightKg')} inputMode="decimal" placeholder="0.5" className="h-12 w-32 rounded-2xl border-[1.5px] border-line bg-white px-3 text-lg outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" /> kg
@@ -585,7 +588,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       )}
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium text-muted">{t('productPage.description')}</span>
-        <textarea value={form.description} onChange={set('description')} maxLength={1000} rows={3} placeholder={t('productPage.descriptionHint')} className="rounded-xl border border-line bg-white px-3 py-2" />
+        <textarea value={form.description} onChange={set('description')} maxLength={1000} rows={3} placeholder={t(eg(types, 'about'))} className="rounded-xl border border-line bg-white px-3 py-2" />
       </label>
       <label className="flex min-h-12 items-center gap-2 text-sm"><input type="checkbox" checked={form.priceOnRequest} onChange={(e) => setForm({ ...form, priceOnRequest: e.target.checked })} className="h-5 w-5" />{t('productPage.priceOnRequest')}</label>
       {medical && !product.isService && <Field label={t('loose.perPack')} value={form.perPack} onChange={set('perPack')} inputMode="numeric" placeholder="10" />}
@@ -622,6 +625,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
  * picked from the gallery; the phone shrinks it to a small square first. Without one, the app draws a picture.
  */
 function PhotoCard({ shopId, product }: { shopId: string; product: Product }) {
+  const packedFood = sellsPackedFood(shopTypes(useShopSettings(shopId).data))
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState(false)
@@ -701,6 +705,8 @@ function PhotoCard({ shopId, product }: { shopId: string; product: Product }) {
             <button disabled={busy} onClick={() => void run(() => request(`/v1/products/${product.id}/image/reports`, 'DELETE'))} className="ml-2 font-semibold underline">{t('photo.keep')}</button>
           </div>
         )}
+        {/* Open Food Facts knows packs of food only. */}
+        {packedFood && <>
         <div className="grid grid-cols-[1fr_auto] gap-2">
           <input value={barcode} onChange={(e) => setBarcode(e.target.value.replace(/\D/g, ''))} inputMode="numeric" maxLength={14} placeholder={t('photo.barcode')}
             aria-label={t('photo.barcode')} className="h-11 min-w-0 rounded-xl border border-line px-3" />
@@ -708,6 +714,7 @@ function PhotoCard({ shopId, product }: { shopId: string; product: Product }) {
             className="h-11 rounded-xl border-2 border-brand px-3 text-sm font-semibold text-brand-strong disabled:opacity-40">{t('photo.findByBarcode')}</button>
         </div>
         <p className="text-xs text-muted">{t('photo.barcodeHint')}</p>
+        </>}
         {error && <p className="text-sm text-due">{error}</p>}
       </div>
     </section>

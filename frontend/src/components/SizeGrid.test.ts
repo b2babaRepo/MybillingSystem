@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { missingCells, mrpForSize, splitList } from './SizeGrid'
+import { missingCells, mrpForSize, splitList, sizeSetsFor } from './SizeGrid'
 
 describe('size grid', () => {
   it('splits a typed list without repeats', () => {
@@ -21,5 +21,14 @@ describe('size grid', () => {
     expect(mrpForSize('5 kg', '560', pack)).toBe(560)
     expect(mrpForSize('1 KG', '', pack)).toBe(120)
     expect(mrpForSize('L', '', { size: null, mrp: 999 })).toBeNull()
+  })
+})
+
+describe('sizeSetsFor', () => {
+  const names = (trades: Parameters<typeof sizeSetsFor>[0]) => sizeSetsFor(trades).map(([n]) => n)
+  it('gives clothes and shoe sizes to a clothes shop, ply thickness to a wood shop', () => {
+    expect(names(['clothes'])).toEqual(['letters', 'waist', 'shirt', 'kids', 'shoes'])
+    expect(names(['woodwork'])).toEqual(['ply'])
+    expect(names(['clothes', 'hardware'])).toHaveLength(6)
   })
 })

@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { shopTypes, useShopSettings } from '../lib/reports'
 import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Field } from '../components/ui'
@@ -94,7 +95,9 @@ export function BillSubsidy({ shopId, billId }: { shopId: string; billId: string
   const [open, setOpen] = useState(false)
   const list = useQuery({ queryKey: [shopId, 'subsidies', 'all'], queryFn: () => api<Subsidy[]>('/v1/subsidies'), retry: false })
   const current = list.data?.find((s) => s.billId === billId) ?? null
-  if (!list.isSuccess) return null
+  const trades = shopTypes(useShopSettings(shopId).data)
+  // Subsidies are for farm machines, pumps and solar: other shops see this only on a bill already marked.
+  if (!list.isSuccess || (!current && !trades.includes('agri_equipment') && !trades.includes('sales_service'))) return null
   return (
     <section className="flex flex-col gap-2 rounded-card bg-white p-3 text-sm shadow-sm print:hidden">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center justify-between gap-2 text-left font-semibold">

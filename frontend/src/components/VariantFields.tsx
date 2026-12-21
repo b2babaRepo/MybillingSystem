@@ -2,6 +2,8 @@ import { lazy, Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TypeNameFields } from './TypeNameFields'
 import { btn } from '../lib/buttonStyles'
+import type { ShopType } from '../lib/reports'
+import { eg } from '../lib/tradeWords'
 import { cameraPossible } from '../lib/barcode'
 import { addValues, BLANK, cellKey, MAX_VARIANTS, type VariantCell, type VariantInput, type VariantProblem } from '../lib/variantForm'
 
@@ -14,7 +16,9 @@ export const NO_VARIANTS: VariantDraft = { labels: { size: '', colour: '' }, siz
  * The variants part of Add item: name the two types, add their values as chips, then tick the combinations the shop
  * sells and fill each one's price, MRP, cost, stock and barcode.
  */
-export function VariantFields({ draft, onChange, names, cells, problems, all, existing }: {
+export function VariantFields({ draft, onChange, names, cells, problems, all, existing, trades }: {
+  /** The shop's trades: their examples (S, M, L for clothes, not 1 kg). */
+  trades: readonly ShopType[]
   draft: VariantDraft; onChange: (d: VariantDraft) => void; names: { size: string; colour: string }
   /** The combinations not in the shop yet, and how many of this product it has already. */
   cells: VariantCell[]; problems: Map<string, VariantProblem>; all: { price: string; cost: string }; existing: number
@@ -26,9 +30,9 @@ export function VariantFields({ draft, onChange, names, cells, problems, all, ex
   return (
     // Enter (a hand scanner sends it after each code) must not save a half-filled table.
     <div className="flex flex-col gap-3" onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }}>
-      <TypeNameFields value={draft.labels} onChange={(labels) => onChange({ ...draft, labels })} />
-      <ChipsInput label={names.size} values={draft.sizes} onChange={(sizes) => onChange({ ...draft, sizes })} placeholder={t('variantForm.firstHint')} />
-      <ChipsInput label={t('variantForm.optional', { name: names.colour })} values={draft.colours} onChange={(colours) => onChange({ ...draft, colours })} placeholder={t('variantForm.secondHint')} />
+      <TypeNameFields clothes={trades[0] === 'clothes'} value={draft.labels} onChange={(labels) => onChange({ ...draft, labels })} />
+      <ChipsInput label={names.size} values={draft.sizes} onChange={(sizes) => onChange({ ...draft, sizes })} placeholder={t(eg(trades, 'first'))} />
+      <ChipsInput label={t('variantForm.optional', { name: names.colour })} values={draft.colours} onChange={(colours) => onChange({ ...draft, colours })} placeholder={t(eg(trades, 'second'))} />
       {existing > 0 && <p className="rounded-xl bg-warn-soft p-3 text-sm font-semibold text-warn-ink">{t('variantForm.joins', { count: existing })}</p>}
       {cells.length > MAX_VARIANTS && <p className="text-sm font-semibold text-due">{t('variantForm.tooMany', { count: cells.length, max: MAX_VARIANTS })}</p>}
       {cells.length > 0 && cells.length <= MAX_VARIANTS && (
