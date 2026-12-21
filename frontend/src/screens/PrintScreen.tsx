@@ -400,10 +400,33 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
   )
 }
 
+/**
+ * A bill just saved: this page opens while it is still being sent, so the server may not have it yet. Asks again once
+ * it has left this device, and says to wait (5 seconds at most) meanwhile: otherwise the slip that says "not a tax
+ * invoice" would show, and print by itself, for a bill the server has a moment later. False with no internet.
+ */
+function useOnItsWay(shopId: string, billId: string, query: { isError: boolean; isFetching: boolean; error: Error | null; refetch: () => Promise<unknown> }) {
+  const { ops, state } = useOutbox(shopId)
+  const op = ops.find((o) => o.kind === 'bill' && o.id === billId)
+  const missing = query.isError && query.error instanceof ApiError && query.error.status === 404
+  const waitingHere = !!op
+  const [askedAgain, setAskedAgain] = useState(false)
+  const [patient, setPatient] = useState(true)
+  useEffect(() => { const timer = setTimeout(() => setPatient(false), 5000); return () => clearTimeout(timer) }, [billId])
+  const { refetch } = query
+  useEffect(() => {
+    if (!missing) return
+    if (waitingHere) setAskedAgain(false)
+    else if (!askedAgain) void refetch().finally(() => setAskedAgain(true))
+  }, [missing, waitingHere, askedAgain, refetch])
+  return missing && patient && (op ? op.status === 'pending' && state !== 'offline' : query.isFetching || !askedAgain)
+}
+
 function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: string; billId: string }) {
   const { t } = useTranslation()
   // Kept on the device once seen, so goods can be taken back on it with no internet.
   const query = useQuery({ queryKey: ['print', 'bill', billId], queryFn: () => cachedGet<BillView>(shopId, `bill:${billId}`, `/v1/bills/${billId}`), retry: false })
+  const onItsWay = useOnItsWay(shopId, billId, query)
   const { products } = useProducts(shopId)
   const filings = useGstFilings()
   const [attached, setAttached] = useState(false)
@@ -417,7 +440,7 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   // A link to send with the bill. Only for a bill the server has: an unsynced one has none yet.
   const link = useQuery({ queryKey: ['bill-link', billId], queryFn: () => api<{ shopSlug: string; billId: string; token: string }>(`/v1/bills/${billId}/link`, 'POST'), enabled: !!query.data, staleTime: Infinity, retry: false })
   if (query.isError) {
-    if (waiting.isPending) return <p className="p-6">…</p>
+    if (waiting.isPending || onItsWay) return <p className="p-6">…</p>
     if (waiting.data) return <ProvisionalPrint shopName={shopName} bill={{ ...waiting.data, lines: waiting.data.lines.map((l) => ({ ...l, unitsPerPack: products.find((p) => p.id === l.productId)?.unitsPerPack })) }} />
     return query.error instanceof ApiError && query.error.status === 404 ? <NotFound text={t('hwp2.billMissing')} back="/find-bill" /> : <Problem error={query.error} />
   }
