@@ -228,13 +228,13 @@ public static partial class DairyAssistant
             var due = milk.GetValueOrDefault(f.Id) + entries.GetValueOrDefault(f.Id);
             map[f.Code] = (f.Id, f.Name, due, f.Phone);
             var c = cycle.GetValueOrDefault(f.Id);
-            sb.AppendLine(CultureInfo.InvariantCulture, $"- #{f.Code} {f.Name}{(f.Village is null ? "" : $" ({f.Village})")}: due ₹{due:0.##}; {(c is null ? "no milk this cycle" : $"{c.Litres:0.##} L, avg fat {(c.Litres > 0 ? c.FatL / c.Litres : 0):0.0}, ₹{c.Amount:0.##}")}{(f.Phone is null ? "; no phone" : "")}");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"- #{f.Code} {f.Name}{(f.Village is null ? "" : $" ({f.Village})")}: due ₹{Money.Rs(due)}; {(c is null ? "no milk this cycle" : $"{c.Litres:0.##} L, avg fat {(c.Litres > 0 ? c.FatL / c.Litres : 0):0.0}, ₹{Money.Rs(c.Amount)}")}{(f.Phone is null ? "; no phone" : "")}");
         }
 
         foreach (var shift in await db.MilkCollections.AsNoTracking().Where(c => c.Date == today).GroupBy(c => c.Shift)
                      .Select(g => new { g.Key, Count = g.Count(), Litres = g.Sum(c => c.Rejected ? 0 : c.Litres), Amount = g.Sum(c => c.Amount), Rejected = g.Count(c => c.Rejected) }).ToListAsync(ct))
         {
-            sb.AppendLine(CultureInfo.InvariantCulture, $"Today {shift.Key}: {shift.Count} entries, {shift.Litres:0.##} L, ₹{shift.Amount:0.##}, {shift.Rejected} sent back.");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"Today {shift.Key}: {shift.Count} entries, {shift.Litres:0.##} L, ₹{Money.Rs(shift.Amount)}, {shift.Rejected} sent back.");
         }
 
         var dispatches = await db.MilkDispatches.AsNoTracking().Where(d => d.Date >= today.AddDays(-15)).OrderBy(d => d.Date).ToListAsync(ct);
@@ -242,7 +242,7 @@ public static partial class DairyAssistant
         {
             var outcome = d.AcceptedLitres is null
                 ? "dairy figures not entered"
-                : string.Create(CultureInfo.InvariantCulture, $"accepted {d.AcceptedLitres:0.##} L fat {d.AcceptedFat:0.0}, ₹{d.Amount:0.##}{(d.PaidOn is null ? " unpaid" : " paid")}");
+                : string.Create(CultureInfo.InvariantCulture, $"accepted {d.AcceptedLitres:0.##} L fat {d.AcceptedFat:0.0}, ₹{Money.Rs(d.Amount)}{(d.PaidOn is null ? " unpaid" : " paid")}");
             sb.AppendLine(CultureInfo.InvariantCulture, $"Sent {d.Date:yyyy-MM-dd} {d.Shift} to {d.Agency}: {d.Litres:0.##} L fat {d.Fat:0.0}; {outcome}");
         }
 

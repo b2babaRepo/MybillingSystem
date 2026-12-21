@@ -213,7 +213,6 @@ public static class CreditNotes
 
         // Units sold by serial come back by serial: when only some of them return, the shop says which.
         var comingBack = new List<ProductSerial>();
-        if (request.Restock)
         {
             var onBill = await db.ProductSerials.Where(s => s.BillId == billId && s.Status == SerialStatus.Sold).ToListAsync(ct);
             var named = (request.Serials ?? []).Select(Serials.Clean).ToHashSet();
@@ -302,7 +301,16 @@ public static class CreditNotes
 
         foreach (var unit in comingBack)
         {
-            (unit.Status, unit.BillId, unit.CustomerId, unit.SoldOn, unit.WarrantyUntil, unit.WarrantyRegistered) = (SerialStatus.InStock, null, null, null, null, false);
+            if (request.Restock)
+            {
+                (unit.Status, unit.BillId, unit.CustomerId, unit.SoldOn, unit.WarrantyUntil, unit.WarrantyRegistered) = (SerialStatus.InStock, null, null, null, null, false);
+            }
+            else
+            {
+                // Came back faulty: it is with the shop, can't be sold, and is no longer this customer's. The sale and
+                // warranty dates stay, for the claim on the company.
+                (unit.Status, unit.CustomerId) = (SerialStatus.Defective, null);
+            }
         }
 
         await db.SaveChangesAsync(ct);

@@ -131,7 +131,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {types.includes('jewellery') && <JewelleryHomeCard shopId={shopId} isOwner={isOwner} />}
         {types.includes('medical') && <MedicalHomeCard shopId={shopId} />}
         {types.includes('dairy') && <DairyHomeCard shopId={shopId} />}
-        {servesUnits(types) && <ServiceHomeCard isOwner={isOwner} />}
+        {servesUnits(types) && <ServiceHomeCard subsidies={types.some((x) => x === 'agri_equipment' || x === 'sales_service')} isOwner={isOwner} />}
         {types.includes('beauty') && <SalonHomeCard shopId={shopId} isOwner={isOwner} />}
       </Suspense>
       {isOwner && <PlanBanner shopId={shopId} />}
@@ -180,10 +180,10 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
         {isOwner && <Tile to="/reports" icon="M4 20V10M10 20V4M16 20v-7M22 20H2" tone="bg-blue-50 text-blue-700">{t('reports.link')}</Tile>}
         <Tile to="/store" icon="M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6" tone="bg-violet-50 text-violet-700">{t('myStore.link')}</Tile>
         {types.includes('jewellery') && <Tile to="/jewellery" icon="M6 3h12l3 6-9 12L3 9zM3 9h18M9 3l3 6 3-6M12 9v12" tone="bg-warn-soft text-warn">{t('jwl.title')}</Tile>}
-        {(types.includes('woodwork') || servesUnits(types) || types.includes('clothes')) && <Tile to="/jobs" icon="M14 6a4 4 0 005 5l-8 8-3-3 8-8a4 4 0 01-2-2zM5 19l-2 2" tone="bg-slate-100 text-slate-700">{t(types.includes('clothes') && !types.includes('woodwork') && !servesUnits(types) ? 'alter.link' : 'jobs.link')}</Tile>}
+        {(types.includes('woodwork') || servesUnits(types) || types.includes('clothes')) && <Tile to="/jobs" icon="M14 6a4 4 0 005 5l-8 8-3-3 8-8a4 4 0 01-2-2zM5 19l-2 2" tone="bg-slate-100 text-slate-700">{t(types.includes('clothes') && !types.includes('woodwork') && !servesUnits(types) ? 'alter.link' : types.includes('woodwork') ? 'jobs.link' : 'jobs.repairLink')}</Tile>}
         {servesUnits(types) && <Tile to="/leads" icon="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2M15 3h6v6M21 3l-6 6" tone="bg-teal-50 text-teal-700" sub={<LeadsDue shopId={shopId} />}>{t('leads.link')}</Tile>}
         {types.includes('agri_equipment') && <Tile to="/subsidies/farmers" icon="M4 20c0-4 3-6 7-6s7 2 7 6M11 11a4 4 0 100-8 4 4 0 000 8M17 8l2 2 3-4" tone="bg-brand-soft text-brand">{t('subsidy.farmers')}</Tile>}
-        {servesUnits(types) && <Tile to="/subsidies" icon="M12 3v18M5 8c0-2 3-3 7-3s7 1 7 3-3 3-7 3-7 1-7 3 3 3 7 3 7-1 7-3" tone="bg-lime-50 text-lime-700">{t('subsidy.link')}</Tile>}
+        {types.some((x) => x === 'agri_equipment' || x === 'sales_service') && <Tile to="/subsidies" icon="M12 3v18M5 8c0-2 3-3 7-3s7 1 7 3-3 3-7 3-7 1-7 3 3 3 7 3 7-1 7-3" tone="bg-lime-50 text-lime-700">{t('subsidy.link')}</Tile>}
         {isOwner && types.some((x) => COMMISSION_TYPES.includes(x)) && <Tile to="/painters" icon="M12 3a9 9 0 100 18c1 0 2-1 1-2-1-2 0-3 2-3h2a4 4 0 004-4 9 9 0 00-9-9zM7.5 11h.01M10 7h.01M15 7h.01" tone="bg-warn-soft text-warn">{t('painters.link')}</Tile>}
         {isOwner && isTrade(types) && <Tile to="/rates" icon="M3 3h8l10 10-8 8L3 11zM8 8h.01" tone="bg-brand-soft text-brand">{t('rates.link')}</Tile>}
         {isOwner && <Tile to="/suppliers" icon="M2 6h13v11H2zM15 10h4l3 3v4h-7M6 20h.01M18 20h.01" tone="bg-orange-50 text-orange-700">{t('side.suppliers')}</Tile>}

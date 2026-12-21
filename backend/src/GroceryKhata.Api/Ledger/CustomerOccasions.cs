@@ -19,7 +19,7 @@ public sealed record CreditBreach(string Kind, decimal Limit, decimal Actual)
 {
     public string Message => Kind switch
     {
-        "rupees" => $"This bill takes the customer past their ₹{Limit:0.##} credit limit",
+        "rupees" => $"This bill takes the customer past their ₹{Money.Rs(Limit)} credit limit",
         "bills" => $"The customer already has {Actual:0} unpaid bills, and the most allowed is {Limit:0}",
         _ => $"Udhaar from {Actual:0} days ago is still unpaid, and credit stops after {Limit:0} days",
     };

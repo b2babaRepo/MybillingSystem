@@ -449,7 +449,7 @@ public static class JewelleryWorkshopEndpoints
         var value = decimal.Round(move.Fine * move.RatePerGram!.Value, 0);
         var total = decimal.Round(value + (gstCharged ? value * JewelleryMath.GstPercent / 100m : 0), 0, MidpointRounding.AwayFromZero);
         move.Number = await db.NextNumberAsync<MetalMove>(ct);
-        var name = $"Fine {move.Metal} {move.Fine:0.000} g @ ₹{move.RatePerGram:0.##}/g (rate cut M-{move.Number})";
+        var name = $"Fine {move.Metal} {move.Fine:0.000} g @ ₹{Money.Rs(move.RatePerGram)}/g (rate cut M-{move.Number})";
         var billId = Guid.CreateVersion7();
         var result = await ledger.CreateBillAsync(
             new BillRequest(billId, party.CustomerId, [new BillLineRequest(null, name, 1, Unit.Piece, total)], move.OnKhata ? 0 : total, move.OnKhata ? null : move.Mode, null, WithoutGst: !gstCharged),

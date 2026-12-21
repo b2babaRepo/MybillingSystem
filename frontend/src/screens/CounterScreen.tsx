@@ -1,3 +1,4 @@
+import { inPacks } from '../lib/packs'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -228,7 +229,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   /** Adds an item; the same item again adds to its quantity (a second scan), unless it is a weighed packet of its own. */
   function add(p: Product, quantity: number, separate = false) {
     setTab((x) => {
-      const i = separate ? -1 : x.cart.findIndex((l) => l.productId === p.id && !l.asked)
+      const i = separate ? -1 : x.cart.findIndex((l) => l.productId === p.id && !l.asked && !l.bags)
       let cart: CartLine[]
       if (i >= 0) {
         // Quantities keep three decimals, as the server does (1 kg + 0.125 kg is 1.125).
@@ -323,10 +324,30 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   }
   /** A new quantity: the line moves between its regular and wholesale price as the quantity crosses the minimum. */
   function setQty(i: number, quantity: number) {
+    // Whole coils (or cartons): a quantity typed by hand is loose again, at the loose rate.
+    const whole = tab.cart[i]?.bags ? productById.get(tab.cart[i].productId!) : undefined
+    if (whole) { setLine(i, { quantity, bags: null, unitPrice: fitPrice(whole, quantity, whole.sellingPrice), offerId: null, offerName: null }); return }
     const p = tab.cart[i]?.productId ? productById.get(tab.cart[i].productId!) : undefined
     // A line asked in rupees had its rate moved a little to fit them: back to the item's own.
     if (p && tab.cart[i].asked) { const start = startPrice(p, tab.customerId); setLine(i, { quantity, ...start, unitPrice: start.offerId ? start.unitPrice : fitPrice(p, quantity, start.unitPrice), asked: null }); return }
     setTab((x) => ({ ...x, cart: x.cart.map((l, j) => (j === i ? { ...l, quantity, unitPrice: l.offerId ? l.unitPrice : fitPrice(l.productId ? productById.get(l.productId) : undefined, quantity, l.unitPrice) } : l)) }))
+  }
+  /** Whole packs at the pack's own price: a 90 m coil at ₹1,800, not 90 m at the loose ₹22. A line just added (1 m) becomes the coil. */
+  const packPrice = (p: Product) => p.bagPrice ? round2(p.bagPrice / p.bagSize!) : fitPrice(p, p.bagSize!, p.sellingPrice)
+  function setPacks(i: number, n: number) {
+    const p = productById.get(tab.cart[i].productId!)
+    if (!p?.bagSize) return
+    if (n <= 0) { removeLine(i); return }
+    setLine(i, { bags: n, quantity: Math.round(n * p.bagSize * 1000) / 1000, unitPrice: packPrice(p), offerId: null, offerName: null })
+  }
+  function sellPack(i: number) {
+    const l = tab.cart[i]
+    const p = productById.get(l.productId!)
+    if (!p?.bagSize) return
+    const at = tab.cart.findIndex((x) => x.productId === l.productId && !!x.bags)
+    if (at >= 0) { setPacks(at, tab.cart[at].bags! + 1); if (l.quantity === 1 && at !== i) removeLine(i); return }
+    if (l.quantity === 1) { setPacks(i, 1); return }
+    setTab((x) => ({ ...x, cart: [...x.cart, { ...l, bags: 1, quantity: p.bagSize!, unitPrice: packPrice(p), offerId: null, offerName: null, asked: null }] }))
   }
   // What is being typed in a qty or rate box ("1." on the way to "1.5"), kept as text until it is a number.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -364,6 +385,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   }
   const step = (i: number, by: 1 | -1) => {
     const l = tab.cart[i]
+    if (l.bags) { setPacks(i, l.bags + by); return }
     const to = stepTo(l, by)
     const p = looseOf(l)
     if (to <= 0) removeLine(i)
@@ -789,6 +811,10 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                       {(l.freeQuantity ?? 0) > 0 && openLine !== i && <span className="mt-0.5 mr-1 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)] lg:hidden">{t('freeQty.label')} {l.freeQuantity}</span>}
                       {l.offerId && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">🏷 {t('offers.tag', { name: l.offerName })}</span>}
                       {(billed.free?.taken[i] ?? 0) > 0 && <span className="mt-0.5 inline-block rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--bl-accent)]">{t('offers.freeTaken', { qty: billed.free!.taken[i], name: billed.free!.offerName })}</span>}
+                      {p?.bagSize && !p.mrpLots && (l.bags
+                        ? <span className="mt-1 flex flex-wrap items-center gap-2 text-xs"><b className="rounded-full bg-[var(--bl-soft)] px-2 py-0.5 text-[var(--bl-accent)]">{inPacks(l.bags, l.unit, t, p.purchaseUnit)} × {p.bagSize} {t(`units.${l.unit}`, { count: p.bagSize })}</b>
+                          <button onClick={() => setQty(i, l.quantity)} className="min-h-9 underline">{t('bag.toLoose')}</button></span>
+                        : <button onClick={() => sellPack(i)} className="mt-1 min-h-9 rounded-lg border border-[var(--bl-line)] px-2.5 text-xs font-bold text-[var(--bl-accent)]">+ {inPacks(1, l.unit, t, p.purchaseUnit)} · {formatRupees(p.bagPrice ?? round2(packPrice(p) * p.bagSize))}</button>)}
                       {!l.offerId && offOf(l) && <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${overLimit(l) ? 'bg-[var(--bl-due)]/10 text-[var(--bl-due)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
                         {t('discount.off', { amount: formatRupees(offOf(l)!.amount), percent: offOf(l)!.percent })}{overLimit(l) ? ` · ${t('discount.overLimit', { percent: limitOf(l) })}` : ''}</span>}
 </td>

@@ -1,3 +1,4 @@
+import { inPacks } from '../lib/packs'
 import { shownLocale } from '../i18n'
 import { GodownPicker } from '../components/GodownPicker'
 import { BagCheck } from './ProductScreen'
@@ -348,7 +349,7 @@ export function ReceiptsPanel({ shopId, supplierId, products, onBill }: { shopId
       {open.map((r) => (
         <div key={r.id} className="flex flex-col gap-1 rounded-xl border border-line p-3 text-sm">
           <p className="font-semibold">{t('receipt.number', { number: r.number, date: new Date(r.receivedAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }) })}{r.by ? ` · ${t('receipt.by', { name: r.by })}` : ''}{orders.find((o) => o.id === r.purchaseOrderId) ? ` · ${t('supplier2.orderNo', { number: orders.find((o) => o.id === r.purchaseOrderId)!.number })}` : ''}</p>
-          {r.lines.map((l) => <p key={l.productId} className="text-xs">{l.name} × {l.quantity}{l.bags ? ` · ${t('bag.inBags', { count: l.bags })}` : ''}</p>)}
+          {r.lines.map((l) => <p key={l.productId} className="text-xs">{l.name} × {l.quantity}{l.bags ? ` · ${inPacks(l.bags, products.find((p) => p.id === l.productId)?.unit ?? 'kg', t, products.find((p) => p.id === l.productId)?.purchaseUnit)}` : ''}</p>)}
           {(r.vehicleNo || r.bilty) && <p className="text-xs text-muted">🚚 {[r.vehicleNo, r.bilty && `${t('bag.bilty')} ${r.bilty}`, r.transporter].filter(Boolean).join(' · ')}</p>}
           {r.grossWeight != null && r.tareWeight != null && (() => {
             // The weighbridge against what the items add up to: less on the bridge is goods short, to take up with the supplier.

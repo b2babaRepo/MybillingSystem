@@ -258,7 +258,7 @@ export const en = {
   },
   suppliers: { title: 'Suppliers', },
   digest: { title: 'Needs you today', oldDues_one: '{{count}} customer owes for over 30 days', oldDues_other: '{{count}} customers owe for over 30 days', suppliers: 'You owe suppliers' },
-  jobs: { link: 'Jobs: furniture and work to order' },
+  jobs: { link: 'Jobs: furniture and work to order', repairLink: 'Jobs: repairs and work to order' },
   bookings: { link: 'Bookings: weddings, parties and functions' },
   tables: { link: 'Table bookings and parties' },
   rooms: { link: 'Rooms: bookings, check-in and checkout' },

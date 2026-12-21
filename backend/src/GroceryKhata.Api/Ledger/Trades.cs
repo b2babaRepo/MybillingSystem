@@ -313,7 +313,7 @@ public static class TradeEndpoints
             var product = products[line.ProductId!.Value];
             var problem = product.TracksSerials || product.Schedule is DrugSchedule.H or DrugSchedule.H1 or DrugSchedule.X
                 ? $"{product.Name} needs a serial number or prescription: make a bill for it, not a challan."
-                : product.Mrp is > 0 && line.UnitPrice > product.Mrp ? $"{product.Name} has MRP ₹{product.Mrp:0.##}: the price can't be above it."
+                : product.Mrp is > 0 && line.UnitPrice > product.Mrp ? $"{product.Name} has MRP ₹{Money.Rs(product.Mrp)}: the price can't be above it."
                 : isOwner ? null : LedgerService.DiscountProblem(product.Name, product, line.UnitPrice, maxDiscount);
             if (problem is not null)
             {
@@ -817,7 +817,7 @@ public static class TradeEndpoints
 
         if (rate > product.Mrp && product.Mrp > 0)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Rate"] = [$"The MRP is ₹{product.Mrp:0.##}: the rate can't be above it."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Rate"] = [$"The MRP is ₹{Money.Rs(product.Mrp)}: the rate can't be above it."] });
         }
 
         var row = await db.CustomerItemRates.SingleOrDefaultAsync(x => x.CustomerId == id && x.ProductId == request.ProductId, ct);
@@ -1037,7 +1037,7 @@ public static class TradeEndpoints
         }
         else if (request.Amount <= 0 || request.Amount > due || note?.Length > 120)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Amount"] = [$"Enter an amount up to the ₹{due:0.##} still owed."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Amount"] = [$"Enter an amount up to the ₹{Money.Rs(due)} still owed."] });
         }
 
         var payout = new PainterPayout

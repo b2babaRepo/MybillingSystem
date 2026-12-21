@@ -44,6 +44,7 @@ public static class GstReturns
         Unit.Carton => "CTN",
         Unit.Bottle => "BTL",
         Unit.Set => "SET",
+        Unit.Coil => "ROL",
         _ => "OTH",
     };
 

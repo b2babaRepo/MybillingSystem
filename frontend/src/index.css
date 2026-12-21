@@ -99,6 +99,8 @@ body {
 .receipt-58 .bill-lines .cell-rate { display: none; } /* 58 mm can't hold four columns: quantity and amount stay */
 /* On a phone or half page the columns touched ("10 tablets₹30/strip"): keep a gap. A roll has its own grid gap. */
 .bill-lines :is(th, td) + :is(th, td) { padding-left: 0.6rem; }
+/* Seven columns on a phone left the item's name one word a line: smaller figures give it room. */
+@media screen and (max-width: 639px) { .bill-lines { font-size: 12.5px; } .bill-lines :is(th, td) + :is(th, td) { padding-left: 0.4rem; } .bill-lines :is(th, td):nth-child(2) { min-width: 5rem; } .receipt .bill-lines :is(th, td):nth-child(2) { min-width: 0; } }
 /* The A4 bill's extra columns (#, GST % and ₹) stay off a roll: its GST shows under each item instead. */
 .receipt .bill-lines .a4-only { display: none; }
 .bill-lines .roll-only { display: none; }

@@ -213,7 +213,7 @@ public static class OrderUpdates
     internal static string? KhataProblem(Ledger.Customer? khata, decimal amount) =>
         khata is null ? "You have no khata at this shop yet. Ask the shop to open one, or pay at delivery."
         : !khata.OnlineKhata ? "This shop doesn't take app orders on khata for you yet. Pay at delivery or by UPI, or ask the shop."
-        : khata.CreditLimit is { } limit && khata.Balance + amount > limit ? $"This would take your khata above the shop's limit of ₹{limit:0.##}."
+        : khata.CreditLimit is { } limit && khata.Balance + amount > limit ? $"This would take your khata above the shop's limit of ₹{Money.Rs(limit)}."
         : null;
 
     private static async Task<IResult> CheckoutAsync(Guid shopId, ClaimsPrincipal user, AppDbContext db, TenantContext tenant, CancellationToken ct)

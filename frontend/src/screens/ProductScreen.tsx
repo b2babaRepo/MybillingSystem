@@ -1,3 +1,4 @@
+import { inPacks } from '../lib/packs'
 import { LooseSetup } from '../components/LooseSetup'
 import { LowStockNote } from '../components/LowStockNote'
 import { typedNumber } from '../lib/typedNumber'
@@ -531,9 +532,9 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       )}
       {!product.isService && (packs || form.bagSize) && (
         <label className="block">
-          <span className="mb-1 block text-sm font-semibold text-muted">🛍️ {t('bag.sizeLabel')}</span>
+          <span className="mb-1 block text-sm font-semibold text-muted">🛍️ {form.purchaseUnit && form.purchaseUnit !== 'bag' ? t('bag.packHolds', { pack: t(`units.${form.purchaseUnit}`, { count: 1 }) }) : t('bag.sizeLabel')}</span>
           <select aria-label={t('bag.buyIn')} value={form.purchaseUnit} onChange={set('purchaseUnit')} className="mr-2 h-12 rounded-2xl border-[1.5px] border-line bg-white px-2">
-            {(['bag', 'carton', 'box', 'strip', 'bottle', 'packet', 'jar', 'set', 'dozen', 'quintal'] as const).map((u) => <option key={u} value={u}>{t(`units.${u}`)}</option>)}
+            {(['bag', 'carton', 'box', 'coil', 'strip', 'bottle', 'packet', 'jar', 'set', 'dozen', 'quintal'] as const).map((u) => <option key={u} value={u}>{t(`units.${u}`)}</option>)}
           </select>
           <input value={form.bagSize} onChange={set('bagSize')} inputMode="decimal" placeholder="50" className="h-12 w-32 rounded-2xl border-[1.5px] border-line bg-white px-3 text-lg outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" /> {t(`units.${form.unit}`)}
           <span className="mt-1 block text-xs text-muted">{t('bag.sizeHint', { unit: t(`units.${form.unit}`) })}</span>
@@ -836,8 +837,10 @@ function BagCard({ shopId, product }: { shopId: string; product: Product }) {
   const loose = Math.round((product.stock - bags * product.bagSize!) * 1000) / 1000
   const average = bags > 0 ? Math.round((product.stock / bags) * 100) / 100 : null
   const unit = t(`units.${product.unit}`)
+  const pack = product.purchaseUnit && product.purchaseUnit !== 'bag' ? product.purchaseUnit : null
+  const one = pack && t(`units.${pack}`, { count: 1 })
   async function open() {
-    const n = Number(await ask(t('bag.openAsk'), '1'))
+    const n = Number(await ask(one ? t('bag.openAskPack', { pack: one }) : t('bag.openAsk'), '1'))
     if (!(n > 0)) return
     try {
       await api(`/v1/products/${product.id}/open-bag`, 'POST', { id: crypto.randomUUID(), bags: n })
@@ -851,10 +854,10 @@ function BagCard({ shopId, product }: { shopId: string; product: Product }) {
     <section className="flex flex-wrap items-center gap-3 rounded-card bg-white p-4 shadow-sm">
       <span aria-hidden className="flex h-12 w-12 items-center justify-center rounded-2xl bg-warn-soft text-2xl">🛍️</span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <b className="text-lg">{t('bag.sealed', { count: bags })}</b>
-        <span className="text-sm text-muted">{t('bag.bagsOf', { size: product.bagSize, unit })} · {loose >= 0 ? t('bag.loose', { qty: loose, unit }) : t('bag.perBag', { avg: average, unit })}</span>
+        <b className="text-lg">{pack ? t('bag.sealedPacks', { packs: inPacks(bags, product.unit, t, pack) }) : t('bag.sealed', { count: bags })}</b>
+        <span className="text-sm text-muted">{pack ? t('bag.packHas', { pack: one, size: product.bagSize, unit }) : t('bag.bagsOf', { size: product.bagSize, unit })} · {loose >= 0 || pack ? t('bag.loose', { qty: Math.max(0, loose), unit }) : t('bag.perBag', { avg: average, unit })}</span>
       </span>
-      <button onClick={() => void open()} disabled={bags <= 0} className="h-11 rounded-xl border-2 border-brand px-4 font-bold text-brand-strong hover:bg-brand-soft disabled:opacity-40">✂ {t('bag.open')}</button>
+      <button onClick={() => void open()} disabled={bags <= 0} className="h-11 rounded-xl border-2 border-brand px-4 font-bold text-brand-strong hover:bg-brand-soft disabled:opacity-40">✂ {one ? t('bag.openPack', { pack: one }) : t('bag.open')}</button>
     </section>
   )
 }

@@ -592,12 +592,12 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
         var most = regular.MaxDiscountPercent ?? maxDiscount;
         if ((regular.SellingPrice - price) / regular.SellingPrice * 100 > most)
         {
-            return $"{name}: helpers can take off at most {most:0.##}% (₹{regular.SellingPrice * (1 - most / 100):0.##} or more). Ask the owner.";
+            return $"{name}: helpers can take off at most {most:0.##}% (₹{Money.Rs(regular.SellingPrice * (1 - most / 100))} or more). Ask the owner.";
         }
 
         if (regular is { MinMarginPercent: { } margin and < 100, CostPrice: { } cost and > 0 } && price < decimal.Round(cost / (1 - margin / 100), 2))
         {
-            return $"{name}: the price must keep a {margin:0.##}% margin over its cost (₹{decimal.Round(cost / (1 - margin / 100), 2):0.##} or more). Ask the owner.";
+            return $"{name}: the price must keep a {margin:0.##}% margin over its cost (₹{Money.Rs(decimal.Round(cost / (1 - margin / 100), 2))} or more). Ask the owner.";
         }
 
         return null;
