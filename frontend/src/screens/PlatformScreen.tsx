@@ -26,6 +26,7 @@ import { PlatformAccountsPanel } from './PlatformAccounts'
 import { RolesGrid, useRoles } from './PlatformRolesGrid'
 import { usePlatformCan, type Can } from '../lib/platformAccess'
 import { AddPerson, NewShop } from './PlatformNewShop'
+import { AddShop } from './AuthScreen'
 import { marketPlace, useMarkets, type MarketRow } from '../lib/markets'
 import { notify, shownError } from '../lib/notify'
 import { AdminCodeGate } from './AdminCodeGate'
@@ -221,6 +222,8 @@ function PlatformHome() {
               })}
             </div>
             {can('shops.open') && <NewShop canBill={seesBilling} />}
+            {/* A shop of the admin's own, on their own number: they become its owner and it opens. */}
+            <AddShop />
             <section className="flex flex-col gap-3 rounded-2xl bg-white p-3">
               <label className="sr-only" htmlFor="platform-search">{t('platform.search')}</label>
               <div className="flex flex-wrap items-center gap-3">

@@ -29,7 +29,8 @@ interface DaySummary {
 interface KitchenItem { productId: string; name: string; unit: string; books: number; usedToday: number; costPrice: number | null }
 interface Payout { id: string; app: Kind; from: string; to: string; paidOn: string; reference: string | null; orders: number; sales: number; commissionPercent: number; commission: number; commissionGst: number; tds: number; expected: number; received: number; short: number }
 interface Payouts { payouts: Payout[]; pending: { app: Kind; since: string; orders: number; sales: number }[] }
-interface Draft { productId: string | null; name: string; quantity: number; unitPrice: number; note: string }
+/** `priced`: a menu dish with no price yet, priced here by the owner (it becomes its menu price). */
+interface Draft { productId: string | null; name: string; quantity: number; unitPrice: number; note: string; priced?: boolean }
 
 const APP_KINDS: Kind[] = ['swiggy', 'zomato', 'other_app']
 const gstinKey = (kind: Kind) => `appGstin:${kind}`
@@ -47,7 +48,7 @@ export function RunningTablesScreen({ shopId, isOwner }: { shopId: string; isOwn
   const orders = useQuery({ queryKey: [shopId, 'table-orders'], queryFn: () => api<Order[]>('/v1/table-orders'), refetchInterval: 20000 }).data
   const current = orders?.find((o) => o.id === openId)
 
-  if (current) return <OrderView shopId={shopId} order={current} others={orders!.filter((o) => o.id !== current.id)} onBack={() => setOpenId(null)} />
+  if (current) return <OrderView shopId={shopId} order={current} others={orders!.filter((o) => o.id !== current.id)} onBack={() => setOpenId(null)} isOwner={isOwner} />
 
   return (
     <div className="flex flex-col gap-3 p-4 pb-28 print:hidden">
@@ -119,7 +120,7 @@ function OpenTable({ shopId, onOpened }: { shopId: string; onOpened: (id: string
   )
 }
 
-function OrderView({ shopId, order, others, onBack }: { shopId: string; order: Order; others: Order[]; onBack: () => void }) {
+function OrderView({ shopId, order, others, onBack, isOwner }: { shopId: string; order: Order; others: Order[]; onBack: () => void; isOwner: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { products } = useProducts(shopId)
@@ -140,6 +141,9 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
     return q.length < 1 ? [] : products.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 8)
   }, [products, search])
   const draftTotal = draft.reduce((s, l) => s + l.quantity * l.unitPrice, 0)
+  // A dish at ₹0 would go to the table free: every dish needs a price before the KOT goes.
+  const unpricedDraft = draft.some((l) => !(l.unitPrice > 0))
+  const hasDishes = order.kots.some((k) => k.lines.some((l) => l.quantity > l.voidQuantity))
   // One slip per kitchen station: the menu category of each dish (Tandoor, Bar, Chinese…), so each counter gets its own.
   const stations = (k: Kot): [string, KotLine[]][] => {
     const groups = new Map<string, KotLine[]>()
@@ -180,7 +184,7 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
 
   async function send() {
     const kotId = crypto.randomUUID()
-    const next = await run<Order>('/kot', { id: kotId, lines: draft.map((l) => ({ productId: l.productId, name: l.productId ? null : l.name, quantity: l.quantity, unitPrice: l.productId ? null : l.unitPrice, note: l.note.trim() || null })) })
+    const next = await run<Order>('/kot', { id: kotId, lines: draft.map((l) => ({ productId: l.productId, name: l.productId ? null : l.name, quantity: l.quantity, unitPrice: l.productId && !l.priced ? null : l.unitPrice, note: l.note.trim() || null })) })
     if (next) {
       setDraft([])
       setPrintKot(next.kots.find((k) => k.id === kotId) ?? null)
@@ -272,7 +276,7 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('kot.search')} aria-label={t('kot.search')} className="h-12 rounded-xl border border-line px-3" />
           {found.length > 0 && (
             <ul className="flex flex-wrap gap-2">
-              {found.map((p) => <li key={p.id}><button onClick={() => add({ productId: p.id, name: p.name, unitPrice: p.sellingPrice })} className="min-h-11 rounded-xl border border-brand px-3 text-sm font-semibold text-brand-strong">{p.name} · {formatRupees(p.sellingPrice)}</button></li>)}
+              {found.map((p) => <li key={p.id}><button onClick={() => add({ productId: p.id, name: p.name, unitPrice: p.sellingPrice, priced: !(p.sellingPrice > 0) })} className="min-h-11 rounded-xl border border-brand px-3 text-sm font-semibold text-brand-strong">{p.name} · {formatRupees(p.sellingPrice)}</button></li>)}
             </ul>
           )}
           <div className="grid grid-cols-[2fr_1fr_auto] items-end gap-2">
@@ -289,15 +293,23 @@ function OrderView({ shopId, order, others, onBack }: { shopId: string; order: O
                 <span className="min-w-0 flex-1">{l.name}</span>
                 <span className="text-sm">{formatRupees(l.quantity * l.unitPrice)}</span>
               </div>
+              {l.priced && (isOwner ? (
+                <label className="flex items-center gap-2 text-sm font-semibold text-warn-ink">
+                  {t('kot.setPrice')}
+                  <input value={l.unitPrice || ''} onChange={(e) => { const v = Number(e.target.value.replace(/[^0-9.]/g, '')) || 0; setDraft((d) => d.map((x, j) => (j === i ? { ...x, unitPrice: v } : x))) }}
+                    inputMode="decimal" aria-label={`${t('kot.setPrice')}: ${l.name}`} className="h-10 w-24 rounded-lg border border-amber-400 bg-white px-2 text-right" />
+                </label>
+              ) : <p className="text-sm font-semibold text-due">{t('kot.askOwner')}</p>)}
               <input value={l.note} onChange={(e) => setDraft((d) => d.map((x, j) => (j === i ? { ...x, note: e.target.value } : x)))} placeholder={t('kot.note')} aria-label={t('kot.note')} className="h-10 rounded-lg border border-line px-2 text-sm" />
             </div>
           ))}
-          {draft.length > 0 && <Button onClick={() => void send()}>{t('kot.send')} · {formatRupees(draftTotal)}</Button>}
+          {draft.length > 0 && unpricedDraft && <p className="text-sm font-semibold text-due">{t('kot.needPrice')}</p>}
+          {draft.length > 0 && <Button disabled={unpricedDraft} onClick={() => void send()}>{t('kot.send')} · {formatRupees(draftTotal)}</Button>}
         </section>
 
         {message && <p className="text-sm text-due">{message}</p>}
 
-        {order.total > 0 && (
+        {hasDishes && (
           <section className="flex flex-col gap-2 rounded-card bg-white p-3" aria-label={t('kot.settle')}>
             <div className="grid grid-cols-2 gap-2">
               <label className="block"><span className="mb-1 block text-sm font-semibold text-muted">{t('kot.mode')}</span>

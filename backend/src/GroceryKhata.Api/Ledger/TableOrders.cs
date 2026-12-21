@@ -323,7 +323,8 @@ public static class TableOrders
         }
 
         var ids = request.Lines.Where(l => l.ProductId != null).Select(l => l.ProductId!.Value).Distinct().ToList();
-        var products = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        // Tracked: the owner's price for a dish still without one becomes its menu price.
+        var products = await db.Products.Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         var owner = IsOwner(user);
         var kot = new Kot { Id = request.Id, Number = await db.NextNumberAsync<Kot>(ct), TableOrderId = order.Id, SentAt = clock.GetUtcNow(), SentByUserId = user.UserId()!.Value };
         foreach (var (l, i) in request.Lines.Select((l, i) => (l, i)))
@@ -335,7 +336,19 @@ public static class TableOrders
             if (l.Quantity is <= 0 or > 999) return Invalid($"Lines[{i}]", "How many?");
             var price = product is not null && (!owner || l.UnitPrice is null) ? product.SellingPrice : l.UnitPrice ?? 0m;
             if (price is < 0 or > 1_000_000) return Invalid($"Lines[{i}]", "Check the price.");
-            if (product is null && !owner && price == 0) return Invalid($"Lines[{i}]", "Give the price of an item not on the menu.");
+            // A dish at ₹0 would go to the table free and nobody would notice on the bill.
+            if (price == 0)
+            {
+                return Invalid($"Lines[{i}]", product is not null && !owner
+                    ? $"{name} has no price yet. Ask the owner to set it."
+                    : $"Give {name} a price.");
+            }
+
+            if (product is { SellingPrice: 0 } && owner)
+            {
+                product.SellingPrice = price;
+            }
+
             kot.Lines.Add(new KotLine { Name = name, ProductId = product?.Id, Quantity = l.Quantity, UnitPrice = price, Note = Clean(l.Note, 80) });
         }
 
@@ -464,6 +477,26 @@ public static class TableOrders
         if (order.Status != TableOrderStatus.Open)
         {
             return Invalid("Status", "This order is closed.");
+        }
+
+        // Dishes sent at ₹0 before their price was set: they take the menu price now; one still without a price stops the bill.
+        var unpriced = order.Kots.SelectMany(k => k.Lines).Where(l => Live(l) > 0 && l.UnitPrice == 0).ToList();
+        if (unpriced.Count > 0)
+        {
+            var priceIds = unpriced.Where(l => l.ProductId != null).Select(l => l.ProductId!.Value).Distinct().ToList();
+            var menu = await db.Products.AsNoTracking().Where(p => priceIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.SellingPrice, ct);
+            foreach (var l in unpriced)
+            {
+                if (l.ProductId is { } pid && menu.GetValueOrDefault(pid) > 0)
+                {
+                    l.UnitPrice = menu[pid];
+                }
+            }
+
+            if (unpriced.Where(l => l.UnitPrice == 0).Select(l => l.Name).Distinct().ToList() is { Count: > 0 } names)
+            {
+                return Invalid("Lines", $"No price for {string.Join(", ", names)}. Set it under Items, or strike it off.");
+            }
         }
 
         var lines = order.Kots.OrderBy(k => k.Number).SelectMany(k => k.Lines.OrderBy(l => l.CreatedAt).ThenBy(l => l.Id)).Where(l => Live(l) > 0)

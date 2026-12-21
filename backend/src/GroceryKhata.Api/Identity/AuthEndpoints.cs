@@ -21,6 +21,8 @@ public static class AuthEndpoints
         group.MapPost("/refresh", RefreshAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.AuthRateLimit);
         group.MapPost("/sign-out", SignOutAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.AuthRateLimit); // the access token may have expired
         group.MapPost("/select-shop", SelectShopAsync).RequireAuthorization();
+        // Platform admins only (behind the admin code): a shop of their own on their own number. Shopkeepers ask the platform team.
+        app.MapPost("/api/v1/platform/own-shop", AddShopAsync).WithTags("Sign-in").RequireAuthorization(AppPolicies.PlatformAdmin).RequireRateLimiting(AuthSetup.AuthRateLimit);
         group.MapGet("/me", GetMeAsync).RequireAuthorization(AppPolicies.AnySession);
 
         return app;
@@ -80,6 +82,21 @@ public static class AuthEndpoints
         }
 
         return ToResult(await auth.SelectShopAsync(userId, request, cancellationToken));
+    }
+
+    private static async Task<IResult> AddShopAsync(AddShopRequest request, ClaimsPrincipal user, AuthService auth, CancellationToken cancellationToken)
+    {
+        if (user.UserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        if (request.Validate() is { Count: > 0 } errors)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        return ToResult(await auth.AddShopAsync(userId, request, cancellationToken));
     }
 
     private static async Task<Results<Ok<MeResponse>, UnauthorizedHttpResult>> GetMeAsync(

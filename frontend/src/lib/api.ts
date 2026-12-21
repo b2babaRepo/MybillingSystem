@@ -282,7 +282,7 @@ export async function withBillPasscode<T>(run: () => Promise<T>, askPasscode: (w
 
 /** Sign-in calls go without a token and save the session they return. */
 export async function authenticate(path: string, body: unknown): Promise<AuthResponse> {
-  const response = await send(path, 'POST', body, path.endsWith('select-shop') ? getSession()?.accessToken : undefined)
+  const response = await send(path, 'POST', body, /(select-shop|own-shop)$/.test(path) ? getSession()?.accessToken : undefined)
   if (!response.ok) throw new ApiError(response.status, await readProblem(response))
   const session = (await response.json()) as AuthResponse
   setSession(session)

@@ -412,7 +412,8 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     setMessage('')
     try {
       // A price change says why: kept with the change in the audit log.
-      const repriced = (Number(form.price) || 0) !== product.sellingPrice
+      // A first price (from ₹0) is setting up the item, not changing it: no reason asked.
+      const repriced = product.sellingPrice > 0 && (Number(form.price) || 0) !== product.sellingPrice
       const reason = repriced ? await ask(t('discountReason.price', { from: product.sellingPrice, to: Number(form.price) || 0 })) : null
       if (repriced && reason === null) return
       await withChangeReason(reason, () => api(`/v1/products/${product.id}`, 'PUT', body()))
@@ -738,7 +739,7 @@ function BarcodeRow({ product }: { product: Product }) {
       <div className={`grid gap-2 ${cameraPossible() ? 'grid-cols-[1fr_auto_auto]' : 'grid-cols-[1fr_auto]'}`}>
         <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={30} aria-label={t('barcodeBill.label')} className="h-11 min-w-0 rounded-xl border border-line px-3" />
         {cameraPossible() && <button type="button" onClick={() => setScanning(true)} className={`h-11 px-3 rounded-xl ${btn.outline}`}>{t('scan.scanIt')}</button>}
-        <button type="button" onClick={() => void save(`/v1/products/${product.id}/barcode`, 'PUT', { barcode: code })} className="h-11 rounded-xl border border-line px-3 font-semibold">{t('save')}</button>
+        <button type="button" onClick={() => void save(`/v1/products/${product.id}/barcode`, 'PUT', { barcode: code })} className="h-11 rounded-xl border border-line px-3 font-semibold">{t('stock.saveBarcode')}</button>
       </div>
       <div className="grid grid-cols-2 gap-2">
         {!product.barcode && <button type="button" onClick={() => void save(`/v1/products/${product.id}/barcode/new`, 'POST', {})} className={`min-h-11 px-2 text-sm rounded-xl ${btn.outline}`}>{t('barcodeBill.make')}</button>}

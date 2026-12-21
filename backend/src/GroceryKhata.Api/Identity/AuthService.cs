@@ -48,24 +48,47 @@ public sealed class AuthService(
             return AuthResult<AuthResponse>.Fail(error == AuthError.InvalidCredentials ? AuthError.AccountExists : error);
         }
 
+        var membership = await OpenShopAsync(user, request.ShopName!, request.Area, request.Type, request.ReferralCode, cancellationToken);
+        return AuthResult<AuthResponse>.Ok(await IssueAsync(user, membership, cancellationToken));
+    }
+
+    /// <summary>
+    /// A platform admin opens one more shop on their own account (a test restaurant next to the grocery). They are signed
+    /// in, so no password is asked. They become its owner and get its token straight away.
+    /// </summary>
+    public async Task<AuthResult<AuthResponse>> AddShopAsync(Guid userId, AddShopRequest request, CancellationToken cancellationToken)
+    {
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == userId && u.IsActive, cancellationToken);
+        if (user is null)
+        {
+            return AuthResult<AuthResponse>.Fail(AuthError.InvalidCredentials);
+        }
+
+        var membership = await OpenShopAsync(user, request.ShopName!, request.Area, request.Type, referralCode: null, cancellationToken);
+        return AuthResult<AuthResponse>.Ok(await IssueAsync(user, membership, cancellationToken));
+    }
+
+    /// <summary>A new shop with <paramref name="user"/> as its owner; saved with the token that <see cref="IssueAsync"/> writes.</summary>
+    private async Task<Membership> OpenShopAsync(User user, string shopName, string? area, ShopType? type, string? referralCode, CancellationToken cancellationToken)
+    {
         // One free trial per person: a further shop starts on the free plan, or trials could run for ever.
         var ownsShop = await db.Memberships.AsNoTracking().AnyAsync(m => m.UserId == user.Id && m.Role == ShopRole.Owner, cancellationToken);
         var shop = new Shop
         {
             // On for real shops; the old tests sell items they never stocked, so the test setup starts shops with it off.
             BlockBelowStock = config.GetValue("Shops:BlockBelowStock", true),
-            Name = request.ShopName!.Trim(),
-            Slug = NewSlug(request.ShopName),
-            Area = string.IsNullOrWhiteSpace(request.Area) ? null : request.Area.Trim()[..Math.Min(request.Area.Trim().Length, 120)],
-            Type = request.Type ?? ShopType.Kirana,
+            Name = shopName.Trim(),
+            Slug = NewSlug(shopName),
+            Area = string.IsNullOrWhiteSpace(area) ? null : area.Trim()[..Math.Min(area.Trim().Length, 120)],
+            Type = type ?? ShopType.Kirana,
         };
         db.Shops.Add(shop);
         var membership = new Membership { UserId = user.Id, ShopId = shop.Id, Role = ShopRole.Owner };
         db.Memberships.Add(membership);
         // Brought by another shop: both get a free month when this shop first pays.
-        if (!string.IsNullOrWhiteSpace(request.ReferralCode))
+        if (!string.IsNullOrWhiteSpace(referralCode))
         {
-            var code = request.ReferralCode.Trim().ToLowerInvariant();
+            var code = referralCode.Trim().ToLowerInvariant();
             var referrer = await db.Shops.AsNoTracking().Where(s => s.Slug == code && s.IsActive).Select(s => (Guid?)s.Id).SingleOrDefaultAsync(cancellationToken);
             // Referring yourself earns nothing.
             if (referrer is not null && !await db.Memberships.AsNoTracking().AnyAsync(m => m.UserId == user.Id && m.ShopId == referrer && m.Role == ShopRole.Owner, cancellationToken))
@@ -80,8 +103,7 @@ public sealed class AuthService(
         }
 
         logger.LogInformation("User {UserId} opened shop {ShopId}", user.Id, shop.Id);
-
-        return AuthResult<AuthResponse>.Ok(await IssueAsync(user, membership, cancellationToken));
+        return membership;
     }
 
     public async Task<AuthResult<AuthResponse>> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
