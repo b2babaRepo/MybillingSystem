@@ -12,7 +12,7 @@ import { uuidv7 } from '../lib/ids'
 import { barWidth, DESIGN_HEIGHT, expiryText, getSheet, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
 import { shownDone, shownError } from '../lib/notify'
 import { useShopSettings } from '../lib/reports'
-import { shownLocale } from '../lib/format'
+import { shownLocale } from '../i18n'
 import { variantLabel } from '../lib/styles'
 import type { Product } from '../lib/types'
 
