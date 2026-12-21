@@ -25,7 +25,9 @@ public sealed record TodayDto(
     decimal ChequesPending = 0m,
     int ChequesPendingCount = 0,
     decimal NameLaterDue = 0m,
-    int NameLaterCount = 0);
+    int NameLaterCount = 0,
+    // Old gold and metal deposits taken as payment on jewellery bills: part of the sale, but not cash or UPI.
+    decimal OldGold = 0m);
 
 /// <summary>
 /// Today's gross profit: sales before GST less what those goods cost. Lines whose cost isn't known are left out of both
@@ -74,10 +76,13 @@ public static class DashboardEndpoints
             .Select(e => new { e.Amount, e.PaymentMode, e.BillId, e.Kind })
             .ToListAsync(ct);
 
+        var goods = await JewelleryMoney.GoodsAsync(db, start, end, ct);
+
         // Money in: what bills took at the counter, plus khata payments (and their reversals) not tied to a bill.
         decimal Received(PaymentMode mode) =>
             bills.Sum(b => BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, mode))
-            - entries.Where(e => e.PaymentMode == mode && e.BillId == null).Sum(e => e.Amount);
+            - entries.Where(e => e.PaymentMode == mode && e.BillId == null).Sum(e => e.Amount)
+            - goods.Where(g => g.Mode == mode).Sum(g => g.Value);
 
         // New udhaar: credits (and their reversals) less what was paid at once on the same bills.
         var udhaar = entries.Where(e => e.PaymentMode == null && e.Kind != LedgerEntryKind.Opening).Sum(e => e.Amount)
@@ -108,6 +113,7 @@ public static class DashboardEndpoints
             pending.Amount,
             pending.Count,
             unnamed.Sum(),
-            unnamed.Count);
+            unnamed.Count,
+            goods.Sum(g => g.Value));
     }
 }

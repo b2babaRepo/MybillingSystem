@@ -60,7 +60,7 @@ public static class OldMetalVoucherEndpoints
 
     private static string[] ProblemsFor(PaymentMode mode, decimal total, decimal limit = CashPaymentLimit) =>
         mode == PaymentMode.Cash && total > limit
-            ? [$"Paying ₹{total:N0} in cash: cash payments above ₹{limit:N0} to one person in a day are not allowed as a business expense (s.40A(3)). Pay by UPI or bank."]
+            ? [$"Paying ₹{Money.Inr(total)} in cash: cash payments above ₹{Money.Inr(limit)} to one person in a day are not allowed as a business expense (s.40A(3)). Pay by UPI or bank."]
             : [];
 
     private static async Task<IResult> BuyAsync(OldMetalVoucherRequest request, ClaimsPrincipal user, AppDbContext db, TimeProvider clock, CancellationToken ct)
@@ -95,7 +95,7 @@ public static class OldMetalVoucherEndpoints
         var pan = request.Pan?.Trim().ToUpperInvariant();
         if (pan is { Length: > 0 } && !JewelleryEndpoints.PanPattern.IsMatch(pan)) return Invalid("Pan", "Enter a PAN like ABCDE1234F, or FORM 60.");
         var rules = await JewelleryMath.RulesAsync(db, ct);
-        if (total >= rules.PanFrom && string.IsNullOrEmpty(pan)) return Invalid("Pan", $"This purchase is ₹{rules.PanFrom:N0} or more: enter the seller's PAN (or FORM 60).");
+        if (total >= rules.PanFrom && string.IsNullOrEmpty(pan)) return Invalid("Pan", $"This purchase is ₹{Money.Inr(rules.PanFrom)} or more: enter the seller's PAN (or FORM 60).");
 
         var userId = user.UserId()!.Value;
         var number = await db.NextNumberAsync<OldMetalVoucher>(ct);

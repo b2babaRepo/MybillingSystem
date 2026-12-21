@@ -36,6 +36,8 @@ public static class CashLimits
         var khata = await db.LedgerEntries.AsNoTracking()
             .Where(e => e.CustomerId == customerId && e.BillId == null && e.PaymentMode == PaymentMode.Cash && e.OccurredAt >= start && e.OccurredAt < end)
             .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
-        return bills.Sum(b => BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, PaymentMode.Cash)) - khata;
+        return bills.Sum(b => BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, PaymentMode.Cash)) - khata
+            // Old gold taken on a cash bill is metal, not cash.
+            - (await JewelleryMoney.GoodsAsync(db, start, end, ct)).Where(g => g.CustomerId == customerId && g.Mode == PaymentMode.Cash).Sum(g => g.Value);
     }
 }

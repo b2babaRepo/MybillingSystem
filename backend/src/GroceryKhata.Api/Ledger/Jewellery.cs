@@ -297,9 +297,9 @@ public static class JewelleryMath
         // A bill paid partly in cash counts only its cash part (split parts live on the bill).
         var paidToday = await (from jb in db.JewelleryBills
                                join b in db.Bills on jb.BillId equals b.Id
-                               where jb.CustomerId == customerId && jb.CreatedAt >= dayStart
-                               select new { jb.Mode, jb.MoneyPaid, b.Payments }).ToListAsync(ct);
-        var bills = paidToday.Sum(x => BillPayments.PaidBy(x.Mode, x.MoneyPaid, x.Payments, PaymentMode.Cash));
+                               where jb.CustomerId == customerId && jb.CreatedAt >= dayStart && b.CancelledAt == null
+                               select new { jb.Mode, jb.MoneyPaid, b.Payments, Goods = jb.OldMetalValue + jb.DepositValue }).ToListAsync(ct);
+        var bills = paidToday.Sum(x => JewelleryMoney.CashOn(x.Mode, x.MoneyPaid, x.Payments, x.Goods));
         var girvi = await (from p in db.GirviPayments
                            join l in db.GirviLoans on p.LoanId equals l.Id
                            where l.CustomerId == customerId && p.Mode == PaymentMode.Cash && p.PaidOn == today && p.Amount > 0
@@ -700,7 +700,7 @@ public static class JewelleryEndpoints
             if (rate <= 0) return (null, $"Set today's pure {o.Metal} buying rate first.");
             // A typed rate far from today's is almost always a typo (₹8 for ₹8,000): refuse it rather than price the metal wrong.
             if (o.RatePerGram is not null && pure > 0 && (rate < pure * 0.5m || rate > pure * 1.2m))
-                return (null, $"The old {o.Metal} rate ₹{rate:N0}/g is far from today's pure buying rate ₹{pure:N0}/g. Check it.");
+                return (null, $"The old {o.Metal} rate ₹{Money.Inr(rate)}/g is far from today's pure buying rate ₹{Money.Inr(pure)}/g. Check it.");
             olds.Add(JewelleryMath.Old(string.IsNullOrWhiteSpace(o.Description) ? null : o.Description.Trim(), o.Metal, o.Gross, o.Reading, decimal.Round(rate, 2), o.DeductionPercent ?? 0,
                 less, o.TestedBy, o.BuybackTag));
         }
@@ -768,7 +768,7 @@ public static class JewelleryEndpoints
                 if (rate <= 0 || b.Rate < rate)
                 {
                     rate = b.Rate;
-                    problems.Add($"{name}: booked rate {b.Rate:N2}/g from order {b.Number} applied (today's rate is higher).");
+                    problems.Add($"{name}: booked rate {Money.Inr(b.Rate, 2)}/g from order {b.Number} applied (today's rate is higher).");
                 }
                 else problems.Add($"{name}: today's rate is lower than the rate booked on order {b.Number}, so today's rate applies.");
             }
@@ -829,7 +829,7 @@ public static class JewelleryEndpoints
             if (member.Kind == "grams" && member.Purity is { } savedPurity && rates.TryGetValue(("gold", savedPurity), out var todayRate))
             {
                 var gain = Math.Max(0, decimal.Round(member.Grams * todayRate.SellPerGram - member.PaidTotal, 2));
-                if (gain > 0) problems.Add($"Gram scheme: {member.Grams:0.000} g saved is worth {member.Grams * todayRate.SellPerGram:N2} today, {gain:N2} more than paid, taken off this bill.");
+                if (gain > 0) problems.Add($"Gram scheme: {member.Grams:0.000} g saved is worth {Money.Inr(member.Grams * todayRate.SellPerGram, 2)} today, {Money.Inr(gain, 2)} more than paid, taken off this bill.");
                 for (var i = 0; i < worked.Count && gain > 0; i++)
                 {
                     var l = worked[i];
@@ -870,10 +870,10 @@ public static class JewelleryEndpoints
             var (_, fyFrom, _) = JewelleryReportEndpoints.Year(null, clock);
             var fyStart = IndiaTime.Day(fyFrom).Start;
             // Cancelled bills don't count: the cash went back.
-            var yearCash = await (from j in db.JewelleryBills
+            var yearCash = (await (from j in db.JewelleryBills
                                   join b in db.Bills on j.BillId equals b.Id
-                                  where j.CustomerId == cashCustomer && j.Mode == PaymentMode.Cash && j.CreatedAt >= fyStart && b.CancelledAt == null
-                                  select (decimal?)j.MoneyPaid).SumAsync(ct) ?? 0;
+                                  where j.CustomerId == cashCustomer && j.CreatedAt >= fyStart && b.CancelledAt == null
+                                  select new { j.Mode, j.MoneyPaid, b.Payments, Goods = j.OldMetalValue + j.DepositValue }).ToListAsync(ct)).Sum(x => JewelleryMoney.CashOn(x.Mode, x.MoneyPaid, x.Payments, x.Goods));
             if (yearCash > 0 && yearCash + Math.Min(total, cashLimit) >= JewelleryReportEndpoints.PmlaLimit)
                 // No figure here: staff make bills too, and a customer's yearly cash is for the owner (the cash report).
                 problems.Add("With this bill, this customer's cash this year reaches ₹10 lakh. Cash of ₹10 lakh or more in a year must be kept on record and reported (PMLA): the owner sees it in Jewellery reports.");
@@ -946,14 +946,14 @@ public static class JewelleryEndpoints
         if (q.PanNeeded && string.IsNullOrEmpty(pan)) return Invalid("Pan", "This bill is ₹2 lakh or more: enter the buyer's PAN (or FORM 60).");
         if (cashPaid > q.CashLimit)
         {
-            return Invalid("MoneyPaid", $"Cash of the shop's limit or more from one person in a day is not allowed (s.269ST). Take at most ₹{q.CashLimit:N0} in cash today; the rest by UPI or card.");
+            return Invalid("MoneyPaid", $"Cash of the shop's limit or more from one person in a day is not allowed (s.269ST). Take at most ₹{Money.Inr(q.CashLimit)} in cash today; the rest by UPI or card.");
         }
 
         // Fine metal the customer deposited on their metal account pays part of the bill, at today's pure (999) rate.
         var (deposit, depositProblem) = await JewelleryWorkshopEndpoints.DepositAsync(request, db, clock, ct);
         if (depositProblem is not null) return Invalid("DepositFine", depositProblem);
         var depositValue = deposit?.Value ?? 0;
-        if (depositValue > Math.Max(0, q.Total - q.OldMetalValue)) return Invalid("DepositFine", $"The deposit used is worth more than is left to pay (₹{Math.Max(0, q.Total - q.OldMetalValue):N0}): use less of it.");
+        if (depositValue > Math.Max(0, q.Total - q.OldMetalValue)) return Invalid("DepositFine", $"The deposit used is worth more than is left to pay (₹{Money.Inr(Math.Max(0, q.Total - q.OldMetalValue))}): use less of it.");
 
         // Old metal covers part of the bill; more old metal than the bill means the shop pays the difference.
         var covered = Math.Min(q.Total, request.MoneyPaid + q.OldMetalValue + depositValue);
@@ -961,7 +961,7 @@ public static class JewelleryEndpoints
         // Money received is what the bill takes, never the note handed over: it counts toward the day's cash limit and the
         // cash report, so change given back must not.
         if (request.MoneyPaid > Math.Max(0, q.Total - q.OldMetalValue - depositValue))
-            return Invalid("MoneyPaid", $"At most ₹{Math.Max(0, q.Total - q.OldMetalValue - depositValue):N0} is left to pay. Enter what the bill takes, not the note given (give the rest back as change).");
+            return Invalid("MoneyPaid", $"At most ₹{Money.Inr(Math.Max(0, q.Total - q.OldMetalValue - depositValue))} is left to pay. Enter what the bill takes, not the note given (give the rest back as change).");
         if (request.CustomerId is null && covered < q.Total) return Invalid("MoneyPaid", "Choose the customer to leave part of the bill on their khata.");
 
         // The bill: one line per piece at its GST-inclusive value; the rupee round-off rides on the last line.

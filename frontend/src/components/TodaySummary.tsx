@@ -17,6 +17,7 @@ export function TodaySummary({ today, shopName, lowCount }: { today: Today | und
     { label: t('cash'), value: formatRupees(today.cash), tone: 'text-emerald-800' },
     { label: t('upi'), value: formatRupees(today.upi), tone: 'text-blue-800' },
     ...((today.card ?? 0) > 0 ? [{ label: t('card'), value: formatRupees(today.card!), tone: 'text-blue-800' }] : []),
+    ...((today.oldGold ?? 0) > 0 ? [{ label: t('oldGoldRow'), value: formatRupees(today.oldGold!), tone: 'text-amber-700' }] : []),
     ...((today.cheque ?? 0) > 0 ? [{ label: t('cheques.clearedRow'), value: formatRupees(today.cheque!), tone: 'text-blue-800' }] : []),
     ...((today.chequesPendingCount ?? 0) > 0 ? [{ label: t('cheques.waitingRow', { count: today.chequesPendingCount }), value: formatRupees(today.chequesPending ?? 0), tone: 'text-amber-700', to: '/cheques' }] : []),
     ...((today.nameLaterCount ?? 0) > 0 ? [{ label: t('nameLater.row', { count: today.nameLaterCount }), value: formatRupees(today.nameLaterDue ?? 0), tone: 'text-amber-700', to: '/khata' }] : []),

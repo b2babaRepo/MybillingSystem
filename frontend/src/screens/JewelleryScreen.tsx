@@ -794,9 +794,9 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
             )}
             {!estimate && <button disabled={busy} onClick={() => void saveEstimate()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.saveEstimate')}</button>}
             <Button id="jwl-save" busy={busy} disabled={cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
-              {t('jwl.saveBill', { amount: formatRupees(qd.total) })} <span className="ml-1 text-xs font-normal opacity-70">F10</span>
+              {t('jwl.saveBill', { amount: formatRupees(qd.total) })} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span>
             </Button>
-            <p className="text-center text-xs text-muted">{t('jwl.keysHint')}</p>
+            <p className="text-center text-xs text-muted max-lg:hidden">{t('jwl.keysHint')}</p>
           </>
         )}
       </section>

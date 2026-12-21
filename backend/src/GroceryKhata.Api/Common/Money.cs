@@ -9,6 +9,11 @@ public static class Money
 
     public const decimal MaxQuantity = 100_000m;
 
+    private static readonly System.Globalization.NumberFormatInfo Lakhs = new() { NumberGroupSizes = [3, 2], NumberGroupSeparator = ",", NumberDecimalSeparator = "." };
+
+    /// <summary>An amount as India writes it: 1,34,848, never 134,848.</summary>
+    public static string Inr(decimal amount, int decimals = 0) => amount.ToString("N" + decimals, Lakhs);
+
     /// <summary>A positive amount in rupees with at most two decimals (paise).</summary>
     public static bool IsValidAmount(decimal amount) =>
         amount > 0 && amount <= MaxAmount && decimal.Round(amount, 2) == amount;

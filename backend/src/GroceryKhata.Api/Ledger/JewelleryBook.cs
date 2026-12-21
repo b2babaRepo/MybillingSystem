@@ -452,7 +452,7 @@ public static class JewelleryBookEndpoints
         var value = pure is null ? 0 : decimal.Round(fine * (pure.BuyPerGram ?? pure.SellPerGram), 2);
         // Lending more than the metal is worth today is a loss from the first day.
         if (value > 0 && r.Principal > value)
-            return Invalid("Principal", $"The pledge is worth ₹{value:N0} at today's rate: lend at most that.");
+            return Invalid("Principal", $"The pledge is worth ₹{Money.Inr(value)} at today's rate: lend at most that.");
         var number = await db.NextNumberAsync<GirviLoan>(ct);
         var loan = new GirviLoan
         {
@@ -475,14 +475,14 @@ public static class JewelleryBookEndpoints
         if (Day(r.PaidOn, clock) is not { } on || on < loan.PledgedOn || on > IndiaTime.Today(clock)) return Invalid("PaidOn", "Enter the date paid.");
         var past = await db.GirviPayments.AsNoTracking().Where(p => p.LoanId == id).ToListAsync(ct);
         var (interestDue, principalLeft, _) = Owed(loan, past, on);
-        if (r.Amount > interestDue + principalLeft) return Invalid("Amount", $"Only ₹{interestDue + principalLeft:N0} is owed on this girvi.");
+        if (r.Amount > interestDue + principalLeft) return Invalid("Amount", $"Only ₹{Money.Inr(interestDue + principalLeft)} is owed on this girvi.");
         // Cash from one person in a day (bills and girvi together) must stay below the limit (s.269ST).
         if ((r.Mode ?? PaymentMode.Cash) == PaymentMode.Cash && on == IndiaTime.Today(clock))
         {
             var limit = (await JewelleryMath.RulesAsync(db, ct)).CashReceiptLimit;
             var already = await JewelleryMath.CashTodayAsync(db, loan.CustomerId, clock, ct);
             if (already + r.Amount >= limit)
-                return Invalid("Amount", $"Cash of ₹{limit:N0} or more from one person in a day is not allowed (s.269ST). Take at most ₹{Math.Max(0, limit - 1 - already):N0} in cash today; the rest by UPI or bank.");
+                return Invalid("Amount", $"Cash of ₹{Money.Inr(limit)} or more from one person in a day is not allowed (s.269ST). Take at most ₹{Money.Inr(Math.Max(0, limit - 1 - already))} in cash today; the rest by UPI or bank.");
         }
         var interestPart = Math.Min(r.Amount, interestDue);
         var payment = new GirviPayment { LoanId = id, PaidOn = on, Amount = r.Amount, InterestPart = interestPart, PrincipalPart = r.Amount - interestPart, Mode = r.Mode ?? PaymentMode.Cash, At = clock.GetUtcNow() };
@@ -507,7 +507,7 @@ public static class JewelleryBookEndpoints
         var past = await db.GirviPayments.AsNoTracking().Where(p => p.LoanId == id).ToListAsync(ct);
         var (interestDue, principalLeft, _) = Owed(loan, past, on);
         if (loan.PledgeValue > 0 && principalLeft + interestDue + r.Amount > loan.PledgeValue)
-            return Invalid("Amount", $"The pledge is worth ₹{loan.PledgeValue:N0}: at most ₹{Math.Max(0, loan.PledgeValue - principalLeft - interestDue):N0} more can be lent on it.");
+            return Invalid("Amount", $"The pledge is worth ₹{Money.Inr(loan.PledgeValue)}: at most ₹{Money.Inr(Math.Max(0, loan.PledgeValue - principalLeft - interestDue))} more can be lent on it.");
         db.GirviPayments.Add(new GirviPayment { LoanId = id, PaidOn = on, Amount = -r.Amount, InterestPart = 0, PrincipalPart = -r.Amount, Mode = r.Mode ?? PaymentMode.Cash, At = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok((await GirviViewsAsync(db, clock, q => q.Where(l => l.Id == id), ct)).Single());

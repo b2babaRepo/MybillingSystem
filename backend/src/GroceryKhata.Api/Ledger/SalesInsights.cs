@@ -123,9 +123,12 @@ public static class SalesInsights
             .Select(p => new UnsoldItem(p.Id, p.Name, p.Unit, p.Stock, lastSold.TryGetValue(p.Id, out var last) ? last : null))
             .OrderBy(u => u.LastSold ?? DateTimeOffset.MinValue).ThenByDescending(u => u.Stock).Take(50).ToList();
 
+        // Old gold taken on a bill is part of the sale, but neither cash nor UPI.
+        var goods = await JewelleryMoney.GoodsAsync(db, start, end, ct);
         return new SalesRangeDto(
             from, to, now.Sum(b => b.Total), now.Count,
-            now.Sum(b => BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, PaymentMode.Cash)), now.Sum(b => b.PaidAmount - BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, PaymentMode.Cash)),
+            now.Sum(b => BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, PaymentMode.Cash)) - goods.Where(g => g.Mode == PaymentMode.Cash).Sum(g => g.Value),
+            now.Sum(b => b.PaidAmount - BillPayments.PaidBy(b.PaymentMode, b.PaidAmount, b.Payments, PaymentMode.Cash)) - goods.Where(g => g.Mode != PaymentMode.Cash).Sum(g => g.Value),
             previous?.Sales ?? 0, previous?.Count ?? 0, days, items, notSold,
             now.Where(b => b.CustomerId != null).Select(b => b.CustomerId).Distinct().Count(), now.Count(b => b.CustomerId == null));
     }

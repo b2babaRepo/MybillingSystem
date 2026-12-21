@@ -161,8 +161,8 @@ public static class JewelleryReportEndpoints
         var end = IndiaTime.Day(to).End;
         var bills = await (from j in db.JewelleryBills.AsNoTracking()
                            join b in db.Bills.AsNoTracking() on j.BillId equals b.Id
-                           where j.Mode == PaymentMode.Cash && j.MoneyPaid > 0 && b.CancelledAt == null && j.CreatedAt >= start && j.CreatedAt < end
-                           select new { j.CustomerId, j.Pan, j.MoneyPaid, j.CreatedAt }).ToListAsync(ct);
+                           where j.MoneyPaid > 0 && b.CancelledAt == null && j.CreatedAt >= start && j.CreatedAt < end
+                           select new { j.CustomerId, j.Pan, j.MoneyPaid, j.Mode, b.Payments, Goods = j.OldMetalValue + j.DepositValue, j.CreatedAt }).ToListAsync(ct);
         var khata = await db.LedgerEntries.AsNoTracking()
             .Where(e => e.PaymentMode == PaymentMode.Cash && e.BillId == null && (e.Kind == LedgerEntryKind.Payment || e.Kind == LedgerEntryKind.Reversal) && e.OccurredAt >= start && e.OccurredAt < end)
             .Select(e => new { e.CustomerId, e.Amount, e.OccurredAt }).ToListAsync(ct);
@@ -185,10 +185,13 @@ public static class JewelleryReportEndpoints
 
         foreach (var b in bills)
         {
+            // A bill paid part in cash and part by UPI counts its cash, whichever part was bigger.
+            var cash = JewelleryMoney.CashOn(b.Mode, b.MoneyPaid, b.Payments, b.Goods);
+            if (cash <= 0) continue;
             var pan = string.IsNullOrWhiteSpace(b.Pan) ? null : b.Pan.Trim().ToUpperInvariant();
-            if (b.CustomerId is { } c) Add(c.ToString(), c, pan, b.CreatedAt, b.MoneyPaid, 0);
-            else if (pan is not null) Add("PAN:" + pan, null, pan, b.CreatedAt, b.MoneyPaid, 0);
-            else walkIn += b.MoneyPaid;
+            if (b.CustomerId is { } c) Add(c.ToString(), c, pan, b.CreatedAt, cash, 0);
+            else if (pan is not null) Add("PAN:" + pan, null, pan, b.CreatedAt, cash, 0);
+            else walkIn += cash;
         }
 
         foreach (var e in khata) Add(e.CustomerId.ToString(), e.CustomerId, null, e.OccurredAt, -e.Amount, 1);

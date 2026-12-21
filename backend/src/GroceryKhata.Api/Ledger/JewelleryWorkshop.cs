@@ -493,7 +493,9 @@ public static class JewelleryWorkshopEndpoints
     internal static async Task<List<LooseMetalDto>> LooseMetalAsync(AppDbContext db, CancellationToken ct)
     {
         var moves = await db.MetalMoves.AsNoTracking().Where(m => m.LooseEffect != 0).ToListAsync(ct);
-        var old = await db.OldMetalPurchases.AsNoTracking().GroupBy(o => o.Metal).Select(x => new { x.Key, Fine = x.Sum(o => o.Fine) }).ToDictionaryAsync(x => x.Key, x => x.Fine, ct);
+        var old = await db.OldMetalPurchases.AsNoTracking()
+            // Old metal on a cancelled bill went back to the customer.
+            .Where(o => o.BillId == null || !db.Bills.Any(b => b.Id == o.BillId && b.CancelledAt != null)).GroupBy(o => o.Metal).Select(x => new { x.Key, Fine = x.Sum(o => o.Fine) }).ToDictionaryAsync(x => x.Key, x => x.Fine, ct);
         return [.. new[] { "gold", "silver" }.Select(metal =>
         {
             var ms = moves.Where(m => m.Metal == metal).ToList();

@@ -1,5 +1,7 @@
+import { getSession, setSession } from '../lib/session'
+import { api } from '../lib/api'
 import { SHOP_TYPES } from '../lib/reports'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { forgetReferral, referralFromLink } from '../lib/referral'
 import { useTranslation } from 'react-i18next'
 import { navigate, usePath } from '../router'
@@ -224,6 +226,13 @@ export function AuthScreen() {
 export function ShopPicker({ session, onHousehold }: { session: AuthResponse; onHousehold: () => void }) {
   const { t } = useTranslation()
   const [error, setError] = useState('')
+  // The list came with the sign-in: someone added to a shop since would not see it until they signed out.
+  useEffect(() => {
+    void api<Pick<AuthResponse, 'user' | 'memberships' | 'blockedShops'>>('/v1/auth/me').then((me) => {
+      const now = getSession()
+      if (now && now.user.id === me.user.id) setSession({ ...now, memberships: me.memberships, blockedShops: me.blockedShops })
+    }).catch(() => undefined)
+  }, [])
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-3 p-4">
       <h1 className="text-2xl font-bold">{t('pickShop')}</h1>

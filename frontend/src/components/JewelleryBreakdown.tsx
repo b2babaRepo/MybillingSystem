@@ -17,7 +17,26 @@ export function JewelleryBreakdown({ billId, enabled }: { billId: string; enable
   const cell = 'border border-gray-300 px-1.5 py-1'
   return (
     <div className="mt-3 flex flex-col gap-2 text-[12px]">
-      <table className="w-full border-collapse">
+      {/* On a phone the 11 columns ran off the page: each piece is a card there. Printed, and on a wide screen, it is the table. */}
+      <ul className="flex flex-col gap-2 sm:hidden print:hidden">
+        {bill.lines.map((l) => {
+          const rows: [string, string][] = [
+            [t('jwl.gross'), `${l.gross.toFixed(3)} g`], ...(l.stone ? [[t('jwl.stoneWt'), `${l.stone.toFixed(3)} g`] as [string, string]] : []), [t('jwl.net'), `${l.net.toFixed(3)} g`],
+            ...(l.fixedPrice ? [] : [[t('jwl.ratePerG'), formatRupees(l.ratePerGram)], [t('jwl.metalValue'), formatRupees(l.metalValue)]] as [string, string][]),
+            ...(l.wastageValue ? [[t('jwl.wastageShortHead'), `${formatRupees(l.wastageValue)} (${l.wastagePercent}%)`] as [string, string]] : []),
+            ...(l.makingAmount ? [[t('jwl.making'), formatRupees(l.makingAmount)] as [string, string]] : []),
+            ...(l.stoneValue + l.hallmarkCharge ? [[t('jwl.stoneValueShort'), formatRupees(l.stoneValue + l.hallmarkCharge)] as [string, string]] : []),
+          ]
+          return (
+            <li key={l.lineNo} className="rounded-md border border-gray-300 p-2 text-[13px]">
+              <b>{l.name}{l.tagNo ? ` (J-${l.tagNo})` : ''}</b> · {l.metal === 'gold' ? `${karat(l.metal, l.purity)} (${l.purity})` : `${t('jwl.silver')} ${l.purity}`}{l.huid && <span className="block text-[12px]">HUID {l.huid}</span>}
+              {rows.map(([k, v]) => <span key={k} className="flex justify-between gap-2"><span className="text-gray-600">{k}</span><span className="tabular-nums">{v}</span></span>)}
+              <span className="flex justify-between gap-2 border-t border-gray-300 pt-1 font-bold"><span>{t('jwl.taxable')}</span><span className="tabular-nums">{formatRupees(l.taxable)}</span></span>
+            </li>
+          )
+        })}
+      </ul>
+      <table className="hidden w-full border-collapse sm:table print:table">
         <thead className="bg-gray-100 text-left">
           <tr>
             <th className={cell}>{t('jwl.item')}</th><th className={cell}>{t('jwl.purity')}</th><th className={`${cell} text-right`}>{t('jwl.gross')}</th>
