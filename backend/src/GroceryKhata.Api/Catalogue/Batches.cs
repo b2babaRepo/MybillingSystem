@@ -233,11 +233,20 @@ public static class Batches
     {
         // No MRP known before: the price is the shop's own, so it stays.
         var atMrp = product.SellingPrice <= 0 || product.SellingPrice >= product.Mrp;
-        var onShelf = await db.ProductBatches.AsNoTracking().Where(b => b.ProductId == product.Id && b.Quantity > 0 && b.Expiry >= today).MinAsync(b => (decimal?)b.Mrp, ct);
+        // Batches on the same distributor's bill aren't saved yet: they count too, or two batches of one medicine on one
+        // bill would leave the price at the dearer MRP, and the older pack's sale would be refused.
+        var mrps = (await db.ProductBatches.AsNoTracking().Where(b => b.ProductId == product.Id && b.Expiry >= today).Select(b => new { b.Id, b.Quantity, b.Mrp }).ToListAsync(ct))
+            .ToDictionary(b => b.Id, b => (b.Quantity, b.Mrp));
+        foreach (var b in db.ProductBatches.Local.Where(b => b.ProductId == product.Id && b.Expiry >= today))
+        {
+            mrps[b.Id] = (b.Quantity, b.Mrp);
+        }
+
+        var onShelf = mrps.Values.Where(b => b.Quantity > 0).Select(b => (decimal?)b.Mrp).Min();
         product.SellingPrice = atMrp ? Math.Min(mrp, onShelf ?? mrp) : Math.Min(product.SellingPrice, mrp);
         // The item's MRP is the ceiling for any pack of it: the highest MRP still printed on stock in hand, so older packs
         // at a higher MRP can still sell at it. Each batch is still held to its own MRP when sold.
-        var highest = await db.ProductBatches.AsNoTracking().Where(b => b.ProductId == product.Id && b.Quantity > 0 && b.Expiry >= today).MaxAsync(b => (decimal?)b.Mrp, ct);
+        var highest = mrps.Values.Where(b => b.Quantity > 0).Select(b => (decimal?)b.Mrp).Max();
         product.Mrp = Math.Max(mrp, highest ?? mrp);
     }
 
@@ -305,7 +314,7 @@ public static class Batches
         // Units sent to a godown are in the back room: the counter sells the shelf's batches first, the godown's last.
         var inGodowns = (await Godowns.HeldByBatchAsync(db, ids, ct)).GroupBy(h => h.Key.Batch).ToDictionary(g => g.Key, g => g.Sum(h => h.Value));
         decimal OnShelf(ProductBatch b) => b.Quantity - Math.Max(0, inGodowns.GetValueOrDefault(b.Id));
-        var emptiedLots = new List<ProductBatch>();
+        var emptied = new List<ProductBatch>();
         foreach (var line in lines.Where(l => l.ProductId is { } id && batches.Any(b => b.ProductId == id)))
         {
             var left = line.Quantity + line.FreeQuantity;
@@ -325,7 +334,7 @@ public static class Batches
                 }
             }
 
-            emptiedLots.AddRange(taken.Where(t => IsMrpLot(t.Batch) && t.Batch.Quantity == 0).Select(t => t.Batch));
+            emptied.AddRange(taken.Where(t => t.Batch.Quantity == 0).Select(t => t.Batch));
             // A grocery item in MRP lots can have a few units outside them (counted in, or come on a goods receipt): they sell too.
             if (left > 0 && batches.Any(b => b.ProductId == line.ProductId && IsMrpLot(b)) && !batches.Any(b => b.ProductId == line.ProductId && !IsMrpLot(b)))
             {
@@ -357,10 +366,10 @@ public static class Batches
             db.BatchSales.AddRange(taken.Select(t => new BatchSale { BillId = billId, BatchId = t.Batch.Id, ProductId = t.Batch.ProductId, Quantity = t.Quantity }));
         }
 
-        // The last pack at the lower MRP is gone: a shop that sold at that MRP now sells at the next lot's.
-        foreach (var gone in emptiedLots.GroupBy(b => b.ProductId))
+        // The last pack at the lower MRP is gone: a shop that sold at that MRP now sells at the next lot's (or batch's).
+        foreach (var gone in emptied.GroupBy(b => b.ProductId))
         {
-            var rest = batches.Where(b => b.ProductId == gone.Key && IsMrpLot(b) && b.Quantity > 0).ToList();
+            var rest = batches.Where(b => b.ProductId == gone.Key && b.Expiry >= today && b.Quantity > 0).ToList();
             if (rest.Count == 0 || await db.Products.FindAsync([gone.Key], ct) is not { } product) continue;
             var next = rest.Min(b => b.Mrp);
             if (gone.Any(b => b.Mrp == product.SellingPrice) && next > product.SellingPrice) product.SellingPrice = next;
@@ -380,6 +389,13 @@ public static class Batches
             sale.Quantity -= back;
             quantity -= back;
             await db.ProductBatches.Where(b => b.Id == sale.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.Quantity, b => b.Quantity + back), ct);
+            // The older pack is on the shelf again: the item can't be priced above what is printed on it.
+            if (await db.ProductBatches.AsNoTracking().Where(b => b.Id == sale.BatchId).Select(b => (decimal?)b.Mrp).SingleOrDefaultAsync(ct) is { } printed
+                && await db.Products.FindAsync([productId], ct) is { } item && item.SellingPrice > printed)
+            {
+                item.SellingPrice = printed;
+            }
+
             if (quantity == 0)
             {
                 break;

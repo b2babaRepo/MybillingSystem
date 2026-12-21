@@ -507,8 +507,33 @@ public static class MasterItems
     [
         "alprazolam", "clonazepam", "diazepam", "lorazepam", "nitrazepam", "zolpidem", "codeine", "tramadol", "buprenorphine", "pentazocine",
         "cefixime", "cefpodoxime", "ceftriaxone", "cefuroxime", "levofloxacin", "moxifloxacin", "gemifloxacin", "ofloxacin",
-        "isoniazid", "rifampicin", "ethambutol", "pyrazinamide",
+        "isoniazid", "rifampicin", "ethambutol", "pyrazinamide", "rifabutin", "capreomycin", "cycloserine", "ethionamide", "clofazimine",
+        "cefdinir", "cefditoren", "cefepime", "cefetamet", "cefoperazone", "cefotaxime", "cefpirome", "ceftazidime", "ceftibuten", "ceftizoxime",
+        "balofloxacin", "prulifloxacin", "sparfloxacin", "meropenem", "imipenem", "ertapenem", "doripenem", "faropenem",
+        "chlordiazepoxide", "midazolam", "diphenoxylate",
+        // The list names most medicines by brand, which doesn't show the salt: brands of the molecules above.
+        "alprax", "restyl", "clonotril", "rivotril", "zifi", "taxim", "mahacef", "cepodem", "monocef", "ceftum", "cefakind", "levoflox", "oflox", "vigamox", "moxicip", "ultracet",
     ];
+
+    /// <summary>
+    /// Prescription medicines (Schedule H) outside the prescription groups, by brand or salt: pain killers, inhalers, steroid creams,
+    /// hormones. Household ones (paracetamol, balms, antacids, ORS) stay over the counter.
+    /// </summary>
+    private static readonly string[] PrescriptionNames =
+    [
+        "brufen", "ibugesic", "ibuprofen", "combiflam", "etoshine", "febustat", "zyloric", "hifenac", "ketorol", "meftal", "myospaz", "naprosyn", "nimulid", "thiocolchicoside",
+        "voveran", "dynapar", "zerodol", "drotin", "cyclopam", "spasmonil",
+        "asthalin", "budecort", "deriphyllin", "doxofylline", "duolin", "foracort", "seroflo",
+        "ascoril", "atarax", "avil injection", "chericof", "tossex", "corex", "grilinctus-bm", "montair", "montek", "montina", "flutibact", "flomist",
+        "candibiotic", "ciplox eye", "lotepred", "olopat", "toba-dm", "tobaflam",
+        "manforce 50", "suhagra", "urimax",
+        "betnovate", "candid-b", "fucidin", "lobate", "panderm", "quadriderm", "t-bact", "tenovate", "luliconazole",
+        "colospa", "domstal", "emeset", "ondem", "vomikind", "perinorm", "nexpro", "omez", "pan 40", "pan-d", "pantocid", "pantop", "rablet", "razo", "practin", "udiliv",
+        "clomiphene", "duphaston", "meprate", "mifepristone", "misoprostol", "pause-mf", "trapic", "primolut", "susten",
+    ];
+
+    /// <summary>In a prescription group but sold to anyone: syringes, pen needles, dusting powders, ring guards.</summary>
+    private static readonly string[] OverTheCounterNames = ["syringe", "pen needle", "dusting powder", "itch guard", "ring guard"];
 
     /// <summary>Prescription medicine groups: Schedule H unless the molecule is on H1.</summary>
     private static readonly string[] PrescriptionGroups = ["Antibiotics", "Heart", "Diabetes", "Thyroid", "Brain"];
@@ -524,13 +549,25 @@ public static class MasterItems
             return null;
         }
 
-        var name = i.Name.ToLowerInvariant();
-        if (H1Molecules.Any(name.Contains))
+        return ScheduleFor(i.Name, i.Category);
+    }
+
+    public static DrugSchedule? ScheduleFor(string medicine, string category)
+    {
+        var name = medicine.ToLowerInvariant();
+        // At the start of a word, so "pan 40" isn't found inside another name.
+        bool Has(string word) => System.Text.RegularExpressions.Regex.IsMatch(name, $@"(?<![a-z]){System.Text.RegularExpressions.Regex.Escape(word)}");
+        if (OverTheCounterNames.Any(Has))
+        {
+            return null;
+        }
+
+        if (H1Molecules.Any(Has))
         {
             return DrugSchedule.H1;
         }
 
-        return PrescriptionGroups.Any(g => i.Category.StartsWith(g, StringComparison.OrdinalIgnoreCase)) ? DrugSchedule.H : null;
+        return PrescriptionNames.Any(Has) || PrescriptionGroups.Any(g => category.StartsWith(g, StringComparison.OrdinalIgnoreCase)) ? DrugSchedule.H : null;
     }
 
     /// <summary>Every name picking gives a master item's shop items ("तूर दाल", "Bhujia 1 kg"), to find them again by name.</summary>

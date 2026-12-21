@@ -4,10 +4,13 @@ export function stripsOf(quantity: number, perPack: number) {
   return { strips: Math.floor(all / perPack), tablets: all % perPack }
 }
 
+/** What a pack of tablets is called: older medicines were saved as pieces, but nobody asks for "1 pc" of tablets. */
+export const packName = (unit: string) => (unit === 'piece' ? 'strip' : unit)
+
 /** "2 tablets", "1 strip + 5 tablets": how a chemist says it, never 0.133 strips. */
 export function stripText(quantity: number, perPack: number, unit: string, t: (key: string, o: { count: number }) => string): string {
   const { strips, tablets } = stripsOf(quantity, perPack)
-  const said = [strips ? `${strips} ${t(`units.${unit}`, { count: strips })}` : null, tablets ? t('stripSale.tablets', { count: tablets }) : null].filter(Boolean).join(' + ')
+  const said = [strips ? `${strips} ${t(`units.${packName(unit)}`, { count: strips })}` : null, tablets ? t('stripSale.tablets', { count: tablets }) : null].filter(Boolean).join(' + ')
   return said || String(quantity)
 }
 

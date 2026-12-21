@@ -40,7 +40,7 @@ import { reasonsFor } from '../lib/returnReasons'
 import { shopTypes, upiUri, useShopSettings } from '../lib/reports'
 import { measure, sizeFits } from '../lib/format'
 import { shortQty } from '../lib/loose'
-import { stripText } from '../lib/stripSale'
+import { packName, stripText } from '../lib/stripSale'
 import { useProducts } from '../lib/data'
 import type { Unit } from '../lib/types'
 
@@ -50,7 +50,7 @@ type Say = (key: string, options?: { count: number }) => string
 /** Tablets in the strip, when the line is whole tablets of it (an old bill keeps its own figure if the strip changed since). */
 const packOf = (l: { quantity: number; unitsPerPack?: number | null }) => { const n = l.unitsPerPack ?? 0; return n > 1 && l.quantity % 1 !== 0 && Math.abs(Math.round(Math.round(l.quantity * n) / n * 1000) / 1000 - l.quantity) < 1e-6 ? n : null }
 const soldQty = (l: { quantity: number; unit: Unit; unitsPerPack?: number | null }, t: Say) => { const pack = packOf(l); if (pack) return stripText(l.quantity, pack, l.unit, t); const s = shortQty(l.quantity, l.unit); return `${s.n} ${t(`units.${s.unit}`, { count: s.n })}` }
-const perOf = (l: { quantity: number; unit: Unit; unitsPerPack?: number | null }, t: Say) => (!packOf(l) && shortQty(l.quantity, l.unit).unit === l.unit ? '' : `/${t(`units.${l.unit}`, { count: 1 })}`)
+const perOf = (l: { quantity: number; unit: Unit; unitsPerPack?: number | null }, t: Say) => (!packOf(l) && shortQty(l.quantity, l.unit).unit === l.unit ? '' : `/${t(`units.${packOf(l) ? packName(l.unit) : l.unit}`, { count: 1 })}`)
 /** What the customer saved on a line. Under 50 paise is only the rate moved to make "₹15 worth" come to ₹15. */
 const savedOn = (l: { listPrice?: number | null; unitPrice: number; quantity: number }) => { const off = l.listPrice != null && l.listPrice > l.unitPrice ? (l.listPrice - l.unitPrice) * l.quantity : 0; return off >= 0.5 ? off : 0 }
 
@@ -376,12 +376,12 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
       <table className="bill-lines w-full border-collapse text-[15px]">
         <thead>
           <tr className="border-b border-black text-left">
-            <th className="py-1.5">{t('print.item')}</th><th className="text-right">{t('print.qty')}</th><th className="text-right">{t('print.rate')}</th><th className="text-right">{t('print.amount')}</th>
+            <th className="py-1.5">{t('print.item')}</th><th className="text-right">{t('print.qty')}</th><th className="pl-3 text-right">{t('print.rate')}</th><th className="pl-3 text-right">{t('print.amount')}</th>
           </tr>
         </thead>
         <tbody>
           {bill.lines.map((l, i) => (
-            <tr key={i} className="border-b border-gray-300">
+            <tr key={i} className="border-b border-gray-300 [&>td+td+td]:pl-3">
               <td className="py-1.5 pr-2">{l.name}</td>
               <td className="text-right whitespace-nowrap">{soldQty(l, t)}{l.freeQuantity ? ` ${t('freeQty.shown', { n: l.freeQuantity })}` : ''}{l.bags ? <span className="block text-xs text-gray-600">{t('bag.inBags', { count: l.bags })} @ {formatRupees(Math.round((l.amount / l.bags) * 100) / 100)}</span> : null}{l.size && sizeFits(l.unit, l.quantity, l.size) ? <span className="block text-xs text-gray-600">{t('ply.printed', { pieces: l.size.pieces, size: measure(l.unit, l.size)?.label })}</span> : null}</td>
               <td className="text-right whitespace-nowrap">{formatRupees(l.unitPrice)}{perOf(l, t)}</td>
@@ -427,6 +427,7 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   // Kept on the device once seen, so goods can be taken back on it with no internet.
   const query = useQuery({ queryKey: ['print', 'bill', billId], queryFn: () => cachedGet<BillView>(shopId, `bill:${billId}`, `/v1/bills/${billId}`), retry: false })
   const onItsWay = useOnItsWay(shopId, billId, query)
+  const refused = useOutbox(shopId).ops.find((o) => o.kind === 'bill' && o.id === billId && o.status === 'failed')
   const { products } = useProducts(shopId)
   const filings = useGstFilings()
   const [attached, setAttached] = useState(false)
@@ -440,6 +441,16 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
   // A link to send with the bill. Only for a bill the server has: an unsynced one has none yet.
   const link = useQuery({ queryKey: ['bill-link', billId], queryFn: () => api<{ shopSlug: string; billId: string; token: string }>(`/v1/bills/${billId}/link`, 'POST'), enabled: !!query.data, staleTime: Infinity, retry: false })
   if (query.isError) {
+    // Refused, so it isn't a sale: no slip to hand over, only why and what to do.
+    if (refused) return (
+      <div role="alert" className="mx-auto flex max-w-md flex-col gap-3 p-6">
+        <h2 className="text-xl font-bold text-due">{t('print.refused')}</h2>
+        <p>{refused.error}</p>
+        <p className="text-sm text-muted">{t('print.refusedHint')}</p>
+        <button onClick={() => navigate('/counter')} className={`h-12 rounded-xl ${btn.solid}`}>{t('print.makeAgain')}</button>
+        <button onClick={() => navigate('/sync')} className={`h-12 rounded-xl ${btn.outline}`}>{t('print.seeUnsent')}</button>
+      </div>
+    )
     if (waiting.isPending || onItsWay) return <p className="p-6">…</p>
     if (waiting.data) return <ProvisionalPrint shopName={shopName} bill={{ ...waiting.data, lines: waiting.data.lines.map((l) => ({ ...l, unitsPerPack: products.find((p) => p.id === l.productId)?.unitsPerPack })) }} />
     return query.error instanceof ApiError && query.error.status === 404 ? <NotFound text={t('hwp2.billMissing')} back="/find-bill" /> : <Problem error={query.error} />

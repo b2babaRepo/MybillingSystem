@@ -266,6 +266,11 @@ public static class OrderUpdates
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Some items are no longer sold. Please refresh the shop."] });
         }
 
+        if (StoreEndpoints.PrescriptionOnly(products.Values) is { } refused)
+        {
+            return refused;
+        }
+
         if (order.Lines.Count + wanted.Count > StoreEndpoints.MaxLines)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = [$"An order can have up to {StoreEndpoints.MaxLines} items."] });

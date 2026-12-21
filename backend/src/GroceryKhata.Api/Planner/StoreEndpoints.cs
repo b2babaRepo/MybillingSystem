@@ -29,7 +29,9 @@ public sealed record StoreItemDto(
     // The brand from the shop's list, so a customer can narrow a group to one brand.
     string? Brand = null,
     // One design in many sizes and colours: the store shows it once, with these to pick from.
-    string? StyleName = null, string? Size = null, string? Colour = null, string? SizeLabel = null, string? ColourLabel = null);
+    string? StyleName = null, string? Size = null, string? Colour = null, string? SizeLabel = null, string? ColourLabel = null,
+    // A Schedule H or H1 medicine: shown, but sold only at the counter against a prescription, so it can't go in the cart.
+    bool NeedsPrescription = false);
 
 /// <summary>A customer's question about an item from the online store; it becomes a lead for the shop to follow up.</summary>
 /// <see cref="Place"/>: village or area (optional). <see cref="Website"/>: a field people never see; bots fill it, and such an enquiry is dropped.
@@ -82,6 +84,12 @@ public static class StoreEndpoints
         return app;
     }
 
+    /// <summary>Prescription medicines are handed over only at the counter, with the prescription seen: an order can't hold them. Null when there are none.</summary>
+    public static IResult? PrescriptionOnly(IEnumerable<Catalogue.Product> products) =>
+        products.Where(p => p.Schedule is Catalogue.DrugSchedule.H or Catalogue.DrugSchedule.H1 or Catalogue.DrugSchedule.X || p.Narcotic).Select(p => p.Name).ToList() is { Count: > 0 } names
+            ? TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = [$"{string.Join(", ", names)}: prescription medicine. Show the prescription at the shop to buy it."] })
+            : null;
+
     /// <summary>The shop's name and UPI ID, for the pay page a dues reminder links to. 404 when the shop has no UPI ID.</summary>
     private static async Task<IResult> GetPayAsync(string slug, AppDbContext db, TenantContext tenant, CancellationToken ct)
     {
@@ -104,13 +112,14 @@ public static class StoreEndpoints
 
         // Only priced, active items: an item without a price can't be ordered online.
         var items = await db.Products.AsNoTracking()
-            .Where(p => p.IsActive && (p.SellingPrice > 0 || p.PriceOnRequest))
+            // Schedule X and narcotic medicines are never offered online.
+            .Where(p => p.IsActive && (p.SellingPrice > 0 || p.PriceOnRequest) && p.Schedule != Catalogue.DrugSchedule.X && !p.Narcotic)
             .OrderBy(p => p.Category).ThenBy(p => p.Name)
             .Select(p => new StoreItemDto(p.Id, p.Name, p.Category, p.Unit, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted || p.IsService ? StoreStock.Uncounted : p.Stock - p.Reserved, p.CatalogueItemId,
                 p.ImageAt ?? (p.MasterItem != null ? p.MasterItem.ImageAt : null), p.Mrp, p.PackSize, p.PackUnit,
                 p.ImageAt != null ? p.ImageCredit : p.MasterItem != null && p.MasterItem.ImageAt != null ? p.MasterItem.ImageCredit ?? Catalogue.MasterPhotos.Representative : null,
                 null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest, p.CategoryId, p.Manufacturer,
-                p.StyleName, p.Size, p.Colour, p.SizeLabel, p.ColourLabel))
+                p.StyleName, p.Size, p.Colour, p.SizeLabel, p.ColourLabel, p.Schedule == Catalogue.DrugSchedule.H || p.Schedule == Catalogue.DrugSchedule.H1))
             .ToListAsync(ct);
         items = items.Select(i => i.CatalogueItemId is null ? i with { CatalogueItemId = Catalogue.CommonCatalogue.Match(i.Name) } : i).ToList();
         // Anyone can open the store, so it doesn't tell the exact count of a well-stocked item (a rival could watch it):
@@ -242,6 +251,11 @@ public static class StoreEndpoints
         if (products.Count != ids.Count)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Some items are no longer sold. Please refresh the store."] });
+        }
+
+        if (PrescriptionOnly(products.Values) is { } refused)
+        {
+            return refused;
         }
 
         // The store screen limits quantities, but only here is it certain. Services have no stock to run out of.

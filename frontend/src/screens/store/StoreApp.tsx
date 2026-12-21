@@ -78,6 +78,8 @@ interface StoreItem {
   serviceMinutes?: number | null
   description?: string | null
   priceOnRequest?: boolean
+  /** Schedule H / H1: sold at the counter against a prescription, never put in the cart. */
+  needsPrescription?: boolean
   /** One design in many sizes and colours: shown as one card. */
   styleName?: string | null
   size?: string | null
@@ -483,7 +485,8 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
             </button>
             <span className="line-clamp-2 min-h-[2.4em] text-xs font-semibold">{design?.name ?? i.name}</span>
             <b className="text-sm">{i.priceOnRequest ? t('enquiry.priceOnRequest') : <>{design?.price ?? formatRupees(i.price)}<span className="font-normal text-muted">/{t(`units.${i.unit}`)}</span></>}</b>
-            {i.priceOnRequest ? <button onClick={() => setEnquiring(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{askLabel(i)}</button> : design ? <button onClick={() => setOpen(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{design.inCart > 0 ? `${design.inCart} ✓` : design.choose}</button> : <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
+            {i.needsPrescription && <span className="text-[11px] font-semibold text-warn-ink">℞ {t('rxStore.needed')}</span>}
+            {i.priceOnRequest || i.needsPrescription ? <button onClick={() => setEnquiring(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{askLabel(i)}</button> : design ? <button onClick={() => setOpen(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{design.inCart > 0 ? `${design.inCart} ✓` : design.choose}</button> : <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
               {(cart[i.id] ?? 0) > 0 ? `${cart[i.id]} ✓` : t('store.add')}
             </button>}
           </div>
@@ -517,8 +520,9 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           )}
         </div>
         <div className="mt-auto pt-2">
-        {item.priceOnRequest ? (
+        {item.priceOnRequest || item.needsPrescription ? (
           <span className="flex flex-col gap-1">
+            {item.needsPrescription && <span className="text-xs font-semibold text-warn-ink">℞ {t('rxStore.needed')}</span>}
             <button onClick={() => setEnquiring(item)} aria-label={`${askLabel(item)} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.solid}`}>{askLabel(item)}</button>
             {agri && <button onClick={() => setEnquiring(item, true)} aria-label={`${t('enquiry.bookDemo')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
           </span>
@@ -786,7 +790,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         <ProductSheet shopId={data.shopId} shopName={data.name} shopPhone={data.phone} item={open} all={data.items} inCart={(id) => cart[id] ?? 0} full={full}
           hearted={signedIn ? hearted(open.id) : undefined} onHeart={signedIn ? () => toggleHeart(open.id) : undefined}
           onChange={(i, d) => change(i as StoreItem, d)} onPick={(i) => setOpen(i as StoreItem)} onClose={() => setOpen(null)}
-          onEnquire={open.priceOnRequest || agri ? () => { setEnquiring(open); setOpen(null) } : undefined}
+          onEnquire={open.priceOnRequest || open.needsPrescription || agri ? () => { setEnquiring(open); setOpen(null) } : undefined}
           onDemo={agri ? () => { setEnquiring(open, true); setOpen(null) } : undefined}
           deliveryText={settings.deliveryFee ? `${t('cust4.homeDelivery')} · ${t('cust2.delivery')} ${formatRupees(settings.deliveryFee)}${settings.freeDeliveryAbove ? ` · ${t('cust4.freeAbove', { amount: formatRupees(settings.freeDeliveryAbove) })}` : ''} · ${t('cust4.orPickup')}` : `${t('cust4.homeDelivery')} · ${t('cust4.orPickup')}`} />
       )}
