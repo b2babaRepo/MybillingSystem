@@ -333,6 +333,13 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                     return LedgerResult<KhataEntryResponse>.Conflicted("This line belongs to a bill. Cancel the bill, or take the goods back on a credit note.");
                 }
 
+                // A room advance already taken off a checked-out stay's bill: removing it would leave the guest owing it again.
+                if (Stays.AdvanceStayNumber(original.Note) is { } stayNo
+                    && await db.Stays.AsNoTracking().AnyAsync(st => st.Number == stayNo && st.BillId != null, cancellationToken))
+                {
+                    return LedgerResult<KhataEntryResponse>.Conflicted($"This advance is already on room stay #{stayNo}'s bill. Cancel that bill to change it.");
+                }
+
                 // The bank's proof stays either way: this only says the money isn't this customer's, so say why.
                 if (original.UpiRef is not null && request.Note?.Trim() is not { Length: >= 3 and <= 200 })
                 {
@@ -430,13 +437,19 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
             .GroupBy(d => d.EntryId).Select(g => g.Last()).ToList();
         var disputes = (await DisputeEndpoints.ViewsAsync(db, latest, cancellationToken)).ToDictionary(v => latest.Single(d => d.Id == v.Id).EntryId);
 
+        // A room advance on a stay that is billed is part of that bill: it can't be removed on its own.
+        var stayNumbers = entries.Select(e => Stays.AdvanceStayNumber(e.Note)).OfType<int>().Distinct().ToList();
+        var billedStays = stayNumbers.Count == 0 ? [] : (await db.Stays.AsNoTracking().Where(s => stayNumbers.Contains(s.Number) && s.BillId != null)
+            .Select(s => s.Number).ToListAsync(cancellationToken)).ToHashSet();
+
         var running = opening;
         var lines = entries.Select(e =>
         {
             running += e.Amount;
             return new StatementLine(e.Id, e.Kind, e.Amount, e.PaymentMode, e.BillId, e.ReversesEntryId, e.Note, e.OccurredAt,
                 running, reversed.Contains(e.Id), e.BillId is { } billId && e.Kind != LedgerEntryKind.Return ? bills.GetValueOrDefault(billId) : null, names.GetValueOrDefault(e.CreatedByUserId), e.UpiRef, disputes.GetValueOrDefault(e.Id),
-                e.CreatedAt - e.OccurredAt > LateAfter, e.CreatedAt, e.ChequeNo, e.ChequeStatus);
+                e.CreatedAt - e.OccurredAt > LateAfter, e.CreatedAt, e.ChequeNo, e.ChequeStatus,
+                Stays.AdvanceStayNumber(e.Note) is { } stayNo && billedStays.Contains(stayNo));
         }).ToList();
 
         return new StatementDto(customer, lines, opening, running,

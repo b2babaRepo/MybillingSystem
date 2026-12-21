@@ -52,7 +52,7 @@ export function KhataHistory({ entries, canRemove, onRemove, onDispute, focusEnt
             entry={e}
             open={open === e.id}
             onToggle={() => setOpen(open === e.id ? null : e.id)}
-            canRemove={!!onRemove && e.paidNow == null && (canRemove?.(e) ?? true)}
+            canRemove={!!onRemove && e.paidNow == null && !e.onBill && (canRemove?.(e) ?? true)}
             onRemove={() => onRemove?.(e)}
             onDispute={onDispute && e.kind !== 'reversal' && e.kind !== 'return' && !(e.dispute && !e.dispute.resolvedAt) ? () => onDispute(e) : undefined}
           />

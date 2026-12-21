@@ -201,7 +201,8 @@ public sealed record StatementLine(
     bool EnteredLate = false,
     DateTimeOffset? RecordedAt = null,
     string? ChequeNo = null,
-    ChequeStatus? ChequeStatus = null);
+    ChequeStatus? ChequeStatus = null,
+    bool OnBill = false);
 
 /// <summary>The latest dispute on an entry, as both sides see it.</summary>
 public sealed record DisputeView(

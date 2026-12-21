@@ -717,6 +717,10 @@ public static class Stays
     /// that 18%. The old ₹1,000 exemption ended on 18 Jul 2022, so even a cheap lodge room takes 5%. SAC 996311.
     /// To be confirmed by the shop's CA before relying on it.
     /// </summary>
+    /// <summary>The stay an advance was taken for, from its khata note ("Advance: room stay #12"); null for any other entry.</summary>
+    public static int? AdvanceStayNumber(string? note) =>
+        note is not null && note.StartsWith("Advance: room stay #", StringComparison.Ordinal) && int.TryParse(note["Advance: room stay #".Length..], out var n) ? n : null;
+
     public static decimal RoomGstRate(decimal nightRate) => nightRate <= 0 ? 0 : nightRate <= 7500 ? 5 : 18;
 
     public const string RoomSac = "996311";
