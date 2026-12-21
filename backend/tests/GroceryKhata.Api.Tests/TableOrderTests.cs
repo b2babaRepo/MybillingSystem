@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using GroceryKhata.Api.Catalogue;
 using GroceryKhata.Api.Identity;
 using GroceryKhata.Api.Ledger;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryKhata.Api.Tests;
 
@@ -209,6 +211,78 @@ public sealed class TableOrderTests(ApiFactory api)
         await shop.PostJsonAsync("/api/v1/table-orders", new { id = dine, table = "T9", covers = 2 });
         await shop.PostJsonAsync($"/api/v1/table-orders/{dine}/kot", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Thali", quantity = 1m, unitPrice = 200m } } });
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync($"/api/v1/table-orders/{dine}/settle", new { billId = Guid.CreateVersion7(), paidAmount = 250m, mode = "cash", serviceChargePercent = 25m })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_dish_without_a_price_never_reaches_the_table_free()
+    {
+        var shop = await SignUpAsync("restaurant");
+        // The starting menu comes in without prices, as the shop's own list does.
+        (await shop.PostJsonAsync("/api/v1/products/starter?type=restaurant", new { })).EnsureSuccessStatusCode();
+        var menu = await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products");
+        var dal = menu.Single(p => p.Name == "Dal makhani").Id;
+        var naan = menu.Single(p => p.Name == "Butter naan").Id;
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/table-orders", new { id, table = "T9", covers = 2 })).EnsureSuccessStatusCode();
+
+        // Sent without a price: refused, naming the dish. A helper can't price it: the owner sets it.
+        var refused = await shop.PostJsonAsync($"/api/v1/table-orders/{id}/kot", new { id = Guid.CreateVersion7(), lines = new object[] { new { productId = dal, quantity = 1m } } });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("Dal makhani", await refused.Content.ReadAsStringAsync());
+        var helper = await HelperAsync(shop);
+        var byHelper = await helper.PostJsonAsync($"/api/v1/table-orders/{id}/kot", new { id = Guid.CreateVersion7(), lines = new object[] { new { productId = dal, quantity = 1m, unitPrice = 500m } } });
+        Assert.Equal(HttpStatusCode.BadRequest, byHelper.StatusCode);
+        Assert.Contains("owner", await byHelper.Content.ReadAsStringAsync());
+
+        // The owner prices them on the KOT: billed at those prices, and they become the menu prices.
+        var order = await (await shop.PostJsonAsync($"/api/v1/table-orders/{id}/kot", new
+        {
+            id = Guid.CreateVersion7(), lines = new object[] { new { productId = dal, quantity = 1m, unitPrice = 220m }, new { productId = naan, quantity = 2m, unitPrice = 40m } },
+        })).ReadAsync<TableOrderDto>();
+        Assert.Equal(300m, order.Total);
+        Assert.Equal(220m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{dal}")).SellingPrice);
+        Assert.Equal(40m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{naan}")).SellingPrice);
+        // An owner's price for a dish that already has one is for this table only.
+        order = await (await shop.PostJsonAsync($"/api/v1/table-orders/{id}/kot", new { id = Guid.CreateVersion7(), lines = new object[] { new { productId = naan, quantity = 1m, unitPrice = 30m } } })).ReadAsync<TableOrderDto>();
+        Assert.Equal(330m, order.Total);
+        Assert.Equal(40m, (await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{naan}")).SellingPrice);
+    }
+
+    [Fact]
+    public async Task A_dish_sent_at_nothing_before_the_fix_takes_the_menu_price_at_the_bill_or_stops_it()
+    {
+        var shop = await SignUpAsync("restaurant");
+        var shopId = Assert.Single((await shop.GetJsonAsync<MeResponse>("/api/v1/auth/me")).Memberships).ShopId;
+        var dal = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id = dal, name = "Dal Makhani", unit = "piece", sellingPrice = 220m })).EnsureSuccessStatusCode();
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/table-orders", new { id, table = "T7", covers = 2 })).EnsureSuccessStatusCode();
+        var order = await (await shop.PostJsonAsync($"/api/v1/table-orders/{id}/kot", new
+        {
+            id = Guid.CreateVersion7(), lines = new object[] { new { productId = dal, quantity = 1m }, new { name = "Raita", quantity = 1m, unitPrice = 60m } },
+        })).ReadAsync<TableOrderDto>();
+
+        // As the old app left them: both lines sent at ₹0.
+        using (var scope = api.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<GroceryKhata.Api.Common.TenantContext>().SetShop(shopId);
+            var db = scope.ServiceProvider.GetRequiredService<GroceryKhata.Api.Persistence.AppDbContext>();
+            var lineIds = order.Kots.SelectMany(k => k.Lines).Select(l => l.Id).ToList();
+            Assert.Equal(2, await db.KotLines.Where(l => lineIds.Contains(l.Id)).ExecuteUpdateAsync(u => u.SetProperty(l => l.UnitPrice, 0m)));
+        }
+
+        // Raita has no menu price to fall back on: the bill stops and names it.
+        var stopped = await shop.PostJsonAsync($"/api/v1/table-orders/{id}/settle", new { billId = Guid.CreateVersion7(), paidAmount = 220m, mode = "cash" });
+        Assert.Equal(HttpStatusCode.BadRequest, stopped.StatusCode);
+        var stoppedBody = await stopped.Content.ReadAsStringAsync();
+        Assert.True(stoppedBody.Contains("Raita"), stoppedBody);
+
+        // Struck off, the rest bills with the dal at today's menu price: nothing goes free.
+        var raita = order.Kots.SelectMany(k => k.Lines).Single(l => l.Name == "Raita");
+        (await shop.PostJsonAsync($"/api/v1/table-orders/{id}/lines/{raita.Id}/void", new { reason = "No price" })).EnsureSuccessStatusCode();
+        var billId = Guid.CreateVersion7();
+        (await shop.PostJsonAsync($"/api/v1/table-orders/{id}/settle", new { billId, paidAmount = 220m, mode = "cash" })).EnsureSuccessStatusCode();
+        Assert.Equal(220m, (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{billId}")).Bill.Total);
     }
 
     private async Task<HttpClient> SignUpAsync(string type)

@@ -245,6 +245,53 @@ export function ShopPicker({ session, onHousehold }: { session: AuthResponse; on
   )
 }
 
+/**
+ * Platform admins only: one more shop on the admin's own number (a test restaurant next to the grocery): name, place and
+ * kind. They are signed in, so no password; they become its owner and it opens straight away.
+ */
+export function AddShop() {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState({ shopName: '', area: '', type: 'kirana' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (!open) {
+    return <button type="button" className={`min-h-12 rounded-xl ${btn.outline}`} onClick={() => setOpen(true)}>+ {t('addShop.button')}</button>
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await authenticate('/v1/platform/own-shop', { shopName: form.shopName.trim(), area: form.area.trim() || null, type: form.type })
+      navigate('/')
+    } catch (err) {
+      setError(shownError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm" aria-label={t('addShop.button')}>
+      <h2 className="font-bold">{t('addShop.button')}</h2>
+      <Field label={t('shopName')} value={form.shopName} onChange={(e) => setForm({ ...form, shopName: e.target.value })} required maxLength={120} />
+      <Field label={t('plan.searchShop')} value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} maxLength={120} placeholder="Raja Park bazaar" />
+      <label className="flex flex-col gap-1">
+        <span className="text-sm font-medium text-muted">{t('shopType.label')}</span>
+        <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="h-12 rounded-xl border border-line bg-white px-3">
+          {SHOP_TYPES.map((type) => <option key={type} value={type}>{t(`shopType.${type}`)}</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-muted">{t('addShop.hint')}</p>
+      {error && <p role="alert" className="text-sm text-due">{error}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <Button tone="plain" type="button" onClick={() => setOpen(false)}>{t('cancel')}</Button>
+        <Button type="submit" disabled={busy || !form.shopName.trim()}>{t('addShop.open')}</Button>
+      </div>
+    </form>
+  )
+}
+
 /** Tells a person why a shop of theirs is missing: a platform admin blocked it, with this reason. */
 export function BlockedShopsNotice({ session }: { session: AuthResponse }) {
   const { t } = useTranslation()

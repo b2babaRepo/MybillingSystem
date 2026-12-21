@@ -4,6 +4,26 @@ namespace GroceryKhata.Api.Identity;
 /// Opens a new shop. A new phone number creates the owner's account; a phone that already has an
 /// account adds the shop to it (one person, many shops) after checking the existing password.
 /// </summary>
+/// <summary>A platform admin's own further shop: its name, place and trade.</summary>
+public sealed record AddShopRequest(string? ShopName, string? Area = null, Shops.ShopType? Type = null)
+{
+    public Dictionary<string, string[]> Validate()
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(ShopName) || ShopName.Trim().Length > 120)
+        {
+            errors[nameof(ShopName)] = ["Enter the shop's name."];
+        }
+
+        if (Type is { } type && !Enum.IsDefined(type))
+        {
+            errors[nameof(Type)] = ["Pick the kind of shop."];
+        }
+
+        return errors;
+    }
+}
+
 public sealed record SignUpRequest(string? ShopName, string? FullName, string? Phone, string? Password, string? Language, string? Area = null, Shops.ShopType? Type = null, string? ReferralCode = null, string? Email = null)
 {
     public const int MinPasswordLength = 6;
