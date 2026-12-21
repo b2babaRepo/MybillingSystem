@@ -72,6 +72,20 @@ export function useSyncedParty(kind: keyof BillParty, local: string, setLocal: (
  * A mobile number typed in the customer box that no customer has: the counter offers to add them. "+91 98…" and
  * "098…" count as the same ten digits.
  */
+/**
+ * A new customer typed by name, with or without their mobile ("Ramesh contractor 98765 43210"): the name, and the number if
+ * there is one nobody has yet. Null when it is only digits (that is newMobile), too short, or the number is already known.
+ */
+export function newNamed(typed: string, knownPhones: (string | null | undefined)[]): { name: string; phone: string } | null {
+  const raw = typed.trim()
+  const match = raw.match(/(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}/)
+  const digits = match ? match[0].replace(/\D/g, '').slice(-10) : ''
+  const name = (match ? raw.replace(match[0], ' ') : raw).replace(/\s+/g, ' ').trim()
+  if (name.length < 2 || !/\p{L}/u.test(name)) return null
+  if (digits && knownPhones.some((p) => (p ?? '').replace(/\D/g, '').endsWith(digits))) return null
+  return { name: name.slice(0, 120), phone: digits }
+}
+
 export function newMobile(typed: string, knownPhones: (string | null | undefined)[]): string | null {
   let d = typed.replace(/[\s\-+()]/g, '')
   if (!/^\d+$/.test(d)) return null

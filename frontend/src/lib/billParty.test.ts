@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backDate, backDatedAt, firstBackDate, newMobile, todayIso } from './billParty'
+import { backDate, backDatedAt, firstBackDate, newMobile, newNamed, todayIso } from './billParty'
 
 describe('the counter bill date', () => {
   // 8 Dec 2026, 11:30 pm in India (6 pm UTC): already the 8th in India.
@@ -33,5 +33,19 @@ describe('newMobile', () => {
     expect(newMobile('98290', [])).toBeNull()
     expect(newMobile('Ramesh', [])).toBeNull()
     expect(newMobile('1234567890', [])).toBeNull()
+  })
+})
+
+describe('newNamed', () => {
+  it('reads a new customer typed by name, with or without a mobile', () => {
+    expect(newNamed('QA Contractor', [])).toEqual({ name: 'QA Contractor', phone: '' })
+    expect(newNamed('Ramesh contractor 98765 43210', [])).toEqual({ name: 'Ramesh contractor', phone: '9876543210' })
+    expect(newNamed('+91 9876543210 Suresh', [])).toEqual({ name: 'Suresh', phone: '9876543210' })
+    expect(newNamed('रमेश', [])).toEqual({ name: 'रमेश', phone: '' })
+  })
+  it('leaves digits alone, short text, and a number someone already has', () => {
+    expect(newNamed('9876543210', [])).toBeNull()
+    expect(newNamed('a', [])).toBeNull()
+    expect(newNamed('Ramesh 9876543210', ['+91 98765 43210'])).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_BUTTONS, looseStep, readButtons, rupeeStep, sellsLoose, shortQty, worthOf, writeButtons } from './loose'
+import { buttonsFor, DEFAULT_BUTTONS, HARDWARE_BUTTONS, looseStep, readButtons, rupeeStep, sellsLoose, shortQty, worthOf, writeButtons } from './loose'
 import { lineAmount } from './stripQty'
 
 describe('loose goods', () => {
@@ -64,5 +64,18 @@ describe('loose goods', () => {
     expect(sellsLoose({ unit: 'kg' }, ['hardware'])).toBe(true)
     expect(sellsLoose({ unit: 'litre' }, ['hardware'])).toBe(false)
     expect(sellsLoose({ unit: 'litre', looseButtons: '50|10' }, ['hardware'])).toBe(true)
+  })
+})
+
+describe('buttonsFor', () => {
+  it('gives a hardware shop quarter kilos and kilos, and no rupee buttons', () => {
+    expect(buttonsFor({ looseButtons: null }, ['hardware'])).toEqual(HARDWARE_BUTTONS)
+    expect(HARDWARE_BUTTONS.weights).toEqual([250, 500, 1000, 2000, 5000])
+    expect(HARDWARE_BUTTONS.rupees).toEqual([])
+  })
+  it('keeps the grocery buttons where small weights are sold, and an item\'s own buttons always', () => {
+    expect(buttonsFor({ looseButtons: null }, ['kirana'])).toEqual(DEFAULT_BUTTONS)
+    expect(buttonsFor({ looseButtons: null }, ['hardware', 'kirana'])).toEqual(DEFAULT_BUTTONS)
+    expect(buttonsFor({ looseButtons: '100,200|' }, ['hardware'])).toEqual({ weights: [100, 200], rupees: [] })
   })
 })

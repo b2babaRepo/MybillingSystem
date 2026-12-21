@@ -626,6 +626,20 @@ public sealed partial class LedgerService
 
                 await db.SaveChangesAsync(cancellationToken);
 
+                // An item still without a price (added from the shop's list) sold by the owner: that rate becomes its price,
+                // so the next bill starts from it. Only in the item's own unit, and never over a price already set.
+                if (isOwner)
+                {
+                    foreach (var first in lines.Where(l => l.ProductId is { } pid && products.GetValueOrDefault(pid) is { SellingPrice: 0 } item
+                                 && l.Unit == item.Unit && l.Bags is null && l.Quantity > 0 && l.UnitPrice > 0)
+                             .GroupBy(l => l.ProductId!.Value))
+                    {
+                        var price = first.First().UnitPrice;
+                        await db.Products.Where(p => p.Id == first.Key && p.SellingPrice == 0)
+                            .ExecuteUpdateAsync(u => u.SetProperty(p => p.SellingPrice, price), cancellationToken);
+                    }
+                }
+
                 // Gift vouchers that paid part of it: taken off their balance now, or the bill isn't saved.
                 if (await GiftVouchers.SpendAsync(db, parts, IndiaTime.Today(clock), cancellationToken) is { } voucherProblem)
                 {

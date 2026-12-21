@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
-import { backDate, backDatedAt, firstBackDate, newMobile, setBillParty, todayIso, useBillParty } from '../lib/billParty'
+import { backDate, backDatedAt, firstBackDate, newMobile, newNamed, setBillParty, todayIso, useBillParty } from '../lib/billParty'
 import { addCustomer, useCustomers } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
@@ -86,6 +86,18 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
       setAddError(shownError(e))
     }
   }
+  // A first-time customer typed by name (and number): added at once, so a credit sale doesn't mean leaving the bill.
+  const named = buying || text === null || fresh || hits.length > 0 ? null : newNamed(text, customers.map((c) => c.phone))
+  const addNamed = async (who: { name: string; phone: string }) => {
+    try {
+      const newId = await addCustomer(shopId, who.name, who.phone)
+      setMade({ id: newId, name: who.name })
+      setBillParty({ customerId: newId })
+      setText(null)
+    } catch (e) {
+      setAddError(shownError(e))
+    }
+  }
   const choose = (pid: string) => { setBillParty(buying ? { supplierId: pid } : { customerId: pid }); setText(null) }
 
   const gstin = buying ? supplier?.gstin ?? null : details?.gstin ?? null
@@ -122,7 +134,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
           <div className="flex gap-1">
             <input id="bill-party" autoComplete="off" value={text ?? name} placeholder={buying ? t('partyHead.findSupplier') : t('partyHead.walkIn')}
               onFocus={() => setText('')} onBlur={() => setTimeout(() => setText(null), 150)} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Enter' && fresh) { e.preventDefault(); startAdding(fresh) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Enter' && fresh) { e.preventDefault(); startAdding(fresh) } else if (e.key === 'Enter' && named) { e.preventDefault(); void addNamed(named) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
           </div>
@@ -132,6 +144,13 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
               {t('partyHead.newByPhone', { phone: fresh })} <span className="text-xs font-normal text-gray-400">Enter</span>
             </button>
           )}
+          {named && (
+            <button onMouseDown={(e) => { e.preventDefault(); void addNamed(named) }}
+              className="absolute z-30 mt-1 min-h-11 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
+              {t('partyHead.newByName', { name: named.name })}{named.phone && <span className="font-normal text-gray-500"> · {named.phone}</span>} <span className="text-xs font-normal text-gray-400">Enter</span>
+            </button>
+          )}
+          {!adding && addError && <p role="alert" className="mt-1 text-xs text-red-700">{addError}</p>}
           {newSupplier && (
             <button onMouseDown={(e) => { e.preventDefault(); void addSupplier(newSupplier) }}
               className="absolute z-30 mt-1 min-h-11 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
