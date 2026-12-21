@@ -7,7 +7,7 @@ import { defaultsOf, groupDrill, orderedNames, treeOrder, useCategories } from '
 import { hasShopTree } from '../lib/shopTree'
 import { PacksFromNames } from '../components/PacksFromNames'
 import { MoveItemsSheet } from '../components/MoveItemsSheet'
-import { useShopSettings } from '../lib/reports'
+import { shopTypes, useShopSettings } from '../lib/reports'
 import { groupStyles, sortVariants, typeNames, variantLabel } from '../lib/styles'
 import { QtyMatrix } from '../components/QtyMatrix'
 import { NO_VARIANTS, VariantFields } from '../components/VariantFields'
@@ -533,7 +533,9 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
   const [uncounted, setUncounted] = useState(dishes)
   const [minutes, setMinutes] = useState('')
   const per = t(`units.${unit}`, { count: 1 })
-  const gstShop = !!useShopSettings(shopId).data?.gstin
+  const shopSettings = useShopSettings(shopId).data
+  const gstShop = !!shopSettings?.gstin
+  const trades = shopTypes(shopSettings)
   const [more, setMore] = useState<boolean | null>(null)
   const showMore = more ?? gstShop
 
@@ -614,10 +616,10 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
         {!service && (
           <label className="flex min-h-14 items-center gap-3 rounded-2xl bg-brand-soft px-3">
             <input type="checkbox" checked={hasVariants} onChange={(e) => setHasVariants(e.target.checked)} className="h-5 w-5" />
-            <span><span className="block font-bold text-brand-strong">{t('variantForm.has')}</span><span className="block text-sm text-muted">{t('variantForm.hasHint')}</span></span>
+            <span><span className="block font-bold text-brand-strong">{t('variantForm.has')}</span><span className="block text-sm text-muted">{t(trades[0] === 'clothes' ? 'tradeWords.clothesHas' : 'variantForm.hasHint')}</span></span>
           </label>
         )}
-        {hasVariants && <VariantFields draft={draft} onChange={setDraft} names={names} cells={cells} problems={problems} all={{ price, cost }} existing={siblings.length} />}
+        {hasVariants && <VariantFields draft={draft} onChange={setDraft} names={names} cells={cells} problems={problems} all={{ price, cost }} existing={siblings.length} trades={trades} />}
         {unit === 'strip' && !hasVariants && (
           <div>
             <Field label={t('stripSale.sizesOf')} value={perPack} onChange={(e) => setPerPack(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="10" maxLength={4} />

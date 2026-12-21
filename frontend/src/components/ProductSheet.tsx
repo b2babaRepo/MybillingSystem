@@ -4,6 +4,8 @@ import { formatRupees, whatsAppLink } from '../lib/format'
 import { allPhotos } from '../lib/images'
 import { itemArt } from '../lib/itemArt'
 import { dataSaver } from '../lib/search'
+import { choices, designOf, oneCard, pickChoice } from '../lib/designs'
+import { typeNames } from '../lib/styles'
 import type { Unit } from '../lib/types'
 import { btn } from '../lib/buttonStyles'
 import { useBackToClose } from '../lib/backClose'
@@ -31,6 +33,11 @@ export interface SheetItem {
   description?: string | null
   /** The price is not shown online: the customer enquires instead. */
   priceOnRequest?: boolean
+  styleName?: string | null
+  size?: string | null
+  colour?: string | null
+  sizeLabel?: string | null
+  colourLabel?: string | null
 }
 
 export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, full, hearted, onHeart, onChange, onPick, onClose, deliveryText, onEnquire, onDemo }: {
@@ -69,8 +76,13 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
   useEffect(() => { strip.current?.scrollTo({ left: 0 }) }, [item.id])
 
   // Options: the shop's other items for the same everyday thing (another brand or pack size), each with its price.
-  const options = item.catalogueItemId ? all.filter((x) => x.catalogueItemId === item.catalogueItemId) : [item]
-  const more = all.filter((x) => x.id !== item.id && x.available > 0 && (x.category ?? '') === (item.category ?? '') && !options.includes(x)).slice(0, 10)
+  // One design in many sizes and colours: pick each from buttons instead.
+  const design = designOf(item, all)
+  const typed = typeNames(item, t)
+  const pickers = design.length > 1 ? ([['size', typed.size], ['colour', typed.colour]] as const).map(([by, label]) => ({ by, label, list: choices(design, by) })).filter((p) => p.list.length > 0) : []
+  const title = design.length > 1 ? item.styleName!.trim() : item.name
+  const options = pickers.length > 0 ? [item] : item.catalogueItemId ? all.filter((x) => x.catalogueItemId === item.catalogueItemId) : [item]
+  const more = oneCard(all.filter((x) => x.id !== item.id && !design.includes(x) && x.available > 0 && (x.category ?? '') === (item.category ?? '') && !options.includes(x))).slice(0, 10)
   const was = item.regularPrice && item.regularPrice > item.price ? item.regularPrice : item.mrp && item.mrp > item.price ? item.mrp : null
   const count = inCart(item.id)
   const out = item.available <= 0
@@ -83,12 +95,12 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
         className={`flex w-full flex-col overflow-hidden bg-ground ${full ? 'h-full max-w-3xl' : 'max-h-[88dvh] max-w-xl rounded-t-3xl lg:rounded-3xl'}`}>
         <div className="flex items-center gap-2 bg-white px-3 py-2">
           <button onClick={onClose} aria-label={t('a11y.close')} className="h-11 w-11 rounded-full text-xl hover:bg-[#f1f5f4]">{full ? '‹' : '✕'}</button>
-          <span className="min-w-0 flex-1 truncate font-bold">{full ? item.name : shopName}</span>
+          <span className="min-w-0 flex-1 truncate font-bold">{full ? title : shopName}</span>
           {onHeart && <button onClick={onHeart} aria-pressed={hearted} aria-label={t(hearted ? 'cust4.unheart' : 'cust4.heart')} className={`h-11 w-11 rounded-full text-2xl ${hearted ? 'text-due' : 'text-muted'}`}>{hearted ? '♥' : '♡'}</button>}
         </div>
         <div className="flex-1 overflow-y-auto">
           {/* Photos: swipe, or double-tap to zoom; a counter, not an auto-slide. */}
-          <div className={`relative bg-white ${full ? 'aspect-[3/4] max-h-[70dvh]' : 'aspect-[4/3]'}`}>
+          <div className={`relative bg-white ${full && photos.length > 0 ? 'aspect-[3/4] max-h-[70dvh]' : full ? 'h-[30dvh]' : 'aspect-[4/3]'}`}>
             {photos.length > 0 ? (
               <div ref={strip} onScroll={(e) => setAt(Math.round(e.currentTarget.scrollLeft / e.currentTarget.clientWidth))}
                 className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -106,7 +118,7 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
           </div>
 
           <div className="flex flex-col gap-3 p-4">
-            <h2 className="text-xl font-bold leading-tight">{item.name}</h2>
+            <h2 className="text-xl font-bold leading-tight">{title}</h2>
             <div className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-2xl font-extrabold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
               <span className="text-sm text-muted">{size}</span>
@@ -115,6 +127,21 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
             </div>
             {item.offerName && <span className="w-fit rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-warn-ink">🏷 {item.offerName}</span>}
             {item.available > 0 && item.available <= 5 && <span className="text-sm font-semibold text-warn-ink">{t('cust4.onlyLeft', { count: Math.floor(item.available) })}</span>}
+
+            {pickers.map(({ by, label, list }) => (
+              <div key={by} role="group" aria-label={label} className="flex flex-col gap-2">
+                <span className="text-sm font-semibold text-muted">{label}{item[by] && <>: <b className="text-ink">{item[by]}</b></>}</span>
+                <div className="flex flex-wrap gap-2">
+                  {list.map((c) => {
+                    const on = c.label.toLowerCase() === (item[by] ?? '').trim().toLowerCase()
+                    return (
+                      <button key={c.label} onClick={() => onPick(pickChoice(design, item, by, c.label))} aria-pressed={on} disabled={c.soldOut}
+                        className={`min-h-11 min-w-12 rounded-xl px-3 font-semibold disabled:line-through disabled:opacity-40 ${on ? 'border-2 border-brand bg-brand-soft text-brand-strong' : 'border border-line bg-white'}`}>{c.label}</button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
 
             {options.length > 1 && (
               <div className="flex flex-col gap-2">
@@ -149,7 +176,7 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
                       <span className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-[#f6f8f7]">
                         {allPhotos(shopId, m)[0] ? <img src={allPhotos(shopId, m)[0].thumb} alt="" loading="lazy" className="h-full w-full object-contain" /> : <span aria-hidden className="text-3xl">{itemArt(m).emoji}</span>}
                       </span>
-                      <span className="line-clamp-2 text-xs font-semibold">{m.name}</span>
+                      <span className="line-clamp-2 text-xs font-semibold">{designOf(m, all).length > 1 ? m.styleName : m.name}</span>
                       <b className="text-sm">{formatRupees(m.price)}</b>
                     </button>
                   ))}
@@ -170,7 +197,7 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
           ) : out ? (
             <span className="flex h-12 items-center justify-center rounded-xl bg-due-soft font-bold text-due">{t('store.out')}</span>
           ) : count === 0 ? (
-            <button onClick={() => onChange(item, 1)} className={`h-12 rounded-xl text-lg ${btn.solid}`}>{t('store.add')}</button>
+            <button onClick={() => onChange(item, 1)} className={`h-12 min-w-0 truncate rounded-xl px-2 ${pickers.length > 0 ? '' : 'text-lg'} ${btn.solid}`}>{t('store.add')}{/* The size going in the cart is on the button: nobody orders an L by mistake. */}{pickers.length > 0 && ` · ${[item.size, item.colour].filter(Boolean).join(' · ')}`}</button>
           ) : (
             <span className="flex h-12 items-center justify-between rounded-xl bg-brand px-1 text-white">
               <button onClick={() => onChange(item, -1)} aria-label={t('a11y.less')} className="h-10 w-10 rounded-lg text-2xl">−</button>

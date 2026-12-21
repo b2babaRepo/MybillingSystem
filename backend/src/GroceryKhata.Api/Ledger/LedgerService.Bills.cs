@@ -109,7 +109,8 @@ public sealed partial class LedgerService
                 {
                     request = request with
                     {
-                        Lines = request.Lines.Select(l => l.ProductId is { } pid && products.GetValueOrDefault(pid)?.GstRate is { } rate && rate > 0
+                        Lines = request.Lines.Select(l => l.ProductId is { } pid && products.GetValueOrDefault(pid) is { } item
+                            && GarmentGst.RateBeforeGst(item.HsnCode, item.GstRate, l.UnitPrice, l.Quantity, l.FreeQuantity) is { } rate && rate > 0
                             ? l with { UnitPrice = decimal.Round(l.UnitPrice * (1 + (rate / 100)), 2, MidpointRounding.AwayFromZero) } : l).ToList(),
                     };
                 }

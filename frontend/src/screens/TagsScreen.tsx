@@ -141,7 +141,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
       <section className="flex flex-col gap-2 rounded-card bg-white p-3 print:hidden">
         {items.map((p) => (
           <div key={p.id} className="flex items-center justify-between gap-2">
-            <span className="min-w-0 flex-1 truncate">{p.name}{variantLabel(p) ? ` · ${variantLabel(p)}` : ''}{p.barcode ? '' : <span className="text-due"> · {t('tags.noBarcode')}</span>}</span>
+            <span className="min-w-0 flex-1 truncate">{variantLabel(p) ? `${p.styleName || p.name} · ${variantLabel(p)}` : p.name}{p.barcode ? '' : <span className="text-due"> · {t('tags.noBarcode')}</span>}</span>
             <input value={counts[p.id] ?? String(Math.max(1, p.stock))} onChange={(e) => setCounts({ ...counts, [p.id]: e.target.value })} inputMode="numeric"
               aria-label={`${t('tags.count')}: ${p.name}`} className="h-11 w-20 rounded-lg border border-line text-center" />
             <button onClick={() => setPicked(picked.filter((id) => id !== p.id))} aria-label={`${t('labels.remove')}: ${p.name}`} className="h-11 w-11 rounded-lg border border-line">✕</button>
@@ -149,7 +149,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
         ))}
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t('labels.add')} aria-label={t('labels.add')} className="h-11 rounded-xl border border-line px-3" />
         {matches.map((p) => (
-          <button key={p.id} onClick={() => { setPicked([...picked, p.id]); setSearch('') }} className="min-h-11 rounded-lg px-2 text-left hover:bg-[#f6faf9]">+ {p.name}{variantLabel(p) ? ` · ${variantLabel(p)}` : ''}</button>
+          <button key={p.id} onClick={() => { setPicked([...picked, p.id]); setSearch('') }} className="min-h-11 rounded-lg px-2 text-left hover:bg-[#f6faf9]">+ {variantLabel(p) ? `${p.styleName || p.name} · ${variantLabel(p)}` : p.name}</button>
         ))}
         {noCode.length > 0 && (
           <button disabled={busy} onClick={() => void makeCodes()} className={`min-h-11 px-3 rounded-xl ${btn.outline}`}>{t('labels.makeCodes', { count: noCode.length })}</button>

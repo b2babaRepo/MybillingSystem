@@ -15,7 +15,7 @@ const EwayBill = lazy(() => import('../components/EwayBill').then((m) => ({ defa
 import { stateLabel } from '../lib/states'
 import { navigate } from '../router'
 import { startExchange } from '../lib/exchange'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PrescriptionPhoto } from './PharmacyAssistScreens'
 import { I18nextProvider, useTranslation } from 'react-i18next'
 import { api, ApiError, NetworkError } from '../lib/api'
@@ -36,8 +36,8 @@ import { karat, type JewelleryBill } from '../lib/jewellery'
 import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
 import { monthOf, useGstFilings } from '../components/GstFiled'
 import { shownError } from '../lib/notify'
-import { RETURN_REASONS } from '../lib/returnReasons'
-import { upiUri } from '../lib/reports'
+import { reasonsFor } from '../lib/returnReasons'
+import { shopTypes, upiUri, useShopSettings } from '../lib/reports'
 import { measure, sizeFits } from '../lib/format'
 import { shortQty } from '../lib/loose'
 import { stripText } from '../lib/stripSale'
@@ -219,6 +219,8 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
   const [restock, setRestock] = useState(true)
   // Why it came back, from the list: expired or damaged goods never go back on the shelf.
   const [kind, setKind] = useState('')
+  const shop = useShopSettings(shopId).data
+  const queryClient = useQueryClient()
   const offShelf = kind === 'expired' || kind === 'damaged'
   // Exchange: the goods' value stays as credit for a new bill instead of going back as money.
   const [exchange, setExchange] = useState(false)
@@ -274,6 +276,8 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
       }
       setQty({}); setFree({}); setReason(''); setSerials(''); setOpen(false)
       void saved.refetch()
+      // Goods back on the shelf: the bill screen shows the new stock.
+      void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
       // Exchange: bill the new goods here, or print a slip the customer takes to another counter.
       if (exchange) setTaken({ noteId: note.id, noteNo: note.noteNo, total: note.total, customerId })
     } catch (e) {
@@ -343,7 +347,7 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
           {lines.some((l) => l.batch?.includes('S/N')) && <input aria-label={t('creditNote.serials')} placeholder={t('creditNote.serials')} value={serials} onChange={(e) => setSerials(e.target.value)} className="h-11 rounded-lg border border-line px-3" />}
           <select aria-label={t('returnReason.pick')} value={kind} onChange={(e) => setKind(e.target.value)} className="h-11 rounded-lg border border-line bg-white px-2">
             <option value="">{t('returnReason.pick')}</option>
-            {RETURN_REASONS.map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
+            {reasonsFor(shopTypes(shop)).map((r) => <option key={r} value={r}>{t(`returnReason.${r}`)}</option>)}
           </select>
           <input aria-label={t('creditNote.reason')} placeholder={t('creditNote.reason')} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="h-11 rounded-lg border border-line px-3" />
           {!customerId && !exchange && (

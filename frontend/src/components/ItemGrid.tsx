@@ -17,8 +17,8 @@ interface Props {
   products: Product[]
   lines: GridLine[]
   onChange: (lines: GridLine[]) => void
-  /** 'stock': pick one of the item's batches on hand. 'free': pick one, or type a batch number and expiry. */
-  batchMode: 'stock' | 'free'
+  /** 'none': the shop keeps no batches. 'stock': pick one of the item's batches on hand. 'free': pick one, or type a batch number and expiry. */
+  batchMode: 'stock' | 'free' | 'none'
   /** The rate column's heading; leave out for no rate or amount. */
   rateLabel?: string
   /** The rate a new row starts at, and the one a picked batch brings. */
@@ -45,9 +45,9 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
 
   return (
     <div className="overflow-x-auto lg:overflow-visible">
-      <table className="w-full min-w-[680px] text-sm">
+      <table className={`w-full text-sm ${batchMode === 'none' ? 'min-w-[330px]' : 'min-w-[680px]'}`}>
         <thead><tr className="text-left text-xs text-muted">
-          <th className="w-[30%] p-1">{t('grid.item')}</th><th className="w-[28%] p-1">{t('grid.batch')}</th><th className="p-1">{t('grid.qty')}</th>
+          <th className={`p-1 ${batchMode === 'none' ? 'w-[45%]' : 'w-[30%]'}`}>{t('grid.item')}</th>{batchMode !== 'none' && <th className="w-[28%] p-1">{t('grid.batch')}</th>}<th className="p-1">{t('grid.qty')}</th>
           {rateLabel && <><th className="p-1">{rateLabel}</th><th className="p-1 text-right">{t('grid.amount')}</th></>}
           {extra.map((c) => <th key={c.header} className="p-1">{c.header}</th>)}
           <th className="w-8" />
@@ -63,7 +63,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
                     onPick={(np) => { set(i, { productId: np.id, batchId: '', batchNo: '', expiry: '', quantity: l.quantity || '1', rate: String(startRate?.(np) ?? '') }); if (np.unitsPerPack || np.salt) setBatchFor(i) }} />
                   {p?.salt && <p className="px-1 text-xs text-muted">{p.salt}{p.unitsPerPack ? ` · ${t('grid.perStrip', { n: p.unitsPerPack })}` : ''}</p>}
                 </td>
-                <td className="relative p-1">
+                {batchMode !== 'none' && <td className="relative p-1">
                   {batchMode === 'free' ? (
                     <div className="flex gap-1">
                       <input aria-label={t('grid.batch')} value={l.batchNo} onFocus={() => p && setBatchFor(i)} onChange={(e) => set(i, { batchNo: e.target.value, batchId: '' })} className={`${cell} min-w-20`} />
@@ -79,7 +79,7 @@ export function ItemGrid({ shopId, products, lines, onChange, batchMode, rateLab
                     <BatchList shopId={shopId} productId={p.id} perPack={p.unitsPerPack} onClose={() => setBatchFor(null)}
                       onPick={(b) => { set(i, { batchId: b.id, batchNo: b.batchNo, expiry: b.expiry.slice(0, 7), rate: String(startRate?.(p, b) ?? l.rate) }); setBatchFor(null); setTimeout(() => qtyBox(i)?.select(), 0) }} />
                   )}
-                </td>
+                </td>}
                 <td className="p-1">
                   <input aria-label={t('grid.qty')} inputMode="decimal" value={l.quantity} placeholder={p?.unitsPerPack ? '2+4' : ''} onChange={(e) => set(i, { quantity: e.target.value })}
                     className={`${cell} ${l.quantity && q === null ? 'border-red-500' : ''}`} />
@@ -120,7 +120,7 @@ function ItemSearch({ products, product, onPick, autoFocus }: { products: Produc
   const pick = (p: Product) => { onPick(p); setText(null); setAt(0) }
   return (
     <div className="relative">
-      <input aria-label={t('grid.item')} autoFocus={autoFocus} autoComplete="off" placeholder={t('grid.find')} value={text ?? product?.name ?? ''}
+      <input aria-label={t('grid.item')} autoFocus={autoFocus} autoComplete="off" placeholder={t(products.some((p) => p.salt) ? 'grid.find' : 'tradeWords.find')} value={text ?? product?.name ?? ''}
         onFocus={() => setText('')} onBlur={() => setTimeout(() => setText(null), 150)} onChange={(e) => { setText(e.target.value); setAt(0) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(a + 1, hits.length - 1)) }

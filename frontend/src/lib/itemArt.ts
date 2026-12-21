@@ -107,6 +107,20 @@ const BY_WORD: [RegExp, string][] = [
   [words(['sugar'], ['चीनी']), '🍬'],
   [words(['fruit', 'banana', 'apple'], ['केला', 'सेब']), '🍎'],
   [words(['onion', 'potato', 'tomato'], ['प्याज', 'आलू', 'टमाटर', 'सब्ज़ी']), '🥔'],
+  // Clothes and shoes. Left out on purpose: words other trades use too (cap of a pipe, top coat of paint, cable tie).
+  [words(['bed ?sheet', 'blanket', 'quilt', 'pillow'], ['चादर', 'कंबल', 'रजाई']), '🛏️'],
+  [words(['saree', 'sari', 'lehenga', 'dupatta'], ['साड़ी', 'लहंगा', 'दुपट्टा']), '🥻'],
+  [words(['blazer', 'jacket', 'sweater', 'hoodie', 'sweatshirt', 'cardigan', 'sherwani', 'raincoat'], ['स्वेटर', 'जैकेट', 'शेरवानी']), '🧥'],
+  [words(['kurti', 'blouse', 'tunic'], ['कुर्ती', 'ब्लाउज़']), '👚'],
+  [words(['t-?shirt', 'polo', 'vest', 'tracksuit'], ['टी-शर्ट', 'बनियान']), '👕'],
+  [words(['shirt', 'kurta', 'waistcoat'], ['शर्ट', 'कुर्ता']), '👔'],
+  [words(['jeans', 'trouser', 'pants', 'legging', 'pyjama', 'pajama', 'salwar', 'palazzo', 'jogger', 'churidar'], ['जींस', 'पैंट', 'पायजामा', 'सलवार']), '👖'],
+  [words(['shorts', 'bermuda'], []), '🩳'],
+  [words(['gown', 'frock', 'dress', 'skirt', 'nighty', 'anarkali', 'jumpsuit'], ['फ्रॉक', 'गाउन', 'नाइटी']), '👗'],
+  [words(['shoe', 'sneaker', 'chappal', 'slipper', 'sandal'], ['जूते', 'जूता', 'चप्पल', 'सैंडल']), '👞'],
+  [words(['socks', 'stocking'], ['मोज़े']), '🧦'],
+  [words(['scarf', 'muffler', 'shawl', 'stole'], ['शॉल', 'मफ़लर']), '🧣'],
+  [words(['suiting', 'shirting', 'fabric', 'dress material'], ['कपड़ा']), '🧵'],
 ]
 
 export function itemArt(item: { catalogueItemId?: number | null; aisle?: string | null; name?: string }): ItemArt {

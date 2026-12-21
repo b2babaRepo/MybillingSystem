@@ -44,6 +44,8 @@ import { festive } from '../../lib/festive'
 import type { Fulfilment, OrderPayment } from '../../lib/planner'
 import { useNow } from '../../lib/useNow'
 import { dismissErrors, shownError } from '../../lib/notify'
+import { designOf, oneCard } from '../../lib/designs'
+import { typeNames } from '../../lib/styles'
 import { useBackToClose } from '../../lib/backClose'
 
 // The shop's public online store at #/s/{slug}: no account, no app install. Guests browse, fill a cart, check
@@ -76,6 +78,12 @@ interface StoreItem {
   serviceMinutes?: number | null
   description?: string | null
   priceOnRequest?: boolean
+  /** One design in many sizes and colours: shown as one card. */
+  styleName?: string | null
+  size?: string | null
+  colour?: string | null
+  sizeLabel?: string | null
+  colourLabel?: string | null
 }
 
 interface Store {
@@ -359,7 +367,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const byTree = (kirana || ownTree) && visibleItems.filter((i) => treeKey(i) !== 'other').length >= visibleItems.length / 2
   const aisleOfItem = (i: StoreItem) => (byTree ? treeKey(i) : aisleOf(i.catalogueItemId) ?? (i.category ? `cat:${i.category}` : 'other'))
   const stocked = new Set(visibleItems.map(aisleOfItem))
-  const ownCategories = [...stocked].filter((a) => a.startsWith('cat:')).sort().map((a) => ({ code: a, name: a.slice(4), count: visibleItems.filter((i) => aisleOfItem(i) === a).length }))
+  const ownCategories = [...stocked].filter((a) => a.startsWith('cat:')).sort().map((a) => ({ code: a, name: a.slice(4), count: oneCard(visibleItems.filter((i) => aisleOfItem(i) === a)).length }))
   // Like the big shopping apps: every item shows at once as a photo card; chips narrow it, search finds by name.
   const treeChips = shownTree(tree).flatMap((d) => d.categories).map((c) => ({ code: `tree:${c.key}`, name: nameIn(c, i18n.language), count: visibleItems.filter((i) => aisleOfItem(i) === `tree:${c.key}`).length })).filter((c) => c.count > 0)
   /** The shop's own photo of one of these items: an in-stock one if it can, else any. */
@@ -379,14 +387,14 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   }
   const tiles = byTree ? shownTree(tree).flatMap((d) => d.categories).filter((c) => visibleItems.some((i) => aisleOfItem(i) === `tree:${c.key}`)) : []
   const chips = byTree ? [
-    { code: 'all', name: t('store.all'), count: visibleItems.length },
+    { code: 'all', name: t('store.all'), count: oneCard(visibleItems).length },
     ...treeChips,
-    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: visibleItems.filter((i) => aisleOfItem(i) === 'other').length }] : []),
+    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: oneCard(visibleItems.filter((i) => aisleOfItem(i) === 'other')).length }] : []),
   ] : [
-    { code: 'all', name: t('store.all'), count: visibleItems.length },
-    ...aisles.filter((a) => stocked.has(a.code)).map((a) => ({ code: a.code, name: aisleName(a, i18n.language), count: visibleItems.filter((i) => aisleOfItem(i) === a.code).length })),
+    { code: 'all', name: t('store.all'), count: oneCard(visibleItems).length },
+    ...aisles.filter((a) => stocked.has(a.code)).map((a) => ({ code: a.code, name: aisleName(a, i18n.language), count: oneCard(visibleItems.filter((i) => aisleOfItem(i) === a.code)).length })),
     ...ownCategories,
-    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: visibleItems.filter((i) => aisleOfItem(i) === 'other').length }] : []),
+    ...(stocked.has('other') ? [{ code: 'other', name: t('store.otherItems'), count: oneCard(visibleItems.filter((i) => aisleOfItem(i) === 'other')).length }] : []),
   ]
   const q = search.trim()
   // Search forgives: doodh finds milk, a letter wrong still matches (lib/search.ts).
@@ -418,16 +426,16 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                   </div>
   )
   const inChips = (i: StoreItem) => !tileOpen || ((!brand || brandOf(i) === brand) && (!pack || packOf(i) === pack))
-  const shown = found
+  const shown = oneCard(found
     .filter((i) => inCategory(i) && inKind(i) && inChips(i) && (!filters.inStock || i.available > 0) && i.price <= max)
-    .sort((a, b) => Number(b.available > 0) - Number(a.available > 0) || (filters.sort === 'low' ? a.price - b.price : filters.sort === 'high' ? b.price - a.price : 0))
+    .sort((a, b) => Number(b.available > 0) - Number(a.available > 0) || (filters.sort === 'low' ? a.price - b.price : filters.sort === 'high' ? b.price - a.price : 0)))
   // Shelves on the shop's front page: your usual items, today's offers, new arrivals.
   const counts = new Map<string, number>()
   for (const o of pastOrders.filter((o) => o.shopId === data.shopId)) for (const l of o.lines) if (l.productId) counts.set(l.productId, (counts.get(l.productId) ?? 0) + 1)
   const usual = visibleItems.filter((i) => counts.has(i.id) && i.available > 0).sort((a, b) => counts.get(b.id)! - counts.get(a.id)!).slice(0, 12)
-  const offers = visibleItems.filter((i) => i.regularPrice && i.regularPrice > i.price && i.available > 0).slice(0, 12)
-  const fresh = visibleItems.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0 && !(data.type === 'beauty' && i.serviceMinutes))
-    .sort((a, b) => Date.parse(b.addedAt!) - Date.parse(a.addedAt!)).slice(0, 12)
+  const offers = oneCard(visibleItems.filter((i) => i.regularPrice && i.regularPrice > i.price && i.available > 0)).slice(0, 12)
+  const fresh = oneCard(visibleItems.filter((i) => i.addedAt && nowMs - Date.parse(i.addedAt) < 21 * 86_400_000 && i.available > 0 && !(data.type === 'beauty' && i.serviceMinutes))
+    .sort((a, b) => Date.parse(b.addedAt!) - Date.parse(a.addedAt!))).slice(0, 12)
   const front = category === 'all' && !q
   // The category browser, like the shop's own bill menu: departments of this shop's trade on the left (hardware gets
   // pipes, tools, locks; clothes gets men, women, kids), the chosen one's category tiles on the right.
@@ -449,36 +457,52 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
   const pickDept = (key: string) => { setDept(key); setCategory('all'); setKind('all'); toBrowseTop() }
   const openCategory = (code: string) => { setCategory(code); setKind('all'); toBrowseTop() }
   const kinds = openTile?.kinds?.filter((kd) => visibleItems.some((i) => aisleOfItem(i) === category && kindOf(i, openTile) === kd.key)) ?? []
-  const rail = (title: string, items: StoreItem[]) => items.length > 0 && (
+  /** A design's card (more than one size or colour): its name, price range and what to choose first; null for a plain item. */
+  const designCard = (item: StoreItem) => {
+    const members = designOf(item, visibleItems)
+    if (members.length < 2) return null
+    const prices = members.map((m) => m.price)
+    const low = Math.min(...prices)
+    const high = Math.max(...prices)
+    const names = typeNames(item, t)
+    return {
+      name: item.styleName!.trim(), price: low === high ? formatRupees(low) : `${formatRupees(low)} – ${formatRupees(high)}`,
+      inCart: members.reduce((n, m) => n + (cart[m.id] ?? 0), 0), out: members.every((m) => m.available <= 0),
+      choose: t('cust4.choose', { what: members.some((m) => m.size) ? names.size : names.colour }),
+    }
+  }
+  /** each: the exact items (a customer's usual size), not one card per design. */
+  const rail = (title: string, items: StoreItem[], each = false) => items.length > 0 && (
     <section className="mx-4 mt-3" aria-label={title}>
       <h2 className="mb-2 font-bold">{title}</h2>
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {items.map((i) => (
+        {items.map((i) => { const design = each ? null : designCard(i); return (
           <div key={i.id} className="flex w-32 shrink-0 flex-col gap-1 rounded-2xl bg-white p-2 shadow-sm">
             <button onClick={() => setOpen(i)} className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-[#f6f8f7]" aria-label={i.name}>
               {i.imageAt ? <img src={imageUrl(data.shopId, i.id, i.imageAt, 'thumb')} alt="" loading="lazy" className="h-full w-full object-contain" /> : <span aria-hidden className="text-4xl">{itemArt(i).emoji}</span>}
             </button>
-            <span className="line-clamp-2 min-h-[2.4em] text-xs font-semibold">{i.name}</span>
-            <b className="text-sm">{i.priceOnRequest ? t('enquiry.priceOnRequest') : <>{formatRupees(i.price)}<span className="font-normal text-muted">/{t(`units.${i.unit}`)}</span></>}</b>
-            {i.priceOnRequest ? <button onClick={() => setEnquiring(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{askLabel(i)}</button> : <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
+            <span className="line-clamp-2 min-h-[2.4em] text-xs font-semibold">{design?.name ?? i.name}</span>
+            <b className="text-sm">{i.priceOnRequest ? t('enquiry.priceOnRequest') : <>{design?.price ?? formatRupees(i.price)}<span className="font-normal text-muted">/{t(`units.${i.unit}`)}</span></>}</b>
+            {i.priceOnRequest ? <button onClick={() => setEnquiring(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{askLabel(i)}</button> : design ? <button onClick={() => setOpen(i)} className={`h-9 rounded-lg text-sm ${btn.outline}`}>{design.inCart > 0 ? `${design.inCart} ✓` : design.choose}</button> : <button onClick={() => change(i, 1)} disabled={(cart[i.id] ?? 0) >= i.available} className={`h-9 rounded-lg text-sm ${btn.outline} ${popped === i.id ? 'scale-110' : ''} transition-transform`}>
               {(cart[i.id] ?? 0) > 0 ? `${cart[i.id]} ✓` : t('store.add')}
             </button>}
           </div>
-        ))}
+        ) })}
       </div>
     </section>
   )
   /** One item as a photo card with its price and Add / − + stepper. */
   const card = (item: StoreItem) => {
-    const inCart = cart[item.id] ?? 0
-    const out = item.available <= 0
+    const design = item.priceOnRequest ? null : designCard(item)
+    const inCart = design?.inCart ?? cart[item.id] ?? 0
+    const out = design?.out ?? item.available <= 0
     return (
       <li key={item.id} className="item-card">
-        <ItemCard item={item} square short imageUrl={imageUrl(data.shopId, item.id, item.imageAt, 'thumb')} title={item.name} badge={inCart > 0 ? inCart : undefined} selected={inCart > 0}
+        <ItemCard item={item} square short imageUrl={imageUrl(data.shopId, item.id, item.imageAt, 'thumb')} title={design?.name ?? item.name} badge={inCart > 0 ? inCart : undefined} selected={inCart > 0}
           photos={allPhotos(data.shopId, item).map((p) => p.thumb)} onPhotoClick={() => setOpen(item)}>
         <div className="mt-0.5 text-xs text-ink/70">{item.packSize && item.packUnit ? `${item.packSize} ${t(`units.${item.packUnit}`, { count: item.packSize })}` : `/${t(`units.${item.unit}`)}`}</div>
         <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5">
-          <span className="text-[15px] font-bold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : formatRupees(item.price)}</span>
+          <span className="text-[15px] font-bold">{item.priceOnRequest ? t('enquiry.priceOnRequest') : design?.price ?? formatRupees(item.price)}</span>
           {signedIn && <button onClick={() => toggleHeart(item.id)} aria-pressed={hearted(item.id)} aria-label={t(hearted(item.id) ? 'cust4.unheart' : 'cust4.heart')} className={`ml-auto h-8 w-8 rounded-full text-lg ${hearted(item.id) ? 'text-due' : 'text-muted'}`}>{hearted(item.id) ? '♥' : '♡'}</button>}
           {item.regularPrice != null && item.regularPrice > item.price ? (
             <>
@@ -503,6 +527,8 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
           signedIn ? <button onClick={() => setBooking(true)} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('cust5.bookTitle')}</button> : null
         ) : out ? (
           <span className="text-sm font-semibold text-due">{t('store.out')}</span>
+        ) : design ? (
+          <button onClick={() => setOpen(item)} aria-label={`${design.choose}: ${design.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{design.choose}</button>
         ) : inCart === 0 ? (
           <button onClick={() => change(item, 1)} aria-label={`${t('store.add')} ${item.name}`} className={`h-10 w-full rounded-xl ${btn.outline}`}>{t('store.add')}</button>
         ) : (
@@ -654,7 +680,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                         <span className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl ring-1 ring-black/5 transition-transform group-active:scale-95" style={{ background: c.tint }}>
                           {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" />
                             : <StoreIcon name={c.icon} stroke={c.ink} size={34} />}
-                          <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 px-1.5 text-[11px] font-bold text-ink shadow-sm" aria-label={t('browse.items', { count: items.length })}>{items.length}</span>
+                          <span className="absolute right-1.5 top-1.5 rounded-full bg-white/90 px-1.5 text-[11px] font-bold text-ink shadow-sm" aria-label={t('browse.items', { count: oneCard(items).length })}>{oneCard(items).length}</span>
                           {picked > 0 && <span className="absolute left-1.5 top-1.5 rounded-full bg-brand px-1.5 text-[11px] font-bold text-white" aria-label={t('browse.inCart', { count: picked })}>✓ {picked}</span>}
                         </span>
                         <span className="line-clamp-2 text-center text-[13px] font-bold leading-[1.15]">{nameIn(c, lang)}</span>
@@ -668,10 +694,10 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
                   <div key={`items-${c.key}`} className="mt-5">
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="m-0 flex flex-wrap items-baseline gap-x-1.5"><span className="text-[15px] font-extrabold">{nameIn(c, lang)}</span><span className="text-[12px] text-muted">{subName(c, lang)}</span></h3>
-                      {items.length > 10 && <button onClick={() => openCategory(`tree:${c.key}`)} className="min-h-10 shrink-0 text-sm font-bold text-brand">{t('store.seeAll', { count: items.length })}</button>}
+                      {oneCard(items).length > 10 && <button onClick={() => openCategory(`tree:${c.key}`)} className="min-h-10 shrink-0 text-sm font-bold text-brand">{t('store.seeAll', { count: oneCard(items).length })}</button>}
                     </div>
                     <ul className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-                      {items.slice(0, 10).map(card)}
+                      {oneCard(items).slice(0, 10).map(card)}
                     </ul>
                   </div>
                 ))}
@@ -720,7 +746,7 @@ function Catalogue({ slug, openCheckout = false }: { slug: string; openCheckout?
         )
       })()}
 
-      {front && rail(t('cust4.usual'), usual)}
+      {front && rail(t('cust4.usual'), usual, true)}
       {front && rail(t('cust4.offers'), offers)}
       {front && rail(t('cust4.newArrivals'), fresh)}
 

@@ -27,7 +27,9 @@ public sealed record StoreItemDto(
     decimal? RegularPrice = null, string? OfferName = null, IReadOnlyList<Guid>? ExtraPhotos = null, DateTimeOffset? AddedAt = null, int? ServiceMinutes = null,
     string? Description = null, bool PriceOnRequest = false, Guid? CategoryId = null,
     // The brand from the shop's list, so a customer can narrow a group to one brand.
-    string? Brand = null);
+    string? Brand = null,
+    // One design in many sizes and colours: the store shows it once, with these to pick from.
+    string? StyleName = null, string? Size = null, string? Colour = null, string? SizeLabel = null, string? ColourLabel = null);
 
 /// <summary>A customer's question about an item from the online store; it becomes a lead for the shop to follow up.</summary>
 /// <see cref="Place"/>: village or area (optional). <see cref="Website"/>: a field people never see; bots fill it, and such an enquiry is dropped.
@@ -107,7 +109,8 @@ public static class StoreEndpoints
             .Select(p => new StoreItemDto(p.Id, p.Name, p.Category, p.Unit, p.SellingPrice, p.OutOn == today ? 0 : p.Uncounted || p.IsService ? StoreStock.Uncounted : p.Stock - p.Reserved, p.CatalogueItemId,
                 p.ImageAt ?? (p.MasterItem != null ? p.MasterItem.ImageAt : null), p.Mrp, p.PackSize, p.PackUnit,
                 p.ImageAt != null ? p.ImageCredit : p.MasterItem != null && p.MasterItem.ImageAt != null ? p.MasterItem.ImageCredit ?? Catalogue.MasterPhotos.Representative : null,
-                null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest, p.CategoryId, p.Manufacturer))
+                null, null, null, p.CreatedAt, p.IsService ? p.DurationMinutes ?? Ledger.Appointments.DefaultMinutes : null, p.Description, p.PriceOnRequest, p.CategoryId, p.Manufacturer,
+                p.StyleName, p.Size, p.Colour, p.SizeLabel, p.ColourLabel))
             .ToListAsync(ct);
         items = items.Select(i => i.CatalogueItemId is null ? i with { CatalogueItemId = Catalogue.CommonCatalogue.Match(i.Name) } : i).ToList();
         // Anyone can open the store, so it doesn't tell the exact count of a well-stocked item (a rival could watch it):

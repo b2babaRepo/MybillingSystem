@@ -892,7 +892,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
       {/* Desktop: items on the left, the bill on the right (always in view). A phone shows them one under the other. */}
       <div className="flex flex-col gap-3 lg:col-start-1">
       {exchange && (
-        <div className="flex items-center gap-2 rounded-[14px] bg-warn-soft p-3 text-sm text-amber-950">
+        <div className={`flex items-center gap-2 rounded-[14px] bg-warn-soft p-3 text-sm text-amber-950 ${switchGap ? 'max-lg:mt-14' : ''}`}>
           <span className="flex-1">{t('exchange.banner', { note: exchange.noteNo, amount: formatRupees(exchange.total) })}</span>
           <button onClick={() => { endExchange(); setExchangeState(null) }} className={`min-h-9 px-2 text-xs ${btn.link}`}>{t('exchange.cancel')}</button>
         </div>

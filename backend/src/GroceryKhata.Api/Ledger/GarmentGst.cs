@@ -28,4 +28,16 @@ public static class GarmentGst
         var perPiece = quantity > 0 && freeQuantity > 0 ? unitPrice * quantity / (quantity + freeQuantity) : unitPrice;
         return perPiece / 1.05m <= Threshold ? 5m : 18m;
     }
+
+    /// <summary>The same rule for a rate typed before GST ("rate + GST" bills): the ₹2,500 is on that rate itself.</summary>
+    public static decimal? RateBeforeGst(string? hsnCode, decimal? itemRate, decimal unitPrice, decimal quantity = 1, decimal freeQuantity = 0)
+    {
+        if (!IsGarment(hsnCode) || itemRate is not (5m or 12m or 18m))
+        {
+            return itemRate;
+        }
+
+        var perPiece = quantity > 0 && freeQuantity > 0 ? unitPrice * quantity / (quantity + freeQuantity) : unitPrice;
+        return perPiece <= Threshold ? 5m : 18m;
+    }
 }

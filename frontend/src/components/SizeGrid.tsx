@@ -6,6 +6,8 @@ import { compareSizes, typeNames } from '../lib/styles'
 import { TypeNameFields } from './TypeNameFields'
 import { PLY_GRADES } from '../lib/format'
 import { shownError } from '../lib/notify'
+import { shopTypes, useShopSettings, type ShopType } from '../lib/reports'
+import { eg } from '../lib/tradeWords'
 import type { Product } from '../lib/types'
 
 /** Size sets a clothes shop types again and again. */
@@ -14,8 +16,13 @@ export const SIZE_SETS: Record<string, string> = {
   waist: '28, 30, 32, 34, 36',
   shirt: '38, 40, 42, 44',
   kids: '2-3Y, 4-5Y, 6-7Y, 8-9Y',
+  shoes: '6, 7, 8, 9, 10',
   ply: '4 mm, 6 mm, 9 mm, 12 mm, 16 mm, 18 mm, 19 mm, 25 mm',
 }
+
+/** Plywood comes in thicknesses and grades; the rest of the sets are for clothes and shoes. */
+const sellsPly = (trades: readonly ShopType[]) => trades.some((x) => x === 'woodwork' || x === 'hardware' || x === 'building_materials')
+export const sizeSetsFor = (trades: readonly ShopType[]) => Object.entries(SIZE_SETS).filter(([name]) => (name === 'ply' ? sellsPly(trades) : trades.includes('clothes') || !sellsPly(trades)))
 
 /** Splits "S, M,L" into a clean list, without repeats. */
 export function splitList(text: string) {
@@ -48,6 +55,7 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
   shopId: string; product: Product; siblings: Product[]; onClose: () => void; onDone: (count: number) => void
 }) {
   const { t } = useTranslation()
+  const trades = shopTypes(useShopSettings(shopId).data)
   const style = product.styleName?.trim() || product.name
   const [labels, setLabels] = useState({ size: product.sizeLabel ?? '', colour: product.colourLabel ?? '' })
   const names = typeNames({ sizeLabel: labels.size, colourLabel: labels.colour }, t)
@@ -98,19 +106,19 @@ export function SizeGrid({ shopId, product, siblings, onClose, onDone }: {
     <Drawer title={t('sizeGrid.title', { name: style })} onClose={onClose} wide>
       <div className="flex flex-col gap-3 p-4">
         <p className="text-sm text-muted">{t('sizeGrid.hint')}</p>
-        <TypeNameFields value={labels} onChange={setLabels} />
-        <Field label={labels.size.trim() ? t('sizeGrid.listOf', { name: names.size }) : t('sizeGrid.sizes')} value={sizesText} onChange={(e) => setSizesText(e.target.value)} placeholder="S, M, L, XL" />
+        <TypeNameFields clothes={trades[0] === 'clothes'} value={labels} onChange={setLabels} />
+        <Field label={labels.size.trim() ? t('sizeGrid.listOf', { name: names.size }) : t('sizeGrid.sizes')} value={sizesText} onChange={(e) => setSizesText(e.target.value)} placeholder={t(eg(trades, 'first'))} />
         <div className="flex flex-wrap gap-2">
-          {Object.entries(SIZE_SETS).map(([name, list]) => (
+          {sizeSetsFor(trades).map(([name, list]) => (
             <button key={name} type="button" className="min-h-9 rounded-xl border border-line bg-white px-3 text-sm" onClick={() => setSizesText(list)}>
               {t(`sizeGrid.set.${name}`)}: {list}
             </button>
           ))}
         </div>
-        <Field label={labels.colour.trim() ? t('sizeGrid.listOfOptional', { name: names.colour }) : t('sizeGrid.colours')} value={coloursText} onChange={(e) => setColoursText(e.target.value)} placeholder={t('sizeGrid.coloursHint')} />
-        <button type="button" className="min-h-9 self-start rounded-xl border border-line bg-white px-3 text-sm" onClick={() => setColoursText(PLY_GRADES)}>
+        <Field label={labels.colour.trim() ? t('sizeGrid.listOfOptional', { name: names.colour }) : t('sizeGrid.colours')} value={coloursText} onChange={(e) => setColoursText(e.target.value)} placeholder={t(eg(trades, 'second'))} />
+        {sellsPly(trades) && <button type="button" className="min-h-9 self-start rounded-xl border border-line bg-white px-3 text-sm" onClick={() => setColoursText(PLY_GRADES)}>
           {t('ply.grades')}: {PLY_GRADES}
-        </button>
+        </button>}
         {sizes.length > 0 && (
           <div className="overflow-x-auto">
             <table className="text-sm">

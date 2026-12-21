@@ -21,3 +21,13 @@ describe('item pictures from the name', () => {
     expect(emoji('Sandalwood agarbatti')).toBe(plain)
   })
 })
+
+describe('clothes', () => {
+  it('draws the garment, not a grocery trolley', () => {
+    const pic = (name: string) => itemArt({ name }).emoji
+    expect(['Kurti M Red', 'Men T-Shirt L', 'Cotton Shirt', 'Jeans 32', 'Silk Saree', 'Blazer', 'Bedsheet', 'Shoes 8', 'Suiting fabric'].map(pic)).toEqual(['👚', '👕', '👔', '👖', '🥻', '🧥', '🛏️', '👞', '🧵'])
+  })
+  it('leaves other trades alone', () => {
+    for (const name of ['PVC end cap 1 inch', 'Weather top coat 4 L', 'Cable tie', 'Pipe socket']) expect(itemArt({ name }).emoji).toBe('🛒')
+  })
+})
