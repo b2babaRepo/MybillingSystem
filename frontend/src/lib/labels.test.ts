@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { barWidth, expiryText, dayText, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, rollWidth, sizeProblem, THIN_BAR } from './labels'
+import { barWidth, expiryText, dayText, heightNeeded, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, rollWidth, sizeProblem, THIN_BAR } from './labels'
 
 const sheet = (id: string) => LABEL_SHEETS.find((s) => s.id === id)!
 
@@ -43,6 +43,11 @@ describe("the shop's own label size", () => {
     const a4 = { roll: false, width: 48.5, height: 25.4, across: 4, down: 11, top: 8, left: 8, gapX: 0, gapY: 0 }
     expect(sizeProblem(a4)).toBeNull()
     expect(sizeProblem({ ...a4, down: 12 })).toBe('offSheet')
+  })
+  it('asks for a taller label when the packer line is long', () => {
+    expect(heightNeeded('packed', { w: 50, h: 30 }, 'Rang Hardware, Jaipur')).toBe(25)
+    expect(heightNeeded('packed', { w: 34, h: 25 }, 'Rang Hardware, 12 Station Road, Jaipur 302001, 98290 00000, FSSAI 12226000000123')).toBeGreaterThan(26)
+    expect(heightNeeded('price', { w: 34, h: 25 }, 'x'.repeat(200))).toBe(20)
   })
   it('knows when bars get too thin to scan', () => {
     expect(barWidth(38, 95)).toBeGreaterThan(THIN_BAR)

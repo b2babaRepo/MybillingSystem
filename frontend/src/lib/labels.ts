@@ -56,7 +56,18 @@ export const LABEL_DESIGNS = ['simple', 'price', 'clothes', 'medicine', 'packed'
 export type LabelDesign = (typeof LABEL_DESIGNS)[number]
 
 /** The least height (mm) a design needs for every line and a barcode that scans. */
-export const DESIGN_HEIGHT: Record<LabelDesign, number> = { simple: 15, price: 20, clothes: 24, medicine: 20, packed: 29 }
+export const DESIGN_HEIGHT: Record<LabelDesign, number> = { simple: 15, price: 20, clothes: 24, medicine: 20, packed: 25 }
+
+/** Text size in mm on a packed-goods label, which has the most lines. */
+export const packedText = (h: number) => Math.min(2.4, h * 0.084)
+
+/** The height (mm) this label needs: a long "Packed by" (address, phone, FSSAI number) wraps, never cut, so it needs more. */
+export function heightNeeded(design: LabelDesign, sheet: Pick<LabelSheet, 'w' | 'h'>, packer = ''): number {
+  if (design !== 'packed' || !packer) return DESIGN_HEIGHT[design]
+  const size = packedText(sheet.h) * 0.85
+  const lines = Math.ceil((packer.length + 11) / ((sheet.w - 3.2) / (size * 0.55)))
+  return Math.ceil(DESIGN_HEIGHT.packed + Math.max(0, lines - 2) * size * 1.3)
+}
 
 /** The thinnest bar in mm for a code of this many modules: label printers and scanners need about 0.17 mm. */
 export const barWidth = (labelWidth: number, modules: number) => (labelWidth - 3.2) / (modules + 20)

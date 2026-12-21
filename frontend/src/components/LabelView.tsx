@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { code128Modules, ean13Digits, ean13Modules } from '../lib/barcode'
 import { formatRupees } from '../lib/format'
-import { dayText, expiryText, netText, rollWidth, type LabelDesign, type LabelSheet } from '../lib/labels'
+import { dayText, expiryText, netText, packedText, rollWidth, type LabelDesign, type LabelSheet } from '../lib/labels'
 import { variantLabel } from '../lib/styles'
 import type { Product } from '../lib/types'
 
@@ -83,15 +83,15 @@ export function Label({ p, look }: { p: Product | null; look: LabelLook }) {
   </>)
   if (design === 'packed') {
     const net = extra.net ?? netText(p)
+    // Many lines: smaller text, and the packer's line stands for the shop's name, so the barcode keeps its height.
+    const tight = packedText(sheet.h)
     return frame(<>
-      {shop}
-      {fields.name && <span style={size(small * 1.1)} className="truncate font-bold">{p.name}</span>}
-      <span style={size(small)} className="flex justify-between gap-[1mm]"><span>{net && <>Net Qty <b>{net}</b></>}</span>{dates.packedOn && <span className="shrink-0">Packed {dayText(dates.packedOn)}</span>}</span>
-      <span style={size(small)} className="flex justify-between gap-[1mm]">
-        <span className="min-w-0 truncate">{fields.mrp && mrp && <><b>MRP {formatRupees(mrp)}</b> incl. of all taxes</>}</span>
-      </span>
-      {dates.bestBefore && <span style={size(small)} className="truncate">Best before {dayText(dates.bestBefore)}</span>}
-      {dates.packer && <span style={size(small * 0.85)} className="line-clamp-2">Packed by: {dates.packer}</span>}
+      {!dates.packer && shop}
+      {fields.name && <span style={size(tight * 1.15)} className="truncate font-bold">{p.name}</span>}
+      <span style={size(tight)} className="flex justify-between gap-[1mm]"><span className="min-w-0 truncate">{net && <>Net Qty <b>{net}</b></>}</span>{dates.packedOn && <span className="shrink-0">Packed {dayText(dates.packedOn)}</span>}</span>
+      {fields.mrp && mrp && <span style={size(tight)} className="truncate"><b>MRP {formatRupees(mrp)}</b> incl. of all taxes</span>}
+      {dates.bestBefore && <span style={size(tight)} className="truncate">Best before {dayText(dates.bestBefore)}</span>}
+      {dates.packer && <span style={size(tight * 0.85)} className="shrink-0 leading-[1.15]">Packed by: {dates.packer}</span>}
       {bars}
     </>)
   }

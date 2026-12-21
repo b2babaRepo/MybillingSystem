@@ -9,7 +9,7 @@ import { confirmAsk } from '../lib/ask'
 import { btn } from '../lib/buttonStyles'
 import { useProducts } from '../lib/data'
 import { uuidv7 } from '../lib/ids'
-import { barWidth, DESIGN_HEIGHT, expiryText, getSheet, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
+import { barWidth, expiryText, getSheet, heightNeeded, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
 import { shownDone, shownError } from '../lib/notify'
 import { useShopSettings } from '../lib/reports'
 import { shownLocale } from '../i18n'
@@ -88,6 +88,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
   const paperName = (s: LabelSheet) => s.name ?? t(`labels.sheets.${s.id}`)
   const nameOf = (p: Product) => (variantLabel(p) ? `${p.styleName || p.name} · ${variantLabel(p)}` : p.name)
   const setExtra = (id: string, patch: LabelExtra) => setExtras((x) => ({ ...x, [id]: { ...shownExtras[id], ...patch } }))
+  const need = heightNeeded(design, sheet, dates.packer)
   const mine = own.find((s) => s.id === sheet.id)
 
   function choosePaper(next: LabelSheet) { setSheet(next); setPaper(next) }
@@ -220,7 +221,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
             <p className="col-span-2 text-xs text-muted">{t('labels.packedHint')}</p>
           </div>
         )}
-        {sheet.h < DESIGN_HEIGHT[design] && <p role="status" className="rounded-xl bg-warn-soft p-2 text-sm text-warn-ink">{t('labels.tooShort', { need: DESIGN_HEIGHT[design] })}</p>}
+        {sheet.h < need && <p role="status" className="rounded-xl bg-warn-soft p-2 text-sm text-warn-ink">{t('labels.tooShort', { need })}</p>}
         {thin && <p role="status" className="rounded-xl bg-warn-soft p-2 text-sm text-warn-ink">{t('labels.thinBars')}</p>}
       </section>
 
