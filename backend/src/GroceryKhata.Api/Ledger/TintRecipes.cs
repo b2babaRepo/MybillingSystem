@@ -9,8 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace GroceryKhata.Api.Ledger;
 
 /// <summary>
-/// One colourant in a shade's recipe, from the tinting machine's card: how much of it (in the colourant's own unit, ml
-/// or litre) goes into each litre of base. A tinted tin sold in that shade takes it off stock with the base.
+/// One colourant in a shade's recipe, from the tinting machine's card: how much of it goes into each litre of base, in
+/// litres when it is kept by the litre, else in ml (loose ml, or bottles whose name states their size). A tinted tin sold in that shade takes it off stock with the base.
 /// </summary>
 public sealed class TintRecipeLine : Entity, ITenantOwned
 {
@@ -104,6 +104,8 @@ public static partial class TintRecipes
 
         var shades = tinted.Select(l => l.Shade!).Distinct().ToList();
         var recipes = (await db.TintRecipeLines.AsNoTracking().Where(r => shades.Contains(r.Shade)).ToListAsync(ct)).ToLookup(r => r.Shade);
+        var colourantIds = recipes.SelectMany(r => r).Select(r => r.ColourantId).Distinct().ToList();
+        var colourants = await db.Products.AsNoTracking().Where(p => colourantIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         var used = new Dictionary<Guid, decimal>();
         foreach (var (productId, quantity, shade) in tinted)
         {
@@ -114,7 +116,9 @@ public static partial class TintRecipes
 
             foreach (var part in recipes[shade!])
             {
-                used[part.ColourantId] = used.GetValueOrDefault(part.ColourantId) + part.PerLitre * litres * quantity;
+                // A colourant kept in bottles ("200 ml") comes off as the part of a bottle its ml are.
+                var perUnit = colourants.TryGetValue(part.ColourantId, out var c) && c.Unit is not (Unit.Litre or Unit.Ml) && LitresEach(c) is { } bottle ? bottle * 1000 : 1m;
+                used[part.ColourantId] = used.GetValueOrDefault(part.ColourantId) + part.PerLitre * litres * quantity / perUnit;
             }
         }
 

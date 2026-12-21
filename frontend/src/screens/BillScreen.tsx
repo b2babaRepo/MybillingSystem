@@ -346,6 +346,9 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // a state left over from the last sale would change this bill's tax without anyone seeing.
   const [deliveryOpen, setDeliveryOpen] = useState(false)
   const picksState = !!shopState && !settings?.gstComposition
+  // A shop that charges GST can still make one bill without it.
+  const [withoutGst, setWithoutGst] = useState(false)
+  const taxInvoice = picksState && !withoutGst
   const sendsGoods = sendsToSites(shopType)
   const deliversGoods = settings?.deliversGoods ?? sendsGoods
   function currentDelivery(): Delivery | undefined {
@@ -507,8 +510,9 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // The whole bill's profit (owner only), and a check before saving one that sells at a loss.
   const profit = useMemo(() => billProfit(billedLines.map((l) => {
     const p = products.find((x) => x.id === l.productId)
-    return { quantity: l.quantity, unitPrice: l.unitPrice, cost: p?.costPrice ?? null, gstRate: p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) ?? null : null }
-  }), roundOff), [billedLines, products, roundOff])
+    return { quantity: l.quantity, unitPrice: l.unitPrice, cost: p?.costPrice ?? null, // No GST on the bill (no GSTIN, composition, or a bill without GST): none of the price is tax, so all of it counts.
+      gstRate: p && taxInvoice ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) ?? null : null }
+  }), roundOff), [billedLines, products, roundOff, taxInvoice])
   async function askCustomerCode() {
     try {
       await api(`/v1/customers/${customerId}/loyalty/code`, 'POST')
@@ -804,9 +808,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const needsBuyerAddress = !!shopState && total >= 50000 && (customer ? !!buyer && !buyer.gstin && !buyer.address : true)
   // What this bill will be, shown before it's saved: the server decides, and the screen must say the same.
   // A registered shop picks the kind of bill: a GST bill (the usual), or a bill without GST. Every new bill starts as a GST bill.
-  const [withoutGst, setWithoutGst] = useState(false)
   const [fromGodown, setFromGodown] = useState('')
-  const taxInvoice = picksState && !withoutGst
   const taxState = buyerState ?? (deliveredTo || shopState)
   const tax = useMemo(() => billTax(billedLines.map((l) => {
     const item = products.find((p) => p.id === l.productId)
@@ -1222,7 +1224,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           look === 'card' ? (
             <div key={`${l.productId ?? l.name}-${i}`} className="mb-2 rounded-[20px] border border-line bg-white p-3 shadow-[0_4px_10px_rgba(16,32,29,0.06)]">
               <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1"><b className="block truncate">{l.name}</b>
+                <div className="min-w-0 flex-1"><b className="line-clamp-3 break-words">{l.name}</b>
                   <span className={`text-sm ${l.unitPrice > 0 ? 'text-muted' : 'font-semibold text-udhaar'}`}>{l.unitPrice > 0 ? `${formatRupees(l.unitPrice)} / ${t(`units.${l.unit}`)}` : t('billStyle.noPrice')}</span>
                   {l.description && <span className="block truncate text-xs text-muted">{l.description}</span>}
                 </div>
@@ -1246,7 +1248,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           ) : (
             <div key={`${l.productId ?? l.name}-${i}`} className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] items-center gap-2 border-b border-[#edf2f1] px-1 py-1.5 text-sm">
               <button type="button" onClick={() => setOpenLine(i)} className="min-h-11 min-w-0 text-left">
-                <b className="block truncate">{l.name}</b>
+                <b className="line-clamp-3 break-words">{l.name}</b>
               </button>
               <QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} />
               <span className="text-right tabular-nums text-muted">{l.unitPrice}</span>
@@ -1377,7 +1379,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                 const p = l.productId ? products.find((x) => x.id === l.productId) : null
                 return p ? (
                   <LinePriceHints productId={p.id} customerId={customerId} isOwner={isOwner} price={l.unitPrice} cost={p.costPrice}
-                    gstRate={garmentRate(p.hsnCode, p.gstRate, l.unitPrice)} unitLabel={t(`units.${l.unit}`)} onPick={(price) => setPrice(i, price)} />
+                    gstRate={taxInvoice ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null} unitLabel={t(`units.${l.unit}`)} onPick={(price) => setPrice(i, price)} />
                 ) : null
               })()}
               {(() => {
@@ -1861,6 +1863,17 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           <span>{t('billBar', { count: cart.length })}</span>
           <span>{formatRupees(due)} · {estimating ? t('estimate.see') : t('checkout')} ↓</span>
         </button>
+      )}
+
+      {/* On a phone the saved bill's own panel is far below the items: print or open it from here. */}
+      {cart.length === 0 && saved && !billInView && !sheet && (
+        <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-10 mx-auto flex min-h-14 w-[calc(100%-2rem)] max-w-[34rem] items-center justify-between gap-2 rounded-2xl border border-line bg-white px-4 shadow-lg lg:hidden">
+          <span className="min-w-0 truncate font-semibold">✓ {t('saved')} {formatRupees(saved.total)}</span>
+          <span className="flex shrink-0 items-center gap-3">
+            <button onClick={() => printSaved()} className={`min-h-11 ${btn.link}`}>{t('print.printNow')}</button>
+            <button onClick={() => navigate(`/print/bill/${saved.id}`)} className={`min-h-11 ${btn.link}`}>{t('print.viewBill')}</button>
+          </span>
+        </div>
       )}
 
       {loose && <LooseItemSheet onClose={() => setLoose(false)} onAdd={add} initialName={loose.name} initialUnit={loose.unit} />}

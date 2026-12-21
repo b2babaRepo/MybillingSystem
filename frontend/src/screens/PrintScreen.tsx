@@ -37,7 +37,7 @@ import { karat, type JewelleryBill } from '../lib/jewellery'
 import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
 import { monthOf, useGstFilings } from '../components/GstFiled'
 import { shownError } from '../lib/notify'
-import { reasonsFor } from '../lib/returnReasons'
+import { reasonsFor, reasonText } from '../lib/returnReasons'
 import { shopTypes, upiUri, useShopSettings } from '../lib/reports'
 import { measure, sizeFits } from '../lib/format'
 import { shortQty } from '../lib/loose'
@@ -289,7 +289,7 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
   return (
     <section id="bill-actions" className="mt-6 flex scroll-mt-4 flex-col gap-2 print:hidden">
       {notes.data?.map((n) => (
-        <p key={n.id} className="flex justify-between text-sm"><span>{n.noteNo} · {new Date(n.occurredAt).toLocaleDateString(shownLocale())} · {n.reason}</span><span>−{formatRupees(n.total)}</span></p>
+        <p key={n.id} className="flex justify-between text-sm"><span>{n.noteNo} · {new Date(n.occurredAt).toLocaleDateString(shownLocale())} · {reasonText(t, n.reason)}</span><span>−{formatRupees(n.total)}</span></p>
       ))}
       {taken && (
         <div className="flex flex-col gap-2 rounded-xl bg-brand-soft p-3">
@@ -527,8 +527,9 @@ function PainterSlip({ bill }: { bill: BillView['bill'] }) {
   const { t } = useTranslation()
   const painters = useQuery({ queryKey: ['print', 'painters'], queryFn: () => api<{ id: string; name: string; phone: string | null }[]>('/v1/painters') }).data
   const painter = painters?.find((p) => p.id === bill.painterId)
-  const before = (l: BillView['bill']['lines'][number]) =>
-    Math.round((l.amount - ((l.cgst ?? 0) + (l.sgst ?? 0) + (l.igst ?? 0) || (l.gstRate ? l.amount - l.amount / (1 + l.gstRate / 100) : 0))) * 100) / 100
+  // The GST the bill really charged: a bill without GST counts at its full price.
+  const before = (l: BillView['bill']['lines'][number]) => Math.round((l.amount - ((l.cgst ?? 0) + (l.sgst ?? 0) + (l.igst ?? 0))) * 100) / 100
+  const taxed = bill.lines.some((l) => (l.cgst ?? 0) + (l.sgst ?? 0) + (l.igst ?? 0) > 0)
   const total = Math.round(bill.lines.reduce((s, l) => s + before(l), 0) * 100) / 100
   return (
     <section className="painter-slip mt-4 rounded-md border border-dashed border-gray-500 p-2 text-sm">
@@ -538,7 +539,7 @@ function PainterSlip({ bill }: { bill: BillView['bill'] }) {
           {bill.lines.map((l, i) => (
             <tr key={i}><td>{l.printName ?? l.name} × {l.quantity}</td><td className="text-right">{formatRupees(before(l))}</td></tr>
           ))}
-          <tr className="border-t border-gray-400 font-bold"><td>{t('hwp1.trade.slipTotal')}</td><td className="text-right">{formatRupees(total)}</td></tr>
+          <tr className="border-t border-gray-400 font-bold"><td>{t(taxed ? 'hwp1.trade.slipTotal' : 'total')}</td><td className="text-right">{formatRupees(total)}</td></tr>
         </tbody>
       </table>
     </section>
