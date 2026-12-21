@@ -880,6 +880,7 @@ public sealed partial class LedgerService
 
         await TradeEndpoints.UnbillAsync(db, id, cancellationToken);
         await Estimates.UnbillAsync(db, id, cancellationToken);
+        await JewelleryMoney.CancelledAsync(db, id, userId, now, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return LedgerResult<BillDto>.Created((await FindBillAsync(id, cancellationToken))!);
     }

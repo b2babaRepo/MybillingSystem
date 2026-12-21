@@ -99,6 +99,7 @@ export function HomeScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
           <Split label={t('upi')} amount={today?.upi} className="bg-blue-50 text-blue-800" />
           <Split label={t('creditShort')} amount={today?.udhaar} className="bg-orange-50 text-orange-800" />
         </div>
+        {(today?.oldGold ?? 0) > 0 && <p className="flex justify-between rounded-xl bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"><span>{t('oldGoldRow')}</span><span>{formatRupees(today!.oldGold!)}</span></p>}
         {profit && profit.sales > 0 && (
           <div className="flex items-baseline justify-between rounded-xl bg-emerald-50 px-3 py-2 text-emerald-900">
             <span className="text-sm font-semibold">{t('profitToday.title')}</span>

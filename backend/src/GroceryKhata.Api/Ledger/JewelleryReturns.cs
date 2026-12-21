@@ -89,7 +89,7 @@ public static class JewelleryReturnEndpoints
         // Cash of ₹2 lakh or more to one person in a day breaks s.269ST for them: a big refund goes by UPI, card or bank.
         var refundMode = request.RefundMode is PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card or PaymentMode.Bank ? request.RefundMode.Value : bill.PaymentMode ?? PaymentMode.Cash;
         if (bill.CustomerId is null && refundMode == PaymentMode.Cash && total >= CashLimits.PerPersonPerDay)
-            return Invalid("RefundMode", $"A refund of ₹{total:N0} can't be paid in cash (₹2 lakh or more to one person in a day): pay by UPI, card or bank.");
+            return Invalid("RefundMode", $"A refund of ₹{Money.Inr(total)} can't be paid in cash (₹2 lakh or more to one person in a day): pay by UPI, card or bank.");
 
         var userId = user.UserId()!.Value;
         var now = clock.GetUtcNow();

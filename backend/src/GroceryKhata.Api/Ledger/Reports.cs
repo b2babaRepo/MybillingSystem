@@ -406,11 +406,15 @@ public static class ReportEndpoints
         var bagsSold = bagMoney.Where(m => m.Kind == BagMoveKind.Sold).Sum(m => m.Amount);
         var bagsBought = bagMoney.Where(m => m.Kind == BagMoveKind.Bought).Sum(m => m.Amount);
 
+        var goods = await JewelleryMoney.GoodsAsync(db, start, end, ct);
+
         // Money in, the cash-book way: bills paid at the counter, khata payments (and their reversals) not tied to a bill, and bags sold.
         decimal Received(PaymentMode mode) =>
             bills.Sum(b => b.PaidBy(mode))
             - entries.Where(e => e.PaymentMode == mode && e.BillId == null).Sum(e => e.Amount)
-            + bagMoney.Where(m => m.Kind == BagMoveKind.Sold && m.Mode == mode).Sum(m => m.Amount);
+            + bagMoney.Where(m => m.Kind == BagMoveKind.Sold && m.Mode == mode).Sum(m => m.Amount)
+            // Old gold taken on a bill is metal, not money.
+            - goods.Where(g => g.Mode == mode).Sum(g => g.Value);
         var khataCollected = -entries.Where(e => e.PaymentMode != null && e.BillId == null).Sum(e => e.Amount);
         var udhaar = entries.Where(e => e.PaymentMode == null && e.Kind != LedgerEntryKind.Opening).Sum(e => e.Amount)
             + entries.Where(e => e.PaymentMode != null && e.BillId != null).Sum(e => e.Amount);
@@ -942,6 +946,7 @@ public static class ReportEndpoints
             .Where(n => n.OccurredAt >= start && n.OccurredAt < end)
             .Select(n => new { n.OccurredAt, Amount = n.Lines.Sum(l => l.Amount), Tax = n.Lines.Sum(l => l.Cgst + l.Sgst + l.Igst) }).ToListAsync(ct);
 
+        var goods = await JewelleryMoney.GoodsAsync(db, start, end, ct);
         var rows = new List<YearMonthRow>();
         for (var i = 0; i < 12; i++)
         {
@@ -955,7 +960,8 @@ public static class ReportEndpoints
             var gst = gstLines.Where(l => l.TaxableValue != null).Sum(l => (l.Cgst ?? 0) + (l.Sgst ?? 0) + (l.Igst ?? 0))
                 + gstLines.Where(l => l.TaxableValue == null && l.GstRate is > 0).GroupBy(l => l.GstRate!.Value)
                     .Sum(g => { var amount = g.Sum(l => l.Amount); return amount - decimal.Round(amount / (1 + (g.Key / 100)), 2); });
-            decimal Received(PaymentMode mode) => own.Sum(b => b.PaidBy(mode)) - ownKhata.Where(e => e.PaymentMode == mode).Sum(e => e.Amount);
+            decimal Received(PaymentMode mode) => own.Sum(b => b.PaidBy(mode)) - ownKhata.Where(e => e.PaymentMode == mode).Sum(e => e.Amount)
+                - goods.Where(g => g.Mode == mode && g.OccurredAt >= from && g.OccurredAt < to).Sum(g => g.Value);
             var ownNotes = notes.Where(n => n.OccurredAt >= from && n.OccurredAt < to).ToList();
             var sales = own.Sum(b => b.Total) - ownNotes.Sum(n => n.Amount);
             gst -= ownNotes.Sum(n => n.Tax);

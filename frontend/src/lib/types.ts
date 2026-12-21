@@ -428,4 +428,6 @@ export interface Today {
   /** Udhaar to people not named yet. */
   nameLaterDue?: number
   nameLaterCount?: number
+  /** Old gold taken as payment on today's bills: part of the sale, neither cash nor UPI. */
+  oldGold?: number
 }
