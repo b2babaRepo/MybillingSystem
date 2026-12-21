@@ -97,6 +97,8 @@ body {
 .receipt-58 .bill-lines tr { grid-template-columns: 1fr auto; }
 .receipt .mt-4, .receipt .mt-6 { margin-top: 0.5em; }
 .receipt-58 .bill-lines .cell-rate { display: none; } /* 58 mm can't hold four columns: quantity and amount stay */
+/* On a phone or half page the columns touched ("10 tablets₹30/strip"): keep a gap. A roll has its own grid gap. */
+.bill-lines :is(th, td) + :is(th, td) { padding-left: 0.6rem; }
 /* The A4 bill's extra columns (#, GST % and ₹) stay off a roll: its GST shows under each item instead. */
 .receipt .bill-lines .a4-only { display: none; }
 .bill-lines .roll-only { display: none; }

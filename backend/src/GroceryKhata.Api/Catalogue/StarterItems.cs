@@ -164,7 +164,7 @@ public static class StarterItems
         new(name, unit, 0, null, category, null, null, Uncounted: true);
 
     private static ImportRow Medicine(string name, string category, DrugSchedule? schedule) =>
-        new(name, Unit.Piece, 0, null, category, null, null, GstRate: 5, HsnCode: "3004", Schedule: schedule, UnitsPerPack: PerStrip(name));
+        new(name, Unit.Strip, 0, null, category, null, null, GstRate: 5, HsnCode: "3004", Schedule: schedule, UnitsPerPack: PerStrip(name));
 
     /// <summary>"Paracetamol 650 mg (strip of 15)" → 15, so a strip can be sold loose.</summary>
     private static int? PerStrip(string name) =>

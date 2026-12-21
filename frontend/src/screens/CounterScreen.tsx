@@ -32,6 +32,7 @@ import { BillTotalsBox } from '../components/BillTotalsBox'
 import { ItemInfoPanel } from '../components/ItemInfoPanel'
 import { garmentRate, garmentRateBeforeGst } from '../lib/gst'
 import { buttonsFor, inStrips, looseStep, rupeeStep, sellsLoose, shortQty, worthOf } from '../lib/loose'
+import { aboveBatchMrp } from '../lib/batchMrp'
 import type { LooseAsk } from '../components/LooseSheet'
 import { clearCarried, leaveCarried, peekCarried, useCarryOnLeave } from '../lib/saleCarry'
 
@@ -470,6 +471,20 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
       const grams = (aboveMrp.unit === 'kg' || aboveMrp.unit === 'litre') && aboveMrp.quantity > 0 && aboveMrp.quantity < 1
       notify.error(new Error(t('billLook.aboveMrp', { name: aboveMrp.name, mrp: grams ? `${formatRupees(Math.round(mrp * aboveMrp.quantity * 100) / 100)} (${Math.round(aboveMrp.quantity * 1000)} ${aboveMrp.unit === 'kg' ? 'g' : 'ml'})` : formatRupees(mrp) })))
       return
+    }
+    // A pack can print less than the item's MRP (older stock). Checked here, before a receipt is given: the server refuses it.
+    const batched = [...new Set(billed.lines.filter((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && (p.schedule || medical || p.mrpLots) }).map((l) => l.productId!))]
+    if (batched.length && navigator.onLine) {
+      setBusy(true)
+      const shelf = new Map<string, Batch[]>()
+      // A slow connection doesn't hold up the counter: after 3 seconds the server's own check is left to do it.
+      await Promise.race([
+        Promise.all(batched.map((id) => queryClient.fetchQuery({ queryKey: [shopId, 'batches', id], queryFn: () => api<Batch[]>(`/v1/products/${id}/batches`), staleTime: 0 }).then((b) => shelf.set(id, b), () => undefined))),
+        new Promise((done) => setTimeout(done, 3000)),
+      ])
+      setBusy(false)
+      const over = aboveBatchMrp(gstUp(billed.lines), (id) => shelf.get(id))
+      if (over) { notify.error(new Error(t('billLook.aboveBatchMrp', { name: over.name, batch: over.batch, mrp: formatRupees(over.mrp) }))); return }
     }
     // Marg's below-cost alert: a rate (before GST) under what the item cost is asked about, not stopped.
     const belowCost = gstUp(billed.lines).filter((l) => belowCostOf(l) !== null)
@@ -923,7 +938,7 @@ function NearExpiryNote({ shopId, productId, batchId }: { shopId: string; produc
   const fresher = list?.some((x) => x.id !== b.id && !x.expired && x.quantity > 0 && x.daysLeft >= NEAR_EXPIRY_DAYS)
   return (
     <span role="alert" className="mt-0.5 inline-block rounded-lg bg-[var(--bl-due)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--bl-due)]">
-      ⚠ {t('nearExpiry.line', { batch: batchLabel(b), days: b.daysLeft })}{fresher ? ` · ${t('nearExpiry.fresher')}` : ''}
+      ⚠ {t('nearExpiry.line', { batch: batchLabel(b), days: b.daysLeft })}{fresher && <> · {t('nearExpiry.fresher')}<span className="max-lg:hidden"> (F8)</span></>}
     </span>
   )
 }

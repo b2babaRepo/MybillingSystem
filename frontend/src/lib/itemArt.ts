@@ -121,6 +121,12 @@ const BY_WORD: [RegExp, string][] = [
   [words(['socks', 'stocking'], ['मोज़े']), '🧦'],
   [words(['scarf', 'muffler', 'shawl', 'stole'], ['शॉल', 'मफ़लर']), '🧣'],
   [words(['suiting', 'shirting', 'fabric', 'dress material'], ['कपड़ा']), '🧵'],
+  // Medicines: the names say the form ("Zifi 200 Tablet") or the strength ("Amoxicillin 500 mg (strip of 10)").
+  [words(['injection', 'vial', 'insulin', 'syringe', 'kwikpen', 'penfill', 'flexpen'], ['इंजेक्शन']), '💉'],
+  [words(['syrup', 'suspension', 'eye drop', 'ear drop', 'nasal drop'], ['सिरप']), '🧴'],
+  [words(['tablet', 'capsule', 'strip of \\d+', '\\d+ ?mg'], ['गोली', 'कैप्सूल']), '💊'],
+  [words(['bandage', 'plaster', 'gauze'], ['पट्टी']), '🩹'],
+  [words(['thermometer'], ['थर्मामीटर']), '🌡️'],
 ]
 
 export function itemArt(item: { catalogueItemId?: number | null; aisle?: string | null; name?: string }): ItemArt {

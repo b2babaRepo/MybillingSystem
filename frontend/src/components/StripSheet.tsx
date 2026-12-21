@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { btn } from '../lib/buttonStyles'
 import { formatRupees } from '../lib/format'
 import { lineAmount } from '../lib/stripQty'
-import { stripText } from '../lib/stripSale'
+import { packName, stripText } from '../lib/stripSale'
 import type { Unit } from '../lib/types'
 import { Keypad } from './Keypad'
 import { Sheet } from './ui'
@@ -54,7 +54,7 @@ export function StripSheet({ name, unit, perPack, rateAt, now, onPick, onClose }
           <>
             <div role="group" className="flex gap-1 rounded-[14px] bg-line p-1">
               {(['tablets', 'strips'] as const).map((u) => (
-                <button key={u} type="button" aria-pressed={pad === u} onClick={() => openPad(u)} className={`h-11 flex-1 rounded-[11px] font-bold ${pad === u ? 'bg-white text-brand shadow-sm' : 'text-muted'}`}>{t(u === 'tablets' ? 'stripSale.tabs' : `units.${unit}`, { count: 2 })}</button>
+                <button key={u} type="button" aria-pressed={pad === u} onClick={() => openPad(u)} className={`h-11 flex-1 rounded-[11px] font-bold ${pad === u ? 'bg-white text-brand shadow-sm' : 'text-muted'}`}>{t(u === 'tablets' ? 'stripSale.tabs' : `units.${packName(unit)}`, { count: 2 })}</button>
               ))}
             </div>
             <div className="flex min-h-[68px] items-center justify-between gap-3 rounded-2xl border-2 border-brand bg-white px-4 py-2">
@@ -75,7 +75,7 @@ export function StripSheet({ name, unit, perPack, rateAt, now, onPick, onClose }
             <div>
               <h3 className="mb-2 font-bold">{t('stripSale.strips')}</h3>
               <div className="grid grid-cols-3 gap-2">
-                {STRIPS.map((x) => chip(`s${x}`, picked === x * perPack, `${x} ${t(`units.${unit}`, { count: x })}`, money(x), () => setPicked(x * perPack)))}
+                {STRIPS.map((x) => chip(`s${x}`, picked === x * perPack, `${x} ${t(`units.${packName(unit)}`, { count: x })}`, money(x), () => setPicked(x * perPack)))}
                 {chip('so', false, t('looseSale.other'), t('stripSale.typeNumber'), () => openPad('strips'))}
               </div>
             </div>

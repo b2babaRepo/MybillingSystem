@@ -33,6 +33,7 @@ export interface SheetItem {
   description?: string | null
   /** The price is not shown online: the customer enquires instead. */
   priceOnRequest?: boolean
+  needsPrescription?: boolean
   styleName?: string | null
   size?: string | null
   colour?: string | null
@@ -125,6 +126,7 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
               {was && <span className="text-muted line-through">{item.mrp && was === item.mrp ? `${t('cust4.mrp')} ` : ''}{formatRupees(was)}</span>}
               {was && <span className="font-bold text-green-700">{Math.round((1 - item.price / was) * 100)}% {t('cust4.off')}</span>}
             </div>
+            {item.needsPrescription && <p className="rounded-xl bg-warn-soft p-3 text-sm font-semibold text-warn-ink">℞ {t('rxStore.needed')}. {t('rxStore.hint')}</p>}
             {item.offerName && <span className="w-fit rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-warn-ink">🏷 {item.offerName}</span>}
             {item.available > 0 && item.available <= 5 && <span className="text-sm font-semibold text-warn-ink">{t('cust4.onlyLeft', { count: Math.floor(item.available) })}</span>}
 
@@ -159,9 +161,9 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
             )}
 
             {item.description && <p className="whitespace-pre-line rounded-xl bg-white p-3 text-sm">{item.description}</p>}
-            {(onEnquire && !item.priceOnRequest) || onDemo ? (
+            {(onEnquire && !item.priceOnRequest && !item.needsPrescription) || onDemo ? (
               <div className="flex gap-2">
-                {onEnquire && !item.priceOnRequest && <button onClick={onEnquire} className={`h-11 flex-1 rounded-xl ${btn.outline}`}>{t('enquiry.enquire')}</button>}
+                {onEnquire && !item.priceOnRequest && !item.needsPrescription && <button onClick={onEnquire} className={`h-11 flex-1 rounded-xl ${btn.outline}`}>{t('enquiry.enquire')}</button>}
                 {onDemo && <button onClick={onDemo} className={`h-11 flex-1 rounded-xl ${btn.outline}`}>{t('enquiry.bookDemo')}</button>}
               </div>
             ) : null}
@@ -194,6 +196,8 @@ export function ProductSheet({ shopId, shopName, shopPhone, item, all, inCart, f
           ) : <span />}
           {item.priceOnRequest ? (
             <button onClick={onEnquire} className={`h-12 rounded-xl text-lg ${btn.solid}`}>{t('enquiry.getPrice')}</button>
+          ) : item.needsPrescription ? (
+            <button onClick={onEnquire} className={`h-12 rounded-xl text-lg ${btn.solid}`}>{t('enquiry.enquire')}</button>
           ) : out ? (
             <span className="flex h-12 items-center justify-center rounded-xl bg-due-soft font-bold text-due">{t('store.out')}</span>
           ) : count === 0 ? (

@@ -31,3 +31,9 @@ describe('clothes', () => {
     for (const name of ['PVC end cap 1 inch', 'Weather top coat 4 L', 'Cable tie', 'Pipe socket']) expect(itemArt({ name }).emoji).toBe('🛒')
   })
 })
+
+describe('medicines', () => {
+  it('draws a pill, a syrup or an injection', () => {
+    expect(['Zifi 200 Tablet', 'Amoxicillin 500 mg (strip of 10)', 'Corex DX Syrup', 'Monocef 1g Injection', 'Bandage roll'].map((name) => itemArt({ name }).emoji)).toEqual(['💊', '💊', '🧴', '💉', '🩹'])
+  })
+})
