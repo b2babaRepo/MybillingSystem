@@ -2,7 +2,7 @@ import { inPacks } from '../lib/packs'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { formatStripQty, lineAmount, parseStripQty } from '../lib/stripQty'
+import { cartAmount, formatStripQty, parseStripQty } from '../lib/stripQty'
 import { addStrips, stripStep, stripText } from '../lib/stripSale'
 import { backDate, backDatedAt, setBillParty, useBillParty, useSyncedParty } from '../lib/billParty'
 import { savedLook } from '../lib/billLook'
@@ -176,7 +176,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const needsDate = schedules.some((x) => x === 'x')
   const rxMissing = schedules.length > 0 && (rx.doctorName.trim().length < 2 || rx.patientName.trim().length < 2 || (needsAddress && rx.doctorAddress.trim().length < 3) || (needsDate && !rx.prescribedOn))
   const setRx = (patch: Partial<Rx>) => setTab((x) => ({ ...x, rx: { ...(x.rx ?? emptyRx()), ...patch } }))
-  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + lineAmount(l.quantity, l.unitPrice, l.unit), 0))
+  const sumOf = (lines: CartLine[], exclusive = tab.exclusive) => round2(gstUp(lines, exclusive).reduce((s, l) => s + cartAmount(l), 0))
   const listTotal = sumOf(tab.cart.map((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && p.sellingPrice > l.unitPrice ? { ...l, unitPrice: p.sellingPrice } : l }).map((l, i) => (tab.cart[i].asked ? tab.cart[i] : l)))
   const total = sumOf(billed.lines)
   const saved = round2(listTotal - total)
@@ -326,7 +326,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   function setQty(i: number, quantity: number) {
     // Whole coils (or cartons): a quantity typed by hand is loose again, at the loose rate.
     const whole = tab.cart[i]?.bags ? productById.get(tab.cart[i].productId!) : undefined
-    if (whole) { setLine(i, { quantity, bags: null, unitPrice: fitPrice(whole, quantity, whole.sellingPrice), offerId: null, offerName: null }); return }
+    if (whole) { setLine(i, { quantity, bags: null, packPrice: null, unitPrice: fitPrice(whole, quantity, whole.sellingPrice), offerId: null, offerName: null }); return }
     const p = tab.cart[i]?.productId ? productById.get(tab.cart[i].productId!) : undefined
     // A line asked in rupees had its rate moved a little to fit them: back to the item's own.
     if (p && tab.cart[i].asked) { const start = startPrice(p, tab.customerId); setLine(i, { quantity, ...start, unitPrice: start.offerId ? start.unitPrice : fitPrice(p, quantity, start.unitPrice), asked: null }); return }
@@ -338,7 +338,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     const p = productById.get(tab.cart[i].productId!)
     if (!p?.bagSize) return
     if (n <= 0) { removeLine(i); return }
-    setLine(i, { bags: n, quantity: Math.round(n * p.bagSize * 1000) / 1000, unitPrice: packPrice(p), offerId: null, offerName: null })
+    setLine(i, { bags: n, packPrice: p.bagPrice ?? null, quantity: Math.round(n * p.bagSize * 1000) / 1000, unitPrice: packPrice(p), offerId: null, offerName: null })
   }
   function sellPack(i: number) {
     const l = tab.cart[i]
@@ -347,7 +347,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     const at = tab.cart.findIndex((x) => x.productId === l.productId && !!x.bags)
     if (at >= 0) { setPacks(at, tab.cart[at].bags! + 1); if (l.quantity === 1 && at !== i) removeLine(i); return }
     if (l.quantity === 1) { setPacks(i, 1); return }
-    setTab((x) => ({ ...x, cart: [...x.cart, { ...l, bags: 1, quantity: p.bagSize!, unitPrice: packPrice(p), offerId: null, offerName: null, asked: null }] }))
+    setTab((x) => ({ ...x, cart: [...x.cart, { ...l, bags: 1, packPrice: p.bagPrice ?? null, quantity: p.bagSize!, unitPrice: packPrice(p), offerId: null, offerName: null, asked: null }] }))
   }
   // What is being typed in a qty or rate box ("1." on the way to "1.5"), kept as text until it is a number.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -860,7 +860,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                       {...draftProps(`${i}:d`, offOf(l)?.percent ?? 0, (pct) => { if (pct >= 0 && pct < 100) setLine(i, { unitPrice: round2(regularOf(l) * (1 - pct / 100)), offerId: null, offerName: null }) })}
                       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); box.current?.focus() } }} className={`${cell} ${overLimit(l) ? 'border-[var(--bl-due)]' : ''}`} /></td>
                     <td className={`py-2 text-right tabular-nums max-lg:hidden ${muted}`}>{!noGst && gstOf(l) != null ? `${gstOf(l)}%` : '—'}</td>
-                    <td className="py-1.5 text-right text-lg font-bold whitespace-nowrap tabular-nums max-lg:order-1 max-lg:col-span-4 max-lg:self-start">{/* One tap takes the line off on a phone: no stepping − down to ✕. */}<span className="inline-flex items-center gap-1">{formatRupees(lineAmount(l.quantity - (billed.free?.taken[i] ?? 0), billPrice(l), l.unit))}<button onClick={() => removeLine(i)} aria-label={`${t('billCounter.remove')}: ${l.name}`} className="-my-2 -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-base font-semibold text-[var(--bl-due)] active:bg-[var(--bl-card2)] lg:hidden">✕</button></span></td>
+                    <td className="py-1.5 text-right text-lg font-bold whitespace-nowrap tabular-nums max-lg:order-1 max-lg:col-span-4 max-lg:self-start">{/* One tap takes the line off on a phone: no stepping − down to ✕. */}<span className="inline-flex items-center gap-1">{formatRupees(cartAmount({ ...l, quantity: l.quantity - (billed.free?.taken[i] ?? 0), unitPrice: billPrice(l) }))}<button onClick={() => removeLine(i)} aria-label={`${t('billCounter.remove')}: ${l.name}`} className="-my-2 -mr-2 inline-flex h-11 w-11 items-center justify-center rounded-lg text-base font-semibold text-[var(--bl-due)] active:bg-[var(--bl-card2)] lg:hidden">✕</button></span></td>
                     <td className="py-1.5 text-right max-lg:hidden"><button onClick={() => removeLine(i)} aria-label={t('billCounter.remove')} className="h-9 w-8 rounded-lg text-[var(--bl-due)] hover:bg-[var(--bl-card2)] max-lg:h-11 max-lg:w-full max-lg:text-sm max-lg:font-semibold">✕<span className="lg:hidden"> {t('billCounter.remove')}</span></button></td>
                     <td className="py-1.5 max-lg:order-2 max-lg:col-span-2 lg:hidden"><button onClick={() => setOpenLine(openLine === i ? null : i)} aria-expanded={openLine === i} aria-label={`${t(openLine === i ? 'a11y.less' : 'a11y.more')}: ${l.name}`}
                       className={`h-11 w-full rounded-lg border border-[var(--bl-line)] text-lg ${muted}`}>{openLine === i ? '▴' : '▾'}</button></td>
@@ -907,7 +907,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
             <div className={`flex flex-col gap-3 lg:flex-row lg:items-stretch ${showInfo ? '' : 'max-lg:hidden'}`}>
               <ItemInfoPanel shopId={shopId} product={lp} batchId={line.batchId} rate={billPrice(line)} showCost={isOwner} className={`${card} flex-1`} />
               <BillTotalsBox interState={interState} className={card}
-                lines={gstUp(billed.lines).map((l) => ({ amount: lineAmount(l.quantity, l.unitPrice, l.unit), gstRate: !noGst ? gstOf(l, false) : null, includesGst: true }))} />
+                lines={gstUp(billed.lines).map((l) => ({ amount: cartAmount(l), gstRate: !noGst ? gstOf(l, false) : null, includesGst: true }))} />
             </div>
             </>
           )

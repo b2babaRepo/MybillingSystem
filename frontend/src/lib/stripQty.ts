@@ -45,6 +45,15 @@ export function exactQty(q: number): number {
 /** Weighed or measured goods: three decimals are the gram, the ml or the mm, never a part of a pack. Same list as the server's Money.IsMeasured. */
 const MEASURED = ['kg', 'g', 'litre', 'ml', 'tonne', 'quintal', 'metre']
 
+/**
+ * A bill line's amount. Whole packs at the pack's price come to exactly that: a 90 m coil at ₹2,900, though ₹2,900 ÷ 90 rounds to
+ * ₹32.22 a metre and 90 of those are ₹2,899.80. A rate changed since is worked out the ordinary way. Same rule as the server's Money.PackAmount.
+ */
+export function cartAmount(l: { quantity: number; unitPrice: number; unit?: string | null; bags?: number | null; packPrice?: number | null }): number {
+  const packs = l.bags && l.packPrice ? l.bags * l.packPrice : 0
+  return packs > 0 && Math.abs(packs - l.quantity * l.unitPrice) <= l.quantity * 0.005 + 0.005 + 1e-9 ? Math.round(packs * 100) / 100 : lineAmount(l.quantity, l.unitPrice, l.unit)
+}
+
 /** A line's amount to the paisa: weights as the scale says (55 g at ₹240 is ₹13.20), a part of a pack taken exactly. */
 export const lineAmount = (quantity: number, unitPrice: number, unit?: string | null) =>
   Math.round(((unit && MEASURED.includes(unit) ? quantity : exactQty(quantity)) * unitPrice + 1e-9) * 100) / 100

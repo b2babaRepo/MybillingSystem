@@ -686,6 +686,7 @@ export const enMore = {
   freeQty: { label: 'Free', shown: '+ {{n}} free' },
   pharmaItem: { salt: 'Salt and strength', maker: 'Company', rack: 'Rack', ptr: 'PTR (₹)' },
   rxStore: { needed: 'Prescription needed', hint: 'Show it at the shop to buy this medicine.' },
+  hardwareList: 'Hardware',
   oldGoldRow: 'Old gold taken',
   billLook: { aboveBatchMrp: '{{name}}: batch {{batch}} goes out first and has MRP {{mrp}} printed on it. Lower the rate, or pick another batch.', aboveMrp: '{{name}}: with GST added the price is above its MRP {{mrp}}. Lower the rate.', igst: 'IGST · {{state}}', local: 'Local GST', supplyTo: 'Goods go to (state)', auto: 'Auto', collected: '{{state}} · collected here', rateGst: 'Rate + GST', gstAdded: 'GST added on top', rack: 'Rack {{rack}}', noBatches: 'No batches in stock', expired: 'Expired', daysLeft: '{{n}} days left', batch: 'Batch', batchAuto: 'Auto · oldest expiry first', lotAuto: 'Auto · old MRP first', gst: 'GST', nextItem: 'Type or scan next item', label: 'Screen look', midnight: 'Midnight', daylight: 'Daylight', total: 'Total payable', walkInShort: 'Walk-in customer' },
   paper: { label: 'Paper', a4: 'Full page (A4)', a5: 'Half page (A5)', r80: 'Receipt 80 mm', r58: 'Receipt 58 mm' },

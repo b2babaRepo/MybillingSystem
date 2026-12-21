@@ -307,6 +307,7 @@ const guMoreB = {
   freeQty: { label: 'મફત', shown: '+ {{n}} મફત' },
   pharmaItem: { salt: 'સોલ્ટ અને સ્ટ્રેન્થ', maker: 'કંપની', rack: 'રેક', ptr: 'PTR (₹)' },
   rxStore: { needed: 'ડૉક્ટરની ચિઠ્ઠી જરૂરી', hint: 'આ દવા લેવા દુકાને ચિઠ્ઠી બતાવો.' },
+  hardwareList: 'હાર્ડવેર',
   oldGoldRow: 'જૂનું સોનું લીધું',
   billLook: { aboveBatchMrp: '{{name}}: બેચ {{batch}} પહેલા વેચાશે અને તેના પર MRP {{mrp}} છાપેલી છે. રેટ ઓછો કરો અથવા બીજો બેચ પસંદ કરો.', aboveMrp: '{{name}}: GST ઉમેરતાં ભાવ MRP {{mrp}} થી ઉપર છે. રેટ ઓછો કરો.', igst: 'IGST · {{state}}', local: 'લોકલ GST', supplyTo: 'માલ કયા રાજ્યમાં જશે', auto: 'આપમેળે', collected: '{{state}} · અહીંથી લઈ ગયા', rateGst: 'રેટ + GST', gstAdded: 'GST ઉપરથી ઉમેર્યો', rack: 'રેક {{rack}}', noBatches: 'સ્ટોકમાં કોઈ બેચ નથી', expired: 'એક્સપાયર', daysLeft: '{{n}} દિવસ બાકી', batch: 'બેચ', batchAuto: 'આપમેળે · પહેલા જૂની એક્સપાયરી', lotAuto: 'આપમેળે · પહેલા જૂની MRP', gst: 'GST', nextItem: 'આગળની વસ્તુ ટાઇપ કે સ્કેન કરો', label: 'સ્ક્રીનનો દેખાવ', midnight: 'મિડનાઇટ', daylight: 'ડેલાઇટ', total: 'કુલ ચૂકવવાનું', walkInShort: 'રોકડ ગ્રાહક' },
   paper: { label: 'કાગળ', a4: 'આખું પાનું (A4)', a5: 'અડધું પાનું (A5)', r80: 'રસીદ 80 mm', r58: 'રસીદ 58 mm' },

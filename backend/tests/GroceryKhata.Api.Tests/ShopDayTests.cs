@@ -504,7 +504,7 @@ public sealed class ShopDayTests(ApiFactory api)
         var shop = await SignUpAsync("hardware");
         var list = await shop.GetJsonAsync<List<MasterItemDto>>("/api/v1/master-items");
         Assert.NotEmpty(list);
-        Assert.All(list, i => Assert.Equal("hardware", i.Trade));
+        Assert.All(list, i => Assert.True(i.Trade is "hardware" or "paint", i.Trade)); // one kind of shop, two lists
         var picked = await (await shop.PostJsonAsync("/api/v1/products/from-master", new { ids = list.Take(3).Select(i => i.Id) })).ReadAsync<ImportResult>();
         Assert.Equal(3, picked.Created);
         var again = await (await shop.PostJsonAsync("/api/v1/products/from-master", new { ids = list.Take(3).Select(i => i.Id) })).ReadAsync<ImportResult>();
@@ -632,7 +632,7 @@ public sealed class ShopDayTests(ApiFactory api)
     [Fact]
     public async Task Only_items_admins_added_lately_show_as_new()
     {
-        var shop = await SignUpAsync("paint");
+        var shop = await SignUpAsync("woodwork");
         var updates = await shop.GetJsonAsync<MasterUpdatesDto>("/api/v1/master-items/updates");
         Assert.Empty(updates.NewItems); // the starting list never shows as new
     }

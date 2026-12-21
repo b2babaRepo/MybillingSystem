@@ -143,7 +143,7 @@ public sealed class TradeTests(ApiFactory api)
         var byKind = await shop.GetJsonAsync<List<GroceryKhata.Api.Planner.ShopDirectoryDto>>($"/api/v1/shops?type=building_materials&search={Uri.EscapeDataString(settings.Name)}");
         Assert.Contains(byKind, s => s.Name == settings.Name);
         var otherKind = await shop.GetJsonAsync<List<GroceryKhata.Api.Planner.ShopDirectoryDto>>($"/api/v1/shops?type=paint&search={Uri.EscapeDataString(settings.Name)}");
-        Assert.All(otherKind, s => Assert.Equal(GroceryKhata.Api.Shops.ShopType.Paint, s.Type)); // other tests' shops share names
+        Assert.All(otherKind, s => Assert.Equal(GroceryKhata.Api.Shops.ShopType.Hardware, s.Type)); // paint is hardware & paint; other tests' shops share names
     }
 
     [Fact]

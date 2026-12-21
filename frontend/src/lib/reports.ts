@@ -142,7 +142,9 @@ export type ShopType = 'kirana' | 'water_supply' | 'beauty' | 'sweets' | 'toys' 
  */
 export const servesUnits = (types: readonly string[]) => types.includes('sales_service') || types.includes('agri_equipment') || types.includes('hygiene') || types.includes('electrical')
 
-export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'agri_equipment', 'hygiene', 'other']
+export const SHOP_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'dairy', 'sales_service', 'jewellery', 'agri_equipment', 'hygiene', 'other']
+/** The item lists and menus the platform keeps: hardware and paint are one kind of shop with two lists. */
+export const LIST_TRADES: ShopType[] = SHOP_TYPES.flatMap((x) => (x === 'hardware' ? [x, 'paint'] : [x]))
 /** Trades with a starter list of common items. */
 export const STARTER_TYPES: ShopType[] = ['kirana', 'water_supply', 'beauty', 'sweets', 'toys', 'clothes', 'building_materials', 'paint', 'hardware', 'electrical', 'woodwork', 'banquet', 'restaurant', 'lodge', 'medical', 'sales_service', 'agri_equipment', 'hygiene']
 const TRADE_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'electrical', 'woodwork']
@@ -150,14 +152,15 @@ const TRADE_TYPES: ShopType[] = ['building_materials', 'paint', 'hardware', 'ele
 export const COMMISSION_TYPES: ShopType[] = ['paint', 'electrical', 'woodwork']
 
 /** Trades that send goods to a site: the site, vehicle and delivery challan go with their bills. */
-export const sendsToSites = (type: ShopType) => type === 'building_materials' || type === 'hardware' || type === 'electrical' || type === 'woodwork'
+export const sendsToSites = (type: ShopType) => type === 'building_materials' || type === 'hardware' || type === 'paint' || type === 'electrical' || type === 'woodwork'
 
 /** Trades that serve people where they are, so bills never offer delivery. */
 export const SERVICE_TYPES: ShopType[] = ['beauty', 'restaurant', 'lodge', 'banquet']
 
 /** The shop's trades: its main type and any others it works in. */
 export function shopTypes(s?: { type?: ShopType; extraTypes?: ShopType[] | null }): ShopType[] {
-  return [s?.type ?? 'kirana', ...(s?.extraTypes ?? [])]
+  // Hardware and paint are one kind of shop: it has the lists, menus and tools of both.
+  return [...new Set([s?.type ?? 'kirana', ...(s?.extraTypes ?? [])].flatMap((x): ShopType[] => (x === 'hardware' || x === 'paint' ? ['hardware', 'paint'] : [x])))]
 }
 
 /**

@@ -688,6 +688,7 @@ export const hiMore: TextsMore = {
   freeQty: { label: 'मुफ़्त', shown: '+ {{n}} मुफ़्त' },
   pharmaItem: { salt: 'साल्ट और ताकत', maker: 'कंपनी', rack: 'रैक', ptr: 'PTR (₹)' },
   rxStore: { needed: 'डॉक्टर की पर्ची ज़रूरी', hint: 'यह दवा लेने के लिए दुकान पर पर्ची दिखाएं।' },
+  hardwareList: 'हार्डवेयर',
   oldGoldRow: 'पुराना सोना लिया',
   billLook: { aboveBatchMrp: '{{name}}: बैच {{batch}} पहले बिकेगा और उस पर MRP {{mrp}} छपा है। रेट कम करें या दूसरा बैच चुनें।', aboveMrp: '{{name}}: GST जोड़ने पर दाम MRP {{mrp}} से ऊपर है। रेट कम करें।', igst: 'IGST · {{state}}', local: 'लोकल GST', supplyTo: 'माल किस राज्य जाएगा', auto: 'अपने आप', collected: '{{state}} · यहीं से ले गए', rateGst: 'रेट + GST', gstAdded: 'GST ऊपर से जुड़ा', rack: 'रैक {{rack}}', noBatches: 'स्टॉक में कोई बैच नहीं', expired: 'एक्सपायर', daysLeft: '{{n}} दिन बाकी', batch: 'बैच', batchAuto: 'अपने आप · पहले पुरानी एक्सपायरी', lotAuto: 'अपने आप · पहले पुरानी MRP', gst: 'GST', nextItem: 'अगला सामान टाइप या स्कैन करें', label: 'स्क्रीन का रूप', midnight: 'मिडनाइट', daylight: 'डेलाइट', total: 'कुल देय', walkInShort: 'नकद ग्राहक' },
   paper: { label: 'काग़ज़', a4: 'पूरा पेज (A4)', a5: 'आधा पेज (A5)', r80: 'रसीद 80 mm', r58: 'रसीद 58 mm' },

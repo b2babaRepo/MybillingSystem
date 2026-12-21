@@ -52,7 +52,9 @@ public sealed record ReverseRequest(Guid Id, string? Note);
 /// <summary><see cref="BatchId"/>: the batch the counter picked (medicines); it is taken first, then the batch expiring first. None: expiring first only.</summary>
 public sealed record BillLineRequest(Guid? ProductId, string? Name, decimal Quantity, Unit? Unit, decimal UnitPrice, Guid? SalespersonId = null, Guid? OfferId = null, decimal? Bags = null, Guid? BatchId = null, decimal FreeQuantity = 0,
     // Sold by measure in pieces of a size (3 sheets of 8×4 = 96 sq ft): Quantity must be the pieces times one piece.
-    Catalogue.LineSize? Size = null);
+    Catalogue.LineSize? Size = null,
+    // Whole packs (Bags) at the pack's own price: the line comes to exactly this times the packs (Money.PackAmount).
+    decimal? PackPrice = null);
 
 public sealed record BillRequest(
     Guid Id,

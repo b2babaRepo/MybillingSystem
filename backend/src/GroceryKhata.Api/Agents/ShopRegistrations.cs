@@ -24,7 +24,9 @@ public sealed class ShopRegistration : Entity
 
     public required string ShopName { get; set; }
 
-    public ShopType Type { get; set; }
+    public ShopType Type { get => _type; set => _type = ShopTypes.Current(value); }
+
+    private ShopType _type;
 
     public required string Address { get; set; }
 

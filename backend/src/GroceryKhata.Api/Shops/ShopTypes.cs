@@ -7,4 +7,21 @@ public static class ShopTypes
 
     public static IReadOnlyList<ShopType> Parse(IEnumerable<string> names) =>
         names.Select(n => Enum.TryParse<ShopType>(n.Replace("_", ""), ignoreCase: true, out var t) ? (ShopType?)t : null).OfType<ShopType>().ToList();
+
+    /// <summary>
+    /// Hardware and paint are one kind of shop ("Hardware &amp; paint"). Paint is still accepted, from an app not updated yet, and
+    /// is kept as hardware.
+    /// </summary>
+    public static ShopType Current(ShopType type) => type == ShopType.Paint ? ShopType.Hardware : type;
+
+    /// <summary>Trades as stored, each once, with paint kept as hardware.</summary>
+    public static string[] Kept(IEnumerable<string> names) => names.Select(n => n == Name(ShopType.Paint) ? Name(ShopType.Hardware) : n).Distinct().ToArray();
+
+    /// <summary>The item lists a shop of these trades picks from. There are two for a hardware and paint shop, each with its own groups.</summary>
+    public static List<string> Lists(ShopType main, IEnumerable<string> others)
+    {
+        var lists = Kept(others.Prepend(Name(main))).ToList();
+        if (lists.IndexOf(Name(ShopType.Hardware)) is >= 0 and var at) lists.Insert(at + 1, Name(ShopType.Paint));
+        return lists;
+    }
 }

@@ -149,7 +149,9 @@ public sealed class Shop : Entity
     public bool IsActive { get; set; } = true;
 
     /// <summary>What the shop sells: switches on that trade's units, starter items and bill buttons.</summary>
-    public ShopType Type { get; set; } = ShopType.Kirana;
+    public ShopType Type { get => _type; set => _type = ShopTypes.Current(value); }
+
+    private ShopType _type = ShopType.Kirana;
 
     /// <summary>The number on the shop itself in its market ("Shop 12"), for finding it. Not the GKS shop ID.</summary>
     [System.ComponentModel.DataAnnotations.MaxLength(30)]
@@ -195,13 +197,17 @@ public sealed class Shop : Entity
     public bool BlockBelowStock { get; set; } = true;
 
     /// <summary>Other trades the shop also works in ("kirana" plus "sweets"). The <see cref="Type"/> is its main one.</summary>
-    public string[] ExtraTypes { get; set; } = [];
+    public string[] ExtraTypes { get => _extraTypes; set => _extraTypes = ShopTypes.Kept(value); }
+
+    private string[] _extraTypes = [];
 
     /// <summary>
     /// The trades the owner asked for (main first, then the others), waiting for a platform admin; null: nothing asked.
     /// Only a platform admin changes <see cref="Type"/> and <see cref="ExtraTypes"/>.
     /// </summary>
-    public string[]? RequestedTypes { get; set; }
+    public string[]? RequestedTypes { get => _requestedTypes; set => _requestedTypes = value is null ? null : ShopTypes.Kept(value); }
+
+    private string[]? _requestedTypes;
 
     /// <summary>The shop's GSTIN, printed on tax bills. Null: not registered (bills show no GST split).</summary>
     public string? Gstin { get; set; }

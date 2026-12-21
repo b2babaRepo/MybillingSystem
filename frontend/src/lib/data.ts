@@ -1,4 +1,4 @@
-import { lineAmount } from './stripQty'
+import { cartAmount } from './stripQty'
 import { phoneOk } from './phone'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { currentShift } from './shift'
@@ -214,6 +214,8 @@ export interface CartLine {
   offerName?: string | null
   /** Sold as whole sealed bags (quantity is their weight). */
   bags?: number | null
+  /** The price of one of those whole packs, when it has its own: the line comes to exactly this. */
+  packPrice?: number | null
   /** Units given free under a scheme (10 + 1): out of stock, not in the amount. */
   freeQuantity?: number | null
   /** Medicines: the batch picked at the counter (taken first); none: the batch expiring first. */
@@ -242,7 +244,7 @@ export async function saveBill(
 ) {
   const id = uuidv7()
   // Freight, packing and the like are lines the server adds: they count in the total (and the khata) here too.
-  const total = round2(lines.reduce((sum, l) => sum + lineAmount(l.quantity, l.unitPrice, l.unit), 0) + (extras.charges ?? []).reduce((sum, c) => sum + c.amount, 0) + (extras.roundOff ?? 0))
+  const total = round2(lines.reduce((sum, l) => sum + cartAmount(l), 0) + (extras.charges ?? []).reduce((sum, c) => sum + c.amount, 0) + (extras.roundOff ?? 0))
   await enqueue({
     id,
     shopId,
