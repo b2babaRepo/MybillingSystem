@@ -109,6 +109,38 @@ public sealed class HotelTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task An_advance_already_on_the_checkout_bill_cannot_be_removed_but_one_before_checkout_can()
+    {
+        var shop = await LodgeAsync();
+        var room = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/rooms", new { id = room, name = "101", rate = 1500m })).EnsureSuccessStatusCode();
+        var customer = await KhataTests.CreateCustomerAsync(shop, "Ramesh Guest");
+        var today = DateOnly.FromDateTime(IndiaClock.Today);
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/stays", new { id, roomId = room, checkIn = today, checkOut = today.AddDays(2), customerId = customer, guests = 2 })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/stays/{id}/advance", new { amount = 500m, mode = "cash" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync($"/api/v1/stays/{id}/advance", new { amount = 1000m, mode = "cash" })).EnsureSuccessStatusCode();
+        var advances = (await shop.GetJsonAsync<StatementDto>($"/api/v1/customers/{customer}/statement")).Entries.Where(l => l.Note != null && l.Note.StartsWith("Advance: room stay #", StringComparison.Ordinal)).OrderBy(l => l.OccurredAt).ToList();
+        Assert.Equal(2, advances.Count);
+
+        // Before checkout a wrong advance can still go.
+        (await shop.PostJsonAsync($"/api/v1/ledger-entries/{advances[0].Id}/reverse", new { id = Guid.CreateVersion7() })).EnsureSuccessStatusCode();
+
+        (await shop.PostJsonAsync($"/api/v1/stays/{id}/check-in", new { idType = "Passport", idNumber = "P7654321" })).EnsureSuccessStatusCode();
+        var co = await shop.PostJsonAsync($"/api/v1/stays/{id}/checkout", new { billId = Guid.CreateVersion7(), paidAmount = 2000m, mode = "cash" });
+        Assert.True(co.IsSuccessStatusCode, await co.Content.ReadAsStringAsync());
+        Assert.Equal(0m, (await shop.GetJsonAsync<StatementDto>($"/api/v1/customers/{customer}/statement")).Customer.Balance);
+
+        // After it, the advance is part of the bill: the khata marks it (the app hides Remove) and removing it is refused,
+        // or the guest would owe ₹1,000 on a closed stay.
+        Assert.True((await shop.GetJsonAsync<StatementDto>($"/api/v1/customers/{customer}/statement")).Entries.Single(l => l.Id == advances[1].Id).OnBill);
+        var refused = await shop.PostJsonAsync($"/api/v1/ledger-entries/{advances[1].Id}/reverse", new { id = Guid.CreateVersion7() });
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Contains("stay #", await refused.Content.ReadAsStringAsync());
+        Assert.Equal(0m, (await shop.GetJsonAsync<StatementDto>($"/api/v1/customers/{customer}/statement")).Customer.Balance);
+    }
+
+    [Fact]
     public async Task Food_in_specified_premises_is_18_percent_and_the_owner_can_declare_it()
     {
         var shop = await LodgeAsync();

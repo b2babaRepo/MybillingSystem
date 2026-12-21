@@ -223,6 +223,8 @@ export interface StatementLine {
   enteredLate?: boolean
   /** When it was actually written down. */
   recordedAt?: string | null
+  /** A room advance already taken off its stay's bill: removing it would put the money back on the guest. */
+  onBill?: boolean
 }
 
 export interface DisputeView {
