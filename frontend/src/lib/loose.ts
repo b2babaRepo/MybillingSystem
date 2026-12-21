@@ -40,6 +40,15 @@ const LOOSE_TRADES: ShopType[] = ['kirana', 'sweets', 'dairy']
 export const sellsLoose = (p: Pick<Product, 'unit' | 'isService' | 'looseButtons'>, trades: readonly ShopType[]) =>
   !p.isService && smallUnit(p.unit) !== null && (!!p.looseButtons || trades.some((x) => LOOSE_TRADES.includes(x) || (x === 'hardware' && p.unit === 'kg')))
 
+/** A hardware shop weighs nails, wire and chain by the quarter kilo and the kilo, and nobody asks for "₹10 worth". */
+export const HARDWARE_BUTTONS: LooseButtons = { weights: [250, 500, 1000, 2000, 5000], rupees: [] }
+
+/** The buttons on an item's weighing sheet: its own, else its trade's usual ones. */
+export function buttonsFor(p: Pick<Product, 'looseButtons'>, trades: readonly ShopType[]): LooseButtons {
+  if (p.looseButtons) return readButtons(p.looseButtons)
+  return trades.includes('hardware') && !trades.some((x) => LOOSE_TRADES.includes(x)) ? HARDWARE_BUTTONS : DEFAULT_BUTTONS
+}
+
 /** A medicine counted in strips that also goes out by the tablet. */
 export const inStrips = (p: Pick<Product, 'unitsPerPack' | 'isService'>) => !p.isService && (p.unitsPerPack ?? 0) > 1
 

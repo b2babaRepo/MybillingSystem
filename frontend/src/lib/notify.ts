@@ -52,6 +52,9 @@ export function dismissErrors() {
   for (const t of toasts.filter((x) => x.kind === 'error')) dismissToast(t.id)
 }
 
+// A red message is about the screen it came from: going to another screen answers it, so it can't sit over that one.
+if (typeof window !== 'undefined') window.addEventListener('hashchange', () => dismissErrors())
+
 function schedule(toast: Toast) {
   window.clearTimeout(timers.get(toast.id))
   if (toast.duration != null) timers.set(toast.id, window.setTimeout(() => dismissToast(toast.id), toast.duration))

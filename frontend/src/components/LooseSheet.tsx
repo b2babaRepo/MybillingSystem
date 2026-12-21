@@ -90,7 +90,7 @@ export function LooseSheet({ name, unit, rate, rateAt = () => rate, buttons, rul
                 {chip('wo', false, t('looseSale.other'), t(`looseSale.type_${small}`), () => openPad('small'))}
               </div>
             </div>
-            {rupees && (
+            {rupees && buttons.rupees.length > 0 && (
               <div>
                 <h3 className="mb-2 font-bold">{t('looseSale.byRupees')}</h3>
                 <div className="grid grid-cols-3 gap-2">

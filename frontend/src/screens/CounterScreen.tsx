@@ -30,7 +30,7 @@ import { GST_STATES } from '../lib/states'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { BillTotalsBox } from '../components/BillTotalsBox'
 import { ItemInfoPanel } from '../components/ItemInfoPanel'
-import { inStrips, looseStep, readButtons, rupeeStep, sellsLoose, shortQty, worthOf } from '../lib/loose'
+import { buttonsFor, inStrips, looseStep, rupeeStep, sellsLoose, shortQty, worthOf } from '../lib/loose'
 import type { LooseAsk } from '../components/LooseSheet'
 import { clearCarried, leaveCarried, peekCarried, useCarryOnLeave } from '../lib/saleCarry'
 
@@ -602,7 +602,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     )}
     {loose && !inStrips(loose.p) && (
       <Suspense fallback={null}>
-        <LooseSheet rateAt={rateAt(loose.p, loose.line)} name={itemName(loose.p)} unit={loose.p.unit} rate={looseRate(loose.p)} buttons={readButtons(loose.p.looseButtons)} rules={worthRules(loose.p)} rupeesOk={!tab.exclusive}
+        <LooseSheet rateAt={rateAt(loose.p, loose.line)} name={itemName(loose.p)} unit={loose.p.unit} rate={looseRate(loose.p)} buttons={buttonsFor(loose.p, trades)} rules={worthRules(loose.p)} rupeesOk={!tab.exclusive}
           now={loose.line === undefined || !tab.cart[loose.line] ? undefined : tab.cart[loose.line].asked && !tab.exclusive ? { kind: 'rupees', rupees: tab.cart[loose.line].asked! } : { kind: 'weight', quantity: tab.cart[loose.line].quantity }}
           onPick={(ask) => putLoose(loose.p, ask, loose.line)} onClose={() => setLoose(null)} />
       </Suspense>
