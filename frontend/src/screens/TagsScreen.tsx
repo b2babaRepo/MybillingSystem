@@ -9,7 +9,7 @@ import { confirmAsk } from '../lib/ask'
 import { btn } from '../lib/buttonStyles'
 import { useProducts } from '../lib/data'
 import { uuidv7 } from '../lib/ids'
-import { barWidth, expiryText, getSheet, heightNeeded, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
+import { barWidth, expiryText, getSheet, heightNeeded, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, rollWidth, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
 import { shownDone, shownError } from '../lib/notify'
 import { useShopSettings } from '../lib/reports'
 import { shownLocale } from '../i18n'
@@ -161,7 +161,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
 
   return (
     <div className="flex flex-col gap-3 p-4">
-      <style>{`${labelPageRule(sheet)} @media print { body > *:not(.gk-labels) { display: none !important; } .label-page { break-after: page; } .label-page:last-child { break-after: auto; } }`}</style>
+      <style>{`${labelPageRule(sheet)} @media print { html, body { margin: 0 !important; padding: 0 !important; } body > *:not(.gk-labels) { display: none !important; } .label-page { break-after: page; break-inside: avoid; } .label-page:last-child { break-after: auto; } }`}</style>
       <section className="flex flex-col gap-2 rounded-card bg-white p-3 print:hidden">
         <h2 className="font-bold">{t('labels.title')}</h2>
         <p className="text-sm text-muted">{t('labels.hint')}</p>
@@ -270,7 +270,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
         {message && <p role="status" className="text-sm font-semibold">{message}</p>}
         <button onClick={print} disabled={labels.length === 0} className={`h-12 rounded-xl ${btn.solid}`}>
           {t('labels.print', { count: labels.length, pages: list.length })}</button>
-        <p className="text-xs text-muted">{t(sheet.roll ? 'labels.rollTip' : 'labels.sheetTip')}</p>
+        <p className="text-xs text-muted">{t(sheet.roll ? 'labels.rollTip' : 'labels.sheetTip', { w: rollWidth(sheet), h: sheet.h })}</p>
       </section>
 
       {/* Preview at real size; the print copy goes straight onto the page, outside the app's layout. */}

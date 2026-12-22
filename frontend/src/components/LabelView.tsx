@@ -48,7 +48,7 @@ export function Label({ p, look }: { p: Product | null; look: LabelLook }) {
   const off = !!p.mrp && p.mrp > p.sellingPrice && p.sellingPrice > 0
   const shop = fields.shop && <span style={size(small)} className="truncate font-semibold">{shopName}</span>
   const bars = p.barcode ? <Bars code={p.barcode} showText={fields.code} /> : <span className="flex-1" />
-  const frame = (children: ReactNode) => <div style={{ ...box, padding: '1.2mm 1.6mm' }} className="flex flex-col overflow-hidden bg-white leading-tight text-black">{children}</div>
+  const frame = (children: ReactNode) => <div style={{ ...box, padding: '1.2mm 1.6mm', breakInside: 'avoid' }} className="flex flex-col overflow-hidden bg-white leading-tight text-black">{children}</div>
 
   if (design === 'price') return frame(<>
     {shop}
@@ -115,7 +115,8 @@ export function Sheets({ list, look }: { list: (Product | null)[][]; look: Label
     <>
       {list.map((page, n) => (
         <div key={n} className="label-page overflow-hidden bg-white" style={{
-          width: `${sheet.roll ? rollWidth(sheet) : 210}mm`, height: `${sheet.roll ? sheet.h : 297}mm`, paddingTop: `${sheet.roll ? 0 : sheet.top}mm`, paddingLeft: `${sheet.left}mm`,
+          // A hair under the page's height: rounded up by the browser, a page exactly as tall spills its last line onto a new page.
+          width: `${sheet.roll ? rollWidth(sheet) : 210}mm`, height: `${(sheet.roll ? sheet.h : 297) - 0.4}mm`, paddingTop: `${sheet.roll ? 0 : sheet.top}mm`, paddingLeft: `${sheet.left}mm`,
           display: 'grid', alignContent: 'start', gridTemplateColumns: `repeat(${sheet.cols}, ${sheet.w}mm)`, gridAutoRows: `${sheet.h}mm`, columnGap: `${sheet.gapX}mm`, rowGap: `${sheet.gapY}mm`,
         }}>
           {page.map((p, i) => <Label key={i} p={p} look={look} />)}
