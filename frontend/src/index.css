@@ -229,6 +229,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   .text-blue-700:not([data-light], [data-light] *), .text-blue-800:not([data-light], [data-light] *), .text-blue-900:not([data-light], [data-light] *) { color: #93c5fd; }
   .text-violet-700:not([data-light], [data-light] *), .text-violet-800:not([data-light], [data-light] *), .text-violet-900:not([data-light], [data-light] *) { color: #c4b5fd; }
   .text-black:not([data-light], [data-light] *) { color: var(--color-ink); }
+  /* Grey text was written for white cards: in the dark it must lift to the muted ink, or tabs and hints fade into the ground. */
+  .text-gray-500:not([data-light], [data-light] *), .text-gray-600:not([data-light], [data-light] *), .text-gray-700:not([data-light], [data-light] *) { color: var(--color-muted); }
   /* bg-ink is a dark bar with white text (cart, totals); ink turns light in dark mode, so the bar keeps a dark teal. */
   .bg-ink:not([data-light], [data-light] *) { background-color: #115e59; }
   /* The gold-rate card: a dark amber card with light amber text, like the warning cards. */
@@ -307,6 +309,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 /* On a phone the daylight counter takes the app's own teal, so it reads as one app with the header and menu round it. */
 @media (max-width: 1023px) {
   .bill-look[data-look='daylight'] { --bl-bg: var(--color-ground); --bl-card2: #eaf4f2; --bl-line: var(--color-line); --bl-ink: var(--color-ink); --bl-muted: var(--color-muted); --bl-accent: #0f766e; --bl-soft: #e6f5f2; }
+}
+/* A phone in dark mode: the daylight counter's cards turn dark too, so the dark mode text (light) stays readable on them. */
+@media screen and (max-width: 1023px) and (prefers-color-scheme: dark) {
+  .bill-look[data-look='daylight'] { --bl-card: #16221f; --bl-card2: #1b2b27; --bl-soft: #12302b; --bl-accent: #2dd4bf; --bl-on-accent: #04221d; --bl-due: #f87171; --bl-warn: #fbbf24; --bl-warn-bg: #2a1f0c; --bl-total-bg: #0f766e; --bl-total-ink: #ffffff; color-scheme: dark; }
 }
 .bill-look { background: var(--bl-bg); color: var(--bl-ink); }
 .bill-look input { color: var(--bl-ink); }
