@@ -595,7 +595,7 @@ export const enMore = {
     made_one: 'Barcode given to {{count}} item.', made_other: 'Barcodes given to {{count}} items.',
     print_one: 'Print {{count}} label ({{pages}} pages)', print_other: 'Print {{count}} labels ({{pages}} pages)',
     sheetTip: 'In the print window choose A4, scale 100% (not "Fit to page") and no margins, so labels land on the stickers.',
-    rollTip: 'In the print window choose your label printer and the same label size. Each label prints as its own page.',
+    rollTip: 'In the print window choose your label printer, set the paper size to {{w}} x {{h}} mm and scale 100%, and turn off margins and headers. Each row of labels prints as its own page. If a label is cut, the printer’s paper size is different: set it in the printer’s own settings too.',
     morePages_one: '{{count}} more page not shown', morePages_other: '{{count}} more pages not shown',
   },
   partyImport: { link: 'Bring customers from another app or a notebook', title: 'Import customers and what they owe', file: 'Pick a CSV file', openingShort: 'Opening balance',
