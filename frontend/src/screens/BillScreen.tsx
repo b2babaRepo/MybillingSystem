@@ -1,3 +1,4 @@
+import { inPacks } from '../lib/packs'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { cartAmount, lineAmount } from '../lib/stripQty'
 import { ShelfCountFix } from '../components/ShelfCountFix'
@@ -1426,7 +1427,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                     {l.bags ? <>
                       <span className="rounded-full bg-warn-soft px-2 py-0.5 text-xs font-semibold text-warn-ink">{pack ? '📦' : '🛍️'} {t('bag.bagLine', { count: l.bags, size: bagSize, unit: t(`units.${l.unit}`) })} · {t('bag.bagRate', { price: item.bagPrice ?? Math.round(l.unitPrice * bagSize) })}</span>
                       <button onClick={() => setCart((c) => c.map((x, k) => (k === i ? { ...x, bags: null, unitPrice: fitPrice(item, x.quantity, item.sellingPrice) } : x)))} className={`min-h-11 text-xs ${btn.link}`}>{t('bag.toLoose')}</button>
-                    </> : <button onClick={() => addBag(item)} className="min-h-9 rounded-lg border border-brand px-2.5 text-xs font-bold text-brand-strong">{t('bag.sellBag')}{item.bagPrice ? ` · ₹${item.bagPrice}` : ''}</button>}
+                    </> : <button onClick={() => addBag(item)} className="min-h-9 rounded-lg border border-brand px-2.5 text-xs font-bold text-brand-strong">+ {inPacks(1, item.unit, t, item.purchaseUnit)}{item.bagPrice ? ` · ₹${item.bagPrice}` : ''}</button>}
                     <button onClick={() => void sellWhole()} className={`min-h-11 text-xs ${btn.link}`}>{pack ? t('hwp5.wholePacks', { pack: t(`units.${pack}`, { count: 2 }) }) : t('bag.wholeBags')}</button>
                   </span>
                 )

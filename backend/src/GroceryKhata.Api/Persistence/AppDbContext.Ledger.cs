@@ -529,6 +529,31 @@ public sealed partial class AppDbContext
             b.HasTenantForeignKey<Ledger.CustomerItemRate, Customer>(nameof(Ledger.CustomerItemRate.CustomerId));
         });
 
+        modelBuilder.Entity<Catalogue.LabelSize>(b =>
+        {
+            b.ToTable("label_sizes");
+            b.HasTenantKey();
+            b.Property(s => s.Name).HasMaxLength(40);
+            b.Property(s => s.Width).HasPrecision(5, 1);
+            b.Property(s => s.Height).HasPrecision(5, 1);
+            b.Property(s => s.Top).HasPrecision(5, 1);
+            b.Property(s => s.Left).HasPrecision(5, 1);
+            b.Property(s => s.GapX).HasPrecision(5, 1);
+            b.Property(s => s.GapY).HasPrecision(5, 1);
+            b.HasIndex(s => new { s.ShopId, s.Name }).IsUnique();
+        });
+
+        modelBuilder.Entity<Catalogue.LabelPrint>(b =>
+        {
+            b.ToTable("label_prints");
+            b.HasTenantKey();
+            b.Property(p => p.Design).HasMaxLength(20);
+            b.Property(p => p.Paper).HasMaxLength(80);
+            b.Property(p => p.Lines).HasColumnType("jsonb");
+            b.Property(p => p.Setup).HasColumnType("jsonb");
+            b.HasIndex(p => new { p.ShopId, p.CreatedAt });
+        });
+
         modelBuilder.Entity<Ledger.TintRecipeLine>(b =>
         {
             b.ToTable("tint_recipe_lines");
