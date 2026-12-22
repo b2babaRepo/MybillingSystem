@@ -47,6 +47,7 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<Ledger.CustomerBrandDiscount> CustomerBrandDiscounts => Set<Ledger.CustomerBrandDiscount>();
     public DbSet<Ledger.TintRecipeLine> TintRecipeLines => Set<Ledger.TintRecipeLine>();
     public DbSet<LabelSize> LabelSizes => Set<LabelSize>();
+    public DbSet<TagReadMonth> TagReadMonths => Set<TagReadMonth>();
     public DbSet<LabelPrint> LabelPrints => Set<LabelPrint>();
     public DbSet<Ledger.DishRecipeLine> DishRecipeLines => Set<Ledger.DishRecipeLine>();
 

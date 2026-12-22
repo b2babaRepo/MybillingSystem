@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using GroceryKhata.Api.Catalogue;
 using GroceryKhata.Api.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryKhata.Api.Tests;
 
@@ -29,16 +31,47 @@ public sealed class TagPhotoTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Each_shop_counts_its_own_tag_photos_a_month()
+    {
+        var (one, two) = (await ShopIdAsync(), await ShopIdAsync());
+        using var scope = api.Services.CreateScope();
+        async Task<int> Count(Guid shop, string month)
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Persistence.AppDbContext>();
+            await using var tx = await db.Database.BeginTransactionAsync();
+            await db.Database.ExecuteSqlAsync($"SELECT set_config('app.shop_id', {shop.ToString()}, true)");
+            var reads = await TagPhotos.CountAsync(db, shop, month, default);
+            await tx.CommitAsync();
+            return reads;
+        }
+
+        Assert.Equal((1, 2, 1, 1), (await Count(one, "2026-12"), await Count(one, "2026-12"), await Count(two, "2026-12"), await Count(one, "2027-01")));
+    }
+
+    [Fact]
     public async Task Reading_a_tag_needs_AI_consent_and_a_photo()
     {
-        var shop = api.CreateClient();
-        var auth = await (await shop.PostJsonAsync("/api/v1/auth/sign-up",
-            new { shopName = "Tag Shop", fullName = "Test Owner", phone = ApiFactory.NewPhone(), password = "secret123", language = "en", type = "clothes" })).ReadAsync<AuthResponse>();
-        shop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        var shop = await SignUpAsync();
         var photo = new { imageDataUrl = "data:image/png;base64,iVBORw0KGgo=" };
         Assert.Equal(HttpStatusCode.Forbidden, (await shop.PostJsonAsync("/api/v1/products/read-tag", photo)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await shop.PostJsonAsync("/api/v1/me/ai/consent", new { agree = true })).StatusCode);
         // The test server has no AI key: the shop is told to type the details instead.
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await shop.PostJsonAsync("/api/v1/products/read-tag", photo)).StatusCode);
+    }
+
+    private async Task<Guid> ShopIdAsync()
+    {
+        var auth = await (await api.CreateClient().PostJsonAsync("/api/v1/auth/sign-up",
+            new { shopName = "Tag Shop", fullName = "Test Owner", phone = ApiFactory.NewPhone(), password = "secret123", language = "en", type = "clothes" })).ReadAsync<AuthResponse>();
+        return auth.ShopId!.Value;
+    }
+
+    private async Task<HttpClient> SignUpAsync()
+    {
+        var shop = api.CreateClient();
+        var auth = await (await shop.PostJsonAsync("/api/v1/auth/sign-up",
+            new { shopName = "Tag Shop", fullName = "Test Owner", phone = ApiFactory.NewPhone(), password = "secret123", language = "en", type = "clothes" })).ReadAsync<AuthResponse>();
+        shop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        return shop;
     }
 }

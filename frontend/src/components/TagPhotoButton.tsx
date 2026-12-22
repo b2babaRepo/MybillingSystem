@@ -7,7 +7,7 @@ import { shrinkPhoto } from '../lib/images'
 import { shownError } from '../lib/notify'
 
 /** What the tag says, as the server read it: every field may be missing. */
-export interface TagGuess { name: string | null; brand: string | null; size: string | null; colour: string | null; mrp: number | null; barcode: string | null; netQuantity: string | null; details: string | null }
+export interface TagGuess { name: string | null; brand: string | null; size: string | null; colour: string | null; mrp: number | null; barcode: string | null; netQuantity: string | null; details: string | null; freeLeft?: number | null }
 
 /**
  * "Photo of the tag": the camera opens, AI reads the tag's printed text (name, brand, size, colour, MRP, barcode), and
@@ -28,7 +28,8 @@ export function TagPhotoButton({ onRead }: { onRead: (guess: TagGuess) => void }
       if (!ai?.consentedAt) await api('/v1/me/ai/consent', 'POST', { agree: true })
       const guess = await api<TagGuess>('/v1/products/read-tag', 'POST', { imageDataUrl: await shrinkPhoto(picked, 1600, 1_200_000, false) })
       onRead(guess)
-      setMessage(Object.values(guess).some((v) => v != null) ? t('tagPhoto.filled') : t('tagPhoto.nothing'))
+      const { freeLeft, ...read } = guess
+      setMessage([Object.values(read).some((v) => v != null) ? t('tagPhoto.filled') : t('tagPhoto.nothing'), freeLeft != null ? t('tagPhoto.freeLeft', { count: freeLeft }) : ''].filter(Boolean).join(' '))
     } catch (e) {
       setMessage(shownError(e))
     } finally {

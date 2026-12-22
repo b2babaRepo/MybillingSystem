@@ -529,6 +529,14 @@ public sealed partial class AppDbContext
             b.HasTenantForeignKey<Ledger.CustomerItemRate, Customer>(nameof(Ledger.CustomerItemRate.CustomerId));
         });
 
+        modelBuilder.Entity<Catalogue.TagReadMonth>(b =>
+        {
+            b.ToTable("tag_read_months");
+            b.HasTenantKey();
+            b.Property(r => r.Month).HasMaxLength(7);
+            b.HasIndex(r => new { r.ShopId, r.Month }).IsUnique();
+        });
+
         modelBuilder.Entity<Catalogue.LabelSize>(b =>
         {
             b.ToTable("label_sizes");

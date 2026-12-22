@@ -7,6 +7,7 @@ using GroceryKhata.Api.Billing;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Ledger;
 using GroceryKhata.Api.Planner;
+using Microsoft.EntityFrameworkCore;
 
 namespace GroceryKhata.Api.Catalogue;
 
@@ -15,7 +16,21 @@ namespace GroceryKhata.Api.Catalogue;
 /// null. <see cref="Details"/> is the rest worth keeping on the item (style code, batch, length, fabric).
 /// </summary>
 public sealed record TagGuess(
-    string? Name, string? Brand, string? Size, string? Colour, decimal? Mrp, string? Barcode, string? NetQuantity, string? Details);
+    string? Name, string? Brand, string? Size, string? Colour, decimal? Mrp, string? Barcode, string? NetQuantity, string? Details)
+{
+    /// <summary>Free tag photos left this month for a shop whose plan doesn't include photo reading; null: no limit.</summary>
+    public int? FreeLeft { get; init; }
+}
+
+/// <summary>How many tag photos a shop had read in a month ("2026-12").</summary>
+public sealed class TagReadMonth : Entity, ITenantOwned
+{
+    public Guid ShopId { get; set; }
+
+    public required string Month { get; set; }
+
+    public int Reads { get; set; }
+}
 
 /// <summary>Reads a photo of a garment tag, a price tag or a pack's label.</summary>
 public interface ITagReader
@@ -78,6 +93,9 @@ public sealed class ClaudeTagReader(AnthropicClient client, string model, ILogge
 
 public static class TagPhotos
 {
+    /// <summary>Tag photos every shop gets free each month; a plan with photo reading has no limit.</summary>
+    public const int FreeAMonth = 50;
+
     public static IServiceCollection AddTagReading(this IServiceCollection services, IConfiguration configuration)
     {
         if (ClaudeJson.Key(configuration) is { } key)
@@ -92,15 +110,23 @@ public static class TagPhotos
     public static IEndpointRouteBuilder MapTagPhotos(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/v1/products/read-tag", ReadAsync).WithTags("Catalogue").RequireAuthorization(Identity.AppPolicies.ShopMember)
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000))
-            .RequireFeature(Features.BillPhoto);
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000));
         return app;
     }
 
     /// <summary>Reads a tag for the new item form. The photo and what it says are not saved here.</summary>
     private static async Task<IResult> ReadAsync(BillPhotoRequest request, ClaimsPrincipal user, Persistence.AppDbContext db, IServiceProvider services,
-        ILogger<ITagReader> logger, CancellationToken ct)
+        ITenantContext tenant, Entitlements entitlements, TimeProvider clock, ILogger<ITagReader> logger, CancellationToken ct)
     {
+        // A plan with photo reading reads without limit; every other shop has its free photos this month.
+        var month = IndiaTime.Today(clock).ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var unlimited = (await entitlements.ForShopAsync(tenant.ShopId, ct)).Has(Features.BillPhoto);
+        var used = await db.TagReadMonths.AsNoTracking().Where(r => r.Month == month).Select(r => r.Reads).SingleOrDefaultAsync(ct);
+        if (!unlimited && used >= FreeAMonth)
+        {
+            return await PlanGate.UpgradeAsync(services, Features.BillPhoto);
+        }
+
         if (!await AiPrivacy.HasConsentedAsync(db, user, ct))
         {
             return AiPrivacy.NeedsConsent();
@@ -119,12 +145,24 @@ public static class TagPhotos
 
         try
         {
-            return TypedResults.Ok(await reader.ReadAsync(mediaType, base64, ct));
+            var guess = await reader.ReadAsync(mediaType, base64, ct);
+            // Counted once read: a photo that couldn't be read doesn't use up a free one.
+            var reads = await CountAsync(db, tenant.ShopId, month, ct);
+            return TypedResults.Ok(guess with { FreeLeft = unlimited ? null : Math.Max(0, FreeAMonth - reads) });
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogWarning(exception, "Tag photo could not be read");
             return TypedResults.Problem(statusCode: StatusCodes.Status502BadGateway, title: "The tag couldn't be read just now.", detail: "Try again with the tag flat and in good light, or type it.");
         }
+    }
+
+    /// <summary>One more read this month, in one statement so two at once both count. Returns the month's reads.</summary>
+    public static async Task<int> CountAsync(Persistence.AppDbContext db, Guid shopId, string month, CancellationToken ct) =>
+        (await db.Database.SqlQuery<int>($"""
+            INSERT INTO tag_read_months (id, shop_id, month, reads, created_at, updated_at) VALUES ({Guid.CreateVersion7()}, {shopId}, {month}, 1, now(), now())
+            ON CONFLICT (shop_id, month) DO UPDATE SET reads = tag_read_months.reads + 1, updated_at = now()
+            RETURNING reads AS "Value"
+            """).ToListAsync(ct)).Single();
     }
 }
