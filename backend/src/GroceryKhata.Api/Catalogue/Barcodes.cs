@@ -10,7 +10,10 @@ public static class Barcodes
     /// <summary>Letters and digits only; a 12-digit code gets its leading 0.</summary>
     public static string Normalize(string? code)
     {
-        var clean = new string((code ?? "").Where(char.IsAsciiLetterOrDigit).ToArray());
+        // A camera's symbology mark ("]C1" GS1-128, "]E0" EAN-13) isn't part of the code: the scanner gun types it without.
+        var raw = (code ?? "").Trim();
+        raw = raw.Length > 3 && raw[0] == ']' && char.IsAsciiLetter(raw[1]) && char.IsAsciiDigit(raw[2]) ? raw[3..] : raw;
+        var clean = new string(raw.Where(char.IsAsciiLetterOrDigit).ToArray());
         return clean.Length == 12 && clean.All(char.IsAsciiDigit) ? "0" + clean : clean;
     }
 

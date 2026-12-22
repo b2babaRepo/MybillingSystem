@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CODE128_PATTERNS, code128Modules, ean13Modules, normBarcode, readScaleLabel, sameItemCode, itemForBarcode } from './barcode'
+import { CODE128_PATTERNS, code128Modules, ean13Modules, normBarcode, readScaleLabel, sameItemCode, itemForBarcode, barcodeIndex } from './barcode'
 
 describe('code128', () => {
   it('has 107 distinct symbols of 11 modules (stop: 13)', () => {
@@ -21,6 +21,17 @@ describe('code128', () => {
 })
 
 describe('normBarcode', () => {
+  it('reads a GS1-128 code the same from the camera and the scanner gun', () => {
+    expect(normBarcode(']C115073423')).toBe('15073423')
+    expect(normBarcode('(15)073423')).toBe('15073423')
+    expect(normBarcode(']E08901030865336')).toBe('8901030865336')
+    // Saved from the camera before the mark was taken off: the scanner gun still finds it.
+    const items = [{ barcode: 'C115073423', name: 'Muffler' }]
+    expect(itemForBarcode(items, '(15)073423')?.name).toBe('Muffler')
+    expect(itemForBarcode(items, ']C115073423')?.name).toBe('Muffler')
+    expect(barcodeIndex(items).get('15073423')?.name).toBe('Muffler')
+    expect(itemForBarcode([{ barcode: 'C1A' }], 'A')).toBeUndefined()
+  })
   it('gives a 12-digit UPC-A its leading 0, so it matches the 13-digit scan', () => {
     expect(normBarcode('012345678905')).toBe('0012345678905')
     expect(normBarcode('0012345678905')).toBe('0012345678905')

@@ -58,7 +58,9 @@ export function code128Modules(text: string): string | null {
  * the 13-digit form cameras often report. So a pack saved one way still matches when scanned the other.
  */
 export function normBarcode(code: string | null | undefined) {
-  const clean = (code ?? '').replace(/[^0-9A-Za-z]/g, '')
+  // A phone camera (and some scanners) start a code with its symbology mark: "]C1" for GS1-128, "]E0" for EAN-13.
+  // It isn't part of the code; a scanner typing "(15)073423" and the camera reading "]C115073423" are one code.
+  const clean = (code ?? '').trim().replace(/^\][A-Za-z][0-9]/, '').replace(/[^0-9A-Za-z]/g, '')
   return /^\d{12}$/.test(clean) ? `0${clean}` : clean
 }
 
@@ -89,11 +91,20 @@ export function readScaleLabel(code: string, layout: string | null | undefined):
 /** The same item code on the scale and in the app, with or without leading zeros (00123 is 123). */
 export const sameItemCode = (a: string | null | undefined, b: string) => !!a && /^\d{1,6}$/.test(a) && Number(a) === Number(b)
 
+/**
+ * The spellings a saved code answers to: itself, and for a GS1-128 code saved from a camera before its mark was taken off
+ * ("C115073423"), the code without it, so a scanner gun's "(15)073423" finds it.
+ */
+export function savedCodes(code: string | null | undefined): string[] {
+  const clean = normBarcode(code)
+  return /^C1\d{6,}$/.test(clean) ? [clean, clean.slice(2)] : [clean]
+}
+
 /** The item a scanned code is: its main barcode or one of its extra ones. Codes shorter than 4 never match. */
 export function itemForBarcode<T extends { barcode?: string | null; extraBarcodes?: string[] | null }>(products: T[], code: string): T | undefined {
   const clean = normBarcode(code)
   if (clean.length < 4) return undefined
-  return products.find((p) => (!!p.barcode && normBarcode(p.barcode) === clean) || !!p.extraBarcodes?.some((c) => normBarcode(c) === clean))
+  return products.find((p) => [p.barcode, ...(p.extraBarcodes ?? [])].some((c) => !!c && savedCodes(c).includes(clean)))
 }
 
 /** Every code (main and extra) to its item, so a scan finds it at once in a 20,000-item shop. First item wins a clash. */
@@ -101,8 +112,7 @@ export function barcodeIndex<T extends { barcode?: string | null; extraBarcodes?
   const index = new Map<string, T>()
   for (const p of products) {
     for (const code of [p.barcode, ...(p.extraBarcodes ?? [])]) {
-      const clean = normBarcode(code)
-      if (clean.length >= 4 && !index.has(clean)) index.set(clean, p)
+      for (const clean of savedCodes(code)) if (clean.length >= 4 && !index.has(clean)) index.set(clean, p)
     }
   }
   return index
