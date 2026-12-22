@@ -164,5 +164,4 @@ public static class TagPhotos
             ON CONFLICT (shop_id, month) DO UPDATE SET reads = tag_read_months.reads + 1, updated_at = now()
             RETURNING reads AS "Value"
             """).ToListAsync(ct)).Single();
-    }
 }
