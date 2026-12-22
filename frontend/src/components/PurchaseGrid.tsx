@@ -66,7 +66,7 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
       }}>
         <thead className="max-lg:hidden"><tr className="text-left text-xs text-muted">
           <th className={`${medical ? 'w-[20%]' : 'w-[30%]'} p-1`}>{t('grid.item')}</th>{medical && <><th className="w-[9%] p-1">{t('grid.batch')}</th><th className="w-[10%] p-1">{t('grid.expiry')}</th></>}
-          <th className="w-[6%] p-1">{t('grid.qty')}</th><th className="w-[8%] p-1">{t('purchaseGrid.free')}</th><th className="w-[7%] p-1">PTR</th>
+          <th className="w-[6%] p-1">{t('grid.qty')}</th><th className="w-[8%] p-1">{t('purchaseGrid.free')}</th><th className="w-[7%] p-1">{t('purchaseClear.costTerm')}</th>
           <th className="w-[9%] p-1">{t('purchaseGrid.disc')}</th><th className="w-[8%] p-1">{t('purchaseGrid.mrpSell')}</th><th className="w-[9%] p-1">GST · B/C</th>
           <th className="w-[6%] p-1 text-right">{t('purchaseGrid.margin')}</th><th className="w-[8%] p-1 text-right">{t('grid.amount')}</th><th className="w-[2%]" />
         </tr></thead>
@@ -100,7 +100,7 @@ export function PurchaseGrid<R extends PurchaseGridRow>({ shopId, supplierGstin,
                   <input aria-label={t('batches.free')} value={r.free} onChange={(e) => set(i, 'free', e.target.value)} inputMode="decimal" className={cell} />
                   <input aria-label={t('pharmaBuy.scheme')} placeholder="10+1" value={r.scheme ?? ''} onChange={(e) => set(i, 'scheme', e.target.value)} onBlur={() => scheme(i, r)} className={`${cell} mt-1`} />
                 </td>
-                <td className={`p-1 max-lg:order-1 max-lg:col-span-6 ${on}`}><span aria-hidden className={label}>{medical ? 'PTR' : t('suppliers.cost')}</span><input aria-label={t('suppliers.cost')} value={r.unitCost} onChange={(e) => set(i, 'unitCost', e.target.value)} inputMode="decimal" className={cell} /></td>
+                <td className={`p-1 max-lg:order-1 max-lg:col-span-6 ${on}`}><span aria-hidden className={label}>{t('purchaseClear.costTerm')}</span><input aria-label={t('suppliers.cost')} value={r.unitCost} onChange={(e) => set(i, 'unitCost', e.target.value)} inputMode="decimal" className={cell} /></td>
                 <td className={`p-1 max-lg:order-3 max-lg:col-span-4 max-lg:self-start ${on}`}>
                   <span aria-hidden className={label}>{t('purchaseGrid.disc')}</span>
                   <div className="flex gap-1">
