@@ -1662,206 +1662,206 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </div>
           )}
         </>)}
-      </div>
-
-      {cart.length > 0 && (
-        <div className="space-y-4 rounded-card bg-white p-4 shadow-sm">
-          {/* The first choice on a bill, as on a paper bill book: paid now, or on the customer's khata. */}
-          {(() => {
-            const credit = creditAsked || (!!customer && paidAmount < due)
-            const seg = (on: boolean, tone: string) => `flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl text-base font-bold transition ${on ? tone : 'text-muted hover:bg-white'}`
-            return (
-              <div role="radiogroup" aria-label={t('creditSwitch.label')} className="flex gap-1 rounded-2xl bg-[#edf2f1] p-1">
-                <button role="radio" aria-checked={!credit} onClick={() => chooseCredit(false)} className={seg(!credit, 'bg-brand-strong text-white shadow-md shadow-brand-strong/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg>{t('creditSwitch.cash')}</button>
-                <button role="radio" aria-checked={credit} onClick={() => chooseCredit(true)} className={seg(credit, 'bg-[#b42318] text-white shadow-md shadow-[#b42318]/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M4 4h11a3 3 0 013 3v13H7a3 3 0 01-3-3zM4 17a3 3 0 013-3h11" /></svg>{t('creditSwitch.credit')}</button>
-              </div>
-            )
-          })()}
-          {creditAsked && !customer && <p className="text-sm font-semibold text-due">{t('creditSwitch.needCustomer')}</p>}
-          {/* From an exchange slip: the customer is the slip's (or a walk-in), so don't ask again unless the shop wants a name. */}
-          {exchange && !customer && !askCustomer ? (
-            <p className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft px-3 py-2 text-sm">
-              <span><span className="text-muted">{t('slip.customer')}: </span><b>{t('slip.walkIn', { note: exchange.noteNo })}</b></span>
-              <button type="button" onClick={() => setAskCustomer(true)} className={`min-h-9 text-sm ${btn.link}`}>{t('slip.addCustomer')}</button>
-            </p>
-          ) : exchange?.customerId && customer ? (
-            <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm"><span className="text-muted">{t('slip.customer')}: </span><b>{customer.name}</b>{customer.phone ? ` · ${customer.phone}` : ''} <span className="text-muted">({t('slip.fromSlip', { note: exchange.noteNo })})</span></p>
-          ) : (
-          <CustomerFinder customers={customers} selected={customer} onKhata={customer ? round2(due - paidAmount) : 0} onPick={pickCustomer} onNameLater={() => addCustomer(shopId, '', '', true)} onCreate={(name, phone) => addCustomer(shopId, name, phone)} />
-          )}
-          {/* Freight, packing, loading: added to the bill and taxed at the main item's GST rate. */}
-          {customerId && !fromOrder && <PickOrder shopId={shopId} customerId={customerId} onPick={(o) => {
-            setCart(o.lines.filter((l) => l.pending > 0).map((l) => ({ productId: l.productId, name: l.name, quantity: l.pending, unit: l.unit, unitPrice: l.unitPrice, bags: l.delivered === 0 ? l.bags ?? null : null })))
-            setFromOrder({ id: o.id, number: o.number })
-          }} />}
-          {customerId && (
-            <PickEstimates shopId={shopId} customerId={customerId} onAdd={(lines, picks) => {
-              setCart((c) => [...c, ...lines.map((l) => ({ ...l, bags: null }))])
-              setFromEstimates((f) => [...f.filter((x) => !picks.some((p) => p.id === x.id)), ...picks])
-            }} />
-          )}
-          {charges.map((c, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <select aria-label={t('charges.kind')} value={c.kind} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, kind: e.target.value as BillCharge['kind'] } : x)))} className="h-11 rounded-xl border border-line bg-white px-2">
-                {(['freight', 'packing', 'loading', 'other'] as const).map((k) => <option key={k} value={k}>{t(`charges.${k}`)}</option>)}
-              </select>
-              {c.kind === 'other' && <input aria-label={t('charges.name')} placeholder={t('charges.name')} value={c.name} maxLength={40} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="h-11 min-w-0 flex-1 rounded-xl border border-line px-3" />}
-              <input aria-label={t('charges.amount')} placeholder="₹" inputMode="decimal" value={c.amount} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} className="h-11 w-24 rounded-xl border border-line px-3" />
-              <button type="button" aria-label={t('charges.remove')} onClick={() => setCharges(charges.filter((_, j) => j !== i))} className="h-11 w-11 shrink-0 rounded-xl border border-line">✕</button>
-            </div>
-          ))}
-          {cart.length > 0 && charges.length < 5 && (
-            <button type="button" onClick={() => setCharges([...charges, { kind: 'freight', amount: '', name: '' }])} className={`min-h-9 self-start text-sm ${btn.link}`}>+ {t('charges.add')}</button>
-          )}
-          {/* The shop's own bill fields (Settings): PO no., doctor, delivery date… printed on the bill. */}
-          {billFieldLabels.length > 0 && (
-            <div className="grid grid-cols-2 gap-2">
-              {billFieldLabels.map((label) => (
-                <label key={label} className="flex flex-col gap-1 text-xs font-semibold text-muted">{label}
-                  <input value={fieldValues[label] ?? ''} maxLength={100} onChange={(e) => setFieldValues({ ...fieldValues, [label]: e.target.value })}
-                    className="h-11 rounded-xl border border-line bg-white px-3 text-base font-normal text-ink outline-none focus:border-brand-line" />
-                </label>
-              ))}
-            </div>
-          )}
-          {customer && (
-            <>
-              <Field id="bill-paid" label={t('paidNow')} value={paid ?? String(due)} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />
-              {paidAmount > 0 && <button onClick={allOnKhata} className={`min-h-11 w-full rounded-xl ${btn.outline}`}>{t('billFind.allKhata')}</button>}
-            </>
-          )}
-          {customer && total - paidAmount > 0 && (
-            <p className="font-semibold text-due">
-              {t('onKhata')}: {formatRupees(round2(due - paidAmount))}
-            </p>
-          )}
-          {customer && round2(due - paidAmount) > 0 && <DueByPicker value={dueOn} onChange={setDueOn} />}
-          {short.length > 0 && (
-            <div role="alert" className="rounded-xl border border-due/30 bg-due/5 p-3 text-sm">
-              <p className="font-semibold text-due">{t('stockBlock.title')}</p>
-              <ul className="mt-1 grid gap-1">
-                {short.map(({ p, qty }) => (
-                  <li key={p!.id} className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{t('hwp3.belowZeroItem', { name: p!.name, stock: Math.max(0, p!.stock), qty })}</span>
-                    <span className="flex items-center gap-2"><ShelfCountFix shopId={shopId} product={p!} /><a href={`#/p/${p!.id}`} className="text-xs font-semibold text-muted underline">{t('stockBlock.fix')}</a></span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-1 text-xs text-muted">{t('stockBlock.why')}</p>
-            </div>
-          )}
-          {isTrade(types) && (
-            <Suspense fallback={null}>
-              <TradeBillPanel shopId={shopId} shopType={shopType} customer={customer} onKhata={customer ? round2(due - paidAmount) : 0}
-                products={products} extras={extras} onExtras={setExtras} onAddLine={add} total={total} />
-            </Suspense>
-          )}
-          {picksState && buyerState && buyerState !== shopState && <p className="text-xs font-semibold text-warn">{t('pos.byGstin', { state: GST_STATES[buyerState] })}</p>}
-          {deliversGoods && (picksState || sendsGoods) && !deliveryOpen && (
-            <button type="button" onClick={() => setDeliveryOpen(true)} className="min-h-11 w-full rounded-xl border border-dashed border-line px-3 py-2 text-left font-semibold text-brand-strong">
-              + {t('delivery.add')}
-              {earlierSites && <span className="block text-xs font-normal text-muted">{t('delivery.earlier', { sites: earlierSites })}</span>}
-            </button>
-          )}
-          {deliveryOpen && (
-            <section aria-label={t('delivery.title')} className="flex flex-col gap-2 rounded-xl border border-line p-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold">{t('delivery.title')}</h3>
-                <button type="button" onClick={() => setDelivery()} className={`min-h-11 px-1 text-sm ${btn.link}`}>{t('delivery.remove')}</button>
-              </div>
-              {picksState && buyerState && <p className="text-sm text-muted">{t('pos.followsGstin', { state: GST_STATES[buyerState] })}</p>}
-              {picksState && !buyerState && (
-                <label className="flex items-center justify-between gap-2 text-sm">
-                  <span className="font-semibold text-muted">{t('pos.label')}</span>
-                  <select value={deliveredTo} onChange={(e) => setDeliveredTo(e.target.value === shopState ? '' : e.target.value)} className="h-11 max-w-56 rounded-xl border border-line bg-white px-2">
-                    <option value="">{t('pos.here', { state: GST_STATES[shopState] ?? shopState })}</option>
-                    {Object.entries(GST_STATES).filter(([code]) => code !== shopState).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-                  </select>
-                </label>
-              )}
-              {picksState && !buyerState && deliveredTo && <p className="text-xs font-semibold text-warn">{t('pos.igst', { state: GST_STATES[deliveredTo] })}</p>}
-              {sendsGoods && (
-                <Suspense fallback={null}>
-                  <TradeDelivery shopId={shopId} customer={customer} total={total} cart={cart} extras={extras} onExtras={setExtras} placeOfSupply={(picksState && deliveredTo) || null}
-                    onChallanSaved={() => { setCart([]); setPaid(null); setCustomerId('') }} />
-                </Suspense>
-              )}
-            </section>
-          )}
-          {schedules.length > 0 && (
-            <div className="flex flex-col gap-2 rounded-xl bg-due-soft p-2">
-              <p className="text-sm font-semibold text-due">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label={t('rx.doctor')} value={rx.doctorName} onChange={(e) => setRx({ ...rx, doctorName: e.target.value })} />
-                <Field label={t('rx.regNo')} value={rx.doctorRegNo} onChange={(e) => setRx({ ...rx, doctorRegNo: e.target.value })} />
-              </div>
-              <Field label={t(needsAddress ? 'rx.doctorAddressRequired' : 'rx.doctorAddress')} value={rx.doctorAddress} onChange={(e) => setRx({ ...rx, doctorAddress: e.target.value })} />
-              <div className="grid grid-cols-2 gap-2">
-                <Field label={t('rx.patient')} value={rx.patientName} onChange={(e) => setRx({ ...rx, patientName: e.target.value })} />
-                <Field label={t('rx.patientAddress')} value={rx.patientAddress} onChange={(e) => setRx({ ...rx, patientAddress: e.target.value })} />
-                {needsDate && <Field label={t('xRegister.prescribedOn')} type="date" value={rx.prescribedOn} onChange={(e) => setRx({ ...rx, prescribedOn: e.target.value })} />}
-              </div>
-            </div>
-          )}
-          <div className={`grid gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm ${paidAmount > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
-            {(['cash', 'upi', 'card'] as const).map((m) => {
-              const on = upiPart === null && mode === m
+      {/* Paying and saving sit in the bill itself: on a phone the bill is a sheet over the menu, and Save must be in it. */}
+        {cart.length > 0 && (
+          <div className="mt-4 space-y-4 border-t border-line pt-4">
+            {/* The first choice on a bill, as on a paper bill book: paid now, or on the customer's khata. */}
+            {(() => {
+              const credit = creditAsked || (!!customer && paidAmount < due)
+              const seg = (on: boolean, tone: string) => `flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl text-base font-bold transition ${on ? tone : 'text-muted hover:bg-white'}`
               return (
-                <button key={m} onClick={() => { setMode(m); setUpiPart(null) }} aria-pressed={on}
-                  className={`flex h-14 flex-col items-center justify-center rounded-xl font-semibold transition ${on ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>
-                  {m === 'cash' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg> : m === 'upi' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M7 2h10v20H7zM11 18h2" /></svg> : <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM3 10h18M7 15h3" /></svg>}{t(m)}
-                </button>
+                <div role="radiogroup" aria-label={t('creditSwitch.label')} className="flex gap-1 rounded-2xl bg-[#edf2f1] p-1">
+                  <button role="radio" aria-checked={!credit} onClick={() => chooseCredit(false)} className={seg(!credit, 'bg-brand-strong text-white shadow-md shadow-brand-strong/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg>{t('creditSwitch.cash')}</button>
+                  <button role="radio" aria-checked={credit} onClick={() => chooseCredit(true)} className={seg(credit, 'bg-[#b42318] text-white shadow-md shadow-[#b42318]/30')}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M4 4h11a3 3 0 013 3v13H7a3 3 0 01-3-3zM4 17a3 3 0 013-3h11" /></svg>{t('creditSwitch.credit')}</button>
+                </div>
               )
-            })}
-            {paidAmount > 0 && (
-              <button onClick={() => { setMode('cash'); setUpiPart(upiPart === null ? '' : null) }} aria-pressed={upiPart !== null}
-                className={`flex h-14 flex-col items-center justify-center rounded-xl font-semibold transition ${upiPart !== null ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>
-                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M5 12h14M12 5h.01M12 19h.01" /></svg>{t('split.button')}
+            })()}
+            {creditAsked && !customer && <p className="text-sm font-semibold text-due">{t('creditSwitch.needCustomer')}</p>}
+            {/* From an exchange slip: the customer is the slip's (or a walk-in), so don't ask again unless the shop wants a name. */}
+            {exchange && !customer && !askCustomer ? (
+              <p className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft px-3 py-2 text-sm">
+                <span><span className="text-muted">{t('slip.customer')}: </span><b>{t('slip.walkIn', { note: exchange.noteNo })}</b></span>
+                <button type="button" onClick={() => setAskCustomer(true)} className={`min-h-9 text-sm ${btn.link}`}>{t('slip.addCustomer')}</button>
+              </p>
+            ) : exchange?.customerId && customer ? (
+              <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm"><span className="text-muted">{t('slip.customer')}: </span><b>{customer.name}</b>{customer.phone ? ` · ${customer.phone}` : ''} <span className="text-muted">({t('slip.fromSlip', { note: exchange.noteNo })})</span></p>
+            ) : (
+            <CustomerFinder customers={customers} selected={customer} onKhata={customer ? round2(due - paidAmount) : 0} onPick={pickCustomer} onNameLater={() => addCustomer(shopId, '', '', true)} onCreate={(name, phone) => addCustomer(shopId, name, phone)} />
+            )}
+            {/* Freight, packing, loading: added to the bill and taxed at the main item's GST rate. */}
+            {customerId && !fromOrder && <PickOrder shopId={shopId} customerId={customerId} onPick={(o) => {
+              setCart(o.lines.filter((l) => l.pending > 0).map((l) => ({ productId: l.productId, name: l.name, quantity: l.pending, unit: l.unit, unitPrice: l.unitPrice, bags: l.delivered === 0 ? l.bags ?? null : null })))
+              setFromOrder({ id: o.id, number: o.number })
+            }} />}
+            {customerId && (
+              <PickEstimates shopId={shopId} customerId={customerId} onAdd={(lines, picks) => {
+                setCart((c) => [...c, ...lines.map((l) => ({ ...l, bags: null }))])
+                setFromEstimates((f) => [...f.filter((x) => !picks.some((p) => p.id === x.id)), ...picks])
+              }} />
+            )}
+            {charges.map((c, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <select aria-label={t('charges.kind')} value={c.kind} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, kind: e.target.value as BillCharge['kind'] } : x)))} className="h-11 rounded-xl border border-line bg-white px-2">
+                  {(['freight', 'packing', 'loading', 'other'] as const).map((k) => <option key={k} value={k}>{t(`charges.${k}`)}</option>)}
+                </select>
+                {c.kind === 'other' && <input aria-label={t('charges.name')} placeholder={t('charges.name')} value={c.name} maxLength={40} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} className="h-11 min-w-0 flex-1 rounded-xl border border-line px-3" />}
+                <input aria-label={t('charges.amount')} placeholder="₹" inputMode="decimal" value={c.amount} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} className="h-11 w-24 rounded-xl border border-line px-3" />
+                <button type="button" aria-label={t('charges.remove')} onClick={() => setCharges(charges.filter((_, j) => j !== i))} className="h-11 w-11 shrink-0 rounded-xl border border-line">✕</button>
+              </div>
+            ))}
+            {cart.length > 0 && charges.length < 5 && (
+              <button type="button" onClick={() => setCharges([...charges, { kind: 'freight', amount: '', name: '' }])} className={`min-h-9 self-start text-sm ${btn.link}`}>+ {t('charges.add')}</button>
+            )}
+            {/* The shop's own bill fields (Settings): PO no., doctor, delivery date… printed on the bill. */}
+            {billFieldLabels.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {billFieldLabels.map((label) => (
+                  <label key={label} className="flex flex-col gap-1 text-xs font-semibold text-muted">{label}
+                    <input value={fieldValues[label] ?? ''} maxLength={100} onChange={(e) => setFieldValues({ ...fieldValues, [label]: e.target.value })}
+                      className="h-11 rounded-xl border border-line bg-white px-3 text-base font-normal text-ink outline-none focus:border-brand-line" />
+                  </label>
+                ))}
+              </div>
+            )}
+            {customer && (
+              <>
+                <Field id="bill-paid" label={t('paidNow')} value={paid ?? String(due)} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />
+                {paidAmount > 0 && <button onClick={allOnKhata} className={`min-h-11 w-full rounded-xl ${btn.outline}`}>{t('billFind.allKhata')}</button>}
+              </>
+            )}
+            {customer && total - paidAmount > 0 && (
+              <p className="font-semibold text-due">
+                {t('onKhata')}: {formatRupees(round2(due - paidAmount))}
+              </p>
+            )}
+            {customer && round2(due - paidAmount) > 0 && <DueByPicker value={dueOn} onChange={setDueOn} />}
+            {short.length > 0 && (
+              <div role="alert" className="rounded-xl border border-due/30 bg-due/5 p-3 text-sm">
+                <p className="font-semibold text-due">{t('stockBlock.title')}</p>
+                <ul className="mt-1 grid gap-1">
+                  {short.map(({ p, qty }) => (
+                    <li key={p!.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span>{t('hwp3.belowZeroItem', { name: p!.name, stock: Math.max(0, p!.stock), qty })}</span>
+                      <span className="flex items-center gap-2"><ShelfCountFix shopId={shopId} product={p!} /><a href={`#/p/${p!.id}`} className="text-xs font-semibold text-muted underline">{t('stockBlock.fix')}</a></span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-xs text-muted">{t('stockBlock.why')}</p>
+              </div>
+            )}
+            {isTrade(types) && (
+              <Suspense fallback={null}>
+                <TradeBillPanel shopId={shopId} shopType={shopType} customer={customer} onKhata={customer ? round2(due - paidAmount) : 0}
+                  products={products} extras={extras} onExtras={setExtras} onAddLine={add} total={total} />
+              </Suspense>
+            )}
+            {picksState && buyerState && buyerState !== shopState && <p className="text-xs font-semibold text-warn">{t('pos.byGstin', { state: GST_STATES[buyerState] })}</p>}
+            {deliversGoods && (picksState || sendsGoods) && !deliveryOpen && (
+              <button type="button" onClick={() => setDeliveryOpen(true)} className="min-h-11 w-full rounded-xl border border-dashed border-line px-3 py-2 text-left font-semibold text-brand-strong">
+                + {t('delivery.add')}
+                {earlierSites && <span className="block text-xs font-normal text-muted">{t('delivery.earlier', { sites: earlierSites })}</span>}
               </button>
             )}
-          </div>
-          {upiPart !== null && paidAmount > 0 && (
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f1f5f4] p-2 text-sm">
-              <label className="flex flex-col gap-1"><span className="flex gap-1">{(['upi', 'card', 'finance'] as const).map((m) => (
-                <button key={m} type="button" onClick={() => setSplitWith(m)} aria-pressed={splitWith === m} className={`rounded-md px-2 font-semibold ${splitWith === m ? 'bg-ink text-white' : 'text-muted'}`}>{t(m === 'finance' ? 'harvest.finance' : m)}</button>))}</span>
-                <input value={upiPart} onChange={(e) => setUpiPart(e.target.value)} inputMode="decimal" autoFocus placeholder="0" className="h-11 rounded-lg border border-line bg-white px-2 text-lg" /></label>
-              <span className="flex flex-col gap-1"><span className="text-muted">{t('cash')}</span><b className="flex h-11 items-center text-lg">{formatRupees(cashPaid)}</b></span>
-              {splitWith === 'finance' && (
-                <input value={loanRef} onChange={(e) => setLoanRef(e.target.value.slice(0, 60))} placeholder={t('harvest.financeRef')} aria-label={t('harvest.financeRef')} title={t('harvest.financeHint')}
-                  className="col-span-2 h-11 rounded-lg border border-line bg-white px-2" />
+            {deliveryOpen && (
+              <section aria-label={t('delivery.title')} className="flex flex-col gap-2 rounded-xl border border-line p-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold">{t('delivery.title')}</h3>
+                  <button type="button" onClick={() => setDelivery()} className={`min-h-11 px-1 text-sm ${btn.link}`}>{t('delivery.remove')}</button>
+                </div>
+                {picksState && buyerState && <p className="text-sm text-muted">{t('pos.followsGstin', { state: GST_STATES[buyerState] })}</p>}
+                {picksState && !buyerState && (
+                  <label className="flex items-center justify-between gap-2 text-sm">
+                    <span className="font-semibold text-muted">{t('pos.label')}</span>
+                    <select value={deliveredTo} onChange={(e) => setDeliveredTo(e.target.value === shopState ? '' : e.target.value)} className="h-11 max-w-56 rounded-xl border border-line bg-white px-2">
+                      <option value="">{t('pos.here', { state: GST_STATES[shopState] ?? shopState })}</option>
+                      {Object.entries(GST_STATES).filter(([code]) => code !== shopState).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                    </select>
+                  </label>
+                )}
+                {picksState && !buyerState && deliveredTo && <p className="text-xs font-semibold text-warn">{t('pos.igst', { state: GST_STATES[deliveredTo] })}</p>}
+                {sendsGoods && (
+                  <Suspense fallback={null}>
+                    <TradeDelivery shopId={shopId} customer={customer} total={total} cart={cart} extras={extras} onExtras={setExtras} placeOfSupply={(picksState && deliveredTo) || null}
+                      onChallanSaved={() => { setCart([]); setPaid(null); setCustomerId('') }} />
+                  </Suspense>
+                )}
+              </section>
+            )}
+            {schedules.length > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl bg-due-soft p-2">
+                <p className="text-sm font-semibold text-due">{t(needsAddress ? 'rx.neededH1' : 'rx.needed')}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label={t('rx.doctor')} value={rx.doctorName} onChange={(e) => setRx({ ...rx, doctorName: e.target.value })} />
+                  <Field label={t('rx.regNo')} value={rx.doctorRegNo} onChange={(e) => setRx({ ...rx, doctorRegNo: e.target.value })} />
+                </div>
+                <Field label={t(needsAddress ? 'rx.doctorAddressRequired' : 'rx.doctorAddress')} value={rx.doctorAddress} onChange={(e) => setRx({ ...rx, doctorAddress: e.target.value })} />
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label={t('rx.patient')} value={rx.patientName} onChange={(e) => setRx({ ...rx, patientName: e.target.value })} />
+                  <Field label={t('rx.patientAddress')} value={rx.patientAddress} onChange={(e) => setRx({ ...rx, patientAddress: e.target.value })} />
+                  {needsDate && <Field label={t('xRegister.prescribedOn')} type="date" value={rx.prescribedOn} onChange={(e) => setRx({ ...rx, prescribedOn: e.target.value })} />}
+                </div>
+              </div>
+            )}
+            <div className={`grid gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm ${paidAmount > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+              {(['cash', 'upi', 'card'] as const).map((m) => {
+                const on = upiPart === null && mode === m
+                return (
+                  <button key={m} onClick={() => { setMode(m); setUpiPart(null) }} aria-pressed={on}
+                    className={`flex h-14 flex-col items-center justify-center rounded-xl font-semibold transition ${on ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>
+                    {m === 'cash' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg> : m === 'upi' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M7 2h10v20H7zM11 18h2" /></svg> : <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM3 10h18M7 15h3" /></svg>}{t(m)}
+                  </button>
+                )
+              })}
+              {paidAmount > 0 && (
+                <button onClick={() => { setMode('cash'); setUpiPart(upiPart === null ? '' : null) }} aria-pressed={upiPart !== null}
+                  className={`flex h-14 flex-col items-center justify-center rounded-xl font-semibold transition ${upiPart !== null ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>
+                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M5 12h14M12 5h.01M12 19h.01" /></svg>{t('split.button')}
+                </button>
               )}
-              <span className="col-span-2 text-xs text-muted">{t('split.hint', { total: formatRupees(paidAmount) })}</span>
             </div>
-          )}
-          <CashLimitNote customerId={customer?.id ?? null} cash={upiPart === null ? (mode === 'cash' ? paidAmount : 0) : cashPaid} />
-          {(upiPart === null ? mode === 'cash' : cashPaid > 0) && paidAmount > 0 && <CashChange paying={upiPart === null ? paidAmount : cashPaid} received={received} onChange={setReceived} />}
-          {upiNow && (
-            <input value={utr} onChange={(e) => setUtr(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase().slice(0, 30))} placeholder={t('split.utr')} aria-label={t('split.utr')}
-              className="h-11 rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-brand-line" />
-          )}
-          {(upiPart === null ? mode === 'upi' : upiPaid > 0 && splitWith === 'upi') && paidAmount > 0 && <UpiCollect upiId={settings?.upiId ?? null} shop={shopName} amount={upiPart === null ? paidAmount : upiPaid} />}
-          {unpriced && <p className="text-sm font-semibold text-due">{t('bars.noPrice')}</p>}
-          {needsBuyerAddress && <p className="text-sm font-semibold text-due">{t('print.bigBillAddress')}</p>}
-          {fromEstimate && <p className="rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">{t('estimate.fromEstimate', { number: fromEstimate.number })}</p>}
-          {fromOrder && <p className="rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">{t('saleOrder.fromOrder', { number: fromOrder.number })}</p>}
-          {orderSaved !== null && <p className={`rounded-xl p-2 text-sm text-emerald-800 ${btn.link}`}>{t('saleOrder.saved', { number: orderSaved })} <button onClick={() => navigate('/sale-orders')} className="underline">{t('saleOrder.open')}</button></p>}
-          {customerId && cart.length > 0 && !fromOrder && (
-            <label className="flex items-center justify-between gap-2 text-sm text-muted">{t('orderPart.due')}
-              <input type="date" value={orderDue} onChange={(ev) => setOrderDue(ev.target.value)} className="h-10 rounded-lg border border-line px-2 text-ink" />
-            </label>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" id="estimate-save" onClick={() => void saveEstimate()} disabled={cart.length === 0 || !!fromEstimate} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e8effd] px-3 text-sm font-bold text-[#1d4ed8] transition hover:bg-[#dbe5fc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4" /></svg>{t('estimate.save')}</button>
-            <button type="button" onClick={() => void saveOrder()} disabled={cart.length === 0 || !customerId || !!fromOrder} title={!customerId ? t('saleOrder.needCustomer') : undefined} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#fdf1e3] px-3 text-sm font-bold text-[#a1460a] transition hover:bg-[#fbe6cc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10" /></svg>{t('saleOrder.save')}</button>
+            {upiPart !== null && paidAmount > 0 && (
+              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f1f5f4] p-2 text-sm">
+                <label className="flex flex-col gap-1"><span className="flex gap-1">{(['upi', 'card', 'finance'] as const).map((m) => (
+                  <button key={m} type="button" onClick={() => setSplitWith(m)} aria-pressed={splitWith === m} className={`rounded-md px-2 font-semibold ${splitWith === m ? 'bg-ink text-white' : 'text-muted'}`}>{t(m === 'finance' ? 'harvest.finance' : m)}</button>))}</span>
+                  <input value={upiPart} onChange={(e) => setUpiPart(e.target.value)} inputMode="decimal" autoFocus placeholder="0" className="h-11 rounded-lg border border-line bg-white px-2 text-lg" /></label>
+                <span className="flex flex-col gap-1"><span className="text-muted">{t('cash')}</span><b className="flex h-11 items-center text-lg">{formatRupees(cashPaid)}</b></span>
+                {splitWith === 'finance' && (
+                  <input value={loanRef} onChange={(e) => setLoanRef(e.target.value.slice(0, 60))} placeholder={t('harvest.financeRef')} aria-label={t('harvest.financeRef')} title={t('harvest.financeHint')}
+                    className="col-span-2 h-11 rounded-lg border border-line bg-white px-2" />
+                )}
+                <span className="col-span-2 text-xs text-muted">{t('split.hint', { total: formatRupees(paidAmount) })}</span>
+              </div>
+            )}
+            <CashLimitNote customerId={customer?.id ?? null} cash={upiPart === null ? (mode === 'cash' ? paidAmount : 0) : cashPaid} />
+            {(upiPart === null ? mode === 'cash' : cashPaid > 0) && paidAmount > 0 && <CashChange paying={upiPart === null ? paidAmount : cashPaid} received={received} onChange={setReceived} />}
+            {upiNow && (
+              <input value={utr} onChange={(e) => setUtr(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase().slice(0, 30))} placeholder={t('split.utr')} aria-label={t('split.utr')}
+                className="h-11 rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-brand-line" />
+            )}
+            {(upiPart === null ? mode === 'upi' : upiPaid > 0 && splitWith === 'upi') && paidAmount > 0 && <UpiCollect upiId={settings?.upiId ?? null} shop={shopName} amount={upiPart === null ? paidAmount : upiPaid} />}
+            {unpriced && <p className="text-sm font-semibold text-due">{t('bars.noPrice')}</p>}
+            {needsBuyerAddress && <p className="text-sm font-semibold text-due">{t('print.bigBillAddress')}</p>}
+            {fromEstimate && <p className="rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">{t('estimate.fromEstimate', { number: fromEstimate.number })}</p>}
+            {fromOrder && <p className="rounded-xl bg-brand-soft p-2 text-sm text-brand-deep">{t('saleOrder.fromOrder', { number: fromOrder.number })}</p>}
+            {orderSaved !== null && <p className={`rounded-xl p-2 text-sm text-emerald-800 ${btn.link}`}>{t('saleOrder.saved', { number: orderSaved })} <button onClick={() => navigate('/sale-orders')} className="underline">{t('saleOrder.open')}</button></p>}
+            {customerId && cart.length > 0 && !fromOrder && (
+              <label className="flex items-center justify-between gap-2 text-sm text-muted">{t('orderPart.due')}
+                <input type="date" value={orderDue} onChange={(ev) => setOrderDue(ev.target.value)} className="h-10 rounded-lg border border-line px-2 text-ink" />
+              </label>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" id="estimate-save" onClick={() => void saveEstimate()} disabled={cart.length === 0 || !!fromEstimate} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e8effd] px-3 text-sm font-bold text-[#1d4ed8] transition hover:bg-[#dbe5fc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4" /></svg>{t('estimate.save')}</button>
+              <button type="button" onClick={() => void saveOrder()} disabled={cart.length === 0 || !customerId || !!fromOrder} title={!customerId ? t('saleOrder.needCustomer') : undefined} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#fdf1e3] px-3 text-sm font-bold text-[#a1460a] transition hover:bg-[#fbe6cc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10" /></svg>{t('saleOrder.save')}</button>
+            </div>
+            <div className={`flex gap-2 border-t border-line pt-4 ${estimating ? 'hidden' : ''}`}>
+              <button type="button" onClick={holdBill} className={`flex min-h-14 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.outline}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M8 5v14M16 5v14" /></svg>{t('hold.button')}</button>
+              <Button className="h-14 flex-1 text-lg shadow-md shadow-teal-900/15" id="bill-save" onClick={save} disabled={!canSave}>
+                {mode === 'upi' && paidAmount > 0 ? t('upiPay.save', { amount: formatRupees(due) }) : `${t('saveBill')} · ${formatRupees(due)}`}
+              </Button>
+            </div>
           </div>
-          <div className={`flex gap-2 border-t border-line pt-4 ${estimating ? 'hidden' : ''}`}>
-            <button type="button" onClick={holdBill} className={`flex min-h-14 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.outline}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M8 5v14M16 5v14" /></svg>{t('hold.button')}</button>
-            <Button className="h-14 flex-1 text-lg shadow-md shadow-teal-900/15" id="bill-save" onClick={save} disabled={!canSave}>
-              {mode === 'upi' && paidAmount > 0 ? t('upiPay.save', { amount: formatRupees(due) }) : `${t('saveBill')} · ${formatRupees(due)}`}
-            </Button>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       </div>
       {cart.length > 0 && !billInView && !sheet && (
