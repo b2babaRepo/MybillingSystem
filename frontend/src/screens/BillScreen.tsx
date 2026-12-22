@@ -207,6 +207,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const fromEstimate = fromEstimates[0] ?? null
   const setFromEstimate = (e: { id: string; number: number; quantities?: number[] | null } | null) => setFromEstimates(e ? [{ quantities: null, ...e }] : [])
   const [describing, setDescribing] = useState<number | null>(null)
+  // The bill line whose details and last prices are open ("More").
+  const [moreLine, setMoreLine] = useState<number | null>(null)
   const [estimateSaved, setEstimateSaved] = useState<{ id: string; number: number } | null>(null)
   // Came from "+ New estimate": an estimate, not a bill, so no bill-save button (no bill number used) until it is saved or cancelled.
   const [estimating, setEstimatingState] = useState(() => { try { return sessionStorage.getItem('gk-new-estimate') === '1' } catch { return false } })
@@ -893,7 +895,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   }, [])
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(440px,40%)]">
+    <div className="flex flex-col gap-3 p-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(560px,45%)]">
       {/* Desktop: items on the left, the bill on the right (always in view). A phone shows them one under the other. */}
       <div className="flex flex-col gap-3 lg:col-start-1">
       {exchange && (
@@ -1126,7 +1128,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
       {/* Phones: the bill opens as a sheet over the menu, so the shopkeeper never scrolls away from the items. */}
       {sheet && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setSheet(false)} className="fixed inset-0 z-20 bg-black/40 lg:hidden" />}
       <div ref={billRef} role={sheet ? 'dialog' : undefined} aria-modal={sheet || undefined} aria-label={sheet ? t('billStyle.sheet') : undefined}
-        className={`rounded-card bg-white p-3 ${estimating ? 'ring-4 ring-[#1e40af]' : ''} ${sheet ? 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[10vh] max-lg:z-30 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:rounded-b-none max-lg:rounded-t-3xl max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))] max-lg:shadow-2xl' : ''}`}>
+        className={`@container rounded-card bg-white p-3 ${estimating ? 'ring-4 ring-[#1e40af]' : ''} ${sheet ? 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[10vh] max-lg:z-30 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:rounded-b-none max-lg:rounded-t-3xl max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))] max-lg:shadow-2xl' : ''}`}>
         {sheet && (
           <div className="sticky -top-3 z-[1] -mx-3 -mt-3 mb-2 flex items-center justify-between rounded-t-3xl bg-white px-4 pt-2 pb-1 lg:hidden">
             <span aria-hidden="true" className="absolute left-1/2 top-1.5 h-1.5 w-10 -translate-x-1/2 rounded-full bg-line" />
@@ -1202,13 +1204,6 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             )}
           </div>
         )}
-        {/* On a wide screen the bill is a table, like a printed invoice: one row per item, every number in its column. */}
-        {cart.length > 0 && look === 'classic' && (
-          <div className={`hidden border-b border-line pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted xl:grid ${DESK_COLS}`}>
-            <span>#</span><span>{t('print.item')}</span><span className="text-center">{t('print.qty')}</span><span className="text-right">{t('print.rate')}</span>
-            <span className="text-right">{t('billTable.disc')}</span><span className="text-right">GST %</span><span className="text-right">{t('print.amount')}</span>
-          </div>
-        )}
         {cart.length > 0 && (
           <div role="group" aria-label={t('billStyle.title')} className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted">{t('billStyle.title')}:</span>
@@ -1216,6 +1211,13 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               <button key={v} type="button" aria-pressed={look === v} onClick={() => setLook(v)}
                 className={`min-h-9 rounded-full border px-3 font-semibold ${look === v ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line bg-white text-muted'}`}>{t(`billStyle.${v}`)}</button>
             ))}
+          </div>
+        )}
+        {/* On a wide screen the bill is a table, like a printed invoice: one row per item, every number in its column. */}
+        {cart.length > 0 && look === 'classic' && (
+          <div className={`hidden border-b border-line pb-1.5 text-xs font-semibold uppercase tracking-wide text-muted @min-[480px]:grid ${DESK_COLS}`}>
+            <span>#</span><span>{t('print.item')}</span><span className="text-center">{t('print.qty')}</span><span className="text-right">{t('print.rate')}</span>
+            <span className="text-right">{t('billTable.disc')}</span><span className="text-right">GST %</span><span className="text-right">{t('print.amount')}</span>
           </div>
         )}
         {look === 'receipt' && cart.length > 0 && (
@@ -1261,17 +1263,17 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         ) : (
           <div key={`${l.productId ?? l.name}-${i}`} className={look !== 'classic' ? 'mb-2 rounded-[20px] border-2 border-brand bg-brand-soft/40 p-3' : undefined}>
           {look !== 'classic' && (
-            <div className="mb-1 flex items-center justify-between gap-2 xl:hidden">
+            <div className="mb-1 flex items-center justify-between gap-2 @min-[480px]:hidden">
               <b className="flex items-center gap-1.5 text-sm text-brand-strong"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>{t('billStyle.editing')}</b>
               <button type="button" onClick={() => setOpenLine(null)} className={`min-h-11 rounded-xl px-4 text-sm ${btn.solid}`}>✓ {t('billStyle.done')}</button>
             </div>
           )}
-          <div className={`flex items-center gap-2 border-b border-[#edf2f1] py-2 last:border-0 lg:py-1.5 lg:[&>button]:h-8 lg:[&>button]:w-8 xl:grid xl:items-start ${DESK_COLS}`}>
-            <span className="hidden pt-1.5 text-sm text-muted xl:block">{i + 1}</span>
-            <div className="min-w-0 flex-1 xl:contents lg:flex lg:flex-wrap lg:items-center lg:gap-x-2 xl:pt-1 lg:[&>div:not(:first-child)]:basis-full lg:[&>p]:basis-full">
-              <div className="font-semibold">{l.name}{(() => { const s = products.find((p) => p.id === l.productId)?.schedule; return s && s !== 'g' ? <span className="ml-1 whitespace-nowrap rounded bg-due-soft px-1 text-xs text-due">{t('rx.badge', { schedule: s.toUpperCase() })}</span> : null })()}</div>
+          <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[#edf2f1] py-2 last:border-0 lg:py-1.5 lg:[&>button]:h-8 lg:[&>button]:w-8 @min-[480px]:grid @min-[480px]:items-start ${DESK_COLS}`}>
+            <span className="hidden pt-1.5 text-sm text-muted @min-[480px]:block">{i + 1}</span>
+            <div className="contents">
+              <div className="order-1 basis-full break-words font-semibold @min-[480px]:order-none @min-[480px]:basis-auto @min-[480px]:pt-1">{l.name}{(() => { const s = products.find((p) => p.id === l.productId)?.schedule; return s && s !== 'g' ? <span className="ml-1 whitespace-nowrap rounded bg-due-soft px-1 text-xs text-due">{t('rx.badge', { schedule: s.toUpperCase() })}</span> : null })()}</div>
               {/* On the wide table the extras (details, profit, last prices, bags) get their own full-width line under the row. */}
-              <div className="contents xl:order-last xl:col-[2/-1] xl:flex xl:flex-wrap xl:items-center xl:gap-x-3 xl:gap-y-1 xl:pb-1 xl:[&>*]:basis-auto">
+              <div className="order-3 flex basis-full flex-wrap items-center gap-x-3 gap-y-1 [&>div]:basis-full [&>p]:basis-full [&>textarea]:basis-full @min-[480px]:order-last @min-[480px]:col-[2/-1] @min-[480px]:pb-1 @min-[480px]:[&>*]:basis-auto">
               {(() => {
                 // The sale takes the shelf below the item's minimum level (BUSY's critical level warning).
                 const p = products.find((x) => x.id === l.productId)
@@ -1285,27 +1287,9 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                   className="mt-1 w-full rounded-md border border-line px-2 py-1 text-xs" />
               ) : l.description ? (
                 <button type="button" onClick={() => setDescribing(i)} className="mt-0.5 block whitespace-pre-line text-left text-xs text-muted">{l.description}</button>
-              ) : !fromEstimate && (
+              ) : !fromEstimate && moreLine === i && (
                 <button type="button" onClick={() => setDescribing(i)} className="mt-0.5 block text-xs font-semibold text-brand-strong">+ {t('estimatePart.addDetails')}</button>
               )}
-              {(() => {
-                // Under 1 kg or 1 L the rate is the price of that quantity (50 g → ₹25); it is still kept per kg / L.
-                const small = (l.unit === 'kg' || l.unit === 'litre') && l.quantity < 1 && !l.bags
-                const k = small ? 1 / l.quantity : 1
-                return (
-                  <label className="flex items-center gap-1 text-xs text-muted xl:hidden">
-                    ₹
-                    <PriceInput
-                      value={round2(l.unitPrice / k)}
-                      onChange={(p) => setPrice(i, round2(p * k))}
-                      aria-label={`${t('price')}: ${l.name}`}
-                      placeholder={t('price')}
-                      className={`h-11 w-16 rounded-md border px-1 lg:h-8 ${l.unitPrice > 0 ? 'border-line' : 'border-udhaar'}`}
-                    />
-                    /{small ? `${Math.round(l.quantity * 1000)} ${l.unit === 'kg' ? 'g' : 'ml'}` : t(`units.${l.unit}`)}
-                  </label>
-                )
-              })()}
               {/* One seller per bill ("किसने बेचा" below). A line shows its own seller only when it differs (set on an older bill). */}
               {sellers.length > 1 && !!l.salespersonId && l.salespersonId !== soldBy && (
                 <select value={l.salespersonId || soldBy} onChange={(e) => setCart((c) => c.map((x, j) => (j === i ? { ...x, salespersonId: e.target.value === soldBy ? null : e.target.value } : x)))}
@@ -1313,7 +1297,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                   {sellers.map((s) => <option key={s.userId} value={s.userId}>{t('sales.by', { name: s.name })}</option>)}
                 </select>
               )}
-              {regularOf(l) > 0 && (
+              {regularOf(l) > 0 && offOf(l) && (
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                   {offOf(l) && (
                     <>
@@ -1380,7 +1364,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               })()}
               {(() => {
                 const p = l.productId ? products.find((x) => x.id === l.productId) : null
-                return p ? (
+                return p && moreLine === i ? (
                   <LinePriceHints productId={p.id} customerId={customerId} isOwner={isOwner} price={l.unitPrice} cost={p.costPrice}
                     gstRate={priceHasGst ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null} unitLabel={t(`units.${l.unit}`)} onPick={(price) => setPrice(i, price)} />
                 ) : null
@@ -1456,22 +1440,42 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                 <button onClick={async () => { const bars = Number((await ask(t('bars.ask', { name: l.name }))) || 0); if (bars > 0) setQuantity(i, Math.round(bars * tmtKgPerBar(l.name)! * 1000) / 1000) }}
                   className={`min-h-11 text-xs ${btn.link}`}>{t('bars.button', { kg: tmtKgPerBar(l.name) })}</button>
               )}
+              <button type="button" onClick={() => setMoreLine(moreLine === i ? null : i)} aria-expanded={moreLine === i}
+                className={`min-h-9 text-xs ${btn.link}`}>{t(moreLine === i ? 'billRow.less' : 'billRow.more')}</button>
                           </div>
             </div>
-            <span className="flex shrink-0 items-center gap-0.5 rounded-xl bg-[#edf2f1] p-0.5 xl:bg-transparent xl:p-0">
-              <button aria-label="−" disabled={l.bags ? l.bags <= 1 : l.quantity <= 1} className={`h-10 w-10 rounded-lg text-xl active:scale-95 disabled:opacity-35 disabled:active:scale-100 lg:h-8 lg:w-8 xl:hidden ${btn.outline}`}
+            {(() => {
+                // Under 1 kg or 1 L the rate is the price of that quantity (50 g → ₹25); it is still kept per kg / L.
+                const small = (l.unit === 'kg' || l.unit === 'litre') && l.quantity < 1 && !l.bags
+                const k = small ? 1 / l.quantity : 1
+                return (
+                  <label className="order-2 flex items-center gap-1 text-xs text-muted @min-[480px]:hidden">
+                    ₹
+                    <PriceInput
+                      value={round2(l.unitPrice / k)}
+                      onChange={(p) => setPrice(i, round2(p * k))}
+                      aria-label={`${t('price')}: ${l.name}`}
+                      placeholder={t('price')}
+                      className={`h-11 w-20 rounded-lg border px-1.5 text-right text-base text-ink ${l.unitPrice > 0 ? 'border-line' : 'border-udhaar'}`}
+                    />
+                    /{small ? `${Math.round(l.quantity * 1000)} ${l.unit === 'kg' ? 'g' : 'ml'}` : t(`units.${l.unit}`)}
+                  </label>
+                )
+              })()}
+            <span className="order-2 flex shrink-0 items-center gap-0.5 rounded-xl bg-[#edf2f1] p-0.5 @min-[480px]:order-none @min-[480px]:bg-transparent @min-[480px]:p-0">
+              <button aria-label="−" disabled={l.bags ? l.bags <= 1 : l.quantity <= 1} className={`h-10 w-10 rounded-lg text-xl active:scale-95 disabled:opacity-35 disabled:active:scale-100 lg:h-8 lg:w-8 @min-[480px]:hidden ${btn.outline}`}
                 onClick={() => setQuantity(i, l.bags ? round2(l.quantity - 1) : Math.max(1, round2(l.quantity - 1)))}>−</button>
               <QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} />
-              <button aria-label="+" className={`h-10 w-10 rounded-lg text-xl active:scale-95 lg:h-8 lg:w-8 xl:hidden ${btn.solid}`} onClick={() => setQuantity(i, round2(l.quantity + 1))}>+</button>
+              <button aria-label="+" className={`h-10 w-10 rounded-lg text-xl active:scale-95 lg:h-8 lg:w-8 @min-[480px]:hidden ${btn.solid}`} onClick={() => setQuantity(i, round2(l.quantity + 1))}>+</button>
             </span>
             {/* Desk columns: rate, discount % off the regular price, GST %. Enter goes back to the item search for the next one. */}
             <PriceInput value={l.unitPrice} onChange={(p) => setPrice(i, p)} aria-label={`${t('print.rate')}: ${l.name}`}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); searchRef.current?.focus() } }}
-              className={`hidden h-8 w-full rounded-md border px-1.5 text-right xl:block ${l.unitPrice > 0 ? 'border-line' : 'border-udhaar'}`} />
+              className={`hidden h-8 w-full rounded-md border px-1.5 text-right @min-[480px]:block ${l.unitPrice > 0 ? 'border-line' : 'border-udhaar'}`} />
             <PercentInput percent={offOf(l)?.percent ?? 0} disabled={!(regularOf(l) > 0)} label={`${t('billTable.disc')}: ${l.name}`}
               onChange={(pct) => setPrice(i, round2(regularOf(l) * (1 - pct / 100)))} onEnter={() => searchRef.current?.focus()} />
-            <span className="hidden pt-1.5 text-right text-sm xl:block">{(() => { const p = products.find((x) => x.id === l.productId); const r = p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null; return r == null ? '—' : `${r}%` })()}</span>
-            <div className="flex w-20 items-start justify-end gap-1 xl:w-auto xl:pt-1.5">
+            <span className="hidden pt-1.5 text-right text-sm @min-[480px]:block">{(() => { const p = products.find((x) => x.id === l.productId); const r = p ? garmentRate(p.hsnCode, p.gstRate, l.unitPrice) : null; return r == null ? '—' : `${r}%` })()}</span>
+            <div className="order-2 ml-auto flex items-center justify-end gap-1 @min-[480px]:order-none @min-[480px]:ml-0 @min-[480px]:w-auto @min-[480px]:items-start @min-[480px]:pt-1.5">
               <span className="font-bold">{formatRupees(cartAmount(l))}</span>
               {/* Not wanted on this bill: take the line off (− stops at 1). */}
               <button onClick={() => setCart((c) => c.filter((_, k) => k !== i))} aria-label={`${t('remove')}: ${l.name}`} title={t('remove')}
@@ -1497,7 +1501,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               </summary>
               <div className="pb-2">
           {canScale && cart.some((l) => l.unit === 'kg' || l.unit === 'g') && (
-            <button type="button" disabled={weighing !== null} onClick={() => void weigh(-1, 'kg', true)} className={`mt-1 min-h-11 text-xs ${btn.quiet}`}>
+            <button type="button" disabled={weighing !== null} onClick={() => void weigh(-1, 'kg', true)} className={`mt-1 mr-3 block min-h-11 text-xs ${btn.quiet}`}>
               {scaleSet ? t('scale.change') : t('scale.setUp')}
             </button>
           )}
@@ -1515,7 +1519,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </details>
           ) : (<>
           {canScale && cart.some((l) => l.unit === 'kg' || l.unit === 'g') && (
-            <button type="button" disabled={weighing !== null} onClick={() => void weigh(-1, 'kg', true)} className={`mt-1 min-h-11 text-xs ${btn.quiet}`}>
+            <button type="button" disabled={weighing !== null} onClick={() => void weigh(-1, 'kg', true)} className={`mt-1 mr-3 block min-h-11 text-xs ${btn.quiet}`}>
               {scaleSet ? t('scale.change') : t('scale.setUp')}
             </button>
           )}
@@ -1538,7 +1542,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               <span>🎁 {t('gift.paying', { code: voucherPay!.code })} <button type="button" onClick={() => setVoucherPay(null)} className={`min-h-9 text-xs ${btn.quiet}`}>{t('billOff.remove')}</button></span><span>− {formatRupees(voucherAmt)}</span>
             </div>
           ) : (
-            <button type="button" onClick={() => void applyVoucher()} className="mt-1 min-h-11 text-sm font-semibold text-brand">🎁 {t('gift.use')}</button>
+            <button type="button" onClick={() => void applyVoucher()} className="mt-2 mr-2 inline-flex min-h-11 ml-0 items-center gap-1 rounded-xl border-[1.5px] border-dashed border-brand-line px-3 text-sm font-semibold text-brand">🎁 {t('gift.use')}</button>
           ))}
           {exchange && exchange.total > total && total > 0 && <p className="mt-1 text-sm font-semibold text-brand-deep">{t('exchange.leftOnSlip', { amount: formatRupees(round2(exchange.total - total)), note: exchange.noteNo })}</p>}
           {discountTotal > 0 && (
@@ -1602,7 +1606,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               <button type="button" onClick={() => setOffForm(null)} className={`min-h-11 px-2 ${btn.quiet}`}>{t('cancel')}</button>
             </div>
           ) : look !== 'card' && (
-            <button type="button" onClick={() => setOffForm({ value: '', percent: false })} className="mt-1 min-h-11 text-sm font-semibold text-brand">{t('billOff.add')}</button>
+            <button type="button" onClick={() => setOffForm({ value: '', percent: false })} className="mt-2 mr-2 inline-flex min-h-11 ml-0 items-center gap-1 rounded-xl border-[1.5px] border-dashed border-brand-line px-3 text-sm font-semibold text-brand">{t('billOff.add')}</button>
           )}
           {settings && (
             <div className="mt-2 text-sm">
@@ -1997,7 +2001,8 @@ function billReceipt(
  * only changes once the text is a number above 0.
  */
 /** The desk table's columns: #, item (with its notes under it), qty stepper, rate, disc %, GST %, amount. */
-const DESK_COLS = 'xl:grid-cols-[1.25rem_minmax(0,1fr)_4rem_4.5rem_3.5rem_3rem_5.5rem] xl:gap-x-2'
+// Seven columns from 480 px of bill width up: the bill's own width, so a narrow side column or a phone sheet gets two lines.
+const DESK_COLS = '@min-[480px]:grid-cols-[1.25rem_minmax(0,1fr)_4rem_4.5rem_3.5rem_3rem_5.5rem] @min-[480px]:gap-x-2'
 
 /**
  * A discount % box (desk table only): its own text while typing, so "12.5" can be typed although the line's price is
@@ -2016,7 +2021,7 @@ function PercentInput({ percent, onChange, onEnter, label, disabled }: { percent
       inputMode="decimal"
       aria-label={label}
       placeholder="0"
-      className="hidden h-8 w-full rounded-md border border-line px-1.5 text-right disabled:opacity-40 xl:block"
+      className="hidden h-8 w-full rounded-md border border-line px-1.5 text-right disabled:opacity-40 @min-[480px]:block"
     />
   )
 }
