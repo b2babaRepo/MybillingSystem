@@ -196,6 +196,9 @@ public sealed class Shop : Entity
     /// stock counts turns it off.</summary>
     public bool BlockBelowStock { get; set; } = true;
 
+    /// <summary>"Photo of the tag" (AI reads a tag to fill a new item): off until a platform admin turns it on for the shop.</summary>
+    public bool TagPhotos { get; set; }
+
     /// <summary>Other trades the shop also works in ("kirana" plus "sweets"). The <see cref="Type"/> is its main one.</summary>
     public string[] ExtraTypes { get => _extraTypes; set => _extraTypes = ShopTypes.Kept(value); }
 

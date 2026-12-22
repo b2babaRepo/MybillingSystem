@@ -1,3 +1,4 @@
+import { TagPhotoButton, type TagGuess } from '../components/TagPhotoButton'
 import { SuggestGroupsSheet } from '../components/SuggestGroupsSheet'
 import { BelowZeroCard } from '../components/BelowZeroCard'
 import { itemFound, itemName } from '../lib/itemName'
@@ -533,6 +534,12 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
   // A kitchen cooks its dishes to order: they aren't counted unless the shop says so (bottles, ice cream).
   const [uncounted, setUncounted] = useState(dishes)
   const [minutes, setMinutes] = useState('')
+  // Read off the tag (or typed): kept on the item, size and colour make it one size of its style.
+  const [mrp, setMrp] = useState('')
+  const [barcode, setBarcode] = useState('')
+  const [size, setSize] = useState('')
+  const [colour, setColour] = useState('')
+  const [details, setDetails] = useState('')
   const per = t(`units.${unit}`, { count: 1 })
   const shopSettings = useShopSettings(shopId).data
   const gstShop = !!shopSettings?.gstin
@@ -573,6 +580,19 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
     }
   }
 
+  // Fills only what the tag says; the shop checks every box before saving.
+  function fromTag(g: TagGuess) {
+    if (g.name) setName(g.name)
+    if (g.brand) setBrand(g.brand)
+    if (g.mrp) { setMrp(String(g.mrp)); if (!price) setPrice(String(g.mrp)) }
+    if (g.barcode) setBarcode(g.barcode)
+    if (g.size) setSize(g.size)
+    if (g.colour) setColour(g.colour)
+    const more = [g.netQuantity ? `Net ${g.netQuantity}` : null, g.details].filter(Boolean).join(' · ')
+    if (more) setDetails(more)
+    if (g.brand || g.barcode || g.size || g.colour || g.details) setMore(true)
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (hasVariants) return saveVariants()
@@ -590,6 +610,13 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
       gstRate: gst === '' ? null : Number(gst),
       hsnCode: hsn.trim() || null,
       manufacturer: brand.trim() || null,
+      mrp: Number(mrp) > 0 ? Number(mrp) : null,
+      barcode: barcode.trim() || null,
+      // A size or colour makes it one size of its style, as the size grid does, so its other sizes join it.
+      styleName: !service && (size.trim() || colour.trim()) ? added : null,
+      size: service ? null : size.trim() || null,
+      colour: service ? null : colour.trim() || null,
+      description: details.trim() || null,
       isService: service,
       durationMinutes: service && Number(minutes) > 0 ? Number(minutes) : null,
     })
@@ -600,6 +627,11 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
     setOpening('')
     setHsn('')
     setPerPack('')
+    setMrp('')
+    setBarcode('')
+    setSize('')
+    setColour('')
+    setDetails('')
     // The next item has its own level: 5 kg of sugar must not become 5 packets of biscuits.
     setReorder('')
   }
@@ -608,6 +640,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
     <Sheet title={t('addItem')} onClose={onClose}>
       {/* Stays open after saving, so a shop can add many items in a row. */}
       <form onSubmit={submit} className="space-y-3">
+        {!hasVariants && <TagPhotoButton onRead={fromTag} />}
         <Field label={t('itemName')} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
         {(() => { const like = similarNames(name, (have ?? []).map((p) => p.name)); return like.length > 0 && <p role="status" className="-mt-1 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('cat.alreadyLike', { names: like.join(', ') })}</p> })()}
         <div className="grid grid-cols-2 gap-2">
@@ -646,6 +679,15 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
           if (d.gst != null && gst === '') setGst(String(d.gst))
           if (d.hsn && hsn === '') setHsn(d.hsn)
         }} />
+        {!service && !hasVariants && <>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t('tagPhoto.mrp')} value={mrp} onChange={(e) => setMrp(typedNumber(e.target.value))} inputMode="decimal" />
+            <Field label={t('tagPhoto.barcode')} value={barcode} onChange={(e) => setBarcode(e.target.value.replace(/[^0-9A-Za-z-]/g, ''))} maxLength={30} />
+            <Field label={t('tagPhoto.size')} value={size} onChange={(e) => setSize(e.target.value)} maxLength={20} />
+            <Field label={t('tagPhoto.colour')} value={colour} onChange={(e) => setColour(e.target.value)} maxLength={40} />
+          </div>
+          {details && <Field label={t('tagPhoto.details')} value={details} onChange={(e) => setDetails(e.target.value)} maxLength={300} />}
+        </>}
         {!service && <Field label={t('brand.label')} value={brand} onChange={(e) => setBrand(e.target.value)} list="new-item-brands" maxLength={80} />}
         <datalist id="new-item-brands">{brandsOf(products).map((b) => <option key={b} value={b} />)}</datalist>
         {!hasVariants && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="h-5 w-5" />{t('salon.isService')}</label>}

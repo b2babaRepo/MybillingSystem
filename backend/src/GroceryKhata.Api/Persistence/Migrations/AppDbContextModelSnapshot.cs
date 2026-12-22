@@ -3291,6 +3291,45 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.ToTable("shop_pictures", (string)null);
                 });
 
+            modelBuilder.Entity("GroceryKhata.Api.Catalogue.TagReadMonth", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Month")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("month");
+
+                    b.Property<int>("Reads")
+                        .HasColumnType("integer")
+                        .HasColumnName("reads");
+
+                    b.Property<Guid>("ShopId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("shop_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ShopId", "Id");
+
+                    b.HasIndex("ShopId", "Month")
+                        .IsUnique();
+
+                    b.ToTable("tag_read_months", (string)null);
+                });
+
             modelBuilder.Entity("GroceryKhata.Api.Catalogue.StockMovement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16630,6 +16669,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<bool>("BlockBelowStock")
                         .HasColumnType("boolean")
                         .HasColumnName("block_below_stock");
+
+                    b.Property<bool>("TagPhotos")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tag_photos");
 
                     b.Property<string>("BlockedReason")
                         .HasColumnType("text")

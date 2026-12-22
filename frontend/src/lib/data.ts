@@ -290,6 +290,8 @@ export interface NewProduct {
   colourLabel?: string | null
   /** The brand or company. */
   manufacturer?: string | null
+  /** A longer write-up: what a tag says beyond the name (style code, batch, fabric). */
+  description?: string | null
 }
 
 export async function addProduct(shopId: string, product: NewProduct) {
