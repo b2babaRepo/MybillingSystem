@@ -63,7 +63,7 @@ interface ShopRow {
   shopCode?: string | null
 }
 interface Person { userId: string; membershipId: string; name: string; phone: string; role: 'owner' | 'staff'; isActive: boolean; lockedOut: boolean }
-interface Detail { supportUntil?: string | null; type?: ShopType; extraTypes?: ShopType[] | null; requestedTypes?: ShopType[] | null; shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
+interface Detail { tagPhotos?: boolean; supportUntil?: string | null; type?: ShopType; extraTypes?: ShopType[] | null; requestedTypes?: ShopType[] | null; shopNo?: string | null; gstin?: string | null; market?: string | null; place?: string | null; latitude?: number | null; longitude?: number | null; hasPhoto?: boolean; shop: ShopRow; address: string | null; adminNote: string | null; people: Person[]; customers: number; billsLast30Days: number; lastBillAt: string | null; lastBalanceCheck: { mismatches: number } | null }
 
 type Status = 'new' | 'active' | 'blocked' | 'all'
 type Section = 'work' | 'shops' | 'accounts' | 'plans' | 'markets' | 'items' | 'menu' | 'agents' | 'referrals' | 'farmers' | 'ai' | 'admins'
@@ -441,6 +441,27 @@ function ShopTradesAdmin({ id, d, canEdit }: { id: string; d: Detail; canEdit: b
   )
 }
 
+/** "Photo of the tag" for this shop: off until turned on here (it uses AI, paid by the platform). */
+function ShopTagPhotosAdmin({ id, on, canEdit }: { id: string; on: boolean; canEdit: boolean }) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  async function change(allowed: boolean) {
+    setBusy(true)
+    try {
+      await api(`/v1/platform/shops/${id}/tag-photos`, 'PUT', { allowed })
+      notify.success(t(allowed ? 'tagPhoto.adminOn' : 'tagPhoto.adminOff'))
+      await queryClient.invalidateQueries({ queryKey: ['platform'] })
+    } catch (e) { notify.error(e) } finally { setBusy(false) }
+  }
+  return (
+    <label className="flex min-h-11 items-start gap-3 rounded-xl border border-line p-3">
+      <input type="checkbox" checked={on} disabled={!canEdit || busy} onChange={(e) => void change(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" />
+      <span><b className="block">{t('tagPhoto.adminTitle')}</b><span className="text-sm text-muted">{t('tagPhoto.adminHint')}</span></span>
+    </label>
+  )
+}
+
 /** Where the shop is and how to know it: photo, numbers, market and map. */
 function ShopFacts({ id, d }: { id: string; d: Detail }) {
   const { t } = useTranslation()
@@ -518,6 +539,7 @@ function ShopDetail({ id, can }: { id: string; can: Can }) {
       <ShopTimeline id={id} canMessage={canSupport} />
       {canSupport && <ShopPicturesAdmin id={id} />}
       <SupportViewPanel id={id} until={d.supportUntil} />
+      <ShopTagPhotosAdmin id={id} on={!!d.tagPhotos} canEdit={canApprove} />
       <ShopTradesAdmin key={`${d.type}-${(d.extraTypes ?? []).join()}-${(d.requestedTypes ?? []).join()}`} id={id} d={d} canEdit={canApprove} />
 
       <h3 className="font-bold">{t('platform.people')}</h3>

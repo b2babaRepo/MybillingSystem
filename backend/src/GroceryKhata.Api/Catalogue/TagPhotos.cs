@@ -22,6 +22,9 @@ public sealed record TagGuess(
     public int? FreeLeft { get; init; }
 }
 
+/// <summary>Whether the shop has "Photo of the tag", and how many free photos are left this month (null: no limit).</summary>
+public sealed record TagPhotoStatus(bool Allowed, int? FreeLeft);
+
 /// <summary>How many tag photos a shop had read in a month ("2026-12").</summary>
 public sealed class TagReadMonth : Entity, ITenantOwned
 {
@@ -109,15 +112,35 @@ public static class TagPhotos
 
     public static IEndpointRouteBuilder MapTagPhotos(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/v1/products/read-tag", StatusAsync).WithTags("Catalogue").RequireAuthorization(Identity.AppPolicies.ShopMember);
         app.MapPost("/api/v1/products/read-tag", ReadAsync).WithTags("Catalogue").RequireAuthorization(Identity.AppPolicies.ShopMember)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2_200_000));
         return app;
+    }
+
+    /// <summary>Whether this shop has "Photo of the tag", and its free photos left this month (null: no limit).</summary>
+    private static async Task<TagPhotoStatus> StatusAsync(Persistence.AppDbContext db, ITenantContext tenant, Entitlements entitlements, TimeProvider clock, CancellationToken ct)
+    {
+        var allowed = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.TagPhotos).SingleOrDefaultAsync(ct);
+        if (!allowed)
+        {
+            return new TagPhotoStatus(false, null);
+        }
+
+        var month = IndiaTime.Today(clock).ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var used = await db.TagReadMonths.AsNoTracking().Where(r => r.Month == month).Select(r => r.Reads).SingleOrDefaultAsync(ct);
+        return new TagPhotoStatus(true, (await entitlements.ForShopAsync(tenant.ShopId, ct)).Has(Features.BillPhoto) ? null : Math.Max(0, FreeAMonth - used));
     }
 
     /// <summary>Reads a tag for the new item form. The photo and what it says are not saved here.</summary>
     private static async Task<IResult> ReadAsync(BillPhotoRequest request, ClaimsPrincipal user, Persistence.AppDbContext db, IServiceProvider services,
         ITenantContext tenant, Entitlements entitlements, TimeProvider clock, ILogger<ITagReader> logger, CancellationToken ct)
     {
+        if (!await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.TagPhotos).SingleOrDefaultAsync(ct))
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Photo of the tag isn't switched on for your shop.", detail: "Ask the Apna Kaarobar team to turn it on, or type the details.");
+        }
+
         // A plan with photo reading reads without limit; every other shop has its free photos this month.
         var month = IndiaTime.Today(clock).ToString("yyyy-MM", CultureInfo.InvariantCulture);
         var unlimited = (await entitlements.ForShopAsync(tenant.ShopId, ct)).Has(Features.BillPhoto);

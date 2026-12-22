@@ -110,7 +110,7 @@ public sealed record PlatformShopDetail(
     PlatformShopRow Shop, string? Address, string? AdminNote, IReadOnlyList<PlatformPerson> People,
     int Customers, int BillsLast30Days, DateTimeOffset? LastBillAt, BalanceCheckDto? LastBalanceCheck,
     string? ShopNo = null, string? Gstin = null, string? Market = null, string? Place = null, double? Latitude = null, double? Longitude = null, bool HasPhoto = false,
-    ShopType Type = ShopType.Kirana, IReadOnlyList<ShopType>? ExtraTypes = null, IReadOnlyList<ShopType>? RequestedTypes = null, DateTimeOffset? SupportUntil = null);
+    ShopType Type = ShopType.Kirana, IReadOnlyList<ShopType>? ExtraTypes = null, IReadOnlyList<ShopType>? RequestedTypes = null, DateTimeOffset? SupportUntil = null, bool TagPhotos = false);
 
 public sealed record BlockRequest(string? Reason);
 
@@ -118,6 +118,9 @@ public sealed record BlockRequest(string? Reason);
 public sealed record ShopTradesRequest(ShopType Type, IReadOnlyList<ShopType>? ExtraTypes);
 
 public sealed record NoteRequest(string? Note);
+
+/// <summary>Whether the shop may use "Photo of the tag".</summary>
+public sealed record TagPhotosRequest(bool Allowed);
 
 public sealed record CreateShopRequest(
     string? ShopName, string? OwnerName, string? Phone, string? Area, ShopType? Type, string? Language, IReadOnlyList<AddPersonRequest>? People = null,
@@ -161,6 +164,9 @@ public static class PlatformEndpoints
         group.MapPost("/shops/{id:guid}/unblock", UnblockAsync).RequireAuthorization(AppPolicies.PlatformApprover);
         group.MapPut("/shops/{id:guid}/note", NoteAsync).RequireAuthorization(AppPolicies.PlatformSupport);
         group.MapPut("/shops/{id:guid}/trades", TradesAsync).RequireAuthorization(AppPolicies.PlatformApprover);
+        group.MapPut("/shops/{id:guid}/tag-photos", (Guid id, TagPhotosRequest request, AppDbContext db, ClaimsPrincipal user, IServiceScopeFactory scopes, CancellationToken ct) =>
+            ChangeAsync(id, db, ct, shop => shop.TagPhotos = request.Allowed, scopes, user, request.Allowed ? "tag-photos-on" : "tag-photos-off"))
+            .RequireAuthorization(AppPolicies.PlatformApprover);
         group.MapPost("/users/{userId:guid}/unlock", UnlockAsync).RequireAuthorization(AppPolicies.PlatformSupport);
         group.MapGet("/admins", ListAdminsAsync).RequireAuthorization(AppPolicies.PlatformSuper);
         group.MapPost("/admins", AddAdminAsync).RequireAuthorization(AppPolicies.PlatformSuper);
@@ -493,7 +499,7 @@ public static class PlatformEndpoints
             shop.MarketId is { } marketId ? await db.Markets.AsNoTracking().Where(m => m.Id == marketId).Select(m => m.Name).SingleOrDefaultAsync(ct) : null,
             string.Join(", ", new[] { shop.Village, shop.City, shop.District, shop.State }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } place ? place : null,
             shop.Latitude, shop.Longitude, await db.ShopPhotos.AnyAsync(p => p.ShopId == id, ct),
-            shop.Type, ShopTypes.Parse(shop.ExtraTypes), shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), SupportAccess.Active(shop.SupportAccessUntil, clock)));
+            shop.Type, ShopTypes.Parse(shop.ExtraTypes), shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), SupportAccess.Active(shop.SupportAccessUntil, clock), shop.TagPhotos));
     }
 
     private static Task<IResult> ApproveAsync(Guid id, AppDbContext db, TimeProvider clock, ClaimsPrincipal user, IServiceScopeFactory scopes, ILogger<PlatformAdmin> logger, CancellationToken ct) =>

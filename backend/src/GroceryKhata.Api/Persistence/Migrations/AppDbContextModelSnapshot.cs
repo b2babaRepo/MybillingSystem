@@ -16670,6 +16670,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("block_below_stock");
 
+                    b.Property<bool>("TagPhotos")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tag_photos");
+
                     b.Property<string>("BlockedReason")
                         .HasColumnType("text")
                         .HasColumnName("blocked_reason");

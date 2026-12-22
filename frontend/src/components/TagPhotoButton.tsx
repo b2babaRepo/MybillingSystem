@@ -16,10 +16,12 @@ export interface TagGuess { name: string | null; brand: string | null; size: str
 export function TagPhotoButton({ onRead }: { onRead: (guess: TagGuess) => void }) {
   const { t } = useTranslation()
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api<{ consentedAt: string | null; canReadPhotos: boolean }>('/v1/me/ai'), staleTime: 60_000, retry: false }).data
+  // Switched on for the shop by the platform; the free photos left this month (null: no limit).
+  const status = useQuery({ queryKey: ['tag-photos'], queryFn: () => api<{ allowed: boolean; freeLeft: number | null }>('/v1/products/read-tag'), staleTime: 60_000, retry: false }).data
   const file = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  if (!ai?.canReadPhotos) return null
+  if (!ai?.canReadPhotos || !status?.allowed) return null
 
   async function read(picked: File) {
     setBusy(true)
@@ -45,6 +47,7 @@ export function TagPhotoButton({ onRead }: { onRead: (guess: TagGuess) => void }
         {busy ? t('tagPhoto.reading') : `📷 ${t('tagPhoto.button')}`}
       </button>
       {!ai.consentedAt && !message && <p className="text-xs text-muted">{t('tagPhoto.consent')}</p>}
+      {!message && status.freeLeft != null && <p className="text-xs text-muted">{t('tagPhoto.freeLeft', { count: status.freeLeft })}</p>}
       {message && <p role="status" className="text-sm font-semibold text-brand-deep">{message}</p>}
     </div>
   )
