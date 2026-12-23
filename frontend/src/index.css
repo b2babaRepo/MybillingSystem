@@ -173,9 +173,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   /* Brand and warning text lighten on dark backgrounds, as the palette classes they replace did. */
   .text-brand:not([data-light], [data-light] *), .text-brand-strong:not([data-light], [data-light] *), .text-brand-deep:not([data-light], [data-light] *) { color: #5eead4; }
   .text-warn:not([data-light], [data-light] *), .text-warn-ink:not([data-light], [data-light] *) { color: #fcd34d; }
-  .hover\:bg-brand-soft\:hover:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.22); }
-  .hover\:bg-warn-soft\:hover:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.22); }
-  .hover\:bg-due-soft\:hover:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.22); }
+  .hover\:bg-brand-soft:hover:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.22); }
+  .hover\:bg-warn-soft:hover:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.22); }
+  .hover\:bg-due-soft:hover:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.22); }
   .bg-white:not([data-light], [data-light] *) { background-color: #16221f; }
   /* The violet "type" badge on group names (Item, Sub-type). */
   .bg-\[\#ede9fe\]:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.2); }
@@ -183,43 +183,43 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   .bg-white\/95:not([data-light], [data-light] *), .bg-white\/90:not([data-light], [data-light] *) { background-color: rgb(22 34 31 / 0.95); }
   .bg-\[\#edf2f1\]:not([data-light], [data-light] *), .bg-\[\#f1f5f4\]:not([data-light], [data-light] *), .bg-\[\#f3f6f5\]:not([data-light], [data-light] *), .bg-\[\#e0efec\]:not([data-light], [data-light] *), .bg-slate-100:not([data-light], [data-light] *), .bg-slate-50:not([data-light], [data-light] *), .bg-slate-200:not([data-light], [data-light] *), .bg-\[\#cfd8d6\]:not([data-light], [data-light] *) { background-color: #22322f; }
   .bg-\[\#f6faf9\]:not([data-light], [data-light] *), .bg-\[\#f4f8f7\]:not([data-light], [data-light] *), .bg-\[\#fafbfb\]:not([data-light], [data-light] *), .bg-\[\#fffdf6\]:not([data-light], [data-light] *), .bg-\[\#f3efe4\]:not([data-light], [data-light] *) { background-color: #1c2a27; }
-  .hover\:bg-\[\#f6faf9\]\:hover:not([data-light], [data-light] *), .hover\:bg-white\:hover:not([data-light], [data-light] *), .active\:bg-\[\#edf2f1\]\:active:not([data-light], [data-light] *), .lg\:hover\:bg-\[\#f6faf9\]\:hover:not([data-light], [data-light] *), .active\:bg-slate-50\:active:not([data-light], [data-light] *) { background-color: #243633; }
+  .hover\:bg-\[\#f6faf9\]:hover:not([data-light], [data-light] *), .hover\:bg-white:hover:not([data-light], [data-light] *), .active\:bg-\[\#edf2f1\]:active:not([data-light], [data-light] *), .lg\:hover\:bg-\[\#f6faf9\]:hover:not([data-light], [data-light] *), .active\:bg-slate-50:active:not([data-light], [data-light] *) { background-color: #243633; }
   .bg-teal-50:not([data-light], [data-light] *), .bg-teal-50\/60:not([data-light], [data-light] *), .bg-teal-50\/40:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.12); }
   .bg-teal-100:not([data-light], [data-light] *), .bg-teal-200:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.2); }
-  .hover\:bg-teal-50\:hover:not([data-light], [data-light] *), .hover\:bg-teal-100\:hover:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.22); }
+  .hover\:bg-teal-50:hover:not([data-light], [data-light] *), .hover\:bg-teal-100:hover:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.22); }
   .bg-amber-50:not([data-light], [data-light] *), .bg-amber-50\/60:not([data-light], [data-light] *), .bg-amber-50\/40:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.12); }
   .bg-amber-100:not([data-light], [data-light] *), .bg-amber-200:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.2); }
-  .hover\:bg-amber-50\:hover:not([data-light], [data-light] *), .hover\:bg-amber-100\:hover:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.22); }
+  .hover\:bg-amber-50:hover:not([data-light], [data-light] *), .hover\:bg-amber-100:hover:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.22); }
   .bg-red-50:not([data-light], [data-light] *), .bg-red-50\/60:not([data-light], [data-light] *), .bg-red-50\/40:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.12); }
   .bg-red-100:not([data-light], [data-light] *), .bg-red-200:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.2); }
-  .hover\:bg-red-50\:hover:not([data-light], [data-light] *), .hover\:bg-red-100\:hover:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.22); }
+  .hover\:bg-red-50:hover:not([data-light], [data-light] *), .hover\:bg-red-100:hover:not([data-light], [data-light] *) { background-color: rgb(239 68 68 / 0.22); }
   .bg-emerald-50:not([data-light], [data-light] *), .bg-emerald-50\/60:not([data-light], [data-light] *), .bg-emerald-50\/40:not([data-light], [data-light] *) { background-color: rgb(16 185 129 / 0.12); }
   .bg-emerald-100:not([data-light], [data-light] *), .bg-emerald-200:not([data-light], [data-light] *) { background-color: rgb(16 185 129 / 0.2); }
-  .hover\:bg-emerald-50\:hover:not([data-light], [data-light] *), .hover\:bg-emerald-100\:hover:not([data-light], [data-light] *) { background-color: rgb(16 185 129 / 0.22); }
+  .hover\:bg-emerald-50:hover:not([data-light], [data-light] *), .hover\:bg-emerald-100:hover:not([data-light], [data-light] *) { background-color: rgb(16 185 129 / 0.22); }
   .bg-green-50:not([data-light], [data-light] *), .bg-green-50\/60:not([data-light], [data-light] *), .bg-green-50\/40:not([data-light], [data-light] *) { background-color: rgb(34 197 94 / 0.12); }
   .bg-green-100:not([data-light], [data-light] *), .bg-green-200:not([data-light], [data-light] *) { background-color: rgb(34 197 94 / 0.2); }
-  .hover\:bg-green-50\:hover:not([data-light], [data-light] *), .hover\:bg-green-100\:hover:not([data-light], [data-light] *) { background-color: rgb(34 197 94 / 0.22); }
+  .hover\:bg-green-50:hover:not([data-light], [data-light] *), .hover\:bg-green-100:hover:not([data-light], [data-light] *) { background-color: rgb(34 197 94 / 0.22); }
   .bg-orange-50:not([data-light], [data-light] *), .bg-orange-50\/60:not([data-light], [data-light] *), .bg-orange-50\/40:not([data-light], [data-light] *) { background-color: rgb(249 115 22 / 0.12); }
   .bg-orange-100:not([data-light], [data-light] *), .bg-orange-200:not([data-light], [data-light] *) { background-color: rgb(249 115 22 / 0.2); }
-  .hover\:bg-orange-50\:hover:not([data-light], [data-light] *), .hover\:bg-orange-100\:hover:not([data-light], [data-light] *) { background-color: rgb(249 115 22 / 0.22); }
+  .hover\:bg-orange-50:hover:not([data-light], [data-light] *), .hover\:bg-orange-100:hover:not([data-light], [data-light] *) { background-color: rgb(249 115 22 / 0.22); }
   .bg-blue-50:not([data-light], [data-light] *), .bg-blue-50\/60:not([data-light], [data-light] *), .bg-blue-50\/40:not([data-light], [data-light] *) { background-color: rgb(59 130 246 / 0.12); }
   .bg-blue-100:not([data-light], [data-light] *), .bg-blue-200:not([data-light], [data-light] *) { background-color: rgb(59 130 246 / 0.2); }
-  .hover\:bg-blue-50\:hover:not([data-light], [data-light] *), .hover\:bg-blue-100\:hover:not([data-light], [data-light] *) { background-color: rgb(59 130 246 / 0.22); }
+  .hover\:bg-blue-50:hover:not([data-light], [data-light] *), .hover\:bg-blue-100:hover:not([data-light], [data-light] *) { background-color: rgb(59 130 246 / 0.22); }
   .bg-violet-50:not([data-light], [data-light] *), .bg-violet-50\/60:not([data-light], [data-light] *), .bg-violet-50\/40:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.12); }
   .bg-violet-100:not([data-light], [data-light] *), .bg-violet-200:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.2); }
-  .hover\:bg-violet-50\:hover:not([data-light], [data-light] *), .hover\:bg-violet-100\:hover:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.22); }
+  .hover\:bg-violet-50:hover:not([data-light], [data-light] *), .hover\:bg-violet-100:hover:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.22); }
   .bg-sky-50:not([data-light], [data-light] *), .bg-sky-50\/60:not([data-light], [data-light] *), .bg-sky-50\/40:not([data-light], [data-light] *) { background-color: rgb(14 165 233 / 0.12); }
   .bg-sky-100:not([data-light], [data-light] *), .bg-sky-200:not([data-light], [data-light] *) { background-color: rgb(14 165 233 / 0.2); }
-  .hover\:bg-sky-50\:hover:not([data-light], [data-light] *), .hover\:bg-sky-100\:hover:not([data-light], [data-light] *) { background-color: rgb(14 165 233 / 0.22); }
+  .hover\:bg-sky-50:hover:not([data-light], [data-light] *), .hover\:bg-sky-100:hover:not([data-light], [data-light] *) { background-color: rgb(14 165 233 / 0.22); }
   .bg-pink-50:not([data-light], [data-light] *), .bg-pink-50\/60:not([data-light], [data-light] *), .bg-pink-50\/40:not([data-light], [data-light] *) { background-color: rgb(236 72 153 / 0.12); }
   .bg-pink-100:not([data-light], [data-light] *), .bg-pink-200:not([data-light], [data-light] *) { background-color: rgb(236 72 153 / 0.2); }
-  .hover\:bg-pink-50\:hover:not([data-light], [data-light] *), .hover\:bg-pink-100\:hover:not([data-light], [data-light] *) { background-color: rgb(236 72 153 / 0.22); }
+  .hover\:bg-pink-50:hover:not([data-light], [data-light] *), .hover\:bg-pink-100:hover:not([data-light], [data-light] *) { background-color: rgb(236 72 153 / 0.22); }
   .bg-rose-50:not([data-light], [data-light] *), .bg-rose-50\/60:not([data-light], [data-light] *), .bg-rose-50\/40:not([data-light], [data-light] *) { background-color: rgb(244 63 94 / 0.12); }
   .bg-rose-100:not([data-light], [data-light] *), .bg-rose-200:not([data-light], [data-light] *) { background-color: rgb(244 63 94 / 0.2); }
-  .hover\:bg-rose-50\:hover:not([data-light], [data-light] *), .hover\:bg-rose-100\:hover:not([data-light], [data-light] *) { background-color: rgb(244 63 94 / 0.22); }
+  .hover\:bg-rose-50:hover:not([data-light], [data-light] *), .hover\:bg-rose-100:hover:not([data-light], [data-light] *) { background-color: rgb(244 63 94 / 0.22); }
   .bg-cyan-50:not([data-light], [data-light] *), .bg-cyan-50\/60:not([data-light], [data-light] *), .bg-cyan-50\/40:not([data-light], [data-light] *) { background-color: rgb(6 182 212 / 0.12); }
   .bg-cyan-100:not([data-light], [data-light] *), .bg-cyan-200:not([data-light], [data-light] *) { background-color: rgb(6 182 212 / 0.2); }
-  .hover\:bg-cyan-50\:hover:not([data-light], [data-light] *), .hover\:bg-cyan-100\:hover:not([data-light], [data-light] *) { background-color: rgb(6 182 212 / 0.22); }
+  .hover\:bg-cyan-50:hover:not([data-light], [data-light] *), .hover\:bg-cyan-100:hover:not([data-light], [data-light] *) { background-color: rgb(6 182 212 / 0.22); }
   .text-teal-700:not([data-light], [data-light] *), .text-teal-800:not([data-light], [data-light] *), .text-teal-900:not([data-light], [data-light] *) { color: #5eead4; }
   .text-amber-700:not([data-light], [data-light] *), .text-amber-800:not([data-light], [data-light] *), .text-amber-900:not([data-light], [data-light] *) { color: #fcd34d; }
   .text-red-700:not([data-light], [data-light] *), .text-red-800:not([data-light], [data-light] *), .text-red-900:not([data-light], [data-light] *) { color: #fca5a5; }
@@ -264,6 +264,31 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   .text-\[\#6d28d9\]:not([data-light], [data-light] *), .text-\[\#5b21b6\]:not([data-light], [data-light] *) { color: #c4b5fd; }
   .text-\[\#be123c\]:not([data-light], [data-light] *) { color: #fda4af; }
   .text-\[\#33423d\]:not([data-light], [data-light] *), .text-\[\#3d4c48\]:not([data-light], [data-light] *), .text-\[\#1c1917\]:not([data-light], [data-light] *) { color: var(--color-ink); }
+  /* The rest of the light tints, and the ones used only on hover, on focus or at one screen width. */
+  .bg-\[\#eef6f4\]:not([data-light], [data-light] *) { background-color: rgb(20 184 166 / 0.12); }
+  .bg-\[\#dcfce7\]:not([data-light], [data-light] *), .bg-\[\#effaf3\]:not([data-light], [data-light] *), .bg-\[\#eef6e6\]:not([data-light], [data-light] *), .bg-lime-50:not([data-light], [data-light] *) { background-color: rgb(34 197 94 / 0.12); }
+  .bg-\[\#f7f4ff\]:not([data-light], [data-light] *) { background-color: rgb(139 92 246 / 0.12); }
+  .bg-\[\#fde8ec\]\/50:not([data-light], [data-light] *), .bg-\[\#fde8ec\]\/60:not([data-light], [data-light] *), .bg-\[\#fdecec\]:not([data-light], [data-light] *) { background-color: rgb(244 63 94 / 0.12); }
+  .hover\:bg-\[\#fbdcdc\]:hover:not([data-light], [data-light] *) { background-color: rgb(244 63 94 / 0.22); }
+  .bg-\[\#fdf1e3\]\/70:not([data-light], [data-light] *), .bg-\[\#fff4d6\]:not([data-light], [data-light] *), .bg-\[\#fff4d6\]\/60:not([data-light], [data-light] *) { background-color: rgb(245 158 11 / 0.12); }
+  .bg-gray-50:not([data-light], [data-light] *) { background-color: #1c2a27; }
+  .even\:bg-\[\#fafcfb\]:nth-child(even):not([data-light], [data-light] *) { background-color: #1c2a27; }
+  .disabled\:bg-\[\#f6faf9\]:disabled:not([data-light], [data-light] *) { background-color: #1c2a27; }
+  .bg-white\/80:not([data-light], [data-light] *) { background-color: rgb(255 255 255 / 0.12); }
+  .hover\:bg-gray-50:hover:not([data-light], [data-light] *) { background-color: #243633; }
+  .focus\:bg-white:focus:not([data-light], [data-light] *), .focus\:bg-gray-100:focus:not([data-light], [data-light] *) { background-color: #243633; }
+  @media (max-width: 1023px) {
+    .max-lg\:bg-white:not([data-light], [data-light] *) { background-color: #16221f; }
+  }
+  @media (min-width: 1024px) {
+    .lg\:bg-white:not([data-light], [data-light] *) { background-color: #16221f; }
+    .lg\:bg-gray-50:not([data-light], [data-light] *) { background-color: #1c2a27; }
+  }
+  @media (min-width: 1280px) {
+    .xl\:bg-white:not([data-light], [data-light] *) { background-color: #16221f; }
+  }
+  .text-\[\#166534\]:not([data-light], [data-light] *), .text-\[\#3f6212\]:not([data-light], [data-light] *), .text-lime-700:not([data-light], [data-light] *) { color: #86efac; }
+  .text-\[\#b42318\]:not([data-light], [data-light] *) { color: #fca5a5; }
   /* Count badges and solid chips: white text keeps the deeper light-mode colour behind it. */
   .bg-udhaar.text-white:not([data-light], [data-light] *) { background-color: #c2410c; }
   .bg-due.text-white:not([data-light], [data-light] *) { background-color: #b91c1c; }
