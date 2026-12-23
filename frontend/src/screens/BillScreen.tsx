@@ -614,7 +614,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const [dueOn, setDueOn] = useState('')
   const payWay = upiPart === null ? mode : splitWith
   const refWay = (upiPart === null ? paidAmount : upiPaid) > 0 && isRefWay(payWay) ? payWay : null
-  // A cheque is not money yet: the bill goes on the khata and the cheque against it, waiting on the bank.
+  // A cheque waits on the bank: the bill goes on the khata and the cheque against it, pending until cleared.
   const byCheque = refWay === 'cheque'
   const paidNow = byCheque ? 0 : paidAmount
   const reference = refWay && !byCheque ? refText(refWay, payRef) : null

@@ -543,7 +543,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
         payments, creditReason, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
         prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       })
-      // A cheque goes against the khata the bill is on, and counts as money once it clears. In the same queue, after the bill.
+      // A cheque goes against the khata the bill is on, pending until it clears. In the same queue, after the bill.
       if (byCheque && customer) { const c = refOf('cheque'); await addKhataEntry(shopId, { id: customer.id, name: customer.name }, 'payment', total, 'cheque', '', '', { no: c.no, bank: c.bank, date: c.date }) }
       notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
       setLastSaved(result.id)
