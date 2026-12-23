@@ -234,7 +234,9 @@ public sealed record OldMetalRequest(string? Description, string Metal, decimal 
 
 /// <summary>WithoutGst: a GST-registered shop's choice to make this bill without GST. A shop with no GSTIN (or on
 /// composition) never collects GST, so the bill is always without it there.</summary>
-public sealed record JewelleryQuoteRequest(Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal, Guid? SchemeMemberId = null, bool WithoutGst = false);
+public sealed record JewelleryQuoteRequest(Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal, Guid? SchemeMemberId = null, bool WithoutGst = false,
+    // The day of a bill the owner dates back: priced at that day's rate. Null: today.
+    DateOnly? BillDate = null);
 
 public sealed record JewelleryBillRequest(
     Guid BillId, Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal,
@@ -247,7 +249,15 @@ public sealed record JewelleryBillRequest(
     Guid? EstimateId = null,
     bool WithoutGst = false,
     // A wholesale customer pays part of the bill from fine metal they deposited on their metal account.
-    Guid? DepositPartyId = null, decimal? DepositFine = null, string? DepositMetal = null);
+    Guid? DepositPartyId = null, decimal? DepositFine = null, string? DepositMetal = null,
+    // A bill the owner dates back, within this month: that day's rate, cash limit and old-metal entry. Null: now.
+    DateTimeOffset? OccurredAt = null);
+
+/// <summary>The moment a back-dated bill belongs to, for everything worked out "today".</summary>
+internal sealed class BillClock(DateTimeOffset at) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => at.ToUniversalTime();
+}
 
 public sealed record JewelleryLineDto(
     int LineNo, Guid? PieceId, int? TagNo, string Name, string Metal, int Purity, decimal Gross, decimal Stone, decimal Net, decimal RatePerGram,
@@ -293,11 +303,11 @@ public static class JewelleryMath
     public static async Task<decimal> CashTodayAsync(AppDbContext db, Guid customerId, TimeProvider clock, CancellationToken ct)
     {
         var today = IndiaTime.Today(clock);
-        var dayStart = IndiaTime.Day(today).Start;
-        // A bill paid partly in cash counts only its cash part (split parts live on the bill).
+        var (dayStart, dayEnd) = IndiaTime.Day(today);
+        // By the bill's own date, so a bill dated back counts on its day. A bill paid partly in cash counts only its cash part (split parts live on the bill).
         var paidToday = await (from jb in db.JewelleryBills
                                join b in db.Bills on jb.BillId equals b.Id
-                               where jb.CustomerId == customerId && jb.CreatedAt >= dayStart && b.CancelledAt == null
+                               where jb.CustomerId == customerId && b.OccurredAt >= dayStart && b.OccurredAt < dayEnd && b.CancelledAt == null
                                select new { jb.Mode, jb.MoneyPaid, b.Payments, Goods = jb.OldMetalValue + jb.DepositValue }).ToListAsync(ct);
         var bills = paidToday.Sum(x => JewelleryMoney.CashOn(x.Mode, x.MoneyPaid, x.Payments, x.Goods));
         var girvi = await (from p in db.GirviPayments
@@ -481,7 +491,10 @@ public static class JewelleryEndpoints
     /// <summary>The latest rate for every metal and purity (purities not set come from the pure rate), and today's changes.</summary>
     internal static async Task<MetalRatesDto> CurrentRatesAsync(AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var all = await db.MetalRates.AsNoTracking().OrderByDescending(r => r.CreatedAt).Take(500).ToListAsync(ct);
+        // As of the clock's day: a back-dated bill is priced at the rate of its own day (the oldest known, if none was set by then).
+        var dayEnd = IndiaTime.Day(IndiaTime.Today(clock)).End;
+        var all = await db.MetalRates.AsNoTracking().Where(r => r.CreatedAt < dayEnd).OrderByDescending(r => r.CreatedAt).Take(500).ToListAsync(ct);
+        if (all.Count == 0) all = await db.MetalRates.AsNoTracking().OrderBy(r => r.CreatedAt).Take(1).ToListAsync(ct);
         var latest = all.GroupBy(r => (r.Metal, r.Purity)).ToDictionary(g => g.Key, g => g.First());
         var current = new List<MetalRateDto>();
         foreach (var (metal, purities) in new[] { ("gold", JewelleryMath.GoldPurities), ("silver", JewelleryMath.SilverPurities) })
@@ -580,8 +593,12 @@ public static class JewelleryEndpoints
             }
             else
             {
-                var like = $"%{text.ToLowerInvariant()}%";
-                query = query.Where(p => EF.Functions.Like(p.Name.ToLower(), like) || (p.Huid != null && EF.Functions.Like(p.Huid.ToLower(), like)) || (p.Category != null && EF.Functions.Like(p.Category.ToLower(), like)));
+                // Every word typed, in any order: "ring gents" finds "Gents ring".
+                foreach (var word in text.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(6))
+                {
+                    var like = $"%{word}%";
+                    query = query.Where(p => EF.Functions.Like(p.Name.ToLower(), like) || (p.Huid != null && EF.Functions.Like(p.Huid.ToLower(), like)) || (p.Category != null && EF.Functions.Like(p.Category.ToLower(), like)));
+                }
             }
         }
 
@@ -906,6 +923,7 @@ public static class JewelleryEndpoints
 
     private static async Task<IResult> QuoteAsync(JewelleryQuoteRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
+        if (request.BillDate is { } day && day < IndiaTime.Today(clock)) clock = new BillClock(IndiaTime.Day(day).Start.AddHours(12));
         var (worked, problem) = await WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, request.SchemeMemberId, request.WithoutGst);
         return worked is null ? Invalid("Lines", problem!) : TypedResults.Ok(worked.Quote);
     }
@@ -917,7 +935,30 @@ public static class JewelleryEndpoints
     /// </summary>
     private static async Task<IResult> BillAsync(JewelleryBillRequest request, ClaimsPrincipal user, AppDbContext db, LedgerService ledger, TimeProvider clock, CancellationToken ct)
     {
+        // One jewellery bill at a time in a shop: each piece is one of a kind, and two counters (or a double press) billing
+        // it at the same moment would both find it in stock. The lock is the connection's, as the bill has its own transactions.
+        var key = $"jewellery-bill:{db.ShopIdNow}";
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtext({key}))", ct);
+            try { return await SaveBillAsync(request, user, db, ledger, clock, ct); }
+            finally { await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtext({key}))", CancellationToken.None); }
+        }
+        finally { await db.Database.CloseConnectionAsync(); }
+    }
+
+    private static async Task<IResult> SaveBillAsync(JewelleryBillRequest request, ClaimsPrincipal user, AppDbContext db, LedgerService ledger, TimeProvider clock, CancellationToken ct)
+    {
         if (await db.JewelleryBills.AsNoTracking().AnyAsync(b => b.BillId == request.BillId, ct)) return await BillDetailAsync(request.BillId, db, ct);
+        if (request.OccurredAt is { } at)
+        {
+            if (!LedgerEndpoints.IsOwner(user)) return Invalid("OccurredAt", "Only the owner can date a bill back.");
+            var (today, billDay) = (IndiaTime.Today(clock), IndiaTime.DayOf(at));
+            if (at > clock.GetUtcNow() || billDay < new DateOnly(today.Year, today.Month, 1)) return Invalid("OccurredAt", "A bill can be dated back only within this month.");
+            clock = new BillClock(at);
+        }
+
         var parts = (request.Payments ?? []).Where(p => p.Amount != 0).ToList();
         if (parts.Any(p => p.Mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card))) return Invalid("Payments", "Take cash, UPI or card.");
         if (parts.Any(p => p.Amount < 0 || decimal.Round(p.Amount, 2) != p.Amount)) return Invalid("Payments", "Enter each amount received.");
@@ -976,7 +1017,7 @@ public static class JewelleryEndpoints
             var main = parts.FindIndex(p => p.Mode == mode);
             billParts = parts.Select((p, i) => i == main ? p with { Amount = p.Amount + (covered - request.MoneyPaid) } : p).ToList();
         }
-        var result = await ledger.CreateBillAsync(new BillRequest(request.BillId, request.CustomerId, billLines, covered, mode, null, Payments: billParts, DueOn: covered < q.Total ? request.DueOn : null, WithoutGst: !q.GstCharged), user.UserId()!.Value, ct,
+        var result = await ledger.CreateBillAsync(new BillRequest(request.BillId, request.CustomerId, billLines, covered, mode, request.OccurredAt, Payments: billParts, DueOn: covered < q.Total ? request.DueOn : null, WithoutGst: !q.GstCharged), user.UserId()!.Value, ct,
             isOwner: LedgerEndpoints.IsOwner(user), taxSnapshot: taxSnapshot);
         if (result.Value is not { } bill) return result.ToHttp("");
 
