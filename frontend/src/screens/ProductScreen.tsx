@@ -756,8 +756,8 @@ function BarcodeRow({ product }: { product: Product }) {
     try {
       const r = await api<{ barcode: string | null }>(path, method, body)
       setCode(r.barcode ?? '')
-      setMessage(shownDone(t('saved')))
-      notify.success(t('saved'))
+      setMessage(shownDone(t('itemFix.barcodeSaved')))
+      notify.success(t('itemFix.barcodeSaved'))
       void queryClient.invalidateQueries()
     } catch (e) {
       setMessage(shownError(e))
