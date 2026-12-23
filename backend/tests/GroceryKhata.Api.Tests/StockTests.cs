@@ -59,7 +59,9 @@ public sealed class StockTests(ApiFactory api)
     {
         var (shop, _) = await api.SignUpAsync();
         var soap = await CreateProductAsync(shop, "Soap", "piece", 40m, openingStock: 7m);
-        (await shop.PutJsonAsync($"/api/v1/products/{soap.Id}/barcode", new { barcode = "8901030000017" })).EnsureSuccessStatusCode();
+        (await shop.PutJsonAsync($"/api/v1/products/{soap.Id}/barcode", new { barcode = "8901030000010" })).EnsureSuccessStatusCode();
+
+        (await shop.PutJsonAsync("/api/v1/products/rates", new { rates = new[] { new { productId = soap.Id, sellingPrice = 0m } } })).EnsureSuccessStatusCode();
 
         (await shop.PostJsonAsync($"/api/v1/products/{soap.Id}/remove", new { })).EnsureSuccessStatusCode();
         Assert.DoesNotContain(await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products"), p => p.Id == soap.Id);
@@ -67,9 +69,9 @@ public sealed class StockTests(ApiFactory api)
 
         // Its barcode went to another item meanwhile: that one keeps it, and the old item still comes back.
         var other = await CreateProductAsync(shop, "New soap", "piece", 45m);
-        (await shop.PutJsonAsync($"/api/v1/products/{other.Id}/barcode", new { barcode = "8901030000017" })).EnsureSuccessStatusCode();
+        (await shop.PutJsonAsync($"/api/v1/products/{other.Id}/barcode", new { barcode = "8901030000010" })).EnsureSuccessStatusCode();
         var back = await (await shop.PostJsonAsync($"/api/v1/products/{soap.Id}/restore", new { })).ReadAsync<ProductDto>();
-        Assert.Equal((7m, 40m, null), (back.Stock, back.SellingPrice, back.Barcode));
+        Assert.Equal((7m, 0m, null), (back.Stock, back.SellingPrice, back.Barcode));
         Assert.Contains(await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products"), p => p.Id == soap.Id);
 
         Assert.Equal(HttpStatusCode.NotFound, (await shop.PostJsonAsync($"/api/v1/products/{Guid.CreateVersion7()}/remove", new { })).StatusCode);
