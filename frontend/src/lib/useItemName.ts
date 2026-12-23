@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useProducts } from './data'
+import { useProducts } from './products'
 import { itemName } from './itemName'
 
 /**

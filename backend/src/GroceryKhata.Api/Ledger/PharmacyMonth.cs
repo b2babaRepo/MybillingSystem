@@ -52,8 +52,8 @@ public static class PharmacyMonth
         var outputGst = taxed.Sum(t => t.Item2) - returnedGst;
 
         var purchases = await db.Purchases.AsNoTracking().Include(p => p.Lines).Where(p => p.OccurredAt >= start && p.OccurredAt < end && p.CancelledAt == null).ToListAsync(ct);
-        // A composition shop can't take input credit: GST paid to the distributor is part of the cost.
-        var inputGst = composition ? 0 : purchases.Sum(p => p.Lines.Sum(l => l.Gst));
+        // A shop without a GSTIN, or on composition, can't take input credit: GST paid to the distributor is part of the cost.
+        var inputGst = !await GstExport.ClaimsInputTaxAsync(db, ct) ? 0 : purchases.Sum(p => p.Lines.Sum(l => l.Gst));
         var payable = Math.Max(0, outputGst - inputGst);
 
         var costOfSales = lines.Sum(x => x.Line.UnitCost is { } c ? Money.LineAmount(x.Line.Quantity, c, x.Line.Unit) : 0) - returnedCost;

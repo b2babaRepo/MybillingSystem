@@ -16,7 +16,7 @@ import { Button, Drawer, Field } from './ui'
 const text = (n: number | null | undefined) => (n ? String(n) : '')
 
 /**
- * An item put in wrong, set right in one place: the count on the shelf, what it cost, its price and MRP, or off the
+ * An item put in wrong, set right in one place: the count on the shelf (not in a shop that keeps none), what it cost, its price and MRP, or off the
  * list altogether. The right count is typed; the app works out the difference and keeps it in the stock history.
  */
 export function FixItem({ shopId, product, isOwner }: { shopId: string; product: Product; isOwner: boolean }) {
@@ -26,7 +26,7 @@ export function FixItem({ shopId, product, isOwner }: { shopId: string; product:
     <>
       <button type="button" onClick={() => setOpen(true)} disabled={product.pending}
         className="flex min-h-14 w-full items-center gap-3 rounded-card border border-line bg-white px-4 py-2 text-left shadow-sm disabled:opacity-50">
-        <span className="min-w-0 flex-1"><b className="block">{t('itemFix.title')}</b><span className="block text-sm text-muted">{t(product.isService ? 'itemFix.hintService' : 'itemFix.hint')}</span></span>
+        <span className="min-w-0 flex-1"><b className="block">{t('itemFix.title')}</b><span className="block text-sm text-muted">{t(product.isService || product.noShelf ? 'itemFix.hintService' : 'itemFix.hint')}</span></span>
         <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-muted"><path d="M9 5l7 7-7 7" /></svg>
       </button>
       {open && <FixSheet shopId={shopId} product={product} isOwner={isOwner} onClose={() => setOpen(false)} />}
@@ -45,7 +45,8 @@ export function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string
   const unit = t(`units.${product.unit}`, { count: 1 })
   const problems = isOwner ? itemProblems({ ...form, wholesale: text(product.wholesalePrice) }, product.sellingPrice > 0) : {}
   // A count below zero is already there after billing past the shelf: only a new one typed is checked.
-  const recount = !product.isService && form.count.trim() !== String(product.stock)
+  const counts = !product.isService && !product.noShelf
+  const recount = counts && form.count.trim() !== String(product.stock)
   const countWrong = recount ? (form.count.trim() === '' ? 'number' as const : qtyProblem(form.count)) : null
   const priced = isOwner && ((typedValue(form.price) ?? 0) !== product.sellingPrice || typedValue(form.cost) !== (product.costPrice || null) || (typedValue(form.mrp) ?? 0) !== (product.mrp ?? 0))
   const wrong = !!countWrong || Object.keys(problems).length > 0
@@ -77,7 +78,7 @@ export function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string
   return (
     <Drawer title={`${t('itemFix.title')} · ${itemName(product)}`} onClose={onClose}>
       <div className="flex flex-col gap-3">
-        {!product.isService && <Field label={`${t('itemFix.count')} (${unit})`} value={form.count} onChange={set('count')} onFocus={(e) => e.target.select()} inputMode="decimal" error={say(countWrong)} />}
+        {counts && <Field label={`${t('itemFix.count')} (${unit})`} value={form.count} onChange={set('count')} onFocus={(e) => e.target.select()} inputMode="decimal" error={say(countWrong)} />}
         {isOwner && (
           <>
             <div className="grid grid-cols-2 items-start gap-2">

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatDateTime, formatRupees } from '../lib/format'
 
 interface Line { productId: string; quantity: string }

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { groupFor, pathOf, suggestGroup, treeOrder, useCategories, type CategoryRow } from '../lib/categories'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 
 /**
  * The one category box: type to pick one of the shop's groups, or type a new name and it is made when the item saves.

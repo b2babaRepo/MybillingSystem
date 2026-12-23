@@ -103,6 +103,8 @@ export interface Product {
   isLow: boolean
   /** The shop doesn't count this item: never out or low. */
   uncounted?: boolean
+  /** The shop bills what it orders in (farm machines, Diversey): never "out", and low only at a level it set itself. */
+  noShelf?: boolean
   /** "2026-11-07": the day the shop marked it sold out. */
   outOn?: string | null
   /** A service (haircut): sold without stock. */

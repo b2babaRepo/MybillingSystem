@@ -1,5 +1,6 @@
 import { sameCategory, type CategoryRow } from './categories'
 import { compareSizes, sizeKey } from './styles'
+import { isOut } from './shelf'
 import type { Product } from './types'
 
 /**
@@ -45,7 +46,7 @@ function readValues(p: Product): TypeValue[] {
   return [...variant(p.size, p.sizeLabel, SIZE), ...variant(p.colour, p.colourLabel, COLOUR, true), ...(brand ? [{ type: BRAND, name: '', key: brand.toUpperCase(), label: brand }] : [])]
 }
 
-export const isOut = (p: Product) => !p.isService && !p.uncounted && p.stock <= 0
+export { isOut }
 export const isLowOnly = (p: Product) => p.isLow && !isOut(p)
 
 /** A category's name with every category under it, however deep: picking "Grocery" shows "Packed rice" too. */

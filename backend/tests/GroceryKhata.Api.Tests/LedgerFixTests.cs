@@ -689,6 +689,11 @@ public sealed class LedgerFixTests(ApiFactory api)
         })).EnsureSuccessStatusCode();
 
         var month = DateTime.UtcNow.AddHours(5.5).ToString("yyyy-MM");
+        // A shop without a GSTIN can't claim the tax, whoever the supplier is.
+        var before = await (await shop.GetAsync($"/api/v1/suppliers/register?month={month}")).Content.ReadAsStringAsync();
+        Assert.Contains("2.50,2.50,0.00,No,10.00,351.00,", before);
+        (await shop.PutJsonAsync("/api/v1/shop", new { name = "Pipe Store", gstin = "08ABCDE1234F1Z0" })).EnsureSuccessStatusCode();
+
         var csv = await (await shop.GetAsync($"/api/v1/suppliers/register?month={month}")).Content.ReadAsStringAsync();
         var lines = csv.TrimStart('﻿').Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.StartsWith("Date,Bill no,Supplier,Supplier GSTIN", lines[0]);

@@ -166,9 +166,17 @@ public static class PharmacyAssist
         var packs = await db.SupplierItems.AsNoTracking().Where(s => s.CaseQty != null || s.MinQty != null)
             .ToDictionaryAsync(s => (s.ProductId, s.SupplierId), s => (s.CaseQty, s.MinQty), ct);
 
+        // A shop that bills what it orders in keeps no shelf to fill: only items it gave a level, or promised or holds for
+        // someone, are to order.
+        var countsShelf = Shops.ShopTypes.CountsShelf(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.Type).SingleAsync(ct));
         var lines = new List<ReorderLineDto>();
         foreach (var p in products)
         {
+            if (!countsShelf && p.ReorderLevel is null && p.ReorderDays is null && p.MinStock is null && p.MaxStock is null && p.Reserved == 0 && promised.GetValueOrDefault(p.Id) == 0)
+            {
+                continue;
+            }
+
             var rate = rates.GetValueOrDefault(p.Id);
             var soldMonth = rate?.Sold ?? 0;
             // Per day in stock, so a month half spent out of stock doesn't halve the order. When to order goes by the faster of

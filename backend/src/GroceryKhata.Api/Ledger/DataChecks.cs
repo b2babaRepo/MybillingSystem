@@ -73,10 +73,14 @@ public static class DataChecks
         checks.Add(new("noCost", products.Count, noCost.Count, true, noCost.Take(MaxSamples).Select(p => new DataProblem(p.Name, "", p.Id)).ToList()));
 
         // 6. Counted items below zero: sold more than ever came in, so a purchase or opening stock wasn't entered. Billing
-        // never stops for it; the shelf count and stock value are off until it is.
-        var negative = products.Where(p => p.Stock < 0).OrderBy(p => p.Stock).ToList();
-        checks.Add(new("negativeStock", products.Count, negative.Count, true,
-            negative.Take(MaxSamples).Select(p => new DataProblem(p.Name, $"{p.Stock:0.###}", p.Id)).ToList()));
+        // never stops for it; the shelf count and stock value are off until it is. A shop that bills what it orders in is
+        // below zero until the goods come, so the check is left out.
+        if (Shops.ShopTypes.CountsShelf(await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.Type).SingleAsync(ct)))
+        {
+            var negative = products.Where(p => p.Stock < 0).OrderBy(p => p.Stock).ToList();
+            checks.Add(new("negativeStock", products.Count, negative.Count, true,
+                negative.Take(MaxSamples).Select(p => new DataProblem(p.Name, $"{p.Stock:0.###}", p.Id)).ToList()));
+        }
 
         // 7. GST rate against the HSN code: an item whose rate isn't one the master lists use for its HSN. A warning, since
         // the shop (or its CA) may know better; a wrong rate shows up in GSTR-1 and in the customer's tax.

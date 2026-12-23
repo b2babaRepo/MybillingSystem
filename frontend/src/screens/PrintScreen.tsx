@@ -47,7 +47,7 @@ import { shopTypes, upiUri, useShopSettings } from '../lib/reports'
 import { measure, sizeFits } from '../lib/format'
 import { shortQty } from '../lib/loose'
 import { packName, stripText } from '../lib/stripSale'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import type { Unit } from '../lib/types'
 
 

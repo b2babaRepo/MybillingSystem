@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { ItemPicker } from '../components/ItemPicker'
 import { LotTable, type Lot } from '../components/LandedCost'
 import { api } from '../lib/api'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatRupees } from '../lib/format'
 
 /**

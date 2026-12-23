@@ -30,7 +30,8 @@ import { HsnRateWarning } from '../components/HsnRateWarning'
 import { useTranslation } from 'react-i18next'
 import { Button, Field, PendingDot, Select, Sheet } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
-import { addProduct, addStockMovement, useProducts } from '../lib/data'
+import { addProduct, addStockMovement } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { similarNames } from '../lib/similarName'
 import { formatRupees } from '../lib/format'
 import type { Product, Unit } from '../lib/types'
@@ -208,9 +209,9 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
         <button onClick={() => setFilter(filter === 'low' ? 'all' : 'low')} className={`${card(filter === 'low')} bg-warn-soft`}>
           <span className="text-xs font-semibold text-warn-ink">{t('stock.low')}</span><b className="text-2xl text-udhaar">{lowCount}</b>
         </button>
-        <button onClick={() => setFilter(filter === 'out' ? 'all' : 'out')} className={`${card(filter === 'out')} bg-due-soft`}>
+        {countsShelf(shopType) && <button onClick={() => setFilter(filter === 'out' ? 'all' : 'out')} className={`${card(filter === 'out')} bg-due-soft`}>
           <span className="text-xs font-semibold text-due">{t('stock.out')}</span><b className="text-2xl text-due">{outCount}</b>
-        </button>
+        </button>}
         <div className={`${card(false)} bg-white max-md:col-span-3 ${tools ? '' : 'max-md:hidden'}`}>
           <span className="text-xs font-semibold text-muted">{t('items3.value')}</span><b className="text-xl">{formatRupees(Math.round(value))}</b>
         </div>
@@ -317,7 +318,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       {isOwner && filter === 'out' && <button onClick={() => void stopCounting()} className={`min-h-11 rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold text-brand-strong ${tools ? '' : 'max-md:hidden'}`}>{t('stock.stopCountingEmpty')}</button>}
       {/* A computer: every item as a row to sort, filter and download. */}
       {wide && filter !== 'suggested' && shown.length > 0 && (() => {
-        const stockState = (p: Product) => (p.isService || p.uncounted ? 'uncounted' : p.stock <= 0 ? 'out' : p.isLow ? 'low' : 'ok')
+        const stockState = (p: Product) => (p.isService || p.uncounted ? 'uncounted' : isOut(p) ? 'out' : p.isLow ? 'low' : 'ok')
         const margin = (p: Product) => (p.costPrice && p.sellingPrice > 0 ? Math.round(((p.sellingPrice - p.costPrice) / p.sellingPrice) * 1000) / 10 : null)
         const daysLeft = (p: Product) => ((p.dailySales ?? 0) > 0 && p.stock > 0 ? Math.floor(p.stock / p.dailySales!) : null)
         if (layout === 'new') {
@@ -412,8 +413,8 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
               <span className="flex flex-wrap gap-1.5">
                 {entry.items.map((x) => (
                   <button key={x.id} onClick={() => (counted(x) && window.matchMedia('(max-width: 1023px)').matches ? setQuick(x) : navigate(`/p/${x.id}`))}
-                    className={`min-h-11 lg:min-h-9 rounded-lg border px-2 text-[13px] font-semibold ${!x.uncounted && x.stock <= 0 ? 'border-red-200 bg-due-soft text-due' : x.isLow ? 'border-amber-200 bg-warn-soft text-udhaar' : 'border-line bg-white'}`}>
-                    {variantLabel(x) || x.name} <span className="font-normal">· {Math.max(0, x.stock)}</span>
+                    className={`min-h-11 lg:min-h-9 rounded-lg border px-2 text-[13px] font-semibold ${isOut(x) ? 'border-red-200 bg-due-soft text-due' : x.isLow ? 'border-amber-200 bg-warn-soft text-udhaar' : 'border-line bg-white'}`}>
+                    {variantLabel(x) || x.name} <span className="font-normal">· {x.noShelf ? x.stock : Math.max(0, x.stock)}</span>
                   </button>
                 ))}
               </span>
@@ -494,13 +495,16 @@ function PartShown({ shown, all }: { shown: number; all: number }) {
 function StockPill({ product }: { product: Product }) {
   const { t } = useTranslation()
   if (product.isService || product.uncounted || isOutToday(product.outOn)) return <StockBadge product={product} />
-  const out = product.stock <= 0
-  const tone = out ? 'bg-due-soft text-due' : product.isLow ? 'bg-warn-soft text-udhaar' : 'bg-brand-soft text-brand-strong'
+  const out = isOut(product)
+  // A shop that bills what it orders in sees the count as it is, and is never told an item is out.
+  const count = product.noShelf ? product.stock : Math.max(0, product.stock)
+  const quiet = product.noShelf && product.stock <= 0 && !product.isLow
+  const tone = out ? 'bg-due-soft text-due' : product.isLow ? 'bg-warn-soft text-udhaar' : quiet ? 'bg-[#edf2f1] text-muted' : 'bg-brand-soft text-brand-strong'
   return (
     <span className={`flex shrink-0 flex-col items-center rounded-xl px-2.5 py-1 ${tone}`}>
-      <span className="text-[17px] leading-tight font-bold">{Math.max(0, product.stock)} {t(`units.${product.unit}`, { count: Math.max(0, product.stock) })}</span>
+      <span className="text-[17px] leading-tight font-bold">{count} {t(`units.${product.unit}`, { count })}</span>
       {/* Sold more than was entered: "-4 kg" tells a shopkeeper nothing, so it asks for a count instead. */}
-      <span className="text-[11px] font-semibold">{product.stock < 0 ? t('quickStock.checkCount') : out ? t('stock.out') : product.isLow ? t('stock.low') : t('stock.inStock')}</span>
+      {!quiet && <span className="text-[11px] font-semibold">{out && product.stock < 0 ? t('quickStock.checkCount') : out ? t('stock.out') : product.isLow ? t('stock.low') : t('stock.inStock')}</span>}
     </span>
   )
 }
@@ -513,14 +517,15 @@ export function StockBadge({ product, large = false }: { product: Product; large
   }
   if (isOutToday(product.outOn)) return <span className="shrink-0 text-right text-sm font-semibold text-due">{t('stock.outToday')}</span>
   if (product.uncounted) return <span className="shrink-0 text-right text-sm font-semibold text-muted">{t('stock.notCounted')}</span>
-  const out = product.stock <= 0
+  const out = isOut(product)
+  const quiet = product.noShelf && product.stock <= 0 && !product.isLow
   const tone = out ? 'text-due' : product.isLow ? 'text-udhaar' : 'text-ink'
   return (
     <span className={`flex shrink-0 flex-col items-end ${tone}`}>
       <span className={`${large ? 'text-4xl' : 'text-lg'} font-bold`}>
         {product.stock} {t(`units.${product.unit}`, { count: product.stock })}
       </span>
-      <span className="text-xs font-semibold">{out ? t('stock.out') : product.isLow ? t('stock.low') : t('stock.inStock')}</span>
+      {!quiet && <span className="text-xs font-semibold">{out ? t('stock.out') : product.isLow ? t('stock.low') : t('stock.inStock')}</span>}
     </span>
   )
 }

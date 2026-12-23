@@ -1,4 +1,4 @@
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { pathOf, suggestGroup, useCategories } from '../lib/categories'
 import { navigate } from '../router'
 import { STARTER_TYPES, useShopSettings, type ShopType } from '../lib/reports'

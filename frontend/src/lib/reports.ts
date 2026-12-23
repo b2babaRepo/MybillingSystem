@@ -1,5 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
-import { api } from './api'
 import type { Unit } from './types'
 
 export interface Due {
@@ -178,9 +176,7 @@ export const buysFromCompanies = (types: readonly ShopType[]) => types.some((x) 
 /** Building material, paint or hardware: site, challan and rates screens. */
 export const isTrade = (types: ShopType[]) => types.some((x) => TRADE_TYPES.includes(x))
 
-export function useShopSettings(shopId: string) {
-  return useQuery({ queryKey: [shopId, 'settings'], queryFn: () => api<ShopSettings>('/v1/shop'), staleTime: 5 * 60_000 })
-}
+export { useShopSettings } from './shopSettings'
 
 /** The app's wording when the shop hasn't written its own: polite Hinglish, the way shopkeepers write on WhatsApp. */
 export const DEFAULT_REMINDER =

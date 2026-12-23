@@ -13,7 +13,7 @@ import { groupHealth, gstOf, itemsBelow as below, treeOrder, useCategories, with
 import { GST_RATES } from '../lib/gst'
 import type { Unit } from '../lib/types'
 import { shownError } from '../lib/notify'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { afterSheetClosed, useBackToClose } from '../lib/backClose'
 
 const UNITS: Unit[] = ['piece', 'kg', 'g', 'litre', 'ml', 'packet', 'dozen', 'box', 'bag', 'metre']

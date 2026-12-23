@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { localeOf } from '../i18n'
 import { api } from '../lib/api'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { groupStyles, typeNames, variantLabel } from '../lib/styles'
 import { navigate } from '../router'
 

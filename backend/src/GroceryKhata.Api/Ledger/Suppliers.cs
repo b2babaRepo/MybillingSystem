@@ -648,10 +648,20 @@ public static class SupplierEndpoints
                     sold, revenue, decimal.Round(revenue - (landed * sold), 2), p.CancelledAt is null ? Math.Max(0, decimal.Round(units - (used.Gone * part), 3)) : 0);
             }).ToList();
             var charges = p.Charges.Sum(c => c.Amount) + (p.ExtraInCost ? p.ExtraCharges : 0);
+            // Bought when the shop couldn't claim the GST: it is in each item's landed cost, so it is shown among the charges.
+            var gst = p.Lines.Sum(l => l.Gst);
+            var overBill = p.Lines.Sum(l => ((l.LandedUnitCost * (l.Quantity + l.FreeQuantity)) ?? l.Taxable) - l.Taxable) - charges;
+            var gstInCost = gst > 0 && overBill > gst / 2 ? gst : 0;
+            charges += gstInCost;
             var chargeLines = p.Charges.Select(c => new LandedChargeDto(c.Label, c.Amount, c.ExpenseId != null)).ToList();
             if (p.ExtraInCost)
             {
                 chargeLines.Insert(0, new LandedChargeDto("On the bill", p.ExtraCharges, false));
+            }
+
+            if (gstInCost > 0)
+            {
+                chargeLines.Add(new LandedChargeDto("GST on the bill", gstInCost, false));
             }
 
             return new LotDto(p.Id, p.BillNo, p.SupplierId, suppliers.GetValueOrDefault(p.SupplierId) ?? "", p.OccurredAt, p.CancelledAt != null, p.CostSplit,
@@ -1121,14 +1131,16 @@ public static class SupplierEndpoints
         {
             receipt.PurchaseId = request.Id;
         }
+        var claims = await GstExport.ClaimsInputTaxAsync(db, ct);
         foreach (var line in lines)
         {
             var product = products[line.ProductId];
             var units = line.Quantity + line.FreeQuantity;
             var fromReceipt = Math.Min(units, alreadyIn.GetValueOrDefault(line.ProductId));
             alreadyIn[line.ProductId] = alreadyIn.GetValueOrDefault(line.ProductId) - fromReceipt;
-            // What one unit really cost: the line's value before GST (the GST comes back as input credit) over paid and free units together.
-            var unitCost = decimal.Round((Taxable(line) + ShareOf(line)) / units, 2, MidpointRounding.AwayFromZero);
+            // What one unit really cost, over paid and free units together: the line's value before GST where the GST comes back
+            // as input credit; with it for a shop that can't claim it (no GSTIN, or composition).
+            var unitCost = decimal.Round(((claims ? Taxable(line) : LineTotal(line)) + ShareOf(line)) / units, 2, MidpointRounding.AwayFromZero);
             // Units from a receipt are already on the shelf but weren't costed: they take this bill's cost, not the old one.
             var held = Math.Max(0, product.Stock + added.GetValueOrDefault(line.ProductId) - fromReceipt - alreadyIn.GetValueOrDefault(line.ProductId));
             var heldCost = product.CostPrice;
