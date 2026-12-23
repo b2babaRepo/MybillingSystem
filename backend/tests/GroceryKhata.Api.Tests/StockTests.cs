@@ -55,6 +55,46 @@ public sealed class StockTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_removed_item_comes_back_with_its_stock_even_without_a_price()
+    {
+        var (shop, _) = await api.SignUpAsync();
+        var soap = await CreateProductAsync(shop, "Soap", "piece", 40m, openingStock: 7m);
+        (await shop.PutJsonAsync($"/api/v1/products/{soap.Id}/barcode", new { barcode = "8901030000017" })).EnsureSuccessStatusCode();
+
+        (await shop.PostJsonAsync($"/api/v1/products/{soap.Id}/remove", new { })).EnsureSuccessStatusCode();
+        Assert.DoesNotContain(await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products"), p => p.Id == soap.Id);
+        Assert.Equal(("Soap", 7m), (await shop.GetJsonAsync<List<RemovedItem>>("/api/v1/products/removed")).Where(r => r.Id == soap.Id).Select(r => (r.Name, r.Stock)).Single());
+
+        // Its barcode went to another item meanwhile: that one keeps it, and the old item still comes back.
+        var other = await CreateProductAsync(shop, "New soap", "piece", 45m);
+        (await shop.PutJsonAsync($"/api/v1/products/{other.Id}/barcode", new { barcode = "8901030000017" })).EnsureSuccessStatusCode();
+        var back = await (await shop.PostJsonAsync($"/api/v1/products/{soap.Id}/restore", new { })).ReadAsync<ProductDto>();
+        Assert.Equal((7m, 40m, null), (back.Stock, back.SellingPrice, back.Barcode));
+        Assert.Contains(await shop.GetJsonAsync<List<ProductDto>>("/api/v1/products"), p => p.Id == soap.Id);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await shop.PostJsonAsync($"/api/v1/products/{Guid.CreateVersion7()}/remove", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Wrong_values_on_an_item_are_refused_and_change_nothing()
+    {
+        var (shop, _) = await api.SignUpAsync();
+        var oil = await CreateProductAsync(shop, "Oil", "piece", 250m, openingStock: 3m);
+        Task<HttpResponseMessage> Put(decimal price, decimal? cost = 150m, decimal? mrp = null, decimal? max = null) =>
+            shop.PutJsonAsync($"/api/v1/products/{oil.Id}", new { name = "Oil", unit = "piece", sellingPrice = price, costPrice = cost, mrp, maxStock = max });
+
+        // 250 to 200 is an everyday change.
+        (await Put(200m, mrp: 260m)).EnsureSuccessStatusCode();
+        foreach (var bad in new[] { Put(-50m), Put(0m), Put(200.555m), Put(20_000_000m), Put(200m, cost: -20m), Put(200m, cost: 150.555m), Put(200m, mrp: -10m), Put(200m, mrp: 180m), Put(300m, mrp: 260m), Put(200m, max: -5m) })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await bad).StatusCode);
+        }
+
+        var kept = await shop.GetJsonAsync<ProductDto>($"/api/v1/products/{oil.Id}");
+        Assert.Equal((200m, 150m, 260m, 3m), (kept.SellingPrice, kept.CostPrice!.Value, kept.Mrp!.Value, kept.Stock));
+    }
+
+    [Fact]
     public async Task A_sale_is_never_blocked_and_low_or_negative_stock_shows_on_the_low_list()
     {
         var (shop, _) = await api.SignUpAsync();

@@ -1,3 +1,4 @@
+import { itemProblems, qtyProblem } from '../lib/itemChecks'
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -26,15 +27,19 @@ export function QuickStock({ shopId, product, isOwner, onClose }: { shopId: stri
   const [busy, setBusy] = useState(false)
   const unit = (n: number) => t(`units.${product.unit}`, { count: n })
   const n = Number(qty)
-  const typed = qty !== '' && Number.isFinite(n) && r3(n) === n && n <= 100_000
+  const wrongQty = qtyProblem(qty)
+  const typed = qty !== '' && !wrongQty
   const after = !typed ? null : mode === 'in' ? r3(product.stock + n) : n
   const moves = after !== null && after !== product.stock
   const canPrice = isOwner && !product.pending
-  const newPrice = canPrice && price !== was && Number(price) > 0 ? Math.round(Number(price) * 100) / 100 : null
+  // The MRP is checked too: a price above it could not be billed.
+  const priceWrong = canPrice && price !== was ? itemProblems({ price, mrp: product.mrp ? String(product.mrp) : '' }, product.sellingPrice > 0) : {}
+  const wrongPrice = priceWrong.price ?? (priceWrong.mrp && 'aboveMrp')
+  const newPrice = canPrice && price !== was && !wrongPrice && Number(price) > 0 ? Math.round(Number(price) * 100) / 100 : null
 
   async function save(e: FormEvent) {
     e.preventDefault()
-    if (busy || !(moves || newPrice)) return
+    if (busy || wrongQty || wrongPrice || !(moves || newPrice)) return
     setBusy(true)
     try {
       if (newPrice) {
@@ -63,14 +68,14 @@ export function QuickStock({ shopId, product, isOwner, onClose }: { shopId: stri
             <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setQty('') }} className={`min-h-12 flex-1 rounded-[11px] px-2 font-bold ${mode === m ? 'bg-white text-brand shadow-sm' : 'text-muted'}`}>{t(`quickStock.${m}`)}</button>
           ))}
         </div>
-        <Field key={mode} autoFocus label={`${t(mode === 'in' ? 'quickStock.howMany' : 'quickStock.howManyNow')} (${unit(1)})`} value={qty} onChange={(e) => setQty(typedNumber(e.target.value))} inputMode="decimal" />
+        <Field key={mode} autoFocus label={`${t(mode === 'in' ? 'quickStock.howMany' : 'quickStock.howManyNow')} (${unit(1)})`} value={qty} onChange={(e) => setQty(typedNumber(e.target.value))} inputMode="decimal" error={wrongQty ? t(`itemCheck.${wrongQty}`) : undefined} />
         {after !== null && (
           <p role="status" className="rounded-xl bg-brand-soft px-3 py-2 text-lg font-bold text-brand-deep tabular-nums">
             {mode === 'in' ? `${product.stock} + ${n} = ${after} ${unit(after)}` : t('quickStock.change', { from: product.stock, to: `${after} ${unit(after)}` })}
           </p>
         )}
-        {canPrice && <Field label={`${t('stock.sellingPrice')} (₹) / ${unit(1)}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" />}
-        <Button type="submit" disabled={busy || !(moves || newPrice)} className="h-14 w-full text-lg">{t('save')}</Button>
+        {canPrice && <Field label={`${t('stock.sellingPrice')} (₹) / ${unit(1)}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" error={wrongPrice ? t(`itemCheck.${wrongPrice}`, { mrp: product.mrp }) : undefined} />}
+        <Button type="submit" disabled={busy || !!wrongQty || !!wrongPrice || !(moves || newPrice)} className="h-14 w-full text-lg">{t('save')}</Button>
         <button type="button" onClick={() => navigate(`/p/${product.id}`)} className="min-h-11 text-sm font-semibold text-brand">{t('quickStock.more')} ›</button>
       </form>
     </Sheet>

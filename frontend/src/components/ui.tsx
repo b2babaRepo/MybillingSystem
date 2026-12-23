@@ -43,14 +43,17 @@ export function Button({ className = '', tone = 'primary', busy = false, disable
   )
 }
 
-export function Field({ label, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+/** `error`: what is wrong with the value, shown under the box in red. */
+export function Field({ label, error, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string }) {
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-semibold text-muted">{label}</span>
       <input
         {...props}
-        className="h-12 w-full rounded-2xl border-[1.5px] border-line bg-white px-3 text-lg outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10"
+        aria-invalid={error ? true : undefined}
+        className={`h-12 w-full rounded-2xl border-[1.5px] ${error ? 'border-due' : 'border-line focus:border-brand-line'} bg-white px-3 text-lg outline-none transition focus:ring-4 focus:ring-brand-line/10`}
       />
+      {error && <span role="alert" className="mt-1 block text-sm font-semibold text-due">{error}</span>}
     </label>
   )
 }
