@@ -31,5 +31,16 @@ public static class BillPayments
 
     public static decimal PaidBy(this Bill bill, PaymentMode by) => PaidBy(bill.PaymentMode, bill.PaidAmount, bill.Payments, by);
 
+    /// <summary>
+    /// Whether a transaction number fits how the money came: a UPI reference (UTR) is 6 to 30 letters and digits; a card
+    /// slip or bank transfer (NEFT, RTGS, IMPS and its UTR) 4 to 40, with spaces, "-", "/" and "." allowed. Cash has none.
+    /// </summary>
+    public static bool IsReference(PaymentMode mode, string reference) => mode switch
+    {
+        PaymentMode.Upi => reference.Length is >= 6 and <= 30 && reference.All(char.IsAsciiLetterOrDigit),
+        PaymentMode.Card or PaymentMode.Bank => reference.Length is >= 4 and <= 40 && reference.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '-' or '/' or '.'),
+        _ => false,
+    };
+
     public static string? ToJson(IReadOnlyList<BillPaymentPart> parts) => parts.Count > 1 || parts.Any(p => p.Reference is not null) ? JsonSerializer.Serialize(parts, Json) : null;
 }

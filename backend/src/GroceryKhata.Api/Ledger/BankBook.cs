@@ -35,7 +35,7 @@ public enum BankBookSource
 public sealed record BankBookLine(DateTimeOffset At, BankBookSource Source, string Who, PaymentMode Mode, decimal Amount, string? Reference, decimal Balance, Guid? BillId = null, string? Account = null);
 
 /// <summary>Money in by way, for the period.</summary>
-public sealed record BankBookIn(decimal Upi, decimal Card, decimal Cheque, decimal Deposits);
+public sealed record BankBookIn(decimal Upi, decimal Card, decimal Cheque, decimal Deposits, decimal Bank = 0);
 
 /// <summary>
 /// The bank book for a period: the shop's one bank account, where UPI, card and cleared cheques land and from which
@@ -133,7 +133,7 @@ public static class BankBook
         decimal By(Func<BankBookLine, bool> which) => inLines.Where(which).Sum(l => l.Amount);
         var inBy = new BankBookIn(
             By(l => l.Mode == PaymentMode.Upi && l.Source != BankBookSource.Deposit), By(l => l.Mode == PaymentMode.Card),
-            By(l => l.Mode == PaymentMode.Cheque), By(l => l.Source == BankBookSource.Deposit));
+            By(l => l.Mode == PaymentMode.Cheque), By(l => l.Source == BankBookSource.Deposit), By(l => l.Mode == PaymentMode.Bank));
         var moneyIn = inLines.Sum(l => l.Amount);
         var moneyOut = -lines.Where(l => l.Amount < 0).Sum(l => l.Amount);
         return TypedResults.Ok(new BankBookDto(start, end, opening, moneyIn, moneyOut, opening + moneyIn - moneyOut, inBy, withBalance, book.Opening, book.OpeningDate,
@@ -196,10 +196,10 @@ public static class BankBook
     {
         var (start, _) = IndiaTime.Day(from);
         var (_, end) = IndiaTime.Day(to);
-        var bank = new[] { PaymentMode.Upi, PaymentMode.Card };
+        var bank = new[] { PaymentMode.Upi, PaymentMode.Card, PaymentMode.Bank };
         var lines = new List<BankBookLine>();
 
-        // Bills: their UPI and card parts on the day they were made; taken back on the day one was cancelled.
+        // Bills: their UPI, card and bank transfer parts on the day they were made; taken back on the day one was cancelled.
         var bills = await (from b in db.Bills.AsNoTracking()
                            where ((b.OccurredAt >= start && b.OccurredAt < end) || (b.CancelledAt >= start && b.CancelledAt < end))
                                && (b.Payments != null || (b.PaymentMode != null && bank.Contains(b.PaymentMode.Value)))
@@ -212,12 +212,12 @@ public static class BankBook
             {
                 if (b.OccurredAt >= start && b.OccurredAt < end)
                 {
-                    lines.Add(new BankBookLine(b.OccurredAt, BankBookSource.Bill, b.Name ?? "", p.Mode, p.Amount, b.BillNo, 0, b.Id));
+                    lines.Add(new BankBookLine(b.OccurredAt, BankBookSource.Bill, b.Name ?? "", p.Mode, p.Amount, p.Reference ?? b.BillNo, 0, b.Id));
                 }
 
                 if (b.CancelledAt >= start && b.CancelledAt < end)
                 {
-                    lines.Add(new BankBookLine(b.CancelledAt.Value, BankBookSource.BillCancelled, b.Name ?? "", p.Mode, -p.Amount, b.BillNo, 0, b.Id));
+                    lines.Add(new BankBookLine(b.CancelledAt.Value, BankBookSource.BillCancelled, b.Name ?? "", p.Mode, -p.Amount, p.Reference ?? b.BillNo, 0, b.Id));
                 }
             }
         }

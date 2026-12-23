@@ -74,6 +74,6 @@ public static class PharmacyMonth
         return TypedResults.Ok(new PharmacyMonthDto(
             $"{period.Year:D4}-{period.Month:D2}", bills.Sum(b => b.Total) - notes.Sum(n => n.Total), salesTaxable, outputGst, inputGst, payable, Math.Max(0, inputGst - outputGst),
             purchases.Sum(p => p.Total), costOfSales, gross, salesTaxable > 0 ? decimal.Round(gross * 100 / salesTaxable, 1) : 0, expiryLoss,
-            expired.Sum(b => Money.LineAmount(b.Quantity, b.CostPrice ?? 0)), gross - expiryLoss, Received(PaymentMode.Cash), Received(PaymentMode.Upi) + Received(PaymentMode.Card) + Received(PaymentMode.Cheque), noCost, composition));
+            expired.Sum(b => Money.LineAmount(b.Quantity, b.CostPrice ?? 0)), gross - expiryLoss, Received(PaymentMode.Cash), Received(PaymentMode.Upi) + Received(PaymentMode.Card) + Received(PaymentMode.Bank) + Received(PaymentMode.Cheque), noCost, composition));
     }
 }

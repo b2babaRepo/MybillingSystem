@@ -1286,16 +1286,52 @@ public sealed class LedgerFixTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task A_customer_payment_cannot_be_booked_as_bank()
+    public async Task A_bank_transfer_pays_a_bill_and_its_number_is_kept_but_a_khata_payment_cannot_be_bank()
     {
         var (shop, _) = await api.SignUpAsync("Bank Store");
         var soap = await ItemAsync(shop, "Soap", 40m, 50m);
         var customer = await KhataTests.CreateCustomerAsync(shop, "Asha");
-        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", new
+        object Body(string mode, string? reference) => new
         {
-            id = Guid.CreateVersion7(), lines = new[] { new { productId = soap.Id, quantity = 1m, unitPrice = 40m } }, paidAmount = 40m, paymentMode = "bank",
-        })).StatusCode);
+            id = Guid.CreateVersion7(), lines = new[] { new { productId = soap.Id, quantity = 1m, unitPrice = 40m } }, paidAmount = 40m, paymentMode = mode,
+            payments = new[] { new { mode, amount = 40m, reference } },
+        };
+
+        var bill = await (await shop.PostJsonAsync("/api/v1/bills", Body("bank", "RTGS SBINR52026122300012"))).ReadAsync<BillDto>();
+        Assert.Equal("RTGS SBINR52026122300012", bill.Payments!.Single().Reference);
+        (await shop.PostJsonAsync("/api/v1/bills", Body("card", "004512"))).EnsureSuccessStatusCode();
+
+        // Cash has no number, a stub of one is refused, and a cheque is not money yet: it goes on the khata.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", Body("cash", "123456"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", Body("bank", "12"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", Body("cheque", null))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/khata-entries", new { id = Guid.CreateVersion7(), customerId = customer, type = "payment", amount = 100m, paymentMode = "bank" })).StatusCode);
+
+        // The transfer is counted as its own kind of money, never as cash, and the bank book shows its number.
+        var today = await shop.GetJsonAsync<TodayDto>("/api/v1/dashboard/today");
+        Assert.Equal((80m, 0m, 40m, 40m), (today.Sales, today.Cash, today.Card, today.Bank));
+        var month = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromMinutes(330)).ToString("yyyy-MM");
+        Assert.Equal(40m, (await shop.GetJsonAsync<MonthReport>($"/api/v1/reports/month?month={month}")).Bank);
+    }
+
+    [Fact]
+    public async Task What_was_paid_with_a_purchase_keeps_its_reference()
+    {
+        var (shop, _) = await api.SignUpAsync("Purchase Ref Store");
+        var pipe = await ItemAsync(shop, "Pipe", 100m, 5m);
+        var supplier = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/suppliers", new { id = supplier, name = "Jain Traders" })).EnsureSuccessStatusCode();
+        object Body(string reference) => new
+        {
+            id = Guid.CreateVersion7(), supplierId = supplier, lines = new[] { new { productId = pipe.Id, quantity = 2m, unitCost = 50m } },
+            paidAmount = 60m, paymentMode = "bank", paymentReference = reference,
+        };
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/suppliers/purchases", Body(new string('9', 41)))).StatusCode);
+        (await shop.PostJsonAsync("/api/v1/suppliers/purchases", Body(" NEFT HDFCN52026122300045 "))).EnsureSuccessStatusCode();
+
+        var paid = (await shop.GetJsonAsync<SupplierDetail>($"/api/v1/suppliers/{supplier}")).Entries.Single(e => e.Kind == SupplierEntryKind.Payment);
+        Assert.Equal(("NEFT HDFCN52026122300045", PaymentMode.Bank), (paid.Reference, paid.Mode!.Value));
     }
 
     [Fact]
