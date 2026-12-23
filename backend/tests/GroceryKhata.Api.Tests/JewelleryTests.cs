@@ -124,7 +124,7 @@ public sealed class JewelleryTests(ApiFactory api)
         var piece = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Ring", metal = "gold", purity = 916, gross = 2m, makingType = "per_piece", makingValue = 500m, fixedPrice = 5_000m })).ReadAsync<JewelleryPieceDto>();
 
         var tries = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
-            shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines = new[] { new { pieceId = piece.Id } }, moneyPaid = 5_000m, mode = "upi" })));
+            shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines = new[] { new { pieceId = piece.Id } }, moneyPaid = 5_150m, mode = "upi" })));
         Assert.Equal(1, tries.Count(r => r.IsSuccessStatusCode));
         Assert.All(tries.Where(r => !r.IsSuccessStatusCode), r => Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode));
     }
@@ -151,7 +151,7 @@ public sealed class JewelleryTests(ApiFactory api)
         await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m, buyPerGram = 10_000m } } });
         object Body(DateTimeOffset at, Guid id) => new
         {
-            billId = id, moneyPaid = 500m, mode = "cash", occurredAt = at,
+            billId = id, moneyPaid = 545m, mode = "cash", occurredAt = at,
             lines = new[] { new { name = "Coin", metal = "gold", purity = 999, gross = 1m, fixedPrice = 1_500m } }, oldMetal = new[] { new { metal = "gold", gross = 0.1m, reading = 100m } },
         };
 
