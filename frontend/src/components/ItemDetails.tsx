@@ -17,7 +17,9 @@ export function ItemDetails({ item, types, value, onChange, onDone }: { item: { 
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<DetailKind | null>(null)
   const kind = picked ?? detailKind(item, types)
-  const [ticks, setTicks] = useState<DetailField[]>(() => ticksOf(kind))
+  // Each kind has its own ticks: the name typed next may be another kind of thing.
+  const [changed, setChanged] = useState<Partial<Record<DetailKind, DetailField[]>>>({})
+  const ticks = changed[kind] ?? ticksOf(kind)
   const muted = 'text-[var(--bl-muted,var(--color-muted))]'
   const accent = 'text-[var(--bl-accent,var(--color-brand-strong))]'
   if (!open) {
@@ -32,7 +34,7 @@ export function ItemDetails({ item, types, value, onChange, onDone }: { item: { 
   const on = (f: DetailField) => ticks.includes(f) || values[f] !== undefined
   function tick(f: DetailField, checked: boolean) {
     const next = checked ? [...ticks, f] : ticks.filter((x) => x !== f)
-    setTicks(next)
+    setChanged({ ...changed, [kind]: next })
     try { localStorage.setItem(tickKey(kind), JSON.stringify(next)) } catch { /* no storage: ticked again next time */ }
     if (!checked) put(writeDetails({ ...values, [f]: '' }, more))
   }
@@ -41,7 +43,7 @@ export function ItemDetails({ item, types, value, onChange, onDone }: { item: { 
   return (
     <div role="group" aria-label={t('itemDetail.edit', { name: item.name })} className="my-1 grid w-full grid-cols-1 gap-2 rounded-xl border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-soft,var(--color-brand-soft))] p-2 sm:grid-cols-2">
       <label className="block text-xs font-semibold sm:col-span-2">{t('itemDetail.kind')}
-        <select value={kind} onChange={(e) => { const k = e.target.value as DetailKind; setPicked(k); setTicks(ticksOf(k)) }} className={box}>
+        <select value={kind} onChange={(e) => setPicked(e.target.value as DetailKind)} className={box}>
           {(Object.keys(detailKinds) as DetailKind[]).map((k) => <option key={k} value={k}>{t(`itemDetail.k.${k}`)}</option>)}
         </select>
       </label>

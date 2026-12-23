@@ -4,6 +4,7 @@ import { itemProblems, qtyProblem, sellsAtLoss } from '../lib/itemChecks'
 import { TagPhotoButton, type TagGuess } from '../components/TagPhotoButton'
 import { SuggestGroupsSheet } from '../components/SuggestGroupsSheet'
 import { BelowZeroCard } from '../components/BelowZeroCard'
+import { FixSheet } from '../components/FixItem'
 import { itemFound, itemName } from '../lib/itemName'
 import { useGrowing } from '../lib/growing'
 import { CategoryInput } from '../components/CategoryInput'
@@ -12,12 +13,14 @@ import { hasShopTree } from '../lib/shopTree'
 import { PacksFromNames } from '../components/PacksFromNames'
 import { MoveItemsSheet } from '../components/MoveItemsSheet'
 import { shopTypes, useShopSettings } from '../lib/reports'
+import { countsShelf } from '../lib/shelf'
 import { groupStyles, sortVariants, typeNames, variantLabel } from '../lib/styles'
 import { QtyMatrix } from '../components/QtyMatrix'
 import { NO_VARIANTS, VariantFields } from '../components/VariantFields'
 import { missingCells } from '../components/SizeGrid'
 import { brandsOf } from '../lib/brands'
 import { itemForBarcode } from '../lib/barcode'
+import { useRemoveItem } from '../lib/removeItem'
 import { cellKey, MAX_VARIANTS, variantItems, variantProblems } from '../lib/variantForm'
 import { AppliedFilters, ItemFilterSheet, StyleBadge } from '../components/ItemFilterSheet'
 import { countTicks, isLowOnly, isOut, matchesFilter, NO_FILTER, type ItemFilter, type Scope } from '../lib/itemFilter'
@@ -151,6 +154,9 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
   }
   const outCount = products.filter(isOut).length
   const [removedOpen, setRemovedOpen] = useState(false)
+  const [fixing, setFixing] = useState<string | null>(null)
+  const fixed = products.find((p) => p.id === fixing)
+  const remove = useRemoveItem(shopId)
 
   const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // The ways to fill the list, each in its own colour like the customer and supplier pages, with a line icon on a white dot.
@@ -258,7 +264,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       </div>
 
       {/* Phone: the shop's notices show on the full list only, and the tidying-up one under Tools, so a search shows its items. */}
-      <div className={narrowed ? 'max-md:hidden' : 'contents'}><BelowZeroCard shopId={shopId} products={products} /></div>
+      <div className={narrowed ? 'max-md:hidden' : 'contents'}>{countsShelf(shopType) && <BelowZeroCard shopId={shopId} products={products} />}</div>
       {isOwner && <div className={tools ? 'contents' : 'max-md:hidden'}><PacksFromNames shopId={shopId} /></div>}
       {isOwner && (categoryRows?.length ?? 0) > 0 && shown.length > 0 && (
         <button onClick={() => setMoving(true)} className={`self-start rounded-full border border-brand-line bg-white px-4 py-2 text-sm font-semibold text-brand-strong ${tools ? '' : 'max-md:hidden'}`}>🗂️ {t('moveItems.open')}</button>
@@ -341,7 +347,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
                   </Fragment>
                 ))}
               </ul>
-              <div className="max-h-[calc(100dvh-8rem)] overflow-y-auto"><ItemPanel shopId={shopId} product={current} /></div>
+              <div className="max-h-[calc(100dvh-8rem)] overflow-y-auto"><ItemPanel shopId={shopId} product={current} onDelete={isOwner ? () => void remove(current) : undefined} /></div>
             </div>
           )
         }
@@ -368,6 +374,11 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
                 { key: 'days', header: t('reorderTable.daysLeft'), align: 'right', width: 'w-24', sortValue: (p) => daysLeft(p),
                   render: (p) => { const d = daysLeft(p); return d == null ? '—' : <span className={d <= 3 ? 'font-semibold text-due' : d <= 10 ? 'text-warn' : ''}>{d}</span> }, csv: (p) => daysLeft(p) ?? '' },
                 { key: 'barcode', header: t('itemTable.barcode'), width: 'w-36', render: (p) => <span className="font-mono text-xs text-muted">{p.barcode ?? '—'}</span>, csv: (p) => p.barcode ?? '' },
+                { key: 'fix', header: '', width: 'w-44', align: 'right', render: (p) => (
+                  <span className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" disabled={p.pending} onClick={() => setFixing(p.id)} aria-label={`${t('itemFix.rowEdit')} ${itemName(p)}`} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline} disabled:opacity-50`}>{t('itemFix.rowEdit')}</button>
+                    {isOwner && <button type="button" disabled={p.pending} onClick={() => void remove(p)} aria-label={`${t('itemFix.rowDelete')} ${itemName(p)}`} className="min-h-11 rounded-xl border border-due px-3 text-sm font-semibold text-due hover:bg-due-soft disabled:opacity-50">{t('itemFix.rowDelete')}</button>}
+                  </span>) },
               ]} />
           </div>
         )
@@ -456,6 +467,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
       <div ref={moreRef} aria-hidden className="h-px" />
       {filtering && <ItemFilterSheet products={searched} options={categoryOptions()} scopeOf={scopeOf} filter={itemFilter} onChange={setItemFilter} onClose={() => setFiltering(false)} />}
       {adding && <AddProductSheet medical={shopType === 'medical'} dishes={shopType === 'restaurant'} shopId={shopId} onClose={() => setAdding(false)} />}
+      {fixed && <FixSheet key={fixed.id} shopId={shopId} product={fixed} isOwner={isOwner} onClose={() => setFixing(null)} />}
       {quick && <QuickStock shopId={shopId} product={quick} isOwner={isOwner} onClose={() => setQuick(null)} />}
       {receiving && <ReceiveSizesSheet shopId={shopId} styleName={receiving} items={sortVariants(products.filter((p) => p.styleName?.trim() === receiving))} onClose={() => setReceiving(null)} />}
       {zoom && (
@@ -547,10 +559,12 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
   const [colour, setColour] = useState('')
   const [details, setDetails] = useState('')
   const [billDetails, setBillDetails] = useState('')
+  const [added, setAdded] = useState(0)
   const per = t(`units.${unit}`, { count: 1 })
   const shopSettings = useShopSettings(shopId).data
   const gstShop = !!shopSettings?.gstin
   const trades = shopTypes(shopSettings)
+  const shelf = countsShelf(shopSettings?.type)
   const [more, setMore] = useState<boolean | null>(null)
   const showMore = more ?? gstShop
 
@@ -648,6 +662,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
     setColour('')
     setDetails('')
     setBillDetails('')
+    setAdded((n) => n + 1)
     // The next item has its own level: 5 kg of sugar must not become 5 packets of biscuits.
     setReorder('')
   }
@@ -678,14 +693,14 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
         )}
         {dishes && !service && !hasVariants && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={uncounted} onChange={(e) => setUncounted(e.target.checked)} className="h-5 w-5 shrink-0" />{t('stock.dontCount')}</label>}
         {!service && (hasVariants || !uncounted) && <div className="space-y-2">
-          <div className={`grid items-end gap-2 ${hasVariants ? '' : 'grid-cols-2'}`}>
-            {!hasVariants && <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" error={wrongOpening ? t(`itemCheck.${wrongOpening}`) : undefined} />}
+          <div className={`grid items-end gap-2 ${hasVariants || !shelf ? '' : 'grid-cols-2'}`}>
+            {!hasVariants && shelf && <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" error={wrongOpening ? t(`itemCheck.${wrongOpening}`) : undefined} />}
             <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" error={wrong('reorder')} />
           </div>
           <LowStockNote unit={unit} level={reorder} stock={opening && !hasVariants ? Number(opening) : null} />
         </div>}
         <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} error={wrong('cost')} inputMode="decimal" placeholder={hasVariants ? t('variantForm.forAll') : ''} />
-        {!service && !hasVariants && <SavedDetails item={{ name, hsnCode: hsn }} types={trades} value={billDetails} onChange={setBillDetails} />}
+        {!service && !hasVariants && <SavedDetails key={added} item={{ name, hsnCode: hsn }} types={trades} value={billDetails} onChange={setBillDetails} />}
         {/* What a new shopkeeper doesn't need to sell the item; open by itself for a GST-registered shop. */}
         <button type="button" onClick={() => setMore(!showMore)} aria-expanded={showMore} className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold">{showMore ? '▴' : '▾'} {t('quickStock.moreFields')}</button>
         {showMore && <>

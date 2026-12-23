@@ -10,6 +10,7 @@ import { itemName } from '../lib/itemName'
 import { notify } from '../lib/notify'
 import { useRemoveItem } from '../lib/removeItem'
 import type { Product } from '../lib/types'
+import { navigate } from '../router'
 import { Button, Drawer, Field } from './ui'
 
 const text = (n: number | null | undefined) => (n ? String(n) : '')
@@ -33,7 +34,8 @@ export function FixItem({ shopId, product, isOwner }: { shopId: string; product:
   )
 }
 
-function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string; product: Product; isOwner: boolean; onClose: () => void }) {
+/** The panel itself, also opened from a row of the items table. */
+export function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string; product: Product; isOwner: boolean; onClose: () => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const remove = useRemoveItem(shopId)
@@ -86,7 +88,8 @@ function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string; produ
           </>
         )}
         <Button className="h-14 w-full text-lg" disabled={busy || wrong || !(priced || recount)} onClick={() => void save()}>{t('save')}</Button>
-        <button type="button" disabled={busy} onClick={() => void remove(product)} className={`min-h-12 ${btn.dangerOutline}`}>{t('stock.remove')}</button>
+        {isOwner && !window.location.hash.startsWith('#/p/') && <button type="button" onClick={() => navigate(`/p/${product.id}`)} className={`min-h-12 rounded-xl ${btn.outline}`}>{t('itemFix.allDetails')}</button>}
+        <button type="button" disabled={busy} onClick={() => void remove(product).then((gone) => gone && onClose())} className={`min-h-12 ${btn.dangerOutline}`}>{t('stock.remove')}</button>
       </div>
     </Drawer>
   )

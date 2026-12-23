@@ -19,7 +19,7 @@ export function packSplit(stock: number, packSize: number | null | undefined): {
  * the biggest number with a word for its state, what it's worth, then price and tax, the last few stock moves, and the
  * item's details. Changing anything still happens on the item's own page.
  */
-export function ItemPanel({ shopId, product, summary = false }: { shopId: string; product: Product; summary?: boolean }) {
+export function ItemPanel({ shopId, product, summary = false, onDelete }: { shopId: string; product: Product; summary?: boolean; onDelete?: () => void }) {
   const { t } = useTranslation()
   // The item page (summary) has its own full stock history, so it skips the recent moves.
   const moves = useQuery({ queryKey: [shopId, 'movements', product.id], queryFn: () => api<Move[]>(`/v1/products/${product.id}/movements`), staleTime: 30_000, enabled: !summary }).data ?? []
@@ -46,6 +46,7 @@ export function ItemPanel({ shopId, product, summary = false }: { shopId: string
         </div>
         <button onClick={() => navigate(`/p/${product.id}`)} className="min-h-11 rounded-xl border border-line bg-white px-4 font-semibold">{t('itemPanel.adjust')}</button>
         <button onClick={() => navigate(`/p/${product.id}`)} className="min-h-11 rounded-xl border border-line bg-white px-4 font-semibold">{t('itemPanel.edit')}</button>
+        {onDelete && <button type="button" disabled={product.pending} onClick={onDelete} className="min-h-11 rounded-xl border border-due bg-white px-4 font-semibold text-due hover:bg-due-soft disabled:opacity-50">{t('itemFix.rowDelete')}</button>}
       </div>}
 
       <div className="grid gap-3 xl:grid-cols-2 2xl:grid-cols-3">

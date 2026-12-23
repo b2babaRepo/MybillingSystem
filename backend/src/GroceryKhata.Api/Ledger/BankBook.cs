@@ -240,8 +240,22 @@ public static class BankBook
             .Where(x => x.OccurredAt >= start && x.OccurredAt < end && x.StruckAt == null
                 && (x.Mode == PaymentMode.Upi || x.Mode == PaymentMode.Bank || (x.Category == ExpenseCategory.Deposit && x.Mode == PaymentMode.Cash)))
             .Select(x => new { x.OccurredAt, x.Amount, x.Mode, x.Category, x.Note }).ToListAsync(ct);
+
+        // A supplier's payment is written as an expense without its supplier or UTR: both are on the entry made with it.
+        var supplierPaid = (await (from e in db.SupplierEntries.AsNoTracking()
+                                   where e.Kind == SupplierEntryKind.Payment && (e.Mode == PaymentMode.Upi || e.Mode == PaymentMode.Bank)
+                                       && e.OccurredAt >= start && e.OccurredAt < end
+                                   join s in db.Suppliers.AsNoTracking() on e.SupplierId equals s.Id
+                                   orderby e.Id
+                                   select new { e.OccurredAt, Paid = -e.Amount, Mode = e.Mode!.Value, e.Reference, s.Name }).ToListAsync(ct))
+            .GroupBy(e => (e.OccurredAt, e.Paid, e.Mode)).ToDictionary(g => g.Key, g => new Queue<(string Name, string? Reference)>(g.Select(e => (e.Name, (string?)e.Reference))));
+        (string Name, string? Reference)? PaidTo(DateTimeOffset at, decimal amount, PaymentMode mode) =>
+            supplierPaid.TryGetValue((at, amount, mode), out var found) && found.TryDequeue(out var one) ? one : null;
+
         lines.AddRange(spent.Select(x => x.Category == ExpenseCategory.Deposit && x.Mode == PaymentMode.Cash
             ? new BankBookLine(x.OccurredAt, BankBookSource.Deposit, x.Note ?? "", PaymentMode.Cash, x.Amount, null, 0)
+            : x is { Category: ExpenseCategory.Purchase, Note: "Supplier payment" } && PaidTo(x.OccurredAt, x.Amount, x.Mode) is { } to
+            ? new BankBookLine(x.OccurredAt, BankBookSource.Expense, to.Name, x.Mode, -x.Amount, to.Reference, 0)
             : new BankBookLine(x.OccurredAt, BankBookSource.Expense, x.Note ?? x.Category.ToString(), x.Mode, -x.Amount, null, 0)));
 
         // Cash moved between the drawer and the bank by hand.
