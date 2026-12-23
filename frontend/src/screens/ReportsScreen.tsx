@@ -70,7 +70,7 @@ export function ReportsScreen({ shopId, isOwner }: { shopId: string; isOwner: bo
   ] : []
   const mix = data ? [
     { key: 'cash', amount: data.cash, color: '#0d9488' }, { key: 'upi', amount: data.upi, color: '#2563eb' },
-    { key: 'card', amount: data.card ?? 0, color: '#f59e0b' }, { key: 'cheque', amount: data.cheque ?? 0, color: '#8b5cf6' },
+    { key: 'card', amount: data.card ?? 0, color: '#f59e0b' }, { key: 'bank', amount: data.bank ?? 0, color: '#0ea5e9' }, { key: 'cheque', amount: data.cheque ?? 0, color: '#8b5cf6' },
   ].filter((m) => m.amount > 0) : []
   const mixTotal = mix.reduce((a, m) => a + m.amount, 0)
 

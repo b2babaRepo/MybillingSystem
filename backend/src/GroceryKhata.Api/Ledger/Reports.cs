@@ -130,7 +130,8 @@ public sealed record MonthReport(
     decimal Card = 0,
     decimal Cheque = 0,
     decimal BagsSold = 0,
-    decimal BagsBought = 0)
+    decimal BagsBought = 0,
+    decimal Bank = 0)
 {
     /// <summary>
     /// Estimated profit less running costs, plus what empty bags fetched less what bags cost. Stock bought isn't taken
@@ -490,7 +491,7 @@ public static class ReportEndpoints
             $"{period.Year:D4}-{period.Month:D2}", sales, bills.Count, Received(PaymentMode.Cash), Received(PaymentMode.Upi), udhaar, khataCollected,
             outstanding, profit, sales == 0 ? 0 : decimal.Round(costed.Sum(l => l.Amount) / sales, 2), top, days,
             expenses, Spent(ExpenseCategory.Purchase), Spent(ExpenseCategory.Home), returns, stockLoss, stockValue, supplierDue, statement,
-            Received(PaymentMode.Card), Received(PaymentMode.Cheque), bagsSold, bagsBought);
+            Received(PaymentMode.Card), Received(PaymentMode.Cheque), bagsSold, bagsBought, Received(PaymentMode.Bank));
     }
 
     /// <summary>
@@ -966,8 +967,8 @@ public static class ReportEndpoints
             var sales = own.Sum(b => b.Total) - ownNotes.Sum(n => n.Amount);
             gst -= ownNotes.Sum(n => n.Tax);
             rows.Add(new YearMonthRow($"{year:D4}-{month:D2}", own.Count, sales, gst, sales - gst, gstLines.Where(l => l.GstRate == null).Sum(l => l.Amount), Received(PaymentMode.Cash),
-                // Digital for 44AD: UPI, card and cleared cheques.
-                Received(PaymentMode.Upi) + Received(PaymentMode.Card) + Received(PaymentMode.Cheque)));
+                // Digital for 44AD: UPI, card, bank transfer and cleared cheques.
+                Received(PaymentMode.Upi) + Received(PaymentMode.Card) + Received(PaymentMode.Bank) + Received(PaymentMode.Cheque)));
         }
 
         var total = new YearMonthRow("Total", rows.Sum(r => r.Bills), rows.Sum(r => r.Sales), rows.Sum(r => r.Gst), rows.Sum(r => r.Turnover), rows.Sum(r => r.NoRate), rows.Sum(r => r.Cash), rows.Sum(r => r.Digital));

@@ -1,3 +1,5 @@
+import { RemovedItems } from '../components/RemovedItems'
+import { itemProblems, qtyProblem, sellsAtLoss } from '../lib/itemChecks'
 import { TagPhotoButton, type TagGuess } from '../components/TagPhotoButton'
 import { SuggestGroupsSheet } from '../components/SuggestGroupsSheet'
 import { BelowZeroCard } from '../components/BelowZeroCard'
@@ -147,6 +149,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
     void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
   }
   const outCount = products.filter(isOut).length
+  const [removedOpen, setRemovedOpen] = useState(false)
 
   const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   // The ways to fill the list, each in its own colour like the customer and supplier pages, with a line icon on a white dot.
@@ -172,6 +175,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
     <div className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-extrabold">{t('items')}</h1>
+        {removedOpen && <RemovedItems shopId={shopId} onClose={() => setRemovedOpen(false)} />}
         <button onClick={() => setTools(!tools)} aria-expanded={tools} className="min-h-11 rounded-xl border border-line bg-white px-4 text-sm font-semibold md:hidden">{t('stripSale.tools')} {tools ? '▴' : '▾'}</button>
         <div role="group" aria-label={t('itemPanel.layout')} className="hidden overflow-hidden rounded-xl border border-line bg-white text-sm font-semibold md:flex">
           {(['old', 'new'] as const).map((l) => (
@@ -211,6 +215,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
             <span className="text-brand">{icon(r.d, 16)}</span>{r.label}
           </button>
         ))}
+        {isOwner && <button onClick={() => setRemovedOpen(true)} className="flex min-h-11 items-center gap-2 rounded-full border border-line bg-white px-4 text-sm font-semibold">{t('itemFix.removedTitle')}</button>}
       </div>
 
       <div className="flex gap-2">
@@ -559,7 +564,12 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
   const cells = hasVariants ? missingCells(draft.sizes, draft.colours, siblings) : []
   const problems = variantProblems(cells, draft.inputs, { price }, (code) => !!itemForBarcode(products, code))
   const toMake = cells.filter((c) => !draft.inputs[cellKey(c)]?.off).length
-  const ready = hasVariants ? toMake > 0 && cells.length <= MAX_VARIANTS && problems.size === 0 : Number(price) > 0
+  // Wrong values are shown under their box and hold the save: a minus or a letter used to be dropped in silence.
+  const wrongs = itemProblems({ price, cost, mrp: hasVariants || service ? '' : mrp, reorder }, false)
+  const wrongOpening = hasVariants ? null : qtyProblem(opening)
+  const wrong = (key: keyof typeof wrongs) => (wrongs[key] ? t(`itemCheck.${wrongs[key]}`) : undefined)
+  const clean = Object.keys(wrongs).length === 0 && !wrongOpening
+  const ready = clean && (hasVariants ? toMake > 0 && cells.length <= MAX_VARIANTS && problems.size === 0 : Number(price) > 0)
 
   async function saveVariants() {
     setSaving(true)
@@ -595,6 +605,8 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (!ready) return
+    if (sellsAtLoss({ price, cost }) && !(await confirmAsk(t('itemCheck.loss', { cost, price })))) return
     if (hasVariants) return saveVariants()
     const added = name.trim()
     await addProduct(shopId, {
@@ -645,7 +657,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
         {(() => { const like = similarNames(name, (have ?? []).map((p) => p.name)); return like.length > 0 && <p role="status" className="-mt-1 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('cat.alreadyLike', { names: like.join(', ') })}</p> })()}
         <div className="grid grid-cols-2 gap-2">
           <UnitSelect value={unit} onChange={setUnit} />
-          <Field label={service ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${per}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} inputMode="decimal" required={!hasVariants} placeholder={hasVariants ? t('variantForm.forAll') : ''} />
+          <Field label={service ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${per}`} value={price} onChange={(e) => setPrice(typedNumber(e.target.value))} error={wrong('price')} inputMode="decimal" required={!hasVariants} placeholder={hasVariants ? t('variantForm.forAll') : ''} />
         </div>
         {!service && (
           <label className="flex min-h-14 items-center gap-3 rounded-2xl bg-brand-soft px-3">
@@ -663,12 +675,12 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
         {dishes && !service && !hasVariants && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={uncounted} onChange={(e) => setUncounted(e.target.checked)} className="h-5 w-5 shrink-0" />{t('stock.dontCount')}</label>}
         {!service && (hasVariants || !uncounted) && <div className="space-y-2">
           <div className={`grid items-end gap-2 ${hasVariants ? '' : 'grid-cols-2'}`}>
-            {!hasVariants && <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" />}
-            <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" />
+            {!hasVariants && <Field label={`${t('stock.openingStock')} (${per})`} value={opening} onChange={(e) => setOpening(typedNumber(e.target.value))} inputMode="decimal" error={wrongOpening ? t(`itemCheck.${wrongOpening}`) : undefined} />}
+            <Field label={`${t('stock.reorderLevel')} (${per})`} value={reorder} onChange={(e) => setReorder(typedNumber(e.target.value))} inputMode="decimal" error={wrong('reorder')} />
           </div>
           <LowStockNote unit={unit} level={reorder} stock={opening && !hasVariants ? Number(opening) : null} />
         </div>}
-        <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} inputMode="decimal" placeholder={hasVariants ? t('variantForm.forAll') : ''} />
+        <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} error={wrong('cost')} inputMode="decimal" placeholder={hasVariants ? t('variantForm.forAll') : ''} />
         {/* What a new shopkeeper doesn't need to sell the item; open by itself for a GST-registered shop. */}
         <button type="button" onClick={() => setMore(!showMore)} aria-expanded={showMore} className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold">{showMore ? '▴' : '▾'} {t('quickStock.moreFields')}</button>
         {showMore && <>
@@ -681,7 +693,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
         }} />
         {!service && !hasVariants && <>
           <div className="grid grid-cols-2 gap-2">
-            <Field label={t('tagPhoto.mrp')} value={mrp} onChange={(e) => setMrp(typedNumber(e.target.value))} inputMode="decimal" />
+            <Field label={t('tagPhoto.mrp')} value={mrp} onChange={(e) => setMrp(typedNumber(e.target.value))} inputMode="decimal" error={wrong('mrp')} />
             <Field label={t('tagPhoto.barcode')} value={barcode} onChange={(e) => setBarcode(e.target.value.replace(/[^0-9A-Za-z-]/g, ''))} maxLength={30} />
             <Field label={t('tagPhoto.size')} value={size} onChange={(e) => setSize(e.target.value)} maxLength={20} />
             <Field label={t('tagPhoto.colour')} value={colour} onChange={(e) => setColour(e.target.value)} maxLength={40} />

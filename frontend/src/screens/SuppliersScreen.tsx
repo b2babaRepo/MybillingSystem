@@ -1,3 +1,5 @@
+import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/payRef'
+import { PaymentRefBox } from '../components/PaymentRefBox'
 import { GstinCheck } from '../components/GstinCheck'
 import { SupplierForm } from '../components/SupplierForm'
 import { EmailButton } from '../components/EmailButton'
@@ -221,9 +223,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const [consign, setConsign] = useState(false)
   const [pay, setPay] = useState('')
   const [cashDiscount, setCashDiscount] = useState('')
-  const [mode, setMode] = useState<'cash' | 'upi' | 'bank'>('cash')
+  const [mode, setMode] = useState<'cash' | 'upi' | 'bank' | 'cheque'>('cash')
   const [message, setMessage] = useState('')
-  const [reference, setReference] = useState('')
+  const [payRef, setPayRef] = useState<PayRef>(emptyRef)
   const [paidOn, setPaidOn] = useState('')
   const [billDate, setBillDate] = useState('')
   const [extra, setExtra] = useState('')
@@ -443,10 +445,13 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   }
   const serialList = (r: Row) => [...new Set((r.serials ?? '').split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean))]
   const [sentBill, setSentBill] = useState<{ billNo: string; total: number; paid: number; items: number } | null>(null)
+  /** A half-typed UTR or cheque number stops the save, rather than being kept wrong. */
+  const checkRef = () => { const wrong = isRefWay(mode) && refProblem(mode, payRef); if (wrong) throw new Error(t(`payRef.${wrong}`)) }
   const writeBill = () => run(async () => {
+    if (!consign && Number(paid) > 0) checkRef()
     const confirmation = { billNo: billNo.trim(), total, paid: consign ? 0 : Number(paid) || 0, items: valid.length }
     const saved = await send('/v1/suppliers/purchases', {
-      id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: consign ? 0 : Number(paid) || 0, consignment: consign, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
+      id: crypto.randomUUID(), supplierId: id, billNo: billNo.trim() || null, paidAmount: consign ? 0 : Number(paid) || 0, consignment: consign, paymentMode: mode === 'cheque' ? 'bank' : mode, paymentReference: !consign && Number(paid) > 0 ? refText(mode, payRef) : null, billDate: billDate || null, extra: Number(extra) || 0, ...chargesBody(charges), godownId: godown || null, orderId: against?.id ?? null, receiptIds: fromReceipts.length > 0 ? fromReceipts.map((r) => r.id) : null,
       lines: valid.map((r) => ({
         productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r) * 10000) / 10000, freeQuantity: Number(r.free) || 0, discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null, rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null,
         gstRate: r.gst === '' ? null : Number(r.gst), bags: Number(r.bags) > 0 ? Number(r.bags) : null,
@@ -513,11 +518,12 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     setOpening({ amount: '', owed: true, asOf: '' })
   })
   const savePayment = () => run(async () => {
-    const saved = await send(`/v1/suppliers/${id}/pay`, { id: crypto.randomUUID(), amount: Number(pay), paymentMode: mode, reference: mode === 'bank' ? reference.trim() || null : null, paidOn: paidOn || null, cashDiscount: Number(cashDiscount) > 0 ? Number(cashDiscount) : null }, `${s?.name ?? ''} · ${t('suppliers.paidShort')} ${formatRupees(Number(pay))}`)
+    checkRef()
+    const saved = await send(`/v1/suppliers/${id}/pay`, { id: crypto.randomUUID(), amount: Number(pay), paymentMode: mode === 'cheque' ? 'bank' : mode, reference: refText(mode, payRef), paidOn: paidOn || null, cashDiscount: Number(cashDiscount) > 0 ? Number(cashDiscount) : null }, `${s?.name ?? ''} · ${t('suppliers.paidShort')} ${formatRupees(Number(pay))}`)
     if (!saved) queuedNote = t('suppliers.queued')
     setPay('')
     setCashDiscount('')
-    setReference('')
+    setPayRef(emptyRef())
     setPaidOn('')
     setPanel(null)
   })
@@ -563,12 +569,13 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const modePick = (
     <div role="group" aria-label={t('suppliers.mode')} className="flex flex-col gap-1">
       <span className="text-sm font-medium text-muted">{t('suppliers.mode')}</span>
-      <div className="grid grid-cols-3 gap-2">
-        {(['cash', 'upi', 'bank'] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+      <div className="grid grid-cols-4 gap-2">
+        {(['cash', 'upi', 'bank', 'cheque'] as const).map((m) => (
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setPayRef(emptyRef()) }}
             className={`min-h-11 rounded-xl text-sm font-semibold ${mode === m ? 'border-2 border-brand bg-brand-soft text-brand' : 'border border-line bg-white'}`}>{t(m)}</button>
         ))}
       </div>
+      {isRefWay(mode) && <PaymentRefBox way={mode} value={payRef} onChange={setPayRef} />}
     </div>
   )
   const initials = (s?.name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
@@ -798,7 +805,6 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
           <Button disabled={!(Number(pay) > 0)} onClick={() => void savePayment()}>{t('save')}</Button>
         </div>
         <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.cashDiscount')}</span><input aria-label={t('supplier2.cashDiscount')} value={cashDiscount} onChange={(e) => setCashDiscount(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="₹" className={`${input} w-28`} /></label>
-        {mode === 'bank' && <Field label={t('supplier2.reference')} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={40} />}
         <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.paidOn')}</span><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={input} /></label>
           {modePick}
           {message && <p role="status" className="text-sm text-muted">{message}</p>}

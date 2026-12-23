@@ -184,6 +184,46 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         return (await FindAsync(request.Id, ct), null, false);
     }
 
+    /// <summary>Items taken off the list, last removed first, to bring back one removed by mistake.</summary>
+    public async Task<IReadOnlyList<RemovedItem>> RemovedAsync(CancellationToken ct) =>
+        await db.Products.AsNoTracking().Where(p => !p.IsActive).OrderByDescending(p => p.UpdatedAt).Take(500)
+            .Select(p => new RemovedItem(p.Id, p.Name, p.Unit, p.Stock, p.SellingPrice, p.UpdatedAt)).ToListAsync(ct);
+
+    /// <summary>
+    /// Takes an item off the list, or puts it back. Nothing else is asked of it, so one without a price can go too.
+    /// Its stock, history and past bills stay as they were.
+    /// </summary>
+    public async Task<ProductDto?> SetActiveAsync(Guid id, bool active, CancellationToken ct)
+    {
+        var product = await db.Products.SingleOrDefaultAsync(p => p.Id == id, ct);
+        if (product is null)
+        {
+            return null;
+        }
+
+        if (active && !product.IsActive)
+        {
+            // Another item may have been given its barcodes meanwhile: that one keeps them.
+            var codes = product.ExtraBarcodes.Append(product.Barcode).OfType<string>().ToList();
+            var taken = codes.Count == 0 ? [] : (await db.Products.AsNoTracking()
+                .Where(p => p.IsActive && p.Id != id && ((p.Barcode != null && codes.Contains(p.Barcode)) || p.ExtraBarcodes.Any(c => codes.Contains(c))))
+                .Select(p => new { p.Barcode, p.ExtraBarcodes }).ToListAsync(ct)).SelectMany(p => p.ExtraBarcodes.Append(p.Barcode)).OfType<string>().ToHashSet();
+            if (product.Barcode is { } own && taken.Contains(own))
+            {
+                product.Barcode = null;
+            }
+
+            if (product.ExtraBarcodes.Any(taken.Contains))
+            {
+                product.ExtraBarcodes = [.. product.ExtraBarcodes.Where(c => !taken.Contains(c))];
+            }
+        }
+
+        product.IsActive = active;
+        await db.SaveChangesAsync(ct);
+        return await FindAsync(id, ct);
+    }
+
     /// <summary>Changes the details, never the stock (that only moves through movements).</summary>
     /// <param name="isOwner">Prices are the owner's: a helper who could change one would have no discount limit.</param>
     public async Task<(ProductDto? Product, Dictionary<string, string[]>? Errors)> UpdateAsync(Guid id, ProductUpdate request, CancellationToken ct, bool isOwner = true)
@@ -194,7 +234,17 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             return (null, null);
         }
 
-        var errors = Validate(request.Name, request.Unit, request.SellingPrice, request.CostPrice, request.Category, request.ReorderLevel);
+        var errors = Validate(request.Name, request.Unit, request.SellingPrice, request.CostPrice, request.Category, request.ReorderLevel, allowNoPrice: product.SellingPrice == 0);
+        // Said, not dropped: an MRP or a max level that can't be right used to vanish while the app said "Saved".
+        if (request.Mrp is { } typedMrp && typedMrp != 0 && (!Money.IsValidAmount(typedMrp) || typedMrp < request.SellingPrice))
+        {
+            errors["Mrp"] = ["The MRP can't be below the selling price. Correct one of them, or leave the MRP empty."];
+        }
+
+        if (request.MaxStock is < 0)
+        {
+            errors["MaxStock"] = ["Enter a max stock of 0 or more, or leave it empty."];
+        }
         if (errors.Count > 0)
         {
             return (null, errors);
@@ -838,7 +888,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
 
         if (!(Money.IsValidAmount(price) || (allowNoPrice && price == 0)))
         {
-            errors["SellingPrice"] = ["Enter a selling price above ₹0."];
+            errors["SellingPrice"] = [price <= 0 ? "Enter a selling price above ₹0." : "Enter a selling price up to ₹1,00,00,000, with at most two decimals."];
         }
 
         // A cost of 0 means "not entered" (an older app version sent 0 for an empty box): saved as empty, not refused.

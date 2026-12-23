@@ -6,7 +6,7 @@ export type AdminRole = 'super' | 'approver' | 'support' | 'billing' | 'agent_ma
 
 export type Unit = 'piece' | 'kg' | 'g' | 'litre' | 'ml' | 'packet' | 'pair' | 'dozen' | 'box' | 'jar' | 'bag' | 'tonne' | 'brass' | 'cft' | 'metre' | 'sq_ft' | 'running_ft' | 'quintal' | 'carton' | 'bottle' | 'set' | 'strip' | 'coil'
 /** Card and cheque reach the bank, not the drawer. A cheque is for khata payments, and counts once cleared. */
-export type PaymentMode = 'cash' | 'upi' | 'card' | 'cheque' | 'voucher' | 'finance'
+export type PaymentMode = 'cash' | 'upi' | 'card' | 'bank' | 'cheque' | 'voucher' | 'finance'
 export type LedgerEntryKind = 'credit' | 'payment' | 'reversal' | 'return' | 'opening' | 'tds'
 export type KhataEntryType = 'credit' | 'payment' | 'tds'
 
@@ -419,6 +419,8 @@ export interface Today {
   topDues: Customer[]
   /** Khata money received today. */
   collected?: number
+  /** Bank transfers (NEFT, RTGS, IMPS) taken on bills. */
+  bank?: number
   card?: number
   /** Cheques cleared that were received today. */
   cheque?: number

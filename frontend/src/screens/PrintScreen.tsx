@@ -393,7 +393,7 @@ function ProvisionalPrint({ shopName, bill }: { shopName: string; bill: Provisio
       </table>
       <div className="mt-4 flex flex-col gap-1 border-t-2 border-black pt-2 text-lg">
         <p className="flex justify-between text-xl font-extrabold"><span>{t('print.total')}</span><span>{formatRupees(bill.total)}</span></p>
-        {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')} ({t(bill.paymentMode)})</span><span>{formatRupees(bill.paidAmount)}</span></p>}
+        {(bill.payments?.length ?? 0) > 0 ? bill.payments!.map((p) => <p key={p.mode} className="flex justify-between"><span>{t('print.paid')} ({t(p.mode)}{'reference' in p && p.reference ? ` · ${p.mode === 'upi' ? 'UTR ' : ''}${p.reference}` : ''})</span><span>{formatRupees(p.amount)}</span></p>) : <p className="flex justify-between"><span>{t('print.paid')} ({t(bill.paymentMode)})</span><span>{formatRupees(bill.paidAmount)}</span></p>}
         {bill.onKhata > 0 && <p className="flex justify-between font-semibold"><span>{t('print.onKhata')}</span><span>{formatRupees(bill.onKhata)}</span></p>}
       </div>
       <p data-part="thanks" className="mt-6 text-center">{t('print.thanks')}</p>
@@ -660,7 +660,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   const oldMode = jewel?.mode ?? bill.oldMetalMode
   const paidParts: { label: string; amount: number }[] = [
     ...((bill.payments?.length ?? 0) > 0
-      ? bill.payments!.map((p) => ({ mode: p.mode, label: `${t(p.mode)}${p.reference ? ` · ${p.mode === 'finance' ? '' : 'UTR '}${p.reference}` : ''}`, amount: p.amount }))
+      ? bill.payments!.map((p) => ({ mode: p.mode, label: `${t(p.mode)}${p.reference ? ` · ${p.mode === 'upi' ? 'UTR ' : ''}${p.reference}` : ''}`, amount: p.amount }))
       : [{ mode: bill.paymentMode ?? '', label: bill.paymentMode ? t(bill.paymentMode) : '', amount: bill.paidAmount }])
       .map((p) => (old > 0 && p.mode === oldMode ? { ...p, amount: Math.round((p.amount - old) * 100) / 100 } : p))
       .filter((p) => p.amount > 0 || old === 0),

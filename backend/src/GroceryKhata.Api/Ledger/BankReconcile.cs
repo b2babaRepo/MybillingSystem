@@ -79,7 +79,8 @@ public static class BankReconcile
         var matched = new List<ReconciledPair>();
         var onlyBank = new List<BankStatementLine>();
         static DateOnly Day(BankBookLine l) => DateOnly.FromDateTime(l.At.ToOffset(IndiaTime.Offset).DateTime);
-        static bool Mentions(BankStatementLine r, BankBookLine l) => l.Reference is { Length: >= 4 } refNo
+        // "RTGS SBIN0012345" is kept with how it was sent: the bank prints only the number, so that is looked for.
+        static bool Mentions(BankStatementLine r, BankBookLine l) => l.Reference?.Trim().Split(' ')[^1] is { Length: >= 4 } refNo
             && (r.Narration.Contains(refNo, StringComparison.OrdinalIgnoreCase) || (r.Reference?.Contains(refNo, StringComparison.OrdinalIgnoreCase) ?? false));
 
         // Lines with a reference match go first, so a plain amount match can't take their partner.

@@ -1,3 +1,5 @@
+import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/payRef'
+import { PaymentRefBox } from '../components/PaymentRefBox'
 import { inPacks } from '../lib/packs'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { cartAmount, lineAmount } from '../lib/stripQty'
@@ -49,7 +51,7 @@ import { Button, Field, Input, Sheet } from '../components/ui'
 import { SizeSheet } from '../components/SizeSheet'
 import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/format'
 import { btn } from '../lib/buttonStyles'
-import { addCustomer, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
+import { addCustomer, addKhataEntry, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
 import { EmailButton } from '../components/EmailButton'
@@ -603,16 +605,19 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const upiPaid = upiPart === null ? 0 : Math.min(Math.max(Number(upiPart) || 0, 0), paidAmount)
   const cashPaid = round2(paidAmount - upiPaid)
   const split = upiPart !== null && upiPaid > 0 && cashPaid > 0
-  // The other way of a split: UPI or card. And the UPI reference (UTR) the customer's app shows, if typed: proof on the bill.
-  const [splitWith, setSplitWith] = useState<'upi' | 'card' | 'finance'>('upi')
-  const [utr, setUtr] = useState('')
+  // The other way of a split. And the number the payment left (UTR, card slip, cheque), if typed: proof on the bill.
+  const [splitWith, setSplitWith] = useState<'upi' | 'card' | 'bank' | 'finance'>('upi')
+  const [payRef, setPayRef] = useState<PayRef>(emptyRef)
   // A loan part (bank or finance company pays the shop): the lender and loan / DO number go in its reference.
   const [loanRef, setLoanRef] = useState('')
-  const financeOnly = upiPart !== null && splitWith === 'finance' && upiPaid > 0 && cashPaid === 0
   // Harvest-time credit: when the part left on khata is to be paid ("" none).
   const [dueOn, setDueOn] = useState('')
-  const upiNow = upiPart === null ? mode === 'upi' && paidAmount > 0 : split && splitWith === 'upi'
-  const reference = upiNow && utr.length >= 6 ? utr : null
+  const payWay = upiPart === null ? mode : splitWith
+  const refWay = (upiPart === null ? paidAmount : upiPaid) > 0 && isRefWay(payWay) ? payWay : null
+  // A cheque waits on the bank: the bill goes on the khata and the cheque against it, pending until cleared.
+  const byCheque = refWay === 'cheque'
+  const paidNow = byCheque ? 0 : paidAmount
+  const reference = refWay && !byCheque ? refText(refWay, payRef) : null
   const schedules = cart.map((l) => products.find((p) => p.id === l.productId)?.schedule).filter((s) => s === 'h' || s === 'h1' || s === 'x')
   const needsAddress = schedules.some((s) => s === 'h1' || s === 'x')
   // Schedule X: the prescription's date too, as it is dispensed only once.
@@ -741,22 +746,24 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   }
 
   async function save() {
+    if (byCheque && !customer) { notify.error(new Error(t('payRef.chequeCustomer'))); return }
+    const refWrong = refWay && refProblem(refWay, payRef, true)
+    if (refWrong) { notify.error(new Error(t(`payRef.${refWrong}`))); return }
     if (profit && profit.profit < 0 && !(await confirmAsk(t('billProfit.lossConfirm', { amount: formatRupees(-profit.profit) })))) return
     // An event handler (Save), not render: the bill is timed from its first item to now.
     // eslint-disable-next-line react/purity
     const savedAt = Date.now()
     // The voucher is one way of paying: it joins the parts, and what is paid includes it.
-    const restParts: { mode: PaymentMode; amount: number; reference?: string | null }[] | undefined = split ? [{ mode: 'cash', amount: cashPaid }, { mode: splitWith, amount: upiPaid, reference: splitWith === 'upi' ? reference : splitWith === 'finance' ? loanRef.trim() || null : null }]
-      : financeOnly ? [{ mode: 'finance', amount: upiPaid, reference: loanRef.trim() || null }]
-      : reference ? [{ mode: 'upi', amount: paidAmount, reference }] : undefined
+    const restParts: { mode: PaymentMode; amount: number; reference?: string | null }[] | undefined = upiPart !== null && upiPaid > 0 ? [...(split ? [{ mode: 'cash' as PaymentMode, amount: cashPaid }] : []), { mode: splitWith, amount: upiPaid, reference: splitWith === 'finance' ? loanRef.trim() || null : reference }]
+      : reference ? [{ mode, amount: paidAmount, reference }] : undefined
     const payments = voucherAmt > 0
-      ? [{ mode: 'voucher' as PaymentMode, amount: voucherAmt, reference: voucherPay!.code }, ...(restParts ?? (paidAmount > 0 ? [{ mode, amount: paidAmount }] : []))]
+      ? [{ mode: 'voucher' as PaymentMode, amount: voucherAmt, reference: voucherPay!.code }, ...(restParts ?? (paidNow > 0 ? [{ mode, amount: paidNow }] : []))]
       : restParts
     // The owner may bill past the customer's credit rules, but says why: it goes in the log.
-    const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(due - paidAmount), t) : undefined
+    const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(due - paidNow), t) : undefined
     if (creditReason === null) return
     // A size goes with the line only while it still fits the quantity (the server refuses one that doesn't).
-    const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, size: sizeFits(l.unit, l.quantity, l.size) ? l.size : null, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidAmount + voucherAmt), voucherAmt > 0 && paidAmount === 0 ? 'cash' : mode, {
+    const result = await saveBill(shopId, billedLines.map((l) => ({ ...l, size: sizeFits(l.unit, l.quantity, l.size) ? l.size : null, salespersonId: l.salespersonId || soldBy || null })), customer, round2(paidNow + voucherAmt), byCheque || (voucherAmt > 0 && paidAmount === 0) ? 'cash' : mode, {
       billOfferId: billed.billOfferId, creditReason, roundOff: roundOff || undefined,
       loyaltyPoints: pointsOff > 0 ? spend!.points : null, loyaltyCode: pointsOff > 0 ? spend!.code : null, supervisorPin: approval, discountReason: billOff?.reason ?? null,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null, painterId: extras.painterId || null,
@@ -768,6 +775,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
       dueOn: customer && round2(due - paidAmount) > 0 && dueOn ? dueOn : null,
       charges: billCharges.length > 0 ? billCharges : undefined,
     })
+    // In the same queue as the bill, after it.
+    if (byCheque && customer) await addKhataEntry(shopId, { id: customer.id, name: customer.name }, 'payment', paidAmount, 'cheque', '', '', { no: payRef.no, bank: payRef.bank, date: payRef.date })
     setCharges([])
     setFieldValues({})
     setDueOn('')
@@ -777,7 +786,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     setPicked({})
     setSavedId(result.id)
     setUpiPart(null)
-    setUtr('')
+    setPayRef(emptyRef())
     setBillOff(null)
     setOffForm(null)
     setWithoutGst(false)
@@ -828,7 +837,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const previewBill = useMemo((): BillView['bill'] => {
     const gstin = settings?.gstin && !withoutGst ? settings.gstin : null
     return {
-      id: 'preview', customerId: customer?.id ?? null, total, paidAmount, onKhata: customer ? round2(due - paidAmount) : 0, paymentMode: paidAmount > 0 ? mode : null,
+      id: 'preview', customerId: customer?.id ?? null, total, paidAmount: paidNow, onKhata: customer ? round2(due - paidNow) : 0, paymentMode: paidNow > 0 ? mode : null,
       occurredAt: previewAt, customerBalance: null, billNo: null, gstin, billOfSupply: !!gstin && !!settings?.gstComposition,
       placeOfSupply: taxState, shopAddress: settings?.address ?? null, print: previewLook.data ?? null, exchangeCredit,
       site: extras.site.trim() || null, vehicleNumber: extras.vehicleNumber.trim() || null,
@@ -847,7 +856,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         }
       }),
     }
-  }, [billedLines, products, customer, total, paidAmount, due, mode, settings, withoutGst, taxState, previewLook.data, exchangeCredit, extras, billFieldLabels, fieldValues, previewAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [billedLines, products, customer, total, paidNow, due, mode, settings, withoutGst, taxState, previewLook.data, exchangeCredit, extras, billFieldLabels, fieldValues, previewAt]) // eslint-disable-line react-hooks/exhaustive-deps
   // Credit with no customer yet can't be saved: whose khata would it go on?
   // Items billed past their stock: the bill can't be saved until the count is fixed, so stock never goes below zero.
   const short = [...cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity) : m, new Map<string, number>())]
@@ -1170,7 +1179,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           )}
             {saved && saved.paid > 0 && (
               <p className={`rounded-full px-3 py-1 text-sm font-semibold ${saved.mode === 'upi' ? 'bg-brand-soft text-brand-strong' : 'bg-warn-soft text-warn-ink'}`}>
-                {saved.split || saved.mode === 'card' ? `${t('print.paid')} ${formatRupees(saved.paid)}${saved.split ? '' : ` (${t('card')})`}`
+                {saved.split || saved.mode === 'card' || saved.mode === 'bank' || saved.mode === 'cheque' ? `${t('print.paid')} ${formatRupees(saved.paid)}${saved.split ? '' : ` (${t(saved.mode)})`}`
                   : t(saved.mode === 'upi' ? 'upiPay.paidUpi' : 'upiPay.paidCash', { amount: formatRupees(saved.paid) })}
               </p>
             )}
@@ -1802,13 +1811,13 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
                 </div>
               </div>
             )}
-            <div className={`grid gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm ${paidAmount > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
-              {(['cash', 'upi', 'card'] as const).map((m) => {
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#edf2f1] p-1 text-sm">
+              {(['cash', 'upi', 'card', 'bank', 'cheque'] as const).map((m) => {
                 const on = upiPart === null && mode === m
                 return (
-                  <button key={m} onClick={() => { setMode(m); setUpiPart(null) }} aria-pressed={on}
+                  <button key={m} onClick={() => { setMode(m); setUpiPart(null); setPayRef(emptyRef()) }} aria-pressed={on}
                     className={`flex h-14 flex-col items-center justify-center rounded-xl font-semibold transition ${on ? 'bg-brand text-white shadow-md shadow-teal-900/20' : 'text-muted hover:text-ink'}`}>
-                    {m === 'cash' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg> : m === 'upi' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M7 2h10v20H7zM11 18h2" /></svg> : <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM3 10h18M7 15h3" /></svg>}{t(m)}
+                    {m === 'cash' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5" /></svg> : m === 'upi' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M7 2h10v20H7zM11 18h2" /></svg> : m === 'bank' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18" /></svg> : m === 'cheque' ? <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7h18v10H3zM6 13h6M15 13h3" /></svg> : <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM3 10h18M7 15h3" /></svg>}{t(m)}
                   </button>
                 )
               })}
@@ -1821,8 +1830,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </div>
             {upiPart !== null && paidAmount > 0 && (
               <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f1f5f4] p-2 text-sm">
-                <label className="flex flex-col gap-1"><span className="flex gap-1">{(['upi', 'card', 'finance'] as const).map((m) => (
-                  <button key={m} type="button" onClick={() => setSplitWith(m)} aria-pressed={splitWith === m} className={`rounded-md px-2 font-semibold ${splitWith === m ? 'bg-ink text-white' : 'text-muted'}`}>{t(m === 'finance' ? 'harvest.finance' : m)}</button>))}</span>
+                <label className="flex flex-col gap-1"><span className="flex gap-1">{(['upi', 'card', 'bank', 'finance'] as const).map((m) => (
+                  <button key={m} type="button" onClick={() => { setSplitWith(m); setPayRef(emptyRef()) }} aria-pressed={splitWith === m} className={`rounded-md px-2 font-semibold ${splitWith === m ? 'bg-ink text-white' : 'text-muted'}`}>{t(m === 'finance' ? 'harvest.finance' : m)}</button>))}</span>
                   <input value={upiPart} onChange={(e) => setUpiPart(e.target.value)} inputMode="decimal" autoFocus placeholder="0" className="h-11 rounded-lg border border-line bg-white px-2 text-lg" /></label>
                 <span className="flex flex-col gap-1"><span className="text-muted">{t('cash')}</span><b className="flex h-11 items-center text-lg">{formatRupees(cashPaid)}</b></span>
                 {splitWith === 'finance' && (
@@ -1834,10 +1843,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             )}
             <CashLimitNote customerId={customer?.id ?? null} cash={upiPart === null ? (mode === 'cash' ? paidAmount : 0) : cashPaid} />
             {(upiPart === null ? mode === 'cash' : cashPaid > 0) && paidAmount > 0 && <CashChange paying={upiPart === null ? paidAmount : cashPaid} received={received} onChange={setReceived} />}
-            {upiNow && (
-              <input value={utr} onChange={(e) => setUtr(e.target.value.replace(/[^0-9a-zA-Z]/g, '').toUpperCase().slice(0, 30))} placeholder={t('split.utr')} aria-label={t('split.utr')}
-                className="h-11 rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-brand-line" />
-            )}
+            {refWay && <PaymentRefBox way={refWay} value={payRef} onChange={setPayRef} chequeNeedsNo />}
+            {byCheque && <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm font-semibold text-warn-ink">{t(customer ? 'payRef.chequeNote' : 'payRef.chequeCustomer')}</p>}
             {(upiPart === null ? mode === 'upi' : upiPaid > 0 && splitWith === 'upi') && paidAmount > 0 && <UpiCollect upiId={settings?.upiId ?? null} shop={shopName} amount={upiPart === null ? paidAmount : upiPaid} />}
             {unpriced && <p className="text-sm font-semibold text-due">{t('bars.noPrice')}</p>}
             {needsBuyerAddress && <p className="text-sm font-semibold text-due">{t('print.bigBillAddress')}</p>}

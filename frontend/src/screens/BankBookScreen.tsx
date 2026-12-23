@@ -14,7 +14,7 @@ type Source = 'bill' | 'bill_cancelled' | 'khata_payment' | 'reversal' | 'expens
 interface Line { at: string; source: Source; who: string; mode: 'cash' | 'upi' | 'card' | 'cheque' | 'bank'; amount: number; reference: string | null; balance: number; billId: string | null }
 interface Book {
   from: string; to: string; opening: number; in: number; out: number; closing: number
-  inBy: { upi: number; card: number; cheque: number; deposits: number }
+  inBy: { upi: number; card: number; cheque: number; deposits: number; bank?: number }
   lines: Line[]; startingBalance: number | null; startingDate: string | null
   account: string; accounts: { id: string; name: string }[] | null
 }
@@ -95,6 +95,7 @@ export function BankBookScreen({ shopId }: { shopId: string }) {
               <span className="rounded-full bg-blue-50 px-2.5 py-1 text-blue-800">{t('upi')} {formatRupees(data.inBy.upi)}</span>
               <span className="rounded-full bg-amber-50 px-2.5 py-1 text-amber-800">{t('card')} {formatRupees(data.inBy.card)}</span>
               <span className="rounded-full bg-violet-50 px-2.5 py-1 text-violet-800">{t('cheque')} {formatRupees(data.inBy.cheque)}</span>
+              {(data.inBy.bank ?? 0) > 0 && <span className="rounded-full bg-blue-50 px-2.5 py-1 text-blue-800">{t('bank')} {formatRupees(data.inBy.bank!)}</span>}
               <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-emerald-800">{t('bankBook.deposits')} {formatRupees(data.inBy.deposits)}</span>
             </div>
           </section>

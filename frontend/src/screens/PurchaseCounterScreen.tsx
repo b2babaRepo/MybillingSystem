@@ -1,3 +1,5 @@
+import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/payRef'
+import { PaymentRefBox } from '../components/PaymentRefBox'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -39,7 +41,8 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
   const [extra, setExtra] = useState('')
   const [printed, setPrinted] = useState('')
   const [paid, setPaid] = useState('')
-  const [mode, setMode] = useState<'cash' | 'upi' | 'bank'>('cash')
+  const [mode, setMode] = useState<'cash' | 'upi' | 'bank' | 'cheque'>('cash')
+  const [payRef, setPayRef] = useState<PayRef>(emptyRef)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const billNoBox = useRef<HTMLInputElement>(null)
@@ -84,7 +87,7 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
     }).catch(() => fill({ unitCost: ptr }))
   }
 
-  const clear = () => { setRows([emptyPurchaseRow()]); setBillNo(''); setBillDate(''); setExtra(''); setPrinted(''); setPaid(''); setInclusive(false) }
+  const clear = () => { setRows([emptyPurchaseRow()]); setBillNo(''); setBillDate(''); setExtra(''); setPrinted(''); setPaid(''); setPayRef(emptyRef()); setInclusive(false) }
 
   const save = async () => {
     if (busy) return
@@ -93,9 +96,11 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
     if (ready.length === 0) { setMessage(t('purchaseCounter.noRows')); return }
     if (repeat && !(await confirmAsk(t('supplier2.repeatBill', { no: billNo.trim() })))) { billNoBox.current?.focus(); return }
     if (printedOff && !(await confirmAsk(t('buyCheck.confirm', { printed: formatRupees(Number(printed)), total: formatRupees(total) })))) return
+    const refWrong = Number(paid) > 0 && isRefWay(mode) ? refProblem(mode, payRef) : null
+    if (refWrong) { setMessage(t(`payRef.${refWrong}`)); return }
     const path = '/v1/suppliers/purchases'
     const body = {
-      id: crypto.randomUUID(), supplierId, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode, billDate: billDate || null, extra: Number(extra) || 0,
+      id: crypto.randomUUID(), supplierId, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode === 'cheque' ? 'bank' : mode, paymentReference: Number(paid) > 0 ? refText(mode, payRef) : null, billDate: billDate || null, extra: Number(extra) || 0,
       lines: ready.map((r) => ({
         productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r, inclusive) * 10000) / 10000, freeQuantity: Number(r.free) || 0,
         discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null,
@@ -236,8 +241,8 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
             <input value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" className={`${box} w-36`} />
           </label>
           <div role="group" aria-label={t('suppliers.mode')} className="flex gap-1 self-end">
-            {(['cash', 'upi', 'bank'] as const).map((m) => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+            {(['cash', 'upi', 'bank', 'cheque'] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setPayRef(emptyRef()) }}
                 className={`h-10 rounded-lg px-3 text-sm font-semibold ${mode === m ? 'border-2 border-brand bg-brand-soft text-brand' : 'border border-line bg-white'}`}>{t(m)}</button>
             ))}
           </div>
@@ -246,6 +251,7 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
             <span className="text-2xl font-extrabold tabular-nums">{formatRupees(total)}</span>
           </div>
         </div>
+        {Number(paid) > 0 && isRefWay(mode) && <div className="mt-3 max-w-md"><PaymentRefBox way={mode} value={payRef} onChange={setPayRef} /></div>}
         {(printed !== '' && !printedOff && Number(printed) > 0) && <p className="mt-2 rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold text-brand-deep">{t('buyCheck.match')}</p>}
         {printedOff && <p className="mt-2 rounded-lg bg-due-soft px-3 py-2 text-sm font-semibold text-due">{t('buyCheck.off', { diff: formatRupees(Math.round(Math.abs(Number(printed) - total) * 100) / 100) })}</p>}
 

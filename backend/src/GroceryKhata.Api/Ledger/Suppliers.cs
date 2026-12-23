@@ -271,7 +271,9 @@ public sealed record PurchaseLineRequest(
 
 /// <summary><see cref="Id"/> is made by the app, so a repeated tap saves once.</summary>
 public sealed record PurchaseRequest(Guid Id, Guid SupplierId, string? BillNo, IReadOnlyList<PurchaseLineRequest>? Lines, decimal PaidAmount, PaymentMode? PaymentMode, DateOnly? BillDate = null, decimal Extra = 0, Guid? OrderId = null,
-    IReadOnlyList<Guid>? ReceiptIds = null, IReadOnlyList<LandedChargeRequest>? Charges = null, bool ExtraInCost = false, CostSplit Split = CostSplit.Value, Guid? GodownId = null, bool Consignment = false);
+    IReadOnlyList<Guid>? ReceiptIds = null, IReadOnlyList<LandedChargeRequest>? Charges = null, bool ExtraInCost = false, CostSplit Split = CostSplit.Value, Guid? GodownId = null, bool Consignment = false,
+    // The UPI, NEFT, RTGS or IMPS reference, or the cheque number, of what was paid with the bill.
+    string? PaymentReference = null);
 
 /// <summary>How a lot's charges are shared over its items: by value (default), by units, or by bags.</summary>
 public enum CostSplit
@@ -933,6 +935,11 @@ public static class SupplierEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Lines"] = ["Check the supplier, items, quantities, costs and amount paid."] });
         }
 
+        if (request.PaymentReference?.Trim().Length > 40)
+        {
+            return Invalid("PaymentReference", "Keep the payment reference under 40 letters and digits.");
+        }
+
         var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime);
         // An item kept by batch (it has batches already, or is a scheduled medicine) needs its batch on every bill:
         // stock without a batch could never be sold, since medicines sell from batches.
@@ -1205,7 +1212,7 @@ public static class SupplierEndpoints
 
         if (request.PaidAmount > 0)
         {
-            AddPayment(db, request.SupplierId, request.PaidAmount, request.PaymentMode ?? PaymentMode.Cash, null, request.Id, now, userId, Guid.CreateVersion7());
+            AddPayment(db, request.SupplierId, request.PaidAmount, request.PaymentMode ?? PaymentMode.Cash, string.IsNullOrWhiteSpace(request.PaymentReference) ? null : request.PaymentReference.Trim(), request.Id, now, userId, Guid.CreateVersion7());
         }
 
         if (request.GodownId is { } godown)

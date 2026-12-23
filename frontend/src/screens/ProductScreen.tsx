@@ -1,3 +1,7 @@
+import { FixItem } from '../components/FixItem'
+import { RemovedItems } from '../components/RemovedItems'
+import { itemProblems, moneyProblem, qtyProblem, sellsAtLoss, typedValue } from '../lib/itemChecks'
+import { useRemoveItem, type RemovedItem } from '../lib/removeItem'
 import { inPacks } from '../lib/packs'
 import { LooseSetup } from '../components/LooseSetup'
 import { LowStockNote } from '../components/LowStockNote'
@@ -62,7 +66,7 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
   // Which coloured job is lit: Goods in until another is pressed.
   const [act, setAct] = useState<'in' | 'out' | 'edit' | 'order'>('in')
 
-  if (!product) return <p className="p-4 text-muted">…</p>
+  if (!product) return <NotOnList shopId={shopId} productId={productId} isOwner={isOwner} />
 
   const icon = (d: string) => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
   const ACTIONS = {
@@ -126,6 +130,8 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
         </div>
       </section>
 
+      <FixItem shopId={shopId} product={product} isOwner={isOwner} />
+
       {product.bagSize ? <BagCard shopId={shopId} product={product} /> : null}
       {sheetSized(product) && !product.pending ? <SheetStock product={product} /> : null}
 
@@ -154,6 +160,21 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
   )
 }
 
+/** An item that isn't on the list: still loading, or removed, which can be undone here. */
+function NotOnList({ shopId, productId, isOwner }: { shopId: string; productId: string; isOwner: boolean }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const removed = useQuery({ queryKey: [shopId, 'removed-items'], queryFn: () => api<RemovedItem[]>('/v1/products/removed'), enabled: isOwner, retry: false }).data?.find((x) => x.id === productId)
+  if (!removed) return <p className="p-4 text-muted">…</p>
+  return (
+    <div className="m-4 flex flex-col items-start gap-3 rounded-card bg-white p-4 shadow-sm">
+      <p className="text-lg font-bold">{t('itemFix.offList', { name: removed.name })}</p>
+      <Button onClick={() => setOpen(true)}>{t('itemFix.removedTitle')}</Button>
+      {open && <RemovedItems shopId={shopId} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}
+
 function MoveSheet({ shopId, product, kind, onClose }: { shopId: string; product: Product; kind: 'purchase' | 'adjustment'; onClose: () => void }) {
   const { t } = useTranslation()
   const [quantity, setQuantity] = useState('')
@@ -170,8 +191,12 @@ function MoveSheet({ shopId, product, kind, onClose }: { shopId: string; product
   const value = Number(quantity)
   const unitName = t(`units.${product.unit}`)
   const avg = Number(bags) > 0 && value > 0 ? value / Number(bags) : null
+  // Checked here, before it is queued: the server's refusal comes after the box has closed.
+  const wrongQty = qtyProblem(quantity)
+  const wrongCost = kind === 'purchase' ? moneyProblem(cost) : null
 
   async function save() {
+    if (wrongQty || wrongCost) { setError(t(`itemCheck.${wrongQty ?? wrongCost}`)); return }
     if (kind === 'purchase' && supplierId) {
       setError('')
       try {
@@ -205,6 +230,7 @@ function MoveSheet({ shopId, product, kind, onClose }: { shopId: string; product
           label={`${kind === 'purchase' ? t('stock.quantityIn') : t('stock.quantityOut')} (${t(`units.${product.unit}`)})`}
           value={quantity}
           onChange={(e) => setQuantity(e.target.value)}
+          error={wrongQty ? t(`itemCheck.${wrongQty}`) : undefined}
           inputMode="decimal"
           autoFocus
         />
@@ -227,7 +253,7 @@ function MoveSheet({ shopId, product, kind, onClose }: { shopId: string; product
                 <span className="mt-1 block text-xs text-muted">{t(supplierId ? 'stock.supplierHint' : 'stock.byHandHint')}</span>
               </label>
             )}
-            {!supplierId && <Field label={`${t('stock.costPrice')} / ${t(`units.${product.unit}`)}`} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" />}
+            {!supplierId && <Field label={`${t('stock.costPrice')} / ${t(`units.${product.unit}`)}`} value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" error={wrongCost ? t(`itemCheck.${wrongCost}`) : undefined} />}
           </>
         )}
         {kind === 'adjustment' && (
@@ -245,7 +271,7 @@ function MoveSheet({ shopId, product, kind, onClose }: { shopId: string; product
         )}
         <Field label={t('note')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} />
         {error && <p className="text-sm text-due">{error}</p>}
-        <Button tone={kind === 'purchase' ? 'payment' : 'credit'} className="w-full" disabled={!(value > 0)} onClick={save}>
+        <Button tone={kind === 'purchase' ? 'payment' : 'credit'} className="w-full" disabled={!(value > 0) || !!wrongQty || !!wrongCost} onClick={save}>
           {t('save')}
         </Button>
       </div>
@@ -346,18 +372,22 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
   const [message, setMessage] = useState('')
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
 
-  const body = (isActive?: boolean) => ({
+  // Wrong values are shown under their box and stop the save: cleaned or dropped in silence, the shopkeeper would never know.
+  const problems = itemProblems({ price: form.price, cost: form.cost, mrp: product.isService ? '' : form.mrp, reorder: form.reorder, maxStock: form.maxStock, wholesale: form.wholesale }, product.sellingPrice > 0)
+  const wrong = (key: keyof typeof problems) => (problems[key] ? t(`itemCheck.${problems[key]}`) : undefined)
+
+  const body = () => ({
     name: form.name.trim(),
     unit: form.unit,
-    sellingPrice: Number(form.price) || 0,
-    costPrice: form.cost ? Number(form.cost) : null,
+    sellingPrice: typedValue(form.price) ?? 0,
+    costPrice: typedValue(form.cost),
     category: form.category.trim() || null,
     reorderLevel: form.reorder ? Number(form.reorder) : null,
-    maxStock: Number(form.maxStock) || 0,
+    maxStock: typedValue(form.maxStock) ?? 0,
     gstRate: form.gst === '' ? null : Number(form.gst),
     hsnCode: form.hsn.trim() || null,
     replaceTax: true,
-    mrp: Number(form.mrp) || 0,
+    mrp: typedValue(form.mrp) ?? 0,
     billName: form.billName.trim(),
     styleName: form.styleName.trim(),
     size: form.size.trim(),
@@ -372,22 +402,21 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     purchaseUnit: form.purchaseUnit,
     weightKg: Number(form.weightKg) || 0,
     // 0 clears the wholesale price.
-    wholesalePrice: Number(form.wholesale) || 0,
-    wholesaleMinQty: Number(form.wholesale) ? Number(form.wholesaleMin) || null : null,
+    wholesalePrice: typedValue(form.wholesale) ?? 0,
+    wholesaleMinQty: typedValue(form.wholesale) ? Number(form.wholesaleMin) || null : null,
     description: form.description.trim(),
     packSize: Number(form.packSize) || 0, packUnit: Number(form.packSize) ? form.packUnit : null,
     priceOnRequest: form.priceOnRequest,
     ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
       salt: form.salt.trim(), manufacturer: form.maker.trim(), rack: form.rack.trim(), ptr: Number(form.ptr) || 0, narcotic: form.narcotic } : { manufacturer: form.maker.trim() }),
     ...(service ? { tracksSerials: form.serials, warrantyMonths: Number(form.warranty) || 0, freeServices: form.serials ? Number(form.freeServices) || 0 : 0, freeServiceEveryDays: Number(form.freeEvery) || null } : {}),
-    isActive,
   })
 
   // "Cotton shirt" was typed only to make its sizes: no stock, size or barcode of its own, so it would sit in the list as "out".
   const emptyOriginal = !product.size && !product.colour && !product.barcode && product.stock === 0 && !product.promised && !product.reserved
   async function retire(count: number) {
     try {
-      await api(`/v1/products/${product.id}`, 'PUT', { ...body(false), name: product.name, unit: product.unit })
+      await api(`/v1/products/${product.id}/remove`, 'POST', {})
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
       notify.success(t('stripSale.originalGone', { count, name: product.name }))
       navigate('/items')
@@ -398,22 +427,15 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     }
   }
 
-  /** Takes the item off the list and the bill screen. Never deleted: past bills, stock history and reports keep it. */
-  async function remove() {
-    if (!(await confirmAsk(t('stock.removeConfirm', { name: product.name })))) return
-    setMessage('')
-    try {
-      await api(`/v1/products/${product.id}`, 'PUT', { ...body(false), name: product.name, unit: product.unit })
-      void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
-      notify.success(t('notice.itemSaved', { name: product.name }))
-      navigate('/items')
-    } catch (err) {
-      setMessage(shownError(err))
-    }
-  }
+  const remove = useRemoveItem(shopId)
 
   async function save() {
     setMessage('')
+    const first = Object.values(problems)[0]
+    if (first) { setMessage(shownError(new Error(t(`itemCheck.${first}`)))); return }
+    // Asked only when the price or cost was changed here, not on every other edit of an item sold at a loss on purpose.
+    const reCosted = (typedValue(form.cost) ?? 0) !== (product.costPrice ?? 0) || (typedValue(form.price) ?? 0) !== product.sellingPrice
+    if (reCosted && sellsAtLoss(form) && !(await confirmAsk(t('itemCheck.loss', { cost: typedValue(form.cost), price: typedValue(form.price) })))) return
     try {
       // A price change says why: kept with the change in the audit log.
       // A first price (from ₹0) is setting up the item, not changing it: no reason asked.
@@ -441,7 +463,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       <Field label={t('itemName')} value={form.name} onChange={set('name')} />
       <div className="grid grid-cols-2 gap-2">
         <UnitSelect value={form.unit} onChange={(unit) => setForm({ ...form, unit })} />
-        <Field label={product.isService ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${t(`units.${form.unit}`, { count: 1 })}`} value={form.price} onChange={(e) => setForm({ ...form, price: typedNumber(e.target.value) })} inputMode="decimal" />
+        <Field label={product.isService ? t('stock.sellingPrice') : `${t('stock.sellingPrice')} / ${t(`units.${form.unit}`, { count: 1 })}`} value={form.price} onChange={(e) => setForm({ ...form, price: typedNumber(e.target.value) })} inputMode="decimal" error={wrong('price')} />
       </div>
       {form.unit !== product.unit && !product.isService && (
         <p role="status" className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">⚠ {t('stripSale.unitChanged', { from: `${product.stock} ${t(`units.${product.unit}`, { count: product.stock })}`, to: `${product.stock} ${t(`units.${form.unit}`, { count: product.stock })}` })}</p>
@@ -449,11 +471,11 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       {sellsLoose({ unit: form.unit, isService: product.isService, looseButtons: form.looseButtons || null }, types) && (
         <LooseSetup unit={form.unit} price={form.price} onPrice={(price) => setForm((f) => ({ ...f, price }))} value={form.looseButtons} onChange={(looseButtons) => setForm((f) => ({ ...f, looseButtons }))} />
       )}
-      {!product.isService && <Field label={t('stock.mrp')} value={form.mrp} onChange={set('mrp')} inputMode="decimal" placeholder={t('stock.mrpHint')} />}
+      {!product.isService && <Field label={t('stock.mrp')} value={form.mrp} onChange={set('mrp')} inputMode="decimal" placeholder={t('stock.mrpHint')} error={wrong('mrp')} />}
       {/* Wholesale: a lower price per unit from a quantity, applied on the bill by itself. */}
       <div>
         <div className="grid grid-cols-2 gap-2">
-          <Field label={t('wholesale.price')} value={form.wholesale} onChange={set('wholesale')} inputMode="decimal" placeholder={t('wholesale.pricePlaceholder')} />
+          <Field label={t('wholesale.price')} value={form.wholesale} onChange={set('wholesale')} inputMode="decimal" placeholder={t('wholesale.pricePlaceholder')} error={wrong('wholesale')} />
           <Field label={t('wholesale.minQty', { unit: t(`units.${form.unit}`) })} value={form.wholesaleMin} onChange={set('wholesaleMin')} inputMode="decimal" placeholder="12" />
         </div>
         <p className="mt-1 text-sm text-muted">{t('wholesale.hint')}</p>
@@ -490,11 +512,11 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
           onDone={(count) => { setGrid(false); if (count > 0 && emptyOriginal) { void retire(count); return } setForm((f) => ({ ...f, styleName: product.styleName?.trim() ? f.styleName : product.name, sizeLabel: null, colourLabel: null })); setMessage(shownDone(t('sizeGrid.done', { count }))) }} />
       )}
       <div className="grid grid-cols-2 gap-2">
-        <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" />
-        <Field label={product.isService ? t('stock.reorderLevel') : `${t('stock.reorderLevel')} (${t(`units.${form.unit}`, { count: 1 })})`} value={form.reorder} onChange={(e) => setForm({ ...form, reorder: typedNumber(e.target.value) })} inputMode="decimal" />
+        <Field label={t('stock.buyingCostShort')} value={form.cost} onChange={set('cost')} inputMode="decimal" error={wrong('cost')} />
+        <Field label={product.isService ? t('stock.reorderLevel') : `${t('stock.reorderLevel')} (${t(`units.${form.unit}`, { count: 1 })})`} value={form.reorder} onChange={(e) => setForm({ ...form, reorder: typedNumber(e.target.value) })} inputMode="decimal" error={wrong('reorder')} />
       </div>
       {!product.isService && !form.uncounted && <LowStockNote unit={form.unit} level={form.reorder} stock={product.stock} />}
-      {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} />}
+      {!product.isService && <Field label={t('maxStock.label')} value={form.maxStock} onChange={set('maxStock')} inputMode="decimal" placeholder={t('maxStock.hint')} error={wrong('maxStock')} />}
       {/* Marg's item max discount and minimum margin: what a helper may do with this item's price. */}
       <div className="grid grid-cols-2 gap-2">
         <Field label={t('itemLimits.maxOff')} value={form.maxOff} onChange={(e) => setForm({ ...form, maxOff: e.target.value.replace(/[^\d.]/g, '').slice(0, 5) })} inputMode="decimal" placeholder={t('itemLimits.shopLimit')} />
@@ -616,7 +638,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       <HsnRateWarning hsn={form.hsn} gst={form.gst} />
       <Button onClick={save} disabled={!form.name.trim() || product.pending}>{t('stock.saveDetails')}</Button>
       {message && <p className="text-sm text-muted">{message}</p>}
-      <button type="button" onClick={() => void remove()} disabled={product.pending} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('stock.remove')}</button>
+      <button type="button" onClick={() => void remove(product)} disabled={product.pending} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('stock.remove')}</button>
     </section>
   )
 }
@@ -734,8 +756,8 @@ function BarcodeRow({ product }: { product: Product }) {
     try {
       const r = await api<{ barcode: string | null }>(path, method, body)
       setCode(r.barcode ?? '')
-      setMessage(shownDone(t('saved')))
-      notify.success(t('saved'))
+      setMessage(shownDone(t('itemFix.barcodeSaved')))
+      notify.success(t('itemFix.barcodeSaved'))
       void queryClient.invalidateQueries()
     } catch (e) {
       setMessage(shownError(e))
@@ -747,7 +769,7 @@ function BarcodeRow({ product }: { product: Product }) {
       <div className={`grid gap-2 ${cameraPossible() ? 'grid-cols-[1fr_auto_auto]' : 'grid-cols-[1fr_auto]'}`}>
         <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={30} aria-label={t('barcodeBill.label')} className="h-11 min-w-0 rounded-xl border border-line px-3" />
         {cameraPossible() && <button type="button" onClick={() => setScanning(true)} className={`h-11 px-3 rounded-xl ${btn.outline}`}>{t('scan.scanIt')}</button>}
-        <button type="button" onClick={() => void save(`/v1/products/${product.id}/barcode`, 'PUT', { barcode: code })} className="h-11 rounded-xl border border-line px-3 font-semibold">{t('stock.saveBarcode')}</button>
+        <button type="button" onClick={() => void save(`/v1/products/${product.id}/barcode`, 'PUT', { barcode: code })} disabled={code.trim() === (product.barcode ?? '')} className="h-11 rounded-xl border border-line px-3 font-semibold disabled:opacity-40">{t('stock.saveBarcode')}</button>
       </div>
       <div className="grid grid-cols-2 gap-2">
         {!product.barcode && <button type="button" onClick={() => void save(`/v1/products/${product.id}/barcode/new`, 'POST', {})} className={`min-h-11 px-2 text-sm rounded-xl ${btn.outline}`}>{t('barcodeBill.make')}</button>}

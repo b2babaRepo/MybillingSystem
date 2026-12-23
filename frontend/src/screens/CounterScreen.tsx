@@ -1,3 +1,5 @@
+import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/payRef'
+import { PaymentRefBox } from '../components/PaymentRefBox'
 import { inPacks } from '../lib/packs'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { ShelfCountFix } from '../components/ShelfCountFix'
@@ -10,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { ask, confirmAsk } from '../lib/ask'
 import { barcodeIndex, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
 import { billSeconds } from '../lib/billTimer'
-import { saveBill, useCustomers, useProducts, type CartLine } from '../lib/data'
+import { addKhataEntry, saveBill, useCustomers, useProducts, type CartLine } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { itemName } from '../lib/itemName'
@@ -66,7 +68,7 @@ function openBills(shopId: string): { tabs: Tab[]; at: number } {
   const front = (was?: Tab): Tab => !c ? emptyTab() : was && was.cart === c.cart && was.customerId === c.customerId ? was : { ...emptyTab(), cart: c.cart, customerId: c.customerId, startedAt: Date.now() }
   return kept?.shopId === shopId ? { at: kept.at, tabs: kept.tabs.map((x, i) => (i === kept!.at ? front(x) : x)) } : { at: 0, tabs: [front()] }
 }
-const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card']
+const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card', 'bank']
 
 /**
  * The bill counter: billing from the keyboard without the full bill form, the way trading billing software works.
@@ -94,6 +96,9 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const [pay, setPay] = useState<Record<string, string>>({})
   // How the bill is paid: one way (most bills), on khata, or split between ways.
   const [payWay, setPayWay] = useState<PaymentMode | 'udhaar' | 'split'>('cash')
+  // The number each way of paying left behind (UTR, card slip, cheque), if typed.
+  const [refs, setRefs] = useState<Record<string, PayRef>>({})
+  const refOf = (m: string) => refs[m] ?? emptyRef()
   const [busy, setBusy] = useState(false)
   const [lastSaved, setLastSaved] = useState<string | null>(null)
   const [miss, setMiss] = useState<string | null>(null)
@@ -473,6 +478,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   function openPay() {
     if (tab.cart.length === 0) return
     setPay({ cash: String(total) })
+    setRefs({})
     setPayWay('cash')
     setPaying(true)
   }
@@ -513,6 +519,10 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     if (belowCost.length && !(await confirmAsk(t('belowCost.confirm', { names: belowCost.map((l) => l.name).join(', ') })))) return
     const parts2 = paying ? parts : [{ mode: 'cash' as PaymentMode, amount: total }]
     const paid2 = round2(Math.min(total, parts2.reduce((s, p) => s + p.amount, 0)))
+    const byCheque = paying && payWay === 'cheque'
+    if (byCheque && !customer) { notify.error(new Error(t('payRef.chequeCustomer'))); return }
+    const refWrong = (byCheque ? ['cheque'] : parts2.map((p) => p.mode as string)).map((m) => isRefWay(m) ? refProblem(m, refOf(m), true) : null).find(Boolean)
+    if (refWrong) { notify.error(new Error(t(`payRef.${refWrong}`))); return }
     if (paid2 < total && !customer) { notify.error(new Error(t('billCounter.needCustomer'))); setText('@'); focusBox(); return }
     // The owner may bill past the customer's credit rules, but says why: it goes in the log.
     const creditReason = isOwner && customer ? await ownerCreditReason(customer.id, round2(total - paid2), t) : undefined
@@ -522,7 +532,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
       const main = [...parts2].sort((a, b) => b.amount - a.amount)[0]?.mode ?? 'cash'
       // Cash over the bill is change handed back, not money taken.
       const over = round2(parts2.reduce((s, p) => s + p.amount, 0) - total)
-      const payments = parts2.length > 1 ? parts2.map((p) => (p.mode === 'cash' && over > 0 ? { ...p, amount: round2(p.amount - over) } : p)).filter((p) => p.amount > 0) : undefined
+      const withRef = parts2.map((p) => ({ ...p, reference: refText(p.mode, refOf(p.mode)) }))
+      const payments = parts2.length > 1 || withRef.some((p) => p.reference) ? withRef.map((p) => (p.mode === 'cash' && over > 0 ? { ...p, amount: round2(p.amount - over) } : p)).filter((p) => p.amount > 0) : undefined
       // The bill goes as priced here (offers applied), so the server checks the same lines it would have priced itself.
       // A "rate + GST" bill goes as GST-inclusive prices, worked out the way the server would.
       // The state goes only when it isn't plain: one chosen here, or an unregistered buyer's own state.
@@ -532,6 +543,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
         payments, creditReason, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
         prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
       })
+      // A cheque goes against the khata the bill is on, pending until it clears. In the same queue, after the bill.
+      if (byCheque && customer) { const c = refOf('cheque'); await addKhataEntry(shopId, { id: customer.id, name: customer.name }, 'payment', total, 'cheque', '', '', { no: c.no, bank: c.bank, date: c.date }) }
       notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
       setLastSaved(result.id)
       setPaying(false)
@@ -670,13 +683,14 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
         <button onClick={newTab} className={`h-10 rounded-xl px-3 text-sm ${ghost}`}>+ {t('billCounter.newBill')} <span className={`text-xs max-lg:hidden ${muted}`}>F2</span></button>
           <div className="ml-auto flex w-full flex-col gap-2 lg:w-auto lg:flex-row lg:items-center">
           {/* On a phone this is a bar fixed above the menu: the total and the save button stay under the thumb on a long bill. */}
-          <div data-salebar className={`${card} p-1.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[68px] max-lg:mx-auto max-lg:max-w-xl max-lg:z-10 max-lg:max-h-[60vh] max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:px-3 max-lg:py-2 max-lg:shadow-[0_-6px_20px_rgba(0,0,0,0.12)] ${tab.cart.length || lastSaved ? '' : 'max-lg:hidden'}`}>
+          <div data-salebar className={`${card} p-1.5 max-lg:fixed max-lg:inset-x-0 max-lg:bottom-[68px] max-lg:mx-auto max-lg:max-w-xl max-lg:z-10 max-lg:max-h-[calc(100dvh-150px)] max-lg:overflow-y-auto max-lg:rounded-b-none max-lg:px-3 max-lg:py-2 max-lg:shadow-[0_-6px_20px_rgba(0,0,0,0.12)] ${tab.cart.length || lastSaved ? '' : 'max-lg:hidden'}`}>
             {paying && (
               <div className="mb-2 flex flex-col gap-2">
                 {/* Says what is paid and what is left at every step: one way for most bills, the boxes only when it is split. */}
                 <div className="flex items-baseline justify-between gap-2"><p className="font-bold">{t('payPanel.title')}</p><p className="text-xl font-bold tabular-nums">{formatRupees(total)}</p></div>
                 <div role="group" aria-label={t('payPanel.title')} className="grid grid-cols-3 gap-2">
                   {PAY_MODES.map((m) => <button key={m} onClick={() => { setPayWay(m); setPay({ [m]: String(total) }) }} aria-pressed={payWay === m} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === m ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t(m)}</button>)}
+                  <button onClick={() => { setPayWay('cheque'); setPay({}) }} aria-pressed={payWay === 'cheque'} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === 'cheque' ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('cheque')}</button>
                   {customer && <button onClick={() => { setPayWay('udhaar'); setPay({}) }} aria-pressed={payWay === 'udhaar'} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === 'udhaar' ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('stripSale.udhaar')}</button>}
                   <button onClick={() => { setPayWay('split'); setPay({}) }} aria-pressed={payWay === 'split'} className={`h-11 rounded-xl px-2 text-sm font-semibold ${payWay === 'split' ? 'border border-[var(--bl-accent)] bg-[var(--bl-soft)] text-[var(--bl-accent)]' : ghost}`}>{t('payPanel.split')}</button>
                 </div>
@@ -689,8 +703,9 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                       {payWay === 'split' && !Number(pay[m] || 0) && left > 0 && <button type="button" onClick={() => setPay((x) => ({ ...x, [m]: String(left) }))} className={`absolute left-1.5 top-1/2 h-8 -translate-y-1/2 rounded-lg px-2 text-xs font-semibold ${ghost}`}>{t('payPanel.fill', { amount: formatRupees(left) })}</button>}
                     </span></label>
                 ))}
+                {(payWay === 'split' ? parts.map((p) => p.mode as string) : [payWay as string]).filter(isRefWay).map((m) => <PaymentRefBox key={`ref-${m}`} way={m} value={refOf(m)} onChange={(next) => setRefs((x) => ({ ...x, [m]: next }))} chequeNeedsNo />)}
                 <p role="status" className={`rounded-lg px-3 py-2 text-sm font-bold ${left > 0 ? 'bg-amber-50 text-amber-900' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
-                  {left > 0 ? (customer ? t('payPanel.toKhata', { amount: formatRupees(left), name: customer.name }) : payWay === 'split' ? t('payPanel.left', { amount: formatRupees(left) }) : t('payPanel.pickCustomer', { amount: formatRupees(left) }))
+                  {payWay === 'cheque' ? t(customer ? 'payRef.chequeNote' : 'payRef.chequeCustomer') : left > 0 ? (customer ? t('payPanel.toKhata', { amount: formatRupees(left), name: customer.name }) : payWay === 'split' ? t('payPanel.left', { amount: formatRupees(left) }) : t('payPanel.pickCustomer', { amount: formatRupees(left) }))
                     : left < 0 && cashGiven > 0 ? t('payPanel.change', { amount: formatRupees(-left) }) : t('payPanel.allPaid')}
                 </p>
               </div>

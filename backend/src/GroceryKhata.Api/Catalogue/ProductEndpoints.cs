@@ -55,6 +55,9 @@ public sealed record ProductRequest(
     // A cooked dish or a loose thing nobody counts: it never runs out on a bill.
     bool Uncounted = false);
 
+/// <summary>An item off the list. <see cref="RemovedAt"/>: when it last changed, which is when it was removed.</summary>
+public sealed record RemovedItem(Guid Id, string Name, Unit Unit, decimal Stock, decimal SellingPrice, DateTimeOffset RemovedAt);
+
 /// <summary><see cref="GstRate"/> and <see cref="HsnCode"/>: null keeps what the item has (older apps don't send them), unless <see cref="ReplaceTax"/> says null means clear it.</summary>
 public sealed record ProductUpdate(
     string? Name, Unit? Unit, decimal SellingPrice, decimal? CostPrice, string? Category, decimal? ReorderLevel, bool? IsActive,
@@ -311,6 +314,13 @@ public static class ProductEndpoints
                 { Product: { } product } => Results.Ok(product),
                 _ => Results.NotFound(),
             });
+
+        // Off the list (never deleted), and back again when it was a mistake.
+        products.MapGet("/removed", (StockService stock, CancellationToken ct) => stock.RemovedAsync(ct)).RequireAuthorization(AppPolicies.ShopOwner);
+        products.MapPost("/{id:guid}/remove", async (Guid id, StockService stock, CancellationToken ct) =>
+            await stock.SetActiveAsync(id, false, ct) is null ? Results.NotFound() : Results.NoContent());
+        products.MapPost("/{id:guid}/restore", async (Guid id, StockService stock, CancellationToken ct) =>
+            await stock.SetActiveAsync(id, true, ct) is { } product ? Results.Ok(product) : Results.NotFound()).RequireAuthorization(AppPolicies.ShopOwner);
 
         // Today's rates: building-material prices move daily, so the owner changes many at once. Each change is in
         // the audit log (old and new price), which is the rate history.

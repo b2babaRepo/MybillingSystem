@@ -400,20 +400,20 @@ public sealed partial class LedgerService
                     return LedgerResult<BillDto>.Invalid(nameof(request.DueOn), "The due date can't be before the bill, or more than 400 days after it.");
                 }
 
-                if (request.PaymentMode is PaymentMode.Bank or PaymentMode.Cheque && request.PaidAmount > 0)
+                if (request.PaymentMode is PaymentMode.Cheque && request.PaidAmount > 0)
                 {
-                    return LedgerResult<BillDto>.Invalid(nameof(request.PaymentMode), "Choose cash, UPI or card for a bill's payment. A cheque goes on the khata as a payment.");
+                    return LedgerResult<BillDto>.Invalid(nameof(request.PaymentMode), "Choose cash, UPI, card or bank transfer for a bill's payment. A cheque goes on the khata as a payment.");
                 }
 
                 // Paid two ways: each part cash or UPI, above ₹0, together exactly what was paid.
                 var parts = (request.Payments ?? []).Where(p => p.Amount != 0).Select(p => new BillPaymentPart(p.Mode, p.Amount, string.IsNullOrWhiteSpace(p.Reference) ? null : p.Reference.Trim().ToUpperInvariant())).ToList();
-                if (parts.Count > 0 && (parts.Count > 4 || parts.Any(p => p.Amount < 0 || decimal.Round(p.Amount, 2) != p.Amount || p.Mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card or PaymentMode.Voucher or PaymentMode.Finance)
+                if (parts.Count > 0 && (parts.Count > 4 || parts.Any(p => p.Amount < 0 || decimal.Round(p.Amount, 2) != p.Amount || p.Mode is not (PaymentMode.Cash or PaymentMode.Upi or PaymentMode.Card or PaymentMode.Voucher or PaymentMode.Finance or PaymentMode.Bank)
                     || (p.Mode == PaymentMode.Voucher && GiftVouchers.Clean(p.Reference).Length != 12)
                     || (p.Mode == PaymentMode.Finance && p.Reference is { Length: > 60 })
-                    || (p.Reference is { } r && p.Mode is not (PaymentMode.Voucher or PaymentMode.Finance) && (p.Mode != PaymentMode.Upi || r.Length is < 6 or > 30 || !r.All(char.IsAsciiLetterOrDigit))))
+                    || (p.Reference is { } r && p.Mode is not (PaymentMode.Voucher or PaymentMode.Finance) && !BillPayments.IsReference(p.Mode, r)))
                     || parts.Sum(p => p.Amount) != request.PaidAmount))
                 {
-                    return LedgerResult<BillDto>.Invalid(nameof(request.Payments), "The cash, UPI, card and finance parts must add up to the amount paid; a UPI reference is 6 to 30 letters and digits, a loan reference at most 60.");
+                    return LedgerResult<BillDto>.Invalid(nameof(request.Payments), "The cash, UPI, card, bank and finance parts must add up to the amount paid; a UPI reference is 6 to 30 letters and digits, a card or bank reference 4 to 40, a loan reference at most 60.");
                 }
 
                 // A voucher's code is kept as printed on it (capitals, no spaces).

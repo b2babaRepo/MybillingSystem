@@ -138,6 +138,7 @@ export function mergeToday(server: Today | undefined, ops: OutboxOp[]): Today | 
       for (const p of body.payments ?? [{ mode: body.paymentMode, amount: body.paidAmount }]) {
         if (p.mode === 'upi') today.upi = round2(today.upi + p.amount)
         else if (p.mode === 'card') today.card = round2((today.card ?? 0) + p.amount)
+        else if (p.mode === 'bank') today.bank = round2((today.bank ?? 0) + p.amount)
         else today.cash = round2(today.cash + p.amount)
       }
       if (body.customerId) today.udhaar = round2(today.udhaar + total - body.paidAmount)

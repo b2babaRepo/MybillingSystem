@@ -1,5 +1,6 @@
-/** Keeps a number box to a number as it is typed: "1,000" is 1000 and "5 kg" is 5, never thrown away on saving. */
+/** The number in what was typed: "1,000" and "5 kg" are read as 1000 and 5. A minus stays, so it is refused in words, never saved as a plus. */
 export function typedNumber(text: string): string {
+  const minus = /^\s*-/.test(text) ? '-' : ''
   const [whole, ...rest] = text.replace(/[^\d.]/g, '').split('.')
-  return rest.length ? `${whole}.${rest.join('')}` : whole
+  return minus + (rest.length ? `${whole}.${rest.join('')}` : whole)
 }
