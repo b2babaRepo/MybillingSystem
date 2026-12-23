@@ -30,7 +30,7 @@ export function CompanyInvoice({ shopName, bill, customerName, phone, title, cop
   const key = keyDetail(bill.lines)
   const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString('en-GB').replace(/\//g, '-')
   const modes = (bill.payments?.length ?? 0) > 0 ? bill.payments!.filter((p) => p.amount > 0).map((p) => t(p.mode)) : bill.paidAmount > 0 && bill.paymentMode ? [t(bill.paymentMode)] : []
-  const ways = [...modes, ...(bill.cheques?.length ? [t('payRef.way.cheque')] : []), ...(due > 0 ? [t('billFormat.credit')] : [])]
+  const ways = [...modes, ...(bill.cheques?.length ? [t('cheque')] : []), ...(due > 0 ? [t('billFormat.credit')] : [])]
   // Only the boxes with something in them: a mobile bill has its IMEI here, a tractor bill its chassis number.
   const boxes = ([
     [t('billFormat.invoiceNo'), bill.billNo],
