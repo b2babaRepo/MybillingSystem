@@ -128,8 +128,9 @@ public static class DayExceptions
             }
         }
 
-        // Sold more than was in hand: stock now below zero on an item counted, sold today.
-        var short_ = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id) && p.Stock < 0 && !p.Uncounted && !p.IsService)
+        // Sold more than was in hand: stock now below zero on an item counted, sold today. Not for a shop that bills what it orders in.
+        var countsShelf = Shops.ShopTypes.CountsShelf(await db.Shops.AsNoTracking().Where(s => s.Id == shopId).Select(s => s.Type).SingleAsync(ct));
+        var short_ = await db.Products.AsNoTracking().Where(p => countsShelf && productIds.Contains(p.Id) && p.Stock < 0 && !p.Uncounted && !p.IsService)
             .Select(p => new { p.Name, p.Stock }).ToListAsync(ct);
         exceptions.AddRange(short_.Select(p => new DayException("short_stock", p.Name, To: p.Stock)));
 

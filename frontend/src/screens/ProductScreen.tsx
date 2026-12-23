@@ -19,13 +19,15 @@ import { CategoryInput } from '../components/CategoryInput'
 import { defaultsOf, useCategories } from '../lib/categories'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isOutToday } from '../lib/local'
+import { isOut } from '../lib/shelf'
 import { billNameFor } from '../lib/billNames'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Drawer, Field, Select } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api, request, withChangeReason } from '../lib/api'
-import { addProduct, addStockMovement, useProducts } from '../lib/data'
+import { addProduct, addStockMovement } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { brandInName, brandsOf, packInName, pricePerBase, type PackUnit } from '../lib/brands'
 import { ask, tell } from '../lib/ask'
 import { notify, shownError, shownDone } from '../lib/notify'
@@ -109,7 +111,7 @@ export function ProductScreen({ shopId, productId, isOwner = false }: { shopId: 
               </span>
             })()}
           </span>
-          <span className={`flex shrink-0 flex-col items-end gap-1 rounded-2xl px-3 py-2 ${product.isService ? '' : product.stock <= 0 ? 'bg-due-soft' : product.isLow ? 'bg-warn-soft' : 'bg-[#edf2f1]'}`}>
+          <span className={`flex shrink-0 flex-col items-end gap-1 rounded-2xl px-3 py-2 ${product.isService ? '' : isOut(product) ? 'bg-due-soft' : product.isLow ? 'bg-warn-soft' : 'bg-[#edf2f1]'}`}>
             <StockBadge product={product} large />
             {(product.promised ?? 0) > 0 && (
               <button onClick={() => navigate('/holds')} className="text-right text-xs font-semibold text-warn underline">

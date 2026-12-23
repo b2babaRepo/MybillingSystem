@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { afterSale } from './afterSale'
-import { autoDetails, detailKind, detailLines, imeiLooksWrong, keyDetail, readDetails, writeDetails } from './itemDetails'
+import { autoDetails, detailKind, detailLines, imeiLooksWrong, keyDetail, missingNumbers, readDetails, writeDetails } from './itemDetails'
 
 describe('what an item is asked for', () => {
   it('goes by HSN, then the name, then the shop', () => {
@@ -65,5 +65,19 @@ describe('the box at the top of the bill', () => {
     expect(keyDetail([{ name: 'Dal' }, { name: 'Bike', description: 'Engine no.: E-1\nChassis no.: C-2' }])).toEqual({ field: 'chassisNo', value: 'C-2', more: 0 })
     expect(keyDetail([{ name: 'Phone', hsnCode: '8517', batch: 'S/N 356938035643809' }, { name: 'Fan', batch: 'S/N F1' }])).toEqual({ field: 'imei', value: '356938035643809', more: 1 })
     expect(keyDetail([{ name: 'Dal', batch: 'B12 exp 05/27' }])).toBeNull()
+  })
+})
+
+describe('one number for each machine', () => {
+  it('says which number is short, and never for one piece or an item without numbers', () => {
+    const three = (text: string) => missingNumbers(text, 3)
+    expect(three('Engine no.: E-1\nChassis no.: C-1')).toEqual({ field: 'engineNo', have: 1 })
+    expect(three('Engine no.: E-1, E-2, E-3\nChassis no.: C-1 / C-2')).toEqual({ field: 'chassisNo', have: 2 })
+    // The same number typed three times is still one machine's.
+    expect(three('Engine no.: E-1, E-1, E-1')).toEqual({ field: 'engineNo', have: 1 })
+    expect(three('Engine no.: E-1, E-2, E-3')).toBeNull()
+    expect(three('Model: RT6\nColour: Red')).toBeNull()
+    expect(missingNumbers('Engine no.: E-1', 1)).toBeNull()
+    expect(missingNumbers('Engine no.: E-1', 2.5)).toBeNull()
   })
 })

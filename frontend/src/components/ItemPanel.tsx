@@ -25,7 +25,7 @@ export function ItemPanel({ shopId, product, summary = false, onDelete }: { shop
   const moves = useQuery({ queryKey: [shopId, 'movements', product.id], queryFn: () => api<Move[]>(`/v1/products/${product.id}/movements`), staleTime: 30_000, enabled: !summary }).data ?? []
   const unit = (n: number) => t(`units.${product.unit}`, { count: n })
   const counted = !product.isService && !product.uncounted
-  const state = !counted ? 'none' : product.stock < 0 ? 'negative' : product.stock === 0 ? 'out' : product.isLow ? 'low' : 'ok'
+  const state = !counted || (product.noShelf && product.stock <= 0 && !product.isLow) ? 'none' : product.noShelf ? (product.isLow ? 'low' : 'ok') : product.stock < 0 ? 'negative' : product.stock === 0 ? 'out' : product.isLow ? 'low' : 'ok'
   const tone = { ok: 'text-brand-strong border-brand-line', low: 'text-udhaar border-warn', out: 'text-due border-due', negative: 'text-due border-due', none: 'text-muted border-line' }[state]
   const value = counted && product.stock > 0 && product.costPrice ? product.stock * product.costPrice : null
   const split = packSplit(product.stock, product.bagSize ?? product.unitsPerPack)
@@ -56,7 +56,7 @@ export function ItemPanel({ shopId, product, summary = false, onDelete }: { shop
             <>
               <p className="mt-1 text-5xl leading-none font-extrabold">{product.stock} <span className="text-lg font-semibold text-muted">{unit(product.stock)}</span></p>
               {split && <p className="mt-1 font-semibold text-ink">= {split.packs} {product.purchaseUnit ? t(`units.${product.purchaseUnit}`, { count: split.packs }) : t('itemPanel.packs')}{split.loose > 0 ? ` + ${split.loose} ${unit(split.loose)}` : ''}</p>}
-              <p className="mt-1 text-sm font-bold">{t(`itemPanel.state.${state}`)}</p>
+              {state !== 'none' && <p className="mt-1 text-sm font-bold">{t(`itemPanel.state.${state}`)}</p>}
               {reorder && <div className="mt-3 h-2 rounded-full bg-[#edf2f1]" aria-hidden><div className={`h-2 rounded-full ${state === 'ok' ? 'bg-brand' : state === 'low' ? 'bg-warn' : 'bg-due'}`} style={{ width: `${fill}%` }} /></div>}
               <p className="mt-1 text-sm text-muted">{[reorder && t('itemPanel.reorderAt', { n: reorder, unit: unit(reorder) }), daysLeft != null && t('itemPanel.daysLeft', { count: daysLeft })].filter(Boolean).join(' · ')}</p>
             </>

@@ -825,13 +825,20 @@ public static class GstExport
     };
 
     /// <summary>
-    /// Input tax can be claimed only by a regular (not composition) shop, and only on a bill from a supplier with a valid
-    /// GSTIN: an unregistered supplier's "GST" is part of the cost.
+    /// Whether the shop gets back the GST it pays when it buys: only a registered shop, and not on composition. For any
+    /// other, that GST is part of what the goods cost.
+    /// </summary>
+    internal static Task<bool> ClaimsInputTaxAsync(AppDbContext db, CancellationToken ct) =>
+        db.Shops.AsNoTracking().AnyAsync(s => s.Id == db.ShopIdNow && s.Gstin != null && s.Gstin != "" && !s.GstComposition, ct);
+
+    /// <summary>
+    /// Input tax can be claimed only by a registered, regular (not composition) shop, and only on a bill from a supplier with
+    /// a valid GSTIN: an unregistered supplier's "GST" is part of the cost.
     /// </summary>
     private static bool Claimable(Purchase p, MonthData d) => ClaimableFrom(p.SupplierId, d);
 
     private static bool ClaimableFrom(Guid supplierId, MonthData d) =>
-        !d.Composition && d.Suppliers.TryGetValue(supplierId, out var s) && s.Gstin is not null && IsValidGstin(s.Gstin);
+        !d.Composition && !string.IsNullOrEmpty(d.ShopGstin) && d.Suppliers.TryGetValue(supplierId, out var s) && s.Gstin is not null && IsValidGstin(s.Gstin);
 
     /// <summary>Money paid out comes from cash, the UPI account or the bank, as it was paid.</summary>
     private static string PaidFrom(PaymentMode? mode, MonthData d) => mode switch

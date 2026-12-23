@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { detailKind, detailKinds, detailLines, imeiLooksWrong, maxDetails, readDetails, writeDetails, type DetailField, type DetailKind } from '../lib/itemDetails'
+import { detailKind, detailKinds, detailLines, imeiLooksWrong, maxDetails, missingNumbers, readDetails, writeDetails, type DetailField, type DetailKind } from '../lib/itemDetails'
 
 const tickKey = (kind: DetailKind) => `gk-detail-ticks:${kind}`
 const ticksOf = (kind: DetailKind): DetailField[] => {
@@ -12,7 +12,7 @@ const ticksOf = (kind: DetailKind): DetailField[] => {
  * IMEI, a vehicle's engine and chassis number) as ticks: a box opens only for what the shopkeeper ticks, and the ticks
  * are kept on this device for the next item of that kind. An empty box prints nothing.
  */
-export function ItemDetails({ item, types, value, onChange, onDone }: { item: { name: string; hsnCode?: string | null }; types: readonly string[]; value: string | null | undefined; onChange: (text: string) => void; /** "Done" pressed: where the details are saved on their own. */ onDone?: () => void }) {
+export function ItemDetails({ item, types, value, onChange, onDone, pieces = 1 }: { /** How many are on the line: each machine has its own number. */ pieces?: number; item: { name: string; hsnCode?: string | null }; types: readonly string[]; value: string | null | undefined; onChange: (text: string) => void; /** "Done" pressed: where the details are saved on their own. */ onDone?: () => void }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<DetailKind | null>(null)
@@ -22,10 +22,12 @@ export function ItemDetails({ item, types, value, onChange, onDone }: { item: { 
   const ticks = changed[kind] ?? ticksOf(kind)
   const muted = 'text-[var(--bl-muted,var(--color-muted))]'
   const accent = 'text-[var(--bl-accent,var(--color-brand-strong))]'
+  const short = missingNumbers(value, pieces)
+  const shortNote = short && <span role="status" className="mt-0.5 block text-xs font-semibold text-[var(--bl-warn,var(--color-warn-ink))]">{t('itemDetail.short', { pieces, have: short.have, field: t(`itemDetail.f.${short.field}`) })}</span>
   if (!open) {
     const lines = detailLines(value, t)
     return lines.length > 0
-      ? <button type="button" onClick={() => setOpen(true)} aria-label={t('itemDetail.edit', { name: item.name })} className={`block min-h-9 text-left text-xs ${muted}`}>{lines.map((x, i) => <span key={i} className="block">{x}</span>)}<span className={`font-semibold underline ${accent}`}>{t('itemDetail.change')}</span></button>
+      ? <><button type="button" onClick={() => setOpen(true)} aria-label={t('itemDetail.edit', { name: item.name })} className={`block min-h-9 text-left text-xs ${muted}`}>{lines.map((x, i) => <span key={i} className="block">{x}</span>)}<span className={`font-semibold underline ${accent}`}>{t('itemDetail.change')}</span></button>{shortNote}</>
       : <button type="button" onClick={() => setOpen(true)} aria-label={t('itemDetail.edit', { name: item.name })} className={`block min-h-9 text-left text-xs font-semibold ${accent}`}>+ {t('itemDetail.add')}</button>
   }
   const { values, more } = readDetails(value)
@@ -67,6 +69,7 @@ export function ItemDetails({ item, types, value, onChange, onDone }: { item: { 
       <label className="block text-xs font-semibold sm:col-span-2">{t('itemDetail.more')}
         <textarea rows={2} value={more} onChange={(e) => put(writeDetails(values, e.target.value))} className={`${box} h-auto py-2`} />
       </label>
+      {shortNote && <div className="sm:col-span-2">{shortNote}</div>}
       <button type="button" onClick={() => { setOpen(false); onDone?.() }} className="min-h-11 rounded-lg border border-[var(--bl-accent,var(--color-brand))] bg-[var(--bl-card,#fff)] px-4 text-sm font-bold sm:col-span-2 sm:justify-self-end">{t('itemDetail.done')}</button>
     </div>
   )

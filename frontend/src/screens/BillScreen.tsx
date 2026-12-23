@@ -52,14 +52,15 @@ import { Button, Field, Input, Sheet } from '../components/ui'
 import { SizeSheet } from '../components/SizeSheet'
 import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/format'
 import { btn } from '../lib/buttonStyles'
-import { addCustomer, addKhataEntry, counterName, saveBill, useCustomers, usePopularOrder, useProducts, type BillCharge, type CartLine } from '../lib/data'
+import { addCustomer, addKhataEntry, counterName, saveBill, useCustomers, usePopularOrder, type BillCharge, type CartLine } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { formatDateTime, formatRupees, whatsAppLink, indiaToday } from '../lib/format'
 import { EmailButton } from '../components/EmailButton'
 import { round2 } from '../lib/local'
 import type { BillPrint, BillView, PaymentMode, Product, Unit } from '../lib/types'
 import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri, buysFromCompanies } from '../lib/reports'
-import { stopsAtStock } from '../lib/shelf'
+import { isOut, stopsAtStock } from '../lib/shelf'
 import { navigate } from '../router'
 import { useSerialsInStock, type Serial } from '../lib/serials'
 import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
@@ -222,7 +223,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const detailsOf = (l: CartLine) => l.description ?? autoDetails(products.find((p) => p.id === l.productId)?.billDetails, (picked[l.productId ?? ''] ?? []).map((s) => unitDetails[s]))
   /** Engine no., IMEI, colour: what suits the item, printed under it on the bill (and on an estimate). */
   const details = (l: CartLine, i: number) => (
-    <ItemDetails item={{ name: l.name, hsnCode: products.find((p) => p.id === l.productId)?.hsnCode }} types={shopTypes(settings)} value={detailsOf(l)}
+    <ItemDetails item={{ name: l.name, hsnCode: products.find((p) => p.id === l.productId)?.hsnCode }} types={shopTypes(settings)} value={detailsOf(l)} pieces={l.unit === 'piece' ? l.quantity : 1}
       onChange={(description) => setCart((c) => c.map((x, j) => (j === i ? { ...x, description } : x)))} />
   )
   // The bill line whose details and last prices are open ("More").
@@ -1097,7 +1098,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           <p className="-mt-1 mb-2 text-sm text-muted">{(() => { const own = products.find((p) => p.styleName?.trim() === stylePick && (p.sizeLabel || p.colourLabel)); const n = typeNames(own, t); return own ? t('styles.pickOf', { names: `${n.size} · ${n.colour}` }) : t('styles.pick') })()}</p>
           <div className="grid grid-cols-3 gap-2">
             {sortVariants(products.filter((p) => p.styleName?.trim() === stylePick)).map((p) => {
-              const out = !p.isService && !p.uncounted && p.stock <= 0
+              const out = isOut(p)
               return (
                 <button key={p.id} onClick={() => { add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: p.sellingPrice }); setStylePick(null) }}
                   className={`flex min-h-16 flex-col items-center justify-center rounded-xl border-2 px-1 py-2 ${out ? 'border-line opacity-60' : 'border-brand'}`}>

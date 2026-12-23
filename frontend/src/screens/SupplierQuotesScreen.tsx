@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { btn } from '../lib/buttonStyles'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 

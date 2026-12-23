@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { ItemPicker } from '../components/ItemPicker'
 import { api } from '../lib/api'
 import { normBarcode } from '../lib/barcode'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { whatsAppLink } from '../lib/format'
 import { shownError, shownDone } from '../lib/notify'
 

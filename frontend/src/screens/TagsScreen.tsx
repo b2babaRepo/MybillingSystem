@@ -8,7 +8,7 @@ import { api } from '../lib/api'
 import { confirmAsk } from '../lib/ask'
 import { btn } from '../lib/buttonStyles'
 import { itemForBarcode } from '../lib/barcode'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatRupees } from '../lib/format'
 import { uuidv7 } from '../lib/ids'
 import { barWidth, expiryText, getSheet, heightNeeded, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, rollWidth, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
@@ -130,10 +130,10 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
   const noCode = items.filter((p) => !p.barcode)
   const thin = items.some((p) => { const bits = p.barcode ? modulesOf(p.barcode) : null; return !!bits && barWidth(sheet.w, bits.length) < THIN_BAR })
   const nameOf = (p: Product) => (variantLabel(p) ? `${p.styleName || p.name} · ${variantLabel(p)}` : p.name)
-  // Before anything is typed: what sells most, of the items on the shelf.
+  // Before anything is typed: what sells most, of the items on the shelf (of all items, in a shop that keeps no shelf count).
   const find = search.trim().toLowerCase()
   const free = products.filter((p) => !picked.includes(p.id) && !p.isService)
-  const matches = find.length < 2 ? [...free].filter((p) => p.stock > 0).sort((a, b) => (b.dailySales ?? 0) - (a.dailySales ?? 0)).slice(0, 5) : free.filter((p) => nameOf(p).toLowerCase().includes(find)).slice(0, 8)
+  const matches = find.length < 2 ? [...free].filter((p) => p.noShelf || p.stock > 0).sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || (b.dailySales ?? 0) - (a.dailySales ?? 0)).slice(0, 5) : free.filter((p) => nameOf(p).toLowerCase().includes(find)).slice(0, 8)
   const paperName = (s: LabelSheet) => s.name ?? t(`labels.sheets.${s.id}`)
   const setExtra = (id: string, patch: LabelExtra) => setExtras((x) => ({ ...x, [id]: { ...shownExtras[id], ...patch } }))
   const need = heightNeeded(design, sheet, dates.packer)

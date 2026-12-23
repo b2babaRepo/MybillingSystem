@@ -9,7 +9,7 @@ import { OldPartControl, WarrantyIntake, type OldPartStatus } from '../component
 import { Button, Field } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { servesUnits, shopTypes, useShopSettings } from '../lib/reports'
 import { ExportImportPanel } from './ExportImportPanel'

@@ -14,8 +14,14 @@ public static class ShopTypes
     /// </summary>
     public static ShopType Current(ShopType type) => type == ShopType.Paint ? ShopType.Hardware : type;
 
-    /// <summary>Farm equipment and hygiene (Diversey) shops bill what they order in: their stock count never stops a bill.</summary>
-    public static bool StopsAtStock(ShopType type, bool blockBelowStock) => blockBelowStock && type is not (ShopType.AgriEquipment or ShopType.Hygiene);
+    /// <summary>
+    /// Whether a shop of this kind sells off a shelf it counts. Farm equipment and hygiene (Diversey) shops bill what they
+    /// order in: an item at or below zero is their usual day, not something to be warned about.
+    /// </summary>
+    public static bool CountsShelf(ShopType type) => type is not (ShopType.AgriEquipment or ShopType.Hygiene);
+
+    /// <summary>Whether a bill is stopped at an item's stock.</summary>
+    public static bool StopsAtStock(ShopType type, bool blockBelowStock) => blockBelowStock && CountsShelf(type);
 
     /// <summary>Trades as stored, each once, with paint kept as hardware.</summary>
     public static string[] Kept(IEnumerable<string> names) => names.Select(n => n == Name(ShopType.Paint) ? Name(ShopType.Hardware) : n).Distinct().ToArray();

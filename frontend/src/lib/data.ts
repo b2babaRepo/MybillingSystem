@@ -3,13 +3,12 @@ import { phoneOk } from './phone'
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { currentShift } from './shift'
 import { thisTill } from './terminal'
-import { syncProducts } from './catalogueSync'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { api, NetworkError } from './api'
 import { readCache, writeCache } from './db'
 import { uuidv7 } from './ids'
 import type { LineSize } from './format'
-import { mergeCustomers, mergeProducts, mergeStatement, mergeToday, round2, type LocalCustomer } from './local'
+import { mergeCustomers, mergeStatement, mergeToday, round2, type LocalCustomer } from './local'
 import { cancelPending, enqueue, getSyncState, listOps, setSyncedHandler, subscribeOutbox, type OutboxOp } from './outbox'
 import { getSession, subscribeSession } from './session'
 import type { Customer, KhataEntryType, PaymentMode, Product, Statement, StockReason, Today, Unit } from './types'
@@ -79,20 +78,6 @@ export function usePopularOrder(shopId: string) {
     queryFn: () => cachedGet<Product[]>(shopId, 'popular', '/v1/products?sort=popular'),
   })
   return useMemo(() => new Map((query.data ?? []).map((p, i) => [p.id, i])), [query.data])
-}
-
-const BY_NAME = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
-
-export function useProducts(shopId: string) {
-  const query = useQuery({
-    queryKey: [shopId, 'products'],
-    // Kept on the device; each refresh brings only what changed (see catalogueSync).
-    queryFn: () => syncProducts(shopId),
-  })
-  const { ops } = useOutbox(shopId)
-  // By name with numbers in order, so the tins read 1 L, 4 L, 10 L, 20 L.
-  const products = useMemo(() => mergeProducts(query.data ?? [], ops).sort((a, b) => BY_NAME.compare(a.name, b.name)), [query.data, ops])
-  return { ...query, products }
 }
 
 export function useStatement(shopId: string, customer: LocalCustomer | undefined) {

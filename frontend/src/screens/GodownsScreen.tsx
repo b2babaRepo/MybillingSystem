@@ -7,7 +7,7 @@ import { ItemPicker } from '../components/ItemPicker'
 import { Button, control } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatDateTime, formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 

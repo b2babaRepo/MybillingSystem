@@ -104,6 +104,20 @@ export const detailLines = (text: string | null | undefined, t: (key: string) =>
 /** An IMEI is 15 digits: said while typing, never a reason to stop the sale. */
 export const imeiLooksWrong = (value: string | undefined) => !!value?.trim() && value.split(/[,/]/).some((x) => x.replace(/\s/g, '').length > 0 && !/^\d{15}$/.test(x.replace(/\s/g, '')))
 
+/** One number for each machine or phone. */
+const perPiece: DetailField[] = ['engineNo', 'chassisNo', 'imei', 'serialNo']
+
+/** Three machines on the line but one engine number typed: which number is short, and how many there are. Never stops a sale. */
+export function missingNumbers(text: string | null | undefined, pieces: number): { field: DetailField; have: number } | null {
+  if (!Number.isInteger(pieces) || pieces < 2) return null
+  const { values } = readDetails(text)
+  for (const field of perPiece) {
+    const have = new Set((values[field] ?? '').split(/[,/;]/).map((x) => x.trim()).filter(Boolean)).size
+    if (have > 0 && have < pieces) return { field, have }
+  }
+  return null
+}
+
 /** What a bill line prints by itself: the item's details, with those of the machines picked for it. Two machines: "E-1, E-2". */
 export function autoDetails(item: string | null | undefined, units: (string | null | undefined)[] = []): string {
   const base = readDetails(item)

@@ -35,10 +35,11 @@ import { btn } from '../lib/buttonStyles'
 import { NetworkError, api, request } from '../lib/api'
 import { billFile } from '../lib/billFile'
 import { DataTable } from '../components/DataTable'
-import { useProducts } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 import { buysFromCompanies, shopTypes, useShopSettings } from '../lib/reports'
+import { claimsGst } from '../lib/shelf'
 import { confirmAsk } from '../lib/ask'
 import { guarded } from '../lib/billPasscode'
 import { OrdersPanel, ReturnsPanel, ReceiptsPanel, type GoodsReceipt, SupplierImport, type PurchaseOrder } from './SupplierOrders'
@@ -210,7 +211,9 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   const { products } = useProducts(shopId)
   const detail = useQuery({ queryKey: [shopId, 'suppliers', id], queryFn: () => api<Detail>(`/v1/suppliers/${id}`) })
   const empty: Row = { productId: '', quantity: '', unitCost: '', batchNo: '', expiry: '', mrp: '', free: '', discount: '', gst: '' }
-  const trades = shopTypes(useShopSettings(shopId).data)
+  const shopSettings = useShopSettings(shopId).data
+  const trades = shopTypes(shopSettings)
+  const claims = claimsGst(shopSettings)
   const medical = trades.includes('medical')
   // Company claims are for shops that buy from companies; a company already set up keeps its claims whatever the trade.
   const claimsOffered = buysFromCompanies(trades) || detail.data?.supplier?.givesClaims === true
@@ -373,7 +376,7 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
   // More than a rupee apart (round-off on the printed bill is fine): a row or the freight was typed wrong.
   const printedOff = Number(printed) > 0 && Math.abs(Number(printed) - total) > 1
   /**
-   * Marg's MRP window, on the row: what one unit cost (free units shared in, before GST, which comes back), the margin
+   * Marg's MRP window, on the row: what one unit cost (free units shared in; before GST where it comes back), the margin
    * at the price it will sell at, and a price that keeps the old margin when the cost has gone up. Freight is spread
    * when the bill is saved, so it isn't in this cost.
    */
@@ -381,8 +384,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
     const p = products.find((x) => x.id === r.productId)
     const units = (Number(r.quantity) || 0) + (Number(r.free) || 0)
     if (!p || !(units > 0) || r.unitCost === '') return null
-    const cost = taxable(r) / units
-    const gst = Number(r.gst) || p.gstRate || 0
+    const cost = (claims ? taxable(r) : lineTotal(r)) / units
+    const gst = claims ? Number(r.gst) || p.gstRate || 0 : 0
     const sell = Number(r.saleRate) > 0 ? Number(r.saleRate) : p.sellingPrice
     const mrp = Number(r.mrp) > 0 ? Number(r.mrp) : p.mrp ?? null
     const net = (price: number) => price / (1 + gst / 100)
@@ -613,8 +616,8 @@ function SupplierPage({ shopId, shopName, id, onBack }: { shopId: string; shopNa
           {trades.every((x) => x === 'jewellery') && <span className={`shrink-0 text-right text-2xl font-extrabold ${s && s.due < 0 ? 'text-jama' : s && s.due > 0 ? 'text-due' : 'text-muted'}`}>{s ? formatRupees(Math.abs(s.due)) : '–'}{s && s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>}
         </div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          <button onClick={() => { setAct('pay'); setPanel('pay') }} aria-pressed={act === 'pay'} className={action('pay')}>{dot('pay', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5')}{t('suppliers.pay')}</button>
-          <button onClick={() => { setAct('bill'); setPanel('bill') }} aria-pressed={act === 'bill'} className={action('bill')}>{dot('bill', 'M6 2h9l4 4v16H6zM9 11h7M9 15h7')}{t('sup3.addBill')}</button>
+          <button onClick={() => { setMessage(''); setAct('pay'); setPanel('pay') }} aria-pressed={act === 'pay'} className={action('pay')}>{dot('pay', 'M3 6h18v12H3zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5')}{t('suppliers.pay')}</button>
+          <button onClick={() => { setMessage(''); setAct('bill'); setPanel('bill') }} aria-pressed={act === 'bill'} className={action('bill')}>{dot('bill', 'M6 2h9l4 4v16H6zM9 11h7M9 15h7')}{t('sup3.addBill')}</button>
           <label className={`${action('upload')} ${reading ? 'opacity-60' : ''}`}>{dot('upload', 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5')}{reading ? t('invoicePhoto.reading') : t('sup3.uploadBill')}
             <input type="file" accept="image/*,application/pdf" className="sr-only" disabled={reading} aria-label={t('sup3.uploadBill')}
               onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; setAct('upload'); if (file) void uploadBill(file) }} /></label>
@@ -952,7 +955,7 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
             if (!m) return null
             return (
               <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-[#f6faf9] px-2 py-1.5 text-xs">
-                <span>{t('buyCheck.cost', { cost: formatRupees(m.cost) })}{m.up != null && m.up !== 0 && <b className={m.up > 0 ? 'text-due' : 'text-brand-strong'}> {m.up > 0 ? '▲' : '▼'} {Math.abs(m.up)}%</b>}</span>
+                <span>{t(claims ? 'buyCheck.cost' : 'buyCheck.costGst', { cost: formatRupees(m.cost) })}{m.up != null && m.up !== 0 && <b className={m.up > 0 ? 'text-due' : 'text-brand-strong'}> {m.up > 0 ? '▲' : '▼'} {Math.abs(m.up)}%</b>}</span>
                 {m.sell > 0 && <span className={m.margin != null && m.margin < 0 ? 'font-semibold text-due' : ''}>{t('buyCheck.sell', { sell: formatRupees(m.sell), margin: m.margin ?? 0 })}</span>}
                 {m.mrp != null && <span className="text-muted">MRP {formatRupees(m.mrp)}</span>}
                 {m.last != null && <span className="text-muted">{t('buyCheck.last', { cost: formatRupees(m.last) })}</span>}

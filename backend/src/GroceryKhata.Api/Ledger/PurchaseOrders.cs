@@ -443,8 +443,8 @@ public static class PurchaseOrders
             var supplier = suppliers.GetValueOrDefault(bill.SupplierId);
             var state = supplier?.Gstin is { Length: 15 } g && GstExport.States.TryGetValue(g[..2], out var name) ? name : "";
             var date = bill.OccurredAt.ToOffset(IndiaTime.Offset).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
-            // Input tax only for a regular shop, on a bill from a supplier with a valid GSTIN; another state's supplier charges IGST.
-            var claimable = !composition && supplier?.Gstin is { } sg && GstExport.IsValidGstin(sg);
+            // Input tax only for a registered, regular shop, on a bill from a supplier with a valid GSTIN; another state's supplier charges IGST.
+            var claimable = !composition && !string.IsNullOrEmpty(shopGstin) && supplier?.Gstin is { } sg && GstExport.IsValidGstin(sg);
             var interState = supplier?.Gstin is { Length: 15 } sg2 && shopGstin is { Length: 15 } && sg2[..2] != shopGstin[..2];
             var live = bill.CancelledAt is null;
             var byRate = bill.Lines.GroupBy(l => l.GstRate).OrderBy(g => g.Key ?? -1).ToList();

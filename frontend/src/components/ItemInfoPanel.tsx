@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
+import { useShopSettings } from '../lib/reports'
+import { claimsGst } from '../lib/shelf'
 import { formatStripQty } from '../lib/stripQty'
 import type { Product } from '../lib/types'
 
@@ -36,8 +38,9 @@ export function ItemInfoPanel({ shopId, product: p, batchId, batchNo, rate, show
   const mrp = b?.mrp ?? p?.mrp ?? null
   const sale = rate && rate > 0 ? rate : p?.sellingPrice || null
   const cost = b?.costPrice ?? p?.costPrice ?? null
-  // Margin on the rate before GST: the GST is passed on, not earned.
-  const saleBeforeGst = sale ? sale / (1 + (p?.gstRate ?? 0) / 100) : null
+  // Margin on the rate before GST: the GST is passed on, not earned. A shop that charges none keeps the whole rate.
+  const gst = claimsGst(useShopSettings(shopId).data) ? p?.gstRate ?? 0 : 0
+  const saleBeforeGst = sale ? sale / (1 + gst / 100) : null
   const margin = saleBeforeGst && cost ? Math.round(((saleBeforeGst - cost) / saleBeforeGst) * 1000) / 10 : null
   const money = (n: number | null | undefined) => (n || n === 0 ? formatRupees(n) : '—')
   const field = (label: string, value: string | null | undefined, strong = false) => (

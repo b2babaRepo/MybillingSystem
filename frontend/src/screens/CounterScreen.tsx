@@ -13,7 +13,8 @@ import { useTranslation } from 'react-i18next'
 import { ask, confirmAsk } from '../lib/ask'
 import { barcodeIndex, normBarcode, readScaleLabel, sameItemCode } from '../lib/barcode'
 import { billSeconds } from '../lib/billTimer'
-import { addKhataEntry, saveBill, useCustomers, useProducts, type CartLine } from '../lib/data'
+import { addKhataEntry, saveBill, useCustomers, type CartLine } from '../lib/data'
+import { useProducts } from '../lib/products'
 import { formatRupees } from '../lib/format'
 import { HeldBillGone, useHeldBills } from '../lib/heldBills'
 import { itemName } from '../lib/itemName'
@@ -24,7 +25,7 @@ import { groupOff, groupPrice } from '../lib/priceGroup'
 import { useWithAbove } from '../lib/shopTree'
 import { promoteCart, type Promotion } from '../lib/promotions'
 import { shopTypes, useShopSettings } from '../lib/reports'
-import { stopsAtStock } from '../lib/shelf'
+import { claimsGst, isOut, stopsAtStock } from '../lib/shelf'
 import type { PaymentMode, Product } from '../lib/types'
 import { fitPrice, priceFor } from '../lib/wholesale'
 import { navigate } from '../router'
@@ -648,7 +649,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                 <li key={p.id} role="option" aria-selected={i === pick}>
                   <button onClick={() => { pickItem(p, qty); if (!onPhone() || !(sellsLoose(p, trades) || inStrips(p))) focusBox() }} className={`grid w-full grid-cols-[1fr_auto_auto] items-center gap-3 rounded-lg px-3 py-2.5 text-left ${i === pick ? 'bg-[var(--bl-card2)]' : ''}`}>
                     <span className="min-w-0"><span className="font-semibold">{itemName(p)}</span> <span className={`text-xs ${muted}`}>{[p.barcode && /^\d{1,6}$/.test(p.barcode) ? `#${p.barcode}` : null, p.category].filter(Boolean).join(' · ')}</span></span>
-                    <span className={`text-sm tabular-nums ${p.stock <= 0 ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(Math.max(0, p.stock), p.unitsPerPack) })}</span>
+                    <span className={`text-sm tabular-nums ${isOut(p) ? 'font-bold text-[var(--bl-due)]' : muted}`}>{t('billCounter.stock', { n: formatStripQty(Math.max(0, p.stock), p.unitsPerPack) })}</span>
                     <span className="text-right font-bold tabular-nums">{formatRupees(p.sellingPrice)}{p.mrp && p.mrp > p.sellingPrice ? <span className={`block text-xs font-normal line-through ${muted}`}>{formatRupees(p.mrp)}</span> : null}</span>
                   </button>
                 </li>
@@ -889,13 +890,13 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                       className={`h-11 w-full rounded-lg border border-[var(--bl-line)] text-lg ${muted}`}>{openLine === i ? '▴' : '▾'}</button></td>
                   </tr>
                   <tr className="max-lg:mb-2 max-lg:block"><td className="max-lg:hidden" /><td colSpan={9} className="pb-1 max-lg:block max-lg:px-3">
-                    <ItemDetails item={{ name: l.name, hsnCode: p?.hsnCode }} types={shopTypes(settings)} value={detailsOf(l)} onChange={(description) => setLine(i, { description })} />
+                    <ItemDetails item={{ name: l.name, hsnCode: p?.hsnCode }} types={shopTypes(settings)} value={detailsOf(l)} pieces={l.unit === 'piece' ? l.quantity : 1} onChange={(description) => setLine(i, { description })} />
                   </td></tr>
                   {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
                   {notes && l.productId && (
                     <tr className="max-lg:block"><td className="max-lg:hidden" /><td colSpan={9} className="pb-2 empty:hidden max-lg:block max-lg:overflow-x-auto max-lg:px-3 max-lg:has-[>:only-child.hidden-phone]:hidden">
                       {(p?.schedule || medical) && <NearExpiryNote shopId={shopId} productId={l.productId} batchId={l.batchId ?? null} />}
-                      {isOwner && <div className={openLine === i ? '' : 'hidden-phone max-lg:hidden'}><LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + (gstOf(l) ?? 0) / 100))} /></div>}
+                      {isOwner && <div className={openLine === i ? '' : 'hidden-phone max-lg:hidden'}><LastBought shopId={shopId} productId={l.productId} saleBeforeGst={round2(billPrice(l) / (1 + ((claimsGst(settings) && gstOf(l)) || 0) / 100))} /></div>}
                     </td></tr>
                   )}
                   </Fragment>
@@ -1000,7 +1001,8 @@ interface ItemPurchase { supplier: string; billNo: string | null; date: string; 
 
 /**
  * The owner's view of a line: who last sold the item to the shop, on which bill, what each unit really cost (after
- * discount and free goods), and the margin left at this bill's price; GST is out of both sides. Clicking it lists
+ * discount and free goods), and the margin left at this bill's price; GST is out of both sides, or in both for a shop that
+ * can't claim it. Clicking it lists
  * the item's last ten purchases, to compare suppliers and rates.
  */
 function LastBought({ shopId, productId, saleBeforeGst }: { shopId: string; productId: string; saleBeforeGst: number }) {
