@@ -25,6 +25,7 @@ import { confirmAsk } from './lib/ask'
 import { useAccountLanguage } from './i18n'
 // Signed-in people (most opens) never need the sign-in screen, so it loads on demand.
 const AuthScreen = lazy(() => import('./screens/AuthScreen').then((module) => ({ default: module.AuthScreen })))
+const PublicPages = lazy(() => import('./components/PublicPages').then((module) => ({ default: module.PublicPages })))
 const ShopPicker = lazy(() => import('./screens/AuthScreen').then((module) => ({ default: module.ShopPicker })))
 const billScreen = () => import('./screens/BillScreen')
 const BillScreen = lazy(() => billScreen().then((module) => ({ default: module.BillFace })))
@@ -34,7 +35,6 @@ const CommonListScreen = lazy(() => import('./screens/CommonListScreen').then((m
 const BackupScreen = lazy(() => import('./screens/BackupScreen').then((module) => ({ default: module.BackupScreen })))
 const CustomerImportScreen = lazy(() => import('./screens/CustomerImportScreen').then((module) => ({ default: module.CustomerImportScreen })))
 const ReceiptsScreen = lazy(() => import('./screens/ReceiptsScreen').then((module) => ({ default: module.ReceiptsScreen })))
-const OfferStopPage = lazy(() => import('./screens/OfferStopPage').then((module) => ({ default: module.OfferStopPage })))
 const OfferMessagesScreen = lazy(() => import('./screens/OfferMessagesScreen').then((module) => ({ default: module.OfferMessagesScreen })))
 const RemindersScreen = lazy(() => import('./screens/RemindersScreen').then((module) => ({ default: module.RemindersScreen })))
 const CustomersScreen = lazy(() => import('./screens/CustomersScreen').then((module) => ({ default: module.CustomersScreen })))
@@ -141,13 +141,11 @@ const BookingsScreen = lazy(() => import('./screens/BookingsScreen').then((modul
 const JobsScreen = lazy(() => import('./screens/JobsScreen').then((module) => ({ default: module.JobsScreen })))
 const SaleOrdersScreen = lazy(() => import('./screens/SaleOrdersScreen').then((module) => ({ default: module.SaleOrdersScreen })))
 const ExchangeSlipsScreen = lazy(() => import('./screens/ExchangeSlipsScreen').then((module) => ({ default: module.ExchangeSlipsScreen })))
-const PricingPage = lazy(() => import('./screens/PricingPage').then((module) => ({ default: module.PricingPage })))
 const FindBillScreen = lazy(() => import('./screens/FindBillScreen').then((module) => ({ default: module.FindBillScreen })))
 const EstimatesScreen = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatesScreen })))
 const EstimatePrint = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatePrint })))
 const OffersScreen = lazy(() => import('./screens/OffersScreen').then((module) => ({ default: module.OffersScreen })))
 const PurchaseUploadsScreen = lazy(() => import('./screens/PurchaseUploadsScreen').then((module) => ({ default: module.PurchaseUploadsScreen })))
-const PhoneUploadPage = lazy(() => import('./screens/PurchaseUploadsScreen').then((module) => ({ default: module.PhoneUploadPage })))
 const PostersScreen = lazy(() => import('./screens/PostersScreen').then((module) => ({ default: module.PostersScreen })))
 const PurchaseCounterScreen = lazy(() => import('./screens/PurchaseCounterScreen').then((module) => ({ default: module.PurchaseCounterScreen })))
 const SuppliersScreen = lazy(() => import('./screens/SuppliersScreen').then((module) => ({ default: module.SuppliersScreen })))
@@ -156,15 +154,10 @@ const MyPlanScreen = lazy(() => import('./screens/MyPlanScreen').then((module) =
 const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((module) => ({ default: module.SettingsScreen })))
 const MyStoreScreen = lazy(() => import('./screens/MyStoreScreen').then((module) => ({ default: module.MyStoreScreen })))
 const StoreApp = lazy(() => import('./screens/store/StoreApp').then((module) => ({ default: module.StoreApp })))
-const KhataLinkPage = lazy(() => import('./screens/khata/KhataViews').then((module) => ({ default: module.KhataLinkPage })))
 const AgentScreen = lazy(() => import('./screens/AgentScreen').then((module) => ({ default: module.AgentScreen })))
-const PlanBillPage = lazy(() => import('./screens/PlanBillPage').then((module) => ({ default: module.PlanBillPage })))
 const KharchaPrint = lazy(() => import('./screens/KharchaMonth').then((module) => ({ default: module.KharchaPrint })))
 const TeamScreen = lazy(() => import('./screens/TeamScreen').then((module) => ({ default: module.TeamScreen })))
-const TeamViewPage = lazy(() => import('./screens/TeamViewPage').then((module) => ({ default: module.TeamViewPage })))
 const PlatformScreen = lazy(() => import('./screens/PlatformScreen').then((module) => ({ default: module.PlatformScreen })))
-const BillLinkPage = lazy(() => import('./screens/PrintScreen').then((module) => ({ default: module.BillLinkPage })))
-const PayPage = lazy(() => import('./screens/PayPage').then((module) => ({ default: module.PayPage })))
 const PlannerApp = lazy(() => import('./screens/planner/PlannerApp').then((module) => ({ default: module.PlannerApp })))
 
 export default function App() {
@@ -182,61 +175,11 @@ export default function App() {
       </Suspense>
     )
   }
-  // The public price page: open to anyone.
-  if (path === '/pricing') {
+  // Pages opened from a link, by anyone, with no account (see PublicPages).
+  if (path === '/pricing' || /^\/(up|stop|b|pay|k|tv|bill\/plan)\/|^\/p\/[^/]+\/[^/]+$/.test(path)) {
     return (
       <Suspense fallback={<Loading />}>
-        <PricingPage />
-      </Suspense>
-    )
-  }
-  // A supplier's bill photo from the shop's phone, through the QR on Uploaded bills: no sign-in.
-  // A phone photo upload, or the unsubscribe link in an offer email: no sign-in.
-  if (path.startsWith('/up/') || path.startsWith('/stop/')) {
-    return (
-      <Suspense fallback={<Loading />}>
-        {path[1] === 'u' ? <PhoneUploadPage path={path} /> : <OfferStopPage path={path} />}
-      </Suspense>
-    )
-  }
-  // A bill sent to a customer: open to anyone holding the link.
-  if (path.startsWith('/b/')) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <BillLinkPage path={path} />
-      </Suspense>
-    )
-  }
-  // The pay page from a dues reminder: the shop's UPI ID and the amount, no account needed. Early reminders linked
-  // #/p/{shop}/{amount}; an item's own page is #/p/{id} (one part), so only the two-part form is the pay page.
-  if (path.startsWith('/pay/') || /^\/p\/[^/]+\/[^/]+$/.test(path)) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <PayPage path={path} />
-      </Suspense>
-    )
-  }
-  // A customer's private khata link: read-only, no account needed.
-  if (path.startsWith('/k/')) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <KhataLinkPage path={path} />
-      </Suspense>
-    )
-  }
-  // A team's view link, for people without the app: the token is the key.
-  if (path.startsWith('/tv/')) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <TeamViewPage path={path} />
-      </Suspense>
-    )
-  }
-  // A plan bill opened from WhatsApp: the token in the link is the key, no account needed.
-  if (path.startsWith('/bill/plan/')) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <PlanBillPage path={path} />
+        <PublicPages path={path} />
       </Suspense>
     )
   }
