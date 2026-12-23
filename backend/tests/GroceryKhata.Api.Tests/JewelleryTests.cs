@@ -165,7 +165,8 @@ public sealed class JewelleryTests(ApiFactory api)
         var id = Guid.CreateVersion7();
         var saved = await shop.PostJsonAsync("/api/v1/jewellery/bills", Body(monthStart, id));
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
-        Assert.Equal(monthStart, (await shop.GetJsonAsync<BillDto>($"/api/v1/bills/{id}")).OccurredAt);
+        Assert.Equal(monthStart, (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill.OccurredAt);
+        Assert.Equal(1_000m, (await shop.GetJsonAsync<ExpensePageDto>($"/api/v1/expenses?date={monthStart:yyyy-MM-dd}")).Total);
     }
 
     [Fact]
