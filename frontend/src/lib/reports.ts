@@ -67,6 +67,7 @@ export interface MonthReport {
   days: { date: string; sales: number; received: number }[]
   card?: number
   cheque?: number
+  bank?: number
 }
 
 export interface MonthStatement {
