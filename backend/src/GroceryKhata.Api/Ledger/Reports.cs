@@ -180,13 +180,14 @@ public static class Ageing
     /// <summary>
     /// Each customer's khata as ageing entries, oldest first: the bill each line came from, and the bills a payment was
     /// set against. A cancelled bill's entries (which cancel each other) are left out, as is the choice on a payment
-    /// later reversed (the reversal and the payment then cancel each other as before).
+    /// later reversed (the reversal and the payment then cancel each other as before). A bounced cheque and its bounce are
+    /// both left out: the cheque paid nothing, so the bills it was for are unpaid again from their own dates.
     /// </summary>
     public static async Task<Dictionary<Guid, List<Entry>>> EntriesAsync(Persistence.AppDbContext db, List<Guid> customerIds, CancellationToken ct)
     {
         var cancelled = (await db.Bills.AsNoTracking().Where(b => b.CancelledAt != null && b.CustomerId != null && customerIds.Contains(b.CustomerId.Value))
             .Select(b => b.Id).ToListAsync(ct)).ToHashSet();
-        var rows = await db.LedgerEntries.AsNoTracking().Where(e => customerIds.Contains(e.CustomerId))
+        var rows = await db.LedgerEntries.AsNoTracking().Where(e => customerIds.Contains(e.CustomerId) && e.ChequeStatus != ChequeStatus.Bounced)
             .OrderBy(e => e.OccurredAt).ThenBy(e => e.CreatedAt)
             .Select(e => new { e.Id, e.CustomerId, e.BillId, e.Amount, e.OccurredAt, e.ReversesEntryId }).ToListAsync(ct);
         var reversed = rows.Where(r => r.ReversesEntryId is not null).Select(r => r.ReversesEntryId!.Value).ToHashSet();

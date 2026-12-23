@@ -9,7 +9,7 @@ import { CustomerFinder } from '../components/CustomerFinder'
 import { Button, Drawer } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { addCustomer, useCustomers } from '../lib/data'
+import { useCustomers } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
 import { GOLD_PURITIES, SILVER_PURITIES, grams, karat, rateMessage, type JewelleryBill, type JewelleryEstimate, type JewelleryPiece, type JewelleryQuote, type MakingType, type Metal, type MetalRates } from '../lib/jewellery'
@@ -695,7 +695,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       </div>
 
       <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm lg:sticky lg:top-20">
-        <CustomerFinder customers={customers} selected={customer} onKhata={0} onPick={setCustomerId} onCreate={(name, phone) => addCustomer(shopId, name, phone)} />
+        <CustomerFinder customers={customers} selected={customer} onKhata={0} onPick={setCustomerId} shopId={shopId} canAdd forBill />
         {ready.length > 0 && (
           <label className="flex flex-col gap-1 rounded-xl bg-[#f1eafd] p-3 text-sm font-semibold text-[#6d28d9]">{t('jwl2.useScheme')}
             <select value={schemeMemberId ?? ''} onChange={(e) => setSchemeMemberId(e.target.value || null)} className={`${box} text-ink`}>

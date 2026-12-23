@@ -490,6 +490,9 @@ public static class GstExport
         writer.Write(text);
     }
 
+    /// <summary>When a receipt counts: a cheque on the day the bank cleared it, other money on the day it came in.</summary>
+    private static DateTimeOffset ReceivedAt(LedgerEntry e) => e.PaymentMode == PaymentMode.Cheque ? e.ChequeSettledAt ?? e.OccurredAt : e.OccurredAt;
+
     private static string X(string? text) => SecurityElement.Escape(text ?? "") ?? "";
 
     private static string Amount(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
@@ -664,7 +667,7 @@ public static class GstExport
             var into = e.Kind == LedgerEntryKind.Tds ? d.Names["tds"]
                 : e.PaymentMode switch { PaymentMode.Upi => d.Names["upi"], PaymentMode.Card or PaymentMode.Cheque => d.Names["bank"], _ => d.Names["cash"] };
             var note = string.Join(" · ", new[] { e.Note, e.UpiRef is { } upi ? $"UPI {upi}" : null, e.ChequeNo is { } cheque ? $"Cheque {cheque}" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
-            body.Append($"<TALLYMESSAGE><VOUCHER VCHTYPE=\"Receipt\" ACTION=\"Create\"><GUID>gk-{e.Id}</GUID><DATE>{e.OccurredAt.ToOffset(IndiaTime.Offset):yyyyMMdd}</DATE><VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME>")
+            body.Append($"<TALLYMESSAGE><VOUCHER VCHTYPE=\"Receipt\" ACTION=\"Create\"><GUID>gk-{e.Id}</GUID><DATE>{ReceivedAt(e).ToOffset(IndiaTime.Offset):yyyyMMdd}</DATE><VOUCHERTYPENAME>Receipt</VOUCHERTYPENAME>")
                 .Append($"<PARTYLEDGERNAME>{X(party)}</PARTYLEDGERNAME>{(note.Length > 0 ? $"<NARRATION>{X(note)}</NARRATION>" : "")}<PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW>")
                 .Append($"<ALLLEDGERENTRIES.LIST><LEDGERNAME>{X(into)}</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-{Amount(Math.Abs(e.Amount))}</AMOUNT></ALLLEDGERENTRIES.LIST>")
                 .Append($"<ALLLEDGERENTRIES.LIST><LEDGERNAME>{X(party)}</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>{Amount(Math.Abs(e.Amount))}</AMOUNT></ALLLEDGERENTRIES.LIST>")
@@ -1024,7 +1027,7 @@ public static class GstExport
         foreach (var e in d.Receipts)
         {
             var party = d.Customers.TryGetValue(e.CustomerId, out var c) ? c.Name : "Cash";
-            csv.AppendJoin(',', "Receipt", e.OccurredAt.ToOffset(IndiaTime.Offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), C(party),
+            csv.AppendJoin(',', "Receipt", ReceivedAt(e).ToOffset(IndiaTime.Offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), C(party),
                 e.Kind == LedgerEntryKind.Tds ? "TDS" : e.PaymentMode switch { PaymentMode.Upi => "UPI", PaymentMode.Card => "Card", PaymentMode.Cheque => "Cheque", _ => "Cash" }, e.UpiRef ?? e.ChequeNo ?? "", Amount(Math.Abs(e.Amount))).Append('\n');
         }
 

@@ -776,7 +776,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
       charges: billCharges.length > 0 ? billCharges : undefined,
     })
     // In the same queue as the bill, after it.
-    if (byCheque && customer) await addKhataEntry(shopId, { id: customer.id, name: customer.name }, 'payment', paidAmount, 'cheque', '', '', { no: payRef.no, bank: payRef.bank, date: payRef.date })
+    if (byCheque && customer) await addKhataEntry(shopId, { id: customer.id, name: customer.name }, 'payment', paidAmount, 'cheque', '', '', { no: payRef.no, bank: payRef.bank, date: payRef.date }, undefined, result.id)
     setCharges([])
     setFieldValues({})
     setDueOn('')
@@ -1179,7 +1179,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           )}
             {saved && saved.paid > 0 && (
               <p className={`rounded-full px-3 py-1 text-sm font-semibold ${saved.mode === 'upi' ? 'bg-brand-soft text-brand-strong' : 'bg-warn-soft text-warn-ink'}`}>
-                {saved.split || saved.mode === 'card' || saved.mode === 'bank' || saved.mode === 'cheque' ? `${t('print.paid')} ${formatRupees(saved.paid)}${saved.split ? '' : ` (${t(saved.mode)})`}`
+                {saved.mode === 'cheque' && !saved.split ? `${t('cheques.onBill.pending')}: ${formatRupees(saved.paid)}`
+                  : saved.split || saved.mode === 'card' || saved.mode === 'bank' || saved.mode === 'cheque' ? `${t('print.paid')} ${formatRupees(saved.paid)}${saved.split ? '' : ` (${t(saved.mode)})`}`
                   : t(saved.mode === 'upi' ? 'upiPay.paidUpi' : 'upiPay.paidCash', { amount: formatRupees(saved.paid) })}
               </p>
             )}
@@ -1657,6 +1658,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             <span>{t('total')}</span>
             <span>{formatRupees(total)}</span>
           </div>
+          {customer && customer.balance > 0 && <p className="mt-1 flex justify-between text-sm text-muted"><span>{t('partyForm.oldBalance')}</span><b className="text-due">{formatRupees(customer.balance)}</b></p>}
           {isOwner && profit && (
             <p className={`mt-1 flex justify-between text-sm font-semibold ${profit.profit < 0 ? 'text-due' : profit.percent < 5 ? 'text-warn' : 'text-muted'}`}>
               <span>{t(profit.profit < 0 ? 'billProfit.loss' : 'billProfit.profit')}{profit.uncosted > 0 ? ` · ${t('billProfit.uncosted', { amount: formatRupees(profit.uncosted) })}` : ''}</span>
@@ -1695,7 +1697,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             ) : exchange?.customerId && customer ? (
               <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm"><span className="text-muted">{t('slip.customer')}: </span><b>{customer.name}</b>{customer.phone ? ` · ${customer.phone}` : ''} <span className="text-muted">({t('slip.fromSlip', { note: exchange.noteNo })})</span></p>
             ) : (
-            <CustomerFinder customers={customers} selected={customer} onKhata={customer ? round2(due - paidAmount) : 0} onPick={pickCustomer} onNameLater={() => addCustomer(shopId, '', '', true)} onCreate={(name, phone) => addCustomer(shopId, name, phone)} />
+            <CustomerFinder customers={customers} selected={customer} onKhata={customer ? round2(due - paidAmount) : 0} onPick={pickCustomer} onNameLater={() => addCustomer(shopId, '', '', true)} shopId={shopId} canAdd forBill />
             )}
             {/* Freight, packing, loading: added to the bill and taxed at the main item's GST rate. */}
             {customerId && !fromOrder && <PickOrder shopId={shopId} customerId={customerId} onPick={(o) => {
@@ -1997,7 +1999,7 @@ function billReceipt(
     t('billReceipt.header', { shop: shopName, date: formatDateTime(new Date().toISOString()) }),
     ...items,
     t('billReceipt.total', { total: formatRupees(bill.total) }),
-    bill.paid > 0 ? t(bill.mode === 'upi' ? 'billReceipt.paidUpi' : 'billReceipt.paid', { paid: formatRupees(bill.paid) }) : '',
+    bill.paid > 0 && bill.mode === 'cheque' ? t('cheques.billSent', { paid: formatRupees(bill.paid) }) : bill.paid > 0 ? t(bill.mode === 'upi' ? 'billReceipt.paidUpi' : 'billReceipt.paid', { paid: formatRupees(bill.paid) }) : '',
     bill.customer && due > 0 ? t('billReceipt.onKhata', { due: formatRupees(due) }) : '',
     t('billReceipt.check'),
   ].filter(Boolean).join('\n')

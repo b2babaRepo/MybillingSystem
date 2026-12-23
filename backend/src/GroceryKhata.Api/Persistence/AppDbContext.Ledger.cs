@@ -508,6 +508,7 @@ public sealed partial class AppDbContext
             b.Property(e => e.UpiRef).HasMaxLength(30);
             b.Property(e => e.ChequeNo).HasMaxLength(12);
             b.Property(e => e.ChequeBank).HasMaxLength(40);
+            b.Property(e => e.ChequeAccount).HasMaxLength(40);
             b.HasIndex(e => new { e.ShopId, e.ChequeStatus }).HasFilter("cheque_status IS NOT NULL");
             // Not unique: a corrected or split payment shows the same reference. One UTR, one receipt is kept on the receipt.
             b.HasIndex(e => new { e.ShopId, e.UpiRef }).HasFilter("upi_ref IS NOT NULL");

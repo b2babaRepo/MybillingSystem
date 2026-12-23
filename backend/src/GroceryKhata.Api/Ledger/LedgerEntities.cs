@@ -187,6 +187,12 @@ public sealed class LedgerEntry : Entity, ITenantOwned
 
     public DateTimeOffset? ChequeSettledAt { get; set; }
 
+    /// <summary>The day the shop paid the cheque in at its bank; null while the cheque is still in hand.</summary>
+    public DateOnly? ChequeDepositedOn { get; set; }
+
+    /// <summary>The bank account (its id in the bank book) the cheque was paid into.</summary>
+    public string? ChequeAccount { get; set; }
+
     /// <summary>When it happened in the shop (the phone's clock), which may be before an offline sync.</summary>
     public DateTimeOffset OccurredAt { get; set; }
 

@@ -3,7 +3,7 @@ import { PaymentRefBox } from '../components/PaymentRefBox'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { NewSupplierForm } from '../components/NewSupplierForm'
+import { NewSupplierSheet } from '../components/SupplierForm'
 import { PurchaseGrid } from '../components/PurchaseGrid'
 import { NetworkError, api } from '../lib/api'
 import { confirmAsk } from '../lib/ask'
@@ -30,7 +30,6 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
   const { products } = useProducts(shopId)
   const settings = useShopSettings(shopId).data
   const medical = shopTypes(settings).includes('medical')
-  const shopState = settings?.gstin && settings.gstin.length === 15 ? settings.gstin.slice(0, 2) : null
   const [adding, setAdding] = useState(false)
   const supplierId = useBillParty().supplierId
   const detail = useQuery({ queryKey: [shopId, 'suppliers', supplierId], queryFn: () => api<Detail>(`/v1/suppliers/${supplierId}`), enabled: !!supplierId })
@@ -182,15 +181,12 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
               <b className={owedBefore > 0 ? 'text-due' : ''}>{owedBefore > 0 ? t('purchaseClear.youOwe', { amount: formatRupees(owedBefore) }) : t('purchaseClear.nothingOwed')}</b></div>
           ) : undefined)}
         <span id="pc-s1" className="sr-only">{t('purchaseClear.s1Title')}</span>
-        {adding
-          ? <NewSupplierForm shopId={shopId} shopState={shopState} onDone={() => setAdding(false)} />
-          : (
-            <div className="flex flex-wrap items-center gap-2">
-              {detail.data && <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-semibold text-brand-deep">{detail.data.supplier.name}</span>}
-              <button type="button" onClick={() => document.getElementById('bill-party')?.focus()} className="h-11 rounded-xl border border-line px-4 text-sm">{supplierId ? t('purchaseClear.change') : t('purchaseClear.find')}</button>
-              <button type="button" onClick={() => setAdding(true)} className="h-11 rounded-xl border border-brand px-4 text-sm font-semibold text-brand-strong">{t('purchaseClear.newSupplier')}</button>
-            </div>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          {detail.data && <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-semibold text-brand-deep">{detail.data.supplier.name}</span>}
+          <button type="button" onClick={() => document.getElementById('bill-party')?.focus()} className="h-11 rounded-xl border border-line px-4 text-sm">{supplierId ? t('purchaseClear.change') : t('purchaseClear.find')}</button>
+          <button type="button" onClick={() => setAdding(true)} className="h-11 rounded-xl border border-brand px-4 text-sm font-semibold text-brand-strong">{t('purchaseClear.newSupplier')}</button>
+        </div>
+        {adding && <NewSupplierSheet shopId={shopId} onClose={() => setAdding(false)} />}
       </section>
 
       <section className="rounded-xl bg-white p-3 shadow-sm">

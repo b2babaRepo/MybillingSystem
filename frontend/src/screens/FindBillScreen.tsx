@@ -8,7 +8,7 @@ import { formatRupees, whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
 
 type Status = 'paid' | 'partial' | 'due' | 'cancelled'
-interface FoundBill { id: string; billNo: string; occurredAt: string; total: number; customerName: string | null; customerPhone: string | null; lines: number; items: string; cancelled: boolean; due: number; status: Status; sale?: 'cash' | 'credit'; mode?: string | null }
+interface FoundBill { id: string; billNo: string; occurredAt: string; total: number; customerName: string | null; customerPhone: string | null; lines: number; items: string; cancelled: boolean; due: number; status: Status; sale?: 'cash' | 'credit'; mode?: string | null; cheque?: 'pending' | 'bounced' | null }
 interface BillList { total: number; received: number; due: number; count: number; paidCount: number; partialCount: number; dueCount: number; cancelledCount: number; bills: FoundBill[]; cashCount?: number; creditCount?: number; cashTotal?: number; creditTotal?: number }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -176,7 +176,7 @@ export function FindBillScreen({ shopId }: { shopId: string }) {
                   <td className="max-w-64 truncate px-2 py-2 text-muted">{b.items}</td>
                   <td className={`whitespace-nowrap px-2 py-2 text-right font-bold ${b.cancelled ? 'text-muted line-through' : ''}`}>{formatRupees(b.total)}</td>
                   <td className={`whitespace-nowrap px-2 py-2 text-right ${b.due > 0 ? 'font-semibold text-due' : 'text-muted'}`}>{formatRupees(b.due)}</td>
-                  <td className="px-2 py-2"><span className="flex flex-wrap gap-1"><span className={`rounded-full px-2 text-xs font-bold ${tone[b.status]}`}>{t(`billList.status.${b.status}`)}</span>{b.mode && !b.cancelled && <span className="rounded-full bg-[#edf2f1] px-2 text-xs font-semibold text-ink">{t(`saleTabs.mode.${b.mode}`)}</span>}</span></td>
+                  <td className="px-2 py-2"><span className="flex flex-wrap gap-1"><span className={`rounded-full px-2 text-xs font-bold ${tone[b.status]}`}>{t(`billList.status.${b.status}`)}</span>{b.cheque && <span className={`rounded-full px-2 text-xs font-bold ${b.cheque === 'bounced' ? 'bg-due-soft text-due' : 'bg-warn-soft text-warn'}`}>{t(`cheques.onBill.${b.cheque}`)}</span>}{b.mode && !b.cancelled && <span className="rounded-full bg-[#edf2f1] px-2 text-xs font-semibold text-ink">{t(`saleTabs.mode.${b.mode}`)}</span>}</span></td>
                   <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
                     <span className="flex justify-end gap-1">
                       <button onClick={() => { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* no storage */ } navigate(`/print/bill/${b.id}`) }}
@@ -207,7 +207,7 @@ export function FindBillScreen({ shopId }: { shopId: string }) {
                 <span className="flex flex-wrap items-center gap-2">
                   <b>{b.billNo}</b>
                   <span className={`rounded-full px-2 text-xs font-bold ${tone[b.status]}`}>{t(`billList.status.${b.status}`)}</span>
-                  {b.mode && !b.cancelled && <span className="rounded-full bg-[#edf2f1] px-2 text-xs font-semibold text-ink">{t(`saleTabs.mode.${b.mode}`)}</span>}
+                  {b.cheque && <span className={`rounded-full px-2 text-xs font-bold ${b.cheque === 'bounced' ? 'bg-due-soft text-due' : 'bg-warn-soft text-warn'}`}>{t(`cheques.onBill.${b.cheque}`)}</span>}{b.mode && !b.cancelled && <span className="rounded-full bg-[#edf2f1] px-2 text-xs font-semibold text-ink">{t(`saleTabs.mode.${b.mode}`)}</span>}
                 </span>
                 <span className="truncate text-sm">{b.customerName ?? t('findBill.walkIn')}</span>
                 <span className="truncate text-xs text-muted">{when(b.occurredAt)} · {b.items}</span>

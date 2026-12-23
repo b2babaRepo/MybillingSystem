@@ -1,36 +1,35 @@
-import { phoneOk } from '../lib/phone'
-import { btn } from '../lib/buttonStyles'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { changeDue, findCustomers } from '../lib/customerFind'
-import { formatRupees } from '../lib/format'
+import { changeDue, findCustomers, initials } from '../lib/customerFind'
+import { formatPhone, formatRupees } from '../lib/format'
+import { shownLocale } from '../i18n'
+import { api } from '../lib/api'
 import type { Customer } from '../lib/types'
+import { NewCustomerSheet } from './CustomerForm'
+
+export interface BillCustomerDetails { gstin: string | null; address?: string | null; state: string | null; lastBillAt?: string | null; bills?: number }
+
+/** GSTIN, address and buying history of the picked customer. Nothing while offline or before a new one has synced. */
+export const useBillDetails = (shopId: string | undefined, id: string) => useQuery({
+  queryKey: [shopId, 'bill-details', id], enabled: !!shopId && !!id, retry: false,
+  queryFn: () => api<BillCustomerDetails>(`/v1/customers/${id}/bill-details`),
+}).data
 
 /** The bill's customer: type a name or phone digits, see what they owe, Enter takes the top match. */
-export function CustomerFinder({ customers, selected, onKhata, onPick, onCreate, placeholder, inputId = 'bill-customer', onNameLater }: { customers: Customer[]; selected: Customer | null; onKhata: number; onPick: (id: string) => void; onCreate?: (name: string, phone: string) => Promise<string>; placeholder?: string; inputId?: string; onNameLater?: () => Promise<string> }) {
+export function CustomerFinder({ customers, selected, onKhata, onPick, shopId, canAdd = false, forBill = false, direct = false, placeholder, inputId = 'bill-customer', onNameLater }: { customers: Customer[]; selected: Customer | null; onKhata: number; onPick: (id: string) => void; shopId?: string; canAdd?: boolean; forBill?: boolean; direct?: boolean; placeholder?: string; inputId?: string; onNameLater?: () => Promise<string> }) {
   const { t } = useTranslation()
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const hits = findCustomers(customers, text)
-  // Someone new: their name and mobile go on the bill (and into the khata list), so the shop has both from now on.
-  const [adding, setAdding] = useState<{ name: string; phone: string } | null>(null)
-  const [problem, setProblem] = useState('')
+  // Someone new: the full form opens over the bill, with what was typed already in it.
+  const [adding, setAdding] = useState<string | null>(null)
+  const [made, setMade] = useState('')
+  const more = useBillDetails(shopId, selected?.id ?? '')
   function startAdding() {
-    const typed = text.trim()
-    const digits = typed.replace(/\D/g, '')
-    setAdding(digits.length >= 6 && digits.length === typed.replace(/[\s+-]/g, '').length ? { name: '', phone: digits.slice(-10) } : { name: typed, phone: '' })
+    setAdding(text)
     setOpen(false)
-    setProblem('')
-  }
-  async function saveNew() {
-    if (!adding || !onCreate) return
-    const phone = adding.phone.replace(/\D/g, '')
-    if (!phoneOk(adding.phone)) { setProblem(t('hwp2.badPhone')); return }
-    const id = await onCreate(adding.name.trim() || phone, phone)
-    setAdding(null)
-    setText('')
-    onPick(id)
   }
 
   function pick(id: string) {
@@ -46,40 +45,33 @@ export function CustomerFinder({ customers, selected, onKhata, onPick, onCreate,
     return (
       <div>
         <span className="mb-1 block text-sm font-medium text-muted">{t('customer')}</span>
-        <div className="flex min-h-12 items-center gap-2 rounded-xl border border-line bg-white px-3 py-1">
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-lg font-semibold">{selected.name}</span>
-            <span className="block text-sm text-muted">{[selected.phone, selected.balance > 0 ? t('billFind.owes', { amount: formatRupees(selected.balance) }) : null].filter(Boolean).join(' · ')}</span>
-          </span>
-          <button onClick={() => onPick('')} className="min-h-11 px-2 text-sm font-semibold text-brand underline">{t('billFind.change')}</button>
+        <div className="rounded-2xl border border-line bg-white p-3">
+          {made === selected.id && <p role="status" className="mb-2 inline-block rounded-md bg-green-50 px-2 py-0.5 text-sm font-semibold text-green-800">{t(forBill ? 'partyForm.savedToBill' : 'partyForm.savedPicked')}</p>}
+          <div className="flex items-center gap-3">
+            <Avatar name={selected.name} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-lg font-bold">{selected.name}</span>
+              <span className="block text-sm text-muted">{[selected.phone ? formatPhone(selected.phone) : t('partyForm.noMobile'), more?.address].filter(Boolean).join(' · ')}</span>
+              {more?.gstin && <span className="block text-sm text-muted">GSTIN {more.gstin}</span>}
+            </span>
+            <button type="button" onClick={() => { setMade(''); onPick('') }} className="min-h-11 rounded-xl border border-line px-3 text-sm font-semibold text-brand-strong">{t('billFind.change')}</button>
+          </div>
+          <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+            <Fact label={t(selected.balance < 0 ? 'advance' : 'partyForm.owesYou')} value={formatRupees(Math.abs(selected.balance))} tone={selected.balance > 0 ? 'text-due' : 'text-jama'} />
+            {more?.bills !== undefined && <Fact label={t('partyForm.lastBill')} value={more.lastBillAt ? new Date(more.lastBillAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }) : t('partyForm.firstBill')} />}
+            {more?.bills !== undefined && <Fact label={t('partyForm.billsSoFar')} value={String(more.bills)} />}
+          </dl>
         </div>
         {over && <p className="mt-1 text-sm font-semibold text-due">{t('billFind.overLimit', { limit: formatRupees(limit) })}</p>}
       </div>
     )
   }
 
-  if (adding) {
-    return (
-      <div className="flex flex-col gap-2 rounded-xl border border-brand p-3">
-        <span className="text-sm font-semibold">{t('newBuyer.title')}</span>
-        <input value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} placeholder={t('newBuyer.name')} aria-label={t('newBuyer.name')} maxLength={80}
-          className="h-12 w-full rounded-xl border border-line bg-white px-3 text-lg" />
-        <input value={adding.phone} onChange={(e) => setAdding({ ...adding, phone: e.target.value })} placeholder={t('newBuyer.phone')} aria-label={t('newBuyer.phone')} inputMode="tel" maxLength={14}
-          className="h-12 w-full rounded-xl border border-line bg-white px-3 text-lg" />
-        <p className="text-xs text-muted">{t('newBuyer.hint')}</p>
-        {problem && <p className="text-sm text-due">{problem}</p>}
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={!adding.name.trim() && !adding.phone.trim()} onClick={() => void saveNew()} className={`min-h-11 rounded-xl ${btn.solid}`}>{t('newBuyer.save')}</button>
-          <button type="button" onClick={() => setAdding(null)} className="min-h-11 rounded-xl border border-line font-semibold">{t('cancel')}</button>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="relative">
+      {adding !== null && shopId && <NewCustomerSheet shopId={shopId} typed={adding} forBill={forBill} direct={direct} onClose={() => setAdding(null)} onSaved={(id, _name, existing) => { setMade(existing ? '' : id); setText(''); onPick(id) }} />}
       <label className="block">
-        <span className="mb-1.5 block text-sm font-semibold text-muted">{t('customer')}</span>
+        <span className="mb-1.5 block text-sm font-semibold text-muted">{t('partyForm.findBy')}</span>
         <span className="relative block">
         <span aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M12 4a4 4 0 100 8 4 4 0 000-8zM4 21a8 8 0 0116 0" /></svg></span>
         <input
@@ -93,6 +85,7 @@ export function CustomerFinder({ customers, selected, onKhata, onPick, onCreate,
             if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, hits.length - 1)) }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)) }
             else if (e.key === 'Enter' && open && hits[active]) { e.preventDefault(); pick(hits[active].id) }
+            else if (e.key === 'Enter' && open && canAdd && text.trim()) { e.preventDefault(); startAdding() }
             else if (e.key === 'Escape') { setText(''); setOpen(false) }
           }}
           placeholder={placeholder ?? t('billFind.placeholder')}
@@ -102,39 +95,52 @@ export function CustomerFinder({ customers, selected, onKhata, onPick, onCreate,
         </span>
       </label>
       {/* Always in sight: a new customer's name and mobile go straight on the bill. */}
-      {onCreate && !open && (
+      {canAdd && !open && (
         <span className="flex flex-wrap gap-x-2">
-          <button type="button" onClick={startAdding} className="mt-2 flex min-h-10 items-center gap-1.5 rounded-full border border-brand/30 bg-brand-soft/60 px-3.5 text-sm font-semibold text-brand-strong hover:bg-brand-soft">{t('newBuyer.addBlank')}</button>
+          <button type="button" onClick={startAdding} className="mt-2 flex min-h-10 items-center gap-1.5 rounded-full border border-brand/30 bg-brand-soft/60 px-3.5 text-sm font-semibold text-brand-strong hover:bg-brand-soft">+ {t('partyForm.newCustomer')}</button>
           {/* Udhaar to someone who won't give a name yet: a numbered "Name later" khata the owner names afterwards. */}
           {onNameLater && <button type="button" onClick={() => void onNameLater().then(onPick)} className="mt-2 flex min-h-10 items-center gap-1.5 rounded-full border border-amber-600/30 bg-warn-soft px-3.5 text-sm font-semibold text-warn-ink hover:bg-amber-100"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2" /></svg>{t('nameLater.button')}</button>}
+          {forBill && <span className="mt-2 flex min-h-10 items-center text-sm text-muted">{t('partyForm.walkIn')}</span>}
         </span>
       )}
       {open && (
         <div className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-line bg-white shadow-lg">
           {hits.map((c, i) => (
             <button
+              type="button"
               key={c.id}
               // Before the box loses focus, which would close this list first.
               onMouseDown={(e) => { e.preventDefault(); pick(c.id) }}
-              className={`flex min-h-11 w-full items-center justify-between gap-2 px-3 py-1 text-left ${i === active ? 'bg-brand-soft' : ''}`}
+              className={`flex min-h-14 w-full items-center gap-3 px-3 py-1.5 text-left ${i === active ? 'bg-brand-soft' : ''}`}
             >
-              <span className="min-w-0">
+              <Avatar name={c.name} />
+              <span className="min-w-0 flex-1">
                 <span className="block truncate font-semibold">{c.name}</span>
-                {c.phone && <span className="block text-xs text-muted">{c.phone}</span>}
+                {c.phone && <span className="block text-sm text-muted">{c.phone}</span>}
               </span>
-              {c.balance > 0 && <span className="shrink-0 text-sm font-semibold text-due">{formatRupees(c.balance)}</span>}
+              {c.balance > 0 && <span className="shrink-0 text-sm font-semibold text-due">{t('billFind.owes', { amount: formatRupees(c.balance) })}</span>}
             </button>
           ))}
-          {hits.length === 0 && !(onCreate && text.trim()) && <p className="p-3 text-sm text-muted">{t('billFind.none')}</p>}
-          {onCreate && text.trim() && (
-            <button onMouseDown={(e) => { e.preventDefault(); startAdding() }} className="flex min-h-11 w-full items-center border-t border-line px-3 text-left font-semibold text-brand-strong">
-              {t('newBuyer.add', { text: text.trim() })}
+          {hits.length === 0 && !(canAdd && text.trim()) && <p className="p-3 text-sm text-muted">{t('billFind.none')}</p>}
+          {canAdd && text.trim() && (
+            <button type="button" onMouseDown={(e) => { e.preventDefault(); startAdding() }} className="flex min-h-14 w-full items-center gap-3 border-t border-line px-3 py-1.5 text-left">
+              <Avatar name="+" />
+              <span className="min-w-0"><span className="block truncate font-semibold text-brand-strong">{t('partyForm.addAs', { text: text.trim() })}</span>
+                <span className="block text-sm text-muted">{t(hits.length ? 'partyForm.noneRight' : 'partyForm.noneFound')}</span></span>
             </button>
           )}
         </div>
       )}
     </div>
   )
+}
+
+export function Avatar({ name }: { name: string }) {
+  return <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-soft font-bold text-brand-deep">{name === '+' ? '+' : initials(name)}</span>
+}
+
+function Fact({ label, value, tone = '' }: { label: string; value: string; tone?: string }) {
+  return <div className="rounded-xl bg-ground px-3 py-2"><dt className="text-muted">{label}</dt><dd className={`font-bold ${tone}`}>{value}</dd></div>
 }
 
 /** Cash in hand: what to give back. Only a helper at the counter; it isn't saved on the bill. */

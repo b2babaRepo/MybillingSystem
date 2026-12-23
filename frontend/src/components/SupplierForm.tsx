@@ -1,18 +1,31 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Button } from './ui'
+import { AddressBox, Box, goToFirstError, Group, Info, MoreDetails, StateBox, WhatsAppTick } from './PartyFormParts'
+import { Button, Sheet } from './ui'
 import { api } from '../lib/api'
 import { readGstin } from '../lib/gstin'
-import { GST_STATES } from '../lib/states'
 import { shownDone, shownError } from '../lib/notify'
+import { shopTypes, useShopSettings } from '../lib/reports'
+import { setBillParty } from '../lib/billParty'
 
 /**
- * The full "new supplier" form, as Marg and Busy ask for it: who they are, GST and address, credit terms and the
- * opening balance. Opens beside the supplier list on a computer, on its own on a phone.
+ * The one "new supplier" form, wherever a supplier is added: what every bill needs first (name, mobile, GSTIN, state,
+ * address), and the rest (contact, credit terms, opening balance, bank) behind More details. `saveLabel`: what saving
+ * leads to, when it isn't the supplier's page.
  */
-export function SupplierForm({ pharmacy, onSaved, onCancel }: { pharmacy: boolean; onSaved: (id: string) => void; onCancel: () => void }) {
+export function SupplierForm({ shopId, name = '', saveLabel, onSaved, onCancel, plain = false }: { shopId: string; name?: string; saveLabel?: string; onSaved: (id: string, name: string) => void; onCancel: () => void; plain?: boolean }) {
   const { t } = useTranslation()
-  const [f, setF] = useState({ name: '', phone: '', gstin: '', address: '', days: '', limit: '', opening: '', openingSide: 'we' as 'we' | 'they', asOf: '', licence: '', licenceExpiry: '', contact: '', waSame: true, whatsapp: '', email: '', city: '', pincode: '', stateCode: '', pan: '', bankName: '', bankAccount: '', ifsc: '' })
+  const queryClient = useQueryClient()
+  const pharmacy = shopTypes(useShopSettings(shopId).data).includes('medical')
+  const form = useRef<HTMLFormElement>(null)
+  // The same id if saving is tried again, so a lost answer never makes the supplier twice.
+  const [id] = useState(() => crypto.randomUUID())
+  const [openingId] = useState(() => crypto.randomUUID())
+  const [more, setMore] = useState(false)
+  const [tried, setTried] = useState(false)
+  const [f, setF] = useState({ name, phone: '', gstin: '', address: '', days: '', limit: '', opening: '', openingSide: 'we' as 'we' | 'they', asOf: '', licence: '', licenceExpiry: '', contact: '', waSame: true, whatsapp: '', email: '', city: '', pincode: '', stateCode: '', pan: '', bankName: '', bankAccount: '', ifsc: '' })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
@@ -28,12 +41,27 @@ export function SupplierForm({ pharmacy, onSaved, onCancel }: { pharmacy: boolea
     account: f.bankAccount !== '' && !/^\d{6,18}$/.test(f.bankAccount),
     ifsc: f.ifsc !== '' && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(f.ifsc),
   }
-  const canSave = f.name.trim().length >= 2 && (g === '' || gst?.ok === true) && phoneOk && !Object.values(bad).some(Boolean) && !saving
+  const g15 = g.length > 0 && g.length < 15
+  const nameBad = f.name.trim().length < 2
+  const daysBad = f.days !== '' && !(Number.isInteger(Number(f.days)) && Number(f.days) >= 0 && Number(f.days) <= 365)
+  const moneyBad = (v: string) => v !== '' && !(Number(v) >= 0 && /^\d+(\.\d{1,2})?$/.test(v))
+  const hiddenBad = bad.email || bad.pincode || (bad.pan && !gst?.ok) || bad.account || bad.ifsc || daysBad || moneyBad(f.limit) || moneyBad(f.opening)
+  const anyBad = nameBad || !phoneOk || bad.whatsapp || g15 || (g !== '' && !gst?.ok) || hiddenBad
+
+  function submit() {
+    if (saving) return
+    if (anyBad) {
+      setTried(true)
+      if (hiddenBad) setMore(true)
+      goToFirstError(form.current)
+      return
+    }
+    void save()
+  }
 
   async function save() {
     setSaving(true); setError('')
     try {
-      const id = crypto.randomUUID()
       await api('/v1/suppliers', 'POST', {
         id, name: f.name.trim(), phone: f.phone.trim() || null, gstin: g || null, address: f.address.trim() || null,
         paymentDays: f.days ? Number(f.days) : null, creditLimit: f.limit ? Number(f.limit) : null,
@@ -42,10 +70,11 @@ export function SupplierForm({ pharmacy, onSaved, onCancel }: { pharmacy: boolea
       })
       const amount = Number(f.opening)
       if (amount > 0) {
-        await api(`/v1/suppliers/${id}/opening`, 'POST', { id: crypto.randomUUID(), amount: f.openingSide === 'we' ? amount : -amount, asOf: f.asOf || null })
+        await api(`/v1/suppliers/${id}/opening`, 'POST', { id: openingId, amount: f.openingSide === 'we' ? amount : -amount, asOf: f.asOf || null })
       }
       shownDone(t('notice.supplierAdded', { name: f.name.trim() }))
-      onSaved(id)
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
+      onSaved(id, f.name.trim())
     } catch (e) {
       setError(shownError(e))
     } finally {
@@ -54,118 +83,82 @@ export function SupplierForm({ pharmacy, onSaved, onCancel }: { pharmacy: boolea
   }
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (canSave) void save() }} className="m-4 flex flex-col gap-4 rounded-card bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-2">
-        <h2 className="mr-auto text-xl font-extrabold">{t('supForm.title', 'New supplier')}</h2>
-        <button type="button" onClick={onCancel} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-muted hover:bg-[#edf2f1]">{t('supForm.cancel', 'Cancel')}</button>
-      </div>
+    <form ref={form} noValidate onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); submit() }} className={`flex flex-col gap-4 ${plain ? '' : 'm-4 rounded-card bg-white p-5 shadow-sm'}`}>
+      {!plain && <h2 className="text-xl font-extrabold">{t('supForm.title', 'New supplier')}</h2>}
 
-      <Group title={t('supForm.basic', 'Supplier details')}>
-        <Input label={t('supForm.name', 'Supplier / firm name') + ' *'} value={f.name} onChange={set('name')} maxLength={120} autoFocus wide />
-        <Input label={t('supForm.phone', 'Mobile number')} value={f.phone} onChange={set('phone')} inputMode="tel" maxLength={14} error={phoneOk ? '' : t('supForm.phoneBad', 'Enter a 10-digit mobile number')} />
-        <label className="flex min-h-12 items-center gap-3 rounded-2xl bg-[#effaf3] px-3 text-sm font-semibold text-[#166534] sm:col-span-2">
-          <input type="checkbox" checked={f.waSame} onChange={(e) => setF({ ...f, waSame: e.target.checked })} className="h-5 w-5 accent-[#16a34a]" />
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 1.9c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.8.9c.3.1.5.2.5.3.1.1.1.6-.1 1.2z"/></svg>
-          {t('wa.same', 'This mobile number is on WhatsApp')}
-        </label>
-        {!f.waSame && <Input label={t('wa.number', 'WhatsApp number')} value={f.whatsapp} onChange={(e) => setF({ ...f, whatsapp: e.target.value.replace(/\D/g, '').slice(-10) })} inputMode="tel" maxLength={10} error={bad.whatsapp ? t('wa.bad', 'Enter a 10-digit WhatsApp number') : ''} />}
-        <p className="text-xs text-muted sm:col-span-2">{t('wa.hint', 'Bills, reminders and messages will be sent on this WhatsApp number.')}</p>
-        <Input label={t('supForm.contact', 'Contact person')} value={f.contact} onChange={set('contact')} maxLength={80} />
-        <Input label={t('supForm.email', 'Email')} value={f.email} onChange={set('email')} type="email" maxLength={120} error={bad.email ? t('supForm.emailBad', 'Enter a valid email address') : ''} />
+      <Group>
+        <Box label={t('supForm.name', 'Supplier / firm name') + ' *'} value={f.name} onChange={set('name')} maxLength={120} autoFocus required error={tried && nameBad ? t('partyForm.supplierName') : ''} />
+        <Box label={t('supForm.phone', 'Mobile number')} value={f.phone} onChange={set('phone')} inputMode="tel" maxLength={14} error={phoneOk || (!tried && f.phone.replace(/\D/g, '').length < 10) ? '' : t('supForm.phoneBad', 'Enter a 10-digit mobile number')} />
+        <WhatsAppTick same={f.waSame} number={f.whatsapp} onSame={(waSame) => setF({ ...f, waSame })} onNumber={(whatsapp) => setF({ ...f, whatsapp })} error={bad.whatsapp && (tried || f.whatsapp.length === 10) ? t('wa.bad', 'Enter a 10-digit WhatsApp number') : ''} />
+        <Box label={t('supForm.gstin', 'GSTIN')} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} placeholder="27AAPFU0939F1ZV" className="font-mono uppercase"
+          error={g15 && tried ? t('supForm.gstShort', 'A GSTIN has 15 letters and numbers') : gst && !gst.ok ? t('supForm.gstBad', 'This GSTIN is not valid: check it') : ''} />
+        {gst?.ok
+          ? <Info label={t('supForm.state', 'State (place of supply)')} value={gst.state ? `${gst.state} (${gst.stateCode})` : '—'} />
+          : <StateBox value={f.stateCode} onChange={(stateCode) => setF({ ...f, stateCode })} />}
+        <AddressBox value={f.address} onChange={(address) => setF({ ...f, address })} />
       </Group>
 
-      <Group title={t('supForm.gst', 'GST and address')}>
-        <Input label={t('supForm.gstin', 'GSTIN')} value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} placeholder="27AAPFU0939F1ZV" className="font-mono uppercase"
-          error={g.length > 0 && g.length < 15 ? t('supForm.gstShort', 'A GSTIN has 15 letters and numbers') : gst && !gst.ok ? t('supForm.gstBad', 'This GSTIN is not valid: check it') : ''} />
-        <Info label={t('supForm.regType', 'Registration')} value={g === '' ? t('supForm.unreg', 'Unregistered') : gst?.ok ? t('supForm.regular', 'Registered (regular)') : '—'} />
-        {gst?.ok ? (
-          <>
-            <Info label={t('supForm.state', 'State (place of supply)')} value={gst.state ? `${gst.state} (${gst.stateCode})` : '—'} />
-            <Info label={t('supForm.pan', 'PAN')} value={gst.pan ?? '—'} />
-          </>
-        ) : (
-          <>
+      <MoreDetails open={more} onToggle={() => setMore(!more)} hint={t(pharmacy ? 'partyForm.supplierMoreMedical' : 'partyForm.supplierMore')} />
+
+      {more && (
+        <>
+          <Group title={t('partyForm.contact')}>
+            <Box label={t('supForm.contact', 'Contact person')} value={f.contact} onChange={set('contact')} maxLength={80} />
+            <Box label={t('supForm.email', 'Email')} value={f.email} onChange={set('email')} type="email" maxLength={120} error={bad.email ? t('supForm.emailBad', 'Enter a valid email address') : ''} />
+            {gst?.ok ? <Info label={t('supForm.pan', 'PAN')} value={gst.pan ?? '—'} />
+              : <Box label={t('supForm.pan', 'PAN')} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} placeholder="ABCDE1234F" className="font-mono uppercase" error={bad.pan ? t('supForm.panBad', 'A PAN looks like ABCDE1234F') : ''} />}
+            <Box label={t('supForm.city', 'City')} value={f.city} onChange={set('city')} maxLength={60} />
+            <Box label={t('supForm.pincode', 'PIN code')} value={f.pincode} onChange={(e) => setF({ ...f, pincode: e.target.value.replace(/\D/g, '') })} inputMode="numeric" maxLength={6} error={bad.pincode ? t('supForm.pinBad', 'A PIN code has 6 digits') : ''} />
+          </Group>
+
+          <Group title={t('supForm.credit', 'Credit terms')}>
+            <Box label={t('supForm.days', 'Credit days (to pay a bill)')} value={f.days} onChange={set('days')} inputMode="numeric" error={daysBad ? t('partyForm.daysBad') : ''} />
+            <Box label={t('supForm.limit', 'Credit limit (₹)')} value={f.limit} onChange={set('limit')} inputMode="decimal" error={moneyBad(f.limit) ? t('partyForm.moneyBad') : ''} />
+          </Group>
+
+          <Group title={t('supForm.opening', 'Opening balance')}>
+            <Box label={t('supForm.amount', 'Amount (₹)')} value={f.opening} onChange={set('opening')} inputMode="decimal" error={moneyBad(f.opening) ? t('partyForm.moneyBad') : ''} />
             <label className="block">
-              <span className="mb-1 block text-sm font-semibold text-muted">{t('supForm.state', 'State (place of supply)')}</span>
-              <select value={f.stateCode} onChange={set('stateCode')} className="h-12 w-full rounded-2xl border-[1.5px] border-line bg-white px-3 text-base outline-none focus:border-brand-line focus:ring-4 focus:ring-brand-line/10">
-                <option value="">{t('supForm.pickState', 'Choose state')}</option>
-                {Object.entries(GST_STATES).sort((a, b) => a[1].localeCompare(b[1])).map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}
+              <span className="mb-1 block text-sm font-semibold text-muted">{t('supForm.side', 'Balance type')}</span>
+              <select value={f.openingSide} onChange={set('openingSide')} className="h-12 w-full rounded-2xl border-[1.5px] border-line bg-white px-3 text-base outline-none focus:border-brand-line focus:ring-4 focus:ring-brand-line/10">
+                <option value="we">{t('supForm.we', 'We have to pay (Cr)')}</option>
+                <option value="they">{t('supForm.they', 'They have to pay us (Dr)')}</option>
               </select>
             </label>
-            <Input label={t('supForm.pan', 'PAN')} value={f.pan} onChange={(e) => setF({ ...f, pan: e.target.value.toUpperCase() })} maxLength={10} placeholder="ABCDE1234F" className="font-mono uppercase" error={bad.pan ? t('supForm.panBad', 'A PAN looks like ABCDE1234F') : ''} />
-          </>
-        )}
-        <label className="block sm:col-span-2">
-          <span className="mb-1 block text-sm font-semibold text-muted">{t('supForm.address', 'Address (shop no., street, city, PIN)')}</span>
-          <textarea value={f.address} onChange={set('address')} maxLength={200} rows={2} className="w-full rounded-2xl border-[1.5px] border-line bg-white px-3 py-2 text-base outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10" />
-        </label>
-        <Input label={t('supForm.city', 'City')} value={f.city} onChange={set('city')} maxLength={60} />
-        <Input label={t('supForm.pincode', 'PIN code')} value={f.pincode} onChange={(e) => setF({ ...f, pincode: e.target.value.replace(/\D/g, '') })} inputMode="numeric" maxLength={6} error={bad.pincode ? t('supForm.pinBad', 'A PIN code has 6 digits') : ''} />
-      </Group>
+            <Box label={t('supForm.asOf', 'As on date')} value={f.asOf} onChange={set('asOf')} type="date" />
+          </Group>
 
-      <Group title={t('supForm.credit', 'Credit terms')}>
-        <Input label={t('supForm.days', 'Credit days (to pay a bill)')} value={f.days} onChange={set('days')} inputMode="numeric" type="number" min={0} max={365} />
-        <Input label={t('supForm.limit', 'Credit limit (₹)')} value={f.limit} onChange={set('limit')} inputMode="decimal" type="number" min={0} />
-      </Group>
+          <Group title={t('supForm.bank', 'Bank details (to pay by NEFT / RTGS)')}>
+            <Box label={t('supForm.bankName', 'Bank name')} value={f.bankName} onChange={set('bankName')} maxLength={80} />
+            <Box label={t('supForm.account', 'Account number')} value={f.bankAccount} onChange={(e) => setF({ ...f, bankAccount: e.target.value.replace(/\D/g, '') })} inputMode="numeric" maxLength={18} error={bad.account ? t('supForm.accountBad', 'An account number has 6 to 18 digits') : ''} />
+            <Box label={t('supForm.ifsc', 'IFSC')} value={f.ifsc} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} maxLength={11} placeholder="SBIN0001234" className="font-mono uppercase" error={bad.ifsc ? t('supForm.ifscBad', 'An IFSC looks like SBIN0001234') : ''} />
+          </Group>
 
-      <Group title={t('supForm.opening', 'Opening balance')}>
-        <Input label={t('supForm.amount', 'Amount (₹)')} value={f.opening} onChange={set('opening')} inputMode="decimal" type="number" min={0} step="0.01" />
-        <label className="block">
-          <span className="mb-1 block text-sm font-semibold text-muted">{t('supForm.side', 'Balance type')}</span>
-          <select value={f.openingSide} onChange={set('openingSide')} className="h-12 w-full rounded-2xl border-[1.5px] border-line bg-white px-3 text-base outline-none focus:border-brand-line focus:ring-4 focus:ring-brand-line/10">
-            <option value="we">{t('supForm.we', 'We have to pay (Cr)')}</option>
-            <option value="they">{t('supForm.they', 'They have to pay us (Dr)')}</option>
-          </select>
-        </label>
-        <Input label={t('supForm.asOf', 'As on date')} value={f.asOf} onChange={set('asOf')} type="date" />
-      </Group>
-
-      <Group title={t('supForm.bank', 'Bank details (to pay by NEFT / RTGS)')}>
-        <Input label={t('supForm.bankName', 'Bank name')} value={f.bankName} onChange={set('bankName')} maxLength={80} />
-        <Input label={t('supForm.account', 'Account number')} value={f.bankAccount} onChange={(e) => setF({ ...f, bankAccount: e.target.value.replace(/\D/g, '') })} inputMode="numeric" maxLength={18} error={bad.account ? t('supForm.accountBad', 'An account number has 6 to 18 digits') : ''} />
-        <Input label={t('supForm.ifsc', 'IFSC')} value={f.ifsc} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} maxLength={11} placeholder="SBIN0001234" className="font-mono uppercase" error={bad.ifsc ? t('supForm.ifscBad', 'An IFSC looks like SBIN0001234') : ''} />
-      </Group>
-
-      {pharmacy && (
-        <Group title={t('supForm.licence', 'Drug licence')}>
-          <Input label={t('supForm.dl', 'Drug licence no. (20B/21B)')} value={f.licence} onChange={set('licence')} maxLength={60} />
-          <Input label={t('supForm.dlExpiry', 'Valid till')} value={f.licenceExpiry} onChange={set('licenceExpiry')} type="date" />
-        </Group>
+          {pharmacy && (
+            <Group title={t('supForm.licence', 'Drug licence')}>
+              <Box label={t('supForm.dl', 'Drug licence no. (20B/21B)')} value={f.licence} onChange={set('licence')} maxLength={60} />
+              <Box label={t('supForm.dlExpiry', 'Valid till')} value={f.licenceExpiry} onChange={set('licenceExpiry')} type="date" />
+            </Group>
+          )}
+        </>
       )}
 
-      {error && <p role="alert" className="text-sm text-due">{error}</p>}
+      <p className="text-sm text-muted">{t('partyForm.onlyName')}</p>
+      {error && <p role="alert" className="text-sm font-semibold text-due">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
         <Button type="button" tone="plain" onClick={onCancel} className="min-w-28">{t('supForm.cancel', 'Cancel')}</Button>
-        <Button type="submit" busy={saving} disabled={!canSave} className="min-w-40">{t('supForm.save', 'Save supplier')}</Button>
+        <Button type="submit" busy={saving} className="min-w-40">{saveLabel ?? t('supForm.save', 'Save supplier')}</Button>
       </div>
     </form>
   )
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <legend className="mb-2 text-xs font-bold uppercase tracking-wide text-brand">{title}</legend>
-      {children}
-    </fieldset>
-  )
-}
-
-function Input({ label, error, wide, className = '', ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; wide?: boolean }) {
-  return (
-    <label className={`block ${wide ? 'sm:col-span-1' : ''}`}>
-      <span className="mb-1 block text-sm font-semibold text-muted">{label}</span>
-      <input {...props} aria-invalid={!!error} className={`h-12 w-full rounded-2xl border-[1.5px] bg-white px-3 text-base outline-none transition focus:ring-4 ${error ? 'border-due focus:ring-due/10' : 'border-line focus:border-brand-line focus:ring-brand-line/10'} ${className}`} />
-      {error && <span className="mt-1 block text-xs text-due">{error}</span>}
-    </label>
-  )
-}
-
-function Info({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col justify-center rounded-2xl bg-[#f4f8f7] px-3 py-2">
-      <span className="text-xs font-semibold text-muted">{label}</span>
-      <span className="font-semibold">{value}</span>
-    </div>
-  )
+/** The same form over a bill being typed: what is typed stays, and the new supplier is picked for it. */
+export function NewSupplierSheet({ shopId, name, onClose, onSaved }: { shopId: string; name?: string; onClose: () => void; onSaved?: (id: string, name: string) => void }) {
+  const { t } = useTranslation()
+  return createPortal(
+    <Sheet title={t('supForm.title', 'New supplier')} onClose={onClose} keep>
+      <SupplierForm shopId={shopId} name={name} plain saveLabel={t('partyForm.useOnBill')} onCancel={onClose}
+        onSaved={(id, saved) => { if (onSaved) onSaved(id, saved); else setBillParty({ supplierId: id }); onClose() }} />
+    </Sheet>, document.body)
 }

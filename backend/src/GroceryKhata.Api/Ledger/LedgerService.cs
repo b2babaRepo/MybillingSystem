@@ -46,7 +46,7 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
             : c with { TotalCredit = 0, TotalPaid = 0 }).ToList();
     }
 
-    public Task<LedgerResult<CustomerDto>> CreateCustomerAsync(CustomerRequest request, CancellationToken cancellationToken) =>
+    public Task<LedgerResult<CustomerDto>> CreateCustomerAsync(CustomerRequest request, CancellationToken cancellationToken, bool isOwner = true) =>
         WriteOnceAsync(
             () => db.Customers.AsNoTracking().Where(c => c.Id == request.Id)
                 .Select(c => new CustomerDto(c.Id, c.Name, c.Phone, c.Balance, c.CreditLimit, c.NameLater, c.CreditDays, c.PriceGroup, c.CreditLimitMode, c.DiscountPercent, c.Route, c.CreditLimitBills, c.CreditLimitDays, c.Birthday, c.Anniversary, c.WhatsApp, c.Email)).SingleOrDefaultAsync(cancellationToken),
@@ -71,15 +71,50 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                     errors[nameof(request.Phone)] = ["Enter a valid mobile number, or leave it empty."];
                 }
 
+                foreach (var (field, message) in CustomerCard.Problems(request.Details))
+                {
+                    errors[field] = message;
+                }
+
+                if (!CustomerOccasions.AreValid(request.Birthday, request.Anniversary, IndiaTime.Today(clock)))
+                {
+                    errors[nameof(request.Birthday)] = [CustomerOccasions.DateProblem];
+                }
+
+                if (request.CreditLimit is { } limit && (limit < 0 || !Money.IsValidAmount(limit)))
+                {
+                    errors[nameof(request.CreditLimit)] = ["Enter the limit in rupees, or leave it empty."];
+                }
+
+                if (request.CreditDays is < 0 or > 365)
+                {
+                    errors[nameof(request.CreditDays)] = ["Credit days are 0 to 365."];
+                }
+
+                if ((request.CreditLimit is not null || request.CreditDays is not null) && !isOwner)
+                {
+                    errors[nameof(request.CreditLimit)] = ["Only the owner gives credit terms."];
+                }
+
                 if (errors.Count > 0)
                 {
                     return LedgerResult<CustomerDto>.Invalid(errors);
                 }
 
-                var customer = new Customer { Id = request.Id, Name = request.Name!.Trim(), Phone = phone, NameLater = request.NameLater };
+                var customer = new Customer
+                {
+                    Id = request.Id, Name = request.Name!.Trim(), Phone = phone, NameLater = request.NameLater,
+                    Birthday = request.Birthday, Anniversary = request.Anniversary, CreditLimit = request.CreditLimit, CreditDays = request.CreditDays is > 0 ? request.CreditDays : null,
+                };
+                if (request.Details is { } details)
+                {
+                    CustomerCard.Apply(customer, details);
+                }
+
                 db.Customers.Add(customer);
                 await db.SaveChangesAsync(cancellationToken);
-                return LedgerResult<CustomerDto>.Created(new CustomerDto(customer.Id, customer.Name, customer.Phone, 0, null, customer.NameLater));
+                return LedgerResult<CustomerDto>.Created(new CustomerDto(customer.Id, customer.Name, customer.Phone, 0, customer.CreditLimit, customer.NameLater, customer.CreditDays,
+                    Birthday: customer.Birthday, Anniversary: customer.Anniversary, WhatsApp: customer.WhatsApp, Email: customer.Email));
             });
 
     /// <summary>How far back a helper may date an entry or bill; older needs the owner.</summary>
@@ -187,6 +222,23 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                         || shares.Sum(x => x.Amount) > request.Amount)
                     {
                         return LedgerResult<KhataEntryResponse>.Invalid(nameof(request.Bills), "Choose this customer's unpaid bills, each for no more than it still owes, and within the amount paid.");
+                    }
+                }
+
+                // Handed over with a sale: it pays that bill first, for as much as the bill still owes (an advance may have
+                // paid part). If the bill was refused, so is this: money must not stand against goods that were never sold.
+                if (request.ForBillId is { } forBill)
+                {
+                    if (request.Type != KhataEntryType.Payment || shares.Count > 0
+                        || !await db.Bills.AsNoTracking().AnyAsync(b => b.Id == forBill && b.CustomerId == request.CustomerId && b.CancelledAt == null, cancellationToken))
+                    {
+                        return LedgerResult<KhataEntryResponse>.Invalid(nameof(request.ForBillId), "The bill this payment is for was not saved. Save the bill first, then enter the payment on the customer's khata.");
+                    }
+
+                    var share = Math.Min(request.Amount, (await BillFinder.DueNowAsync(db, [request.CustomerId], cancellationToken)).GetValueOrDefault(forBill));
+                    if (share > 0)
+                    {
+                        shares.Add(new BillShareRequest(forBill, share));
                     }
                 }
 
@@ -369,6 +421,8 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
                     ChequeNo = original.ChequeNo,
                     // Carries the cheque's status, so a pending cheque and its removal both stay out of money received.
                     ChequeStatus = original.ChequeStatus,
+                    // And its bank account: a cleared cheque comes back out of the account it went into.
+                    ChequeAccount = original.ChequeAccount,
                     BillId = original.BillId,
                     ReversesEntryId = original.Id,
                     Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
@@ -449,7 +503,7 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
             return new StatementLine(e.Id, e.Kind, e.Amount, e.PaymentMode, e.BillId, e.ReversesEntryId, e.Note, e.OccurredAt,
                 running, reversed.Contains(e.Id), e.BillId is { } billId && e.Kind != LedgerEntryKind.Return ? bills.GetValueOrDefault(billId) : null, names.GetValueOrDefault(e.CreatedByUserId), e.UpiRef, disputes.GetValueOrDefault(e.Id),
                 e.CreatedAt - e.OccurredAt > LateAfter, e.CreatedAt, e.ChequeNo, e.ChequeStatus,
-                Stays.AdvanceStayNumber(e.Note) is { } stayNo && billedStays.Contains(stayNo));
+                Stays.AdvanceStayNumber(e.Note) is { } stayNo && billedStays.Contains(stayNo), e.ChequeDepositedOn, e.ChequeSettledAt);
         }).ToList();
 
         return new StatementDto(customer, lines, opening, running,
@@ -506,7 +560,8 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
     /// Settles a customer's pending cheque: cleared, it now counts as money received; bounced, its amount goes back on
     /// the khata as a reversal the customer sees, with the reason. Safe to repeat: a settled cheque comes back as it is.
     /// </summary>
-    public async Task<LedgerResult<KhataEntryResponse>> SettleChequeAsync(Guid entryId, bool cleared, string? reason, Guid userId, CancellationToken cancellationToken)
+    /// <param name="on">The day the bank credited or returned it; null for today.</param>
+    public async Task<LedgerResult<KhataEntryResponse>> SettleChequeAsync(Guid entryId, bool cleared, string? reason, Guid userId, CancellationToken cancellationToken, DateOnly? on = null)
     {
         reason = reason?.Trim();
         if (!cleared && reason is not { Length: >= 3 and <= 150 })
@@ -515,42 +570,64 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var entry = await db.LedgerEntries.FromSql($"SELECT * FROM ledger_entries WHERE id = {entryId} FOR UPDATE").SingleOrDefaultAsync(cancellationToken);
-        if (entry is null || entry.PaymentMode != PaymentMode.Cheque || entry.ReversesEntryId is not null)
+        var (entry, problem) = await PendingChequeAsync(entryId, cancellationToken);
+        if (entry is null)
         {
-            return LedgerResult<KhataEntryResponse>.Missing();
+            return problem!;
         }
 
         var balance = await db.Customers.Where(c => c.Id == entry.CustomerId).Select(c => c.Balance).SingleAsync(cancellationToken);
         if (entry.ChequeStatus != ChequeStatus.Pending)
         {
             var wanted = cleared ? ChequeStatus.Cleared : ChequeStatus.Bounced;
-            return entry.ChequeStatus == wanted
-                ? LedgerResult<KhataEntryResponse>.Replay(new KhataEntryResponse(LedgerEntryDto.From(entry), balance))
-                : LedgerResult<KhataEntryResponse>.Conflicted(entry.ChequeStatus == ChequeStatus.Cleared ? "This cheque is already marked cleared." : "This cheque is already marked bounced.");
+            return entry.ChequeStatus == wanted ? LedgerResult<KhataEntryResponse>.Replay(new KhataEntryResponse(LedgerEntryDto.From(entry), balance)) : problem!;
         }
 
-        if (await db.LedgerEntries.AnyAsync(e => e.ReversesEntryId == entryId, cancellationToken))
+        if (problem is not null)
         {
-            return LedgerResult<KhataEntryResponse>.Conflicted("This cheque payment was removed from the khata.");
+            return problem;
         }
 
         // A post-dated cheque can't clear before its date: the bank won't pay it yet.
-        if (cleared && entry.ChequeDate > IndiaTime.Today(clock))
+        var today = IndiaTime.Today(clock);
+        if (cleared && entry.ChequeDate > today)
         {
             return LedgerResult<KhataEntryResponse>.Conflicted($"This cheque is dated {entry.ChequeDate:dd MMM yyyy}. It can be marked cleared from that day.");
         }
 
+        var day = on ?? today;
+        var first = entry.ChequeDepositedOn ?? IndiaTime.DayOf(entry.OccurredAt);
+        if (day > today)
+        {
+            return LedgerResult<KhataEntryResponse>.Invalid("On", "This date is in the future.");
+        }
+
+        if (on is not null && day < first)
+        {
+            return LedgerResult<KhataEntryResponse>.Invalid("On", entry.ChequeDepositedOn is null
+                ? $"The cheque was received on {first:dd MMM yyyy}. Choose that day or later." : $"The cheque was deposited on {first:dd MMM yyyy}. Choose that day or later.");
+        }
+
+        if (cleared && entry.ChequeDate > day)
+        {
+            return LedgerResult<KhataEntryResponse>.Invalid("On", $"This cheque is dated {entry.ChequeDate:dd MMM yyyy}. Choose that day or later.");
+        }
+
+        // Today at this moment; an earlier day at noon, but never before the cheque came in.
         var now = clock.GetUtcNow();
+        var noon = new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0)), IndiaTime.Offset).ToUniversalTime();
+        var at = day == today ? now : noon > entry.OccurredAt ? noon : entry.OccurredAt;
+        // Money in the bank on a day whose books are closed would change them.
+        await Books.EnsureOpenAsync(db, tenant, at, cancellationToken);
         entry.ChequeStatus = cleared ? ChequeStatus.Cleared : ChequeStatus.Bounced;
-        entry.ChequeSettledAt = now;
+        entry.ChequeSettledAt = at;
         if (!cleared)
         {
             var bounce = new LedgerEntry
             {
                 CustomerId = entry.CustomerId, Kind = LedgerEntryKind.Reversal, Amount = -entry.Amount, PaymentMode = PaymentMode.Cheque,
                 ChequeNo = entry.ChequeNo, ChequeStatus = ChequeStatus.Bounced, ReversesEntryId = entry.Id,
-                Note = $"Cheque {entry.ChequeNo} bounced: {reason}", OccurredAt = now, CreatedByUserId = userId,
+                Note = $"Cheque {entry.ChequeNo} bounced: {reason}", OccurredAt = at, CreatedByUserId = userId,
             };
             db.LedgerEntries.Add(bounce);
             await db.SaveChangesAsync(cancellationToken);
@@ -563,6 +640,75 @@ public sealed partial class LedgerService(AppDbContext db, TimeProvider clock, I
 
         await transaction.CommitAsync(cancellationToken);
         return LedgerResult<KhataEntryResponse>.Created(new KhataEntryResponse(LedgerEntryDto.From(entry), balance));
+    }
+
+    /// <summary>
+    /// Notes that a cheque in hand was paid in at the bank, on which day and into which account; or, with no day, that it
+    /// was not (a slip put right). No money moves: that waits for the bank.
+    /// </summary>
+    public async Task<LedgerResult<KhataEntryResponse>> DepositChequeAsync(Guid entryId, DateOnly? on, string? account, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var (entry, problem) = await PendingChequeAsync(entryId, cancellationToken);
+        if (entry is null || problem is not null)
+        {
+            return problem!;
+        }
+
+        if (on is { } day)
+        {
+            var received = IndiaTime.DayOf(entry.OccurredAt);
+            if (day > IndiaTime.Today(clock))
+            {
+                return LedgerResult<KhataEntryResponse>.Invalid("On", "This date is in the future.");
+            }
+
+            if (day < received)
+            {
+                return LedgerResult<KhataEntryResponse>.Invalid("On", $"The cheque was received on {received:dd MMM yyyy}. Choose that day or later.");
+            }
+
+            if (entry.ChequeDate > day)
+            {
+                return LedgerResult<KhataEntryResponse>.Invalid("On", $"This cheque is dated {entry.ChequeDate:dd MMM yyyy}. The bank takes it from that day.");
+            }
+
+            var setup = await BankBook.SetupAsync(db, tenant, cancellationToken);
+            account = string.IsNullOrWhiteSpace(account) ? setup.Cheque : account.Trim();
+            if (setup.Accounts.All(a => a.Id != account))
+            {
+                return LedgerResult<KhataEntryResponse>.Invalid("Account", "Choose one of the shop's bank accounts.");
+            }
+        }
+
+        entry.ChequeDepositedOn = on;
+        entry.ChequeAccount = on is null ? null : account;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        var balance = await db.Customers.Where(c => c.Id == entry.CustomerId).Select(c => c.Balance).SingleAsync(cancellationToken);
+        return LedgerResult<KhataEntryResponse>.Created(new KhataEntryResponse(LedgerEntryDto.From(entry), balance));
+    }
+
+    /// <summary>
+    /// The cheque payment, locked until the transaction ends. A problem alone: there is no such cheque; with the entry:
+    /// it is already settled, or was removed from the khata.
+    /// </summary>
+    private async Task<(LedgerEntry? Entry, LedgerResult<KhataEntryResponse>? Problem)> PendingChequeAsync(Guid entryId, CancellationToken cancellationToken)
+    {
+        var entry = await db.LedgerEntries.FromSql($"SELECT * FROM ledger_entries WHERE id = {entryId} FOR UPDATE").SingleOrDefaultAsync(cancellationToken);
+        if (entry is null || entry.PaymentMode != PaymentMode.Cheque || entry.ReversesEntryId is not null || entry.Kind != LedgerEntryKind.Payment)
+        {
+            return (null, LedgerResult<KhataEntryResponse>.Missing());
+        }
+
+        if (entry.ChequeStatus != ChequeStatus.Pending)
+        {
+            return (entry, LedgerResult<KhataEntryResponse>.Conflicted(entry.ChequeStatus == ChequeStatus.Cleared ? "This cheque is already marked cleared." : "This cheque is already marked bounced."));
+        }
+
+        return await db.LedgerEntries.AnyAsync(e => e.ReversesEntryId == entryId, cancellationToken)
+            ? (entry, LedgerResult<KhataEntryResponse>.Conflicted("This cheque payment was removed from the khata."))
+            : (entry, null);
     }
 
     /// <summary>The bill total at which GST needs the buyer named, so a "name later" khata can't be used.</summary>

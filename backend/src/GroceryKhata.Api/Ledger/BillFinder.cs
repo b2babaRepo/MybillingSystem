@@ -6,7 +6,9 @@ namespace GroceryKhata.Api.Ledger;
 
 /// <summary>One bill in the search: enough to recognise it before opening it to cancel, return or exchange.</summary>
 public sealed record FoundBill(Guid Id, string BillNo, DateTimeOffset OccurredAt, decimal Total, string? CustomerName, string? CustomerPhone,
-    int Lines, string Items, bool Cancelled, decimal Due = 0, string Status = "paid", string Sale = "cash", string? Mode = null);
+    int Lines, string Items, bool Cancelled, decimal Due = 0, string Status = "paid", string Sale = "cash", string? Mode = null,
+    // "pending": a cheque given for it hasn't cleared; "bounced": one came back and money is due again.
+    string? Cheque = null);
 
 /// <summary>A bill with money still due on it, for a payment against chosen bills.</summary>
 public sealed record UnpaidBill(Guid Id, string BillNo, DateTimeOffset OccurredAt, decimal Total, decimal Due);
@@ -65,6 +67,12 @@ public static class BillFinder
             }).Take(2000).ToListAsync(ct);
 
         var dueOf = await DueNowAsync(db, rows.Where(r => r.CustomerId != null).Select(r => r.CustomerId!.Value).Distinct().ToList(), ct);
+        var billIds = rows.Select(r => r.Id).ToList();
+        var cheques = (await (from a in db.PaymentAllocations.AsNoTracking()
+                              where billIds.Contains(a.BillId)
+                              join e in db.LedgerEntries.AsNoTracking() on a.LedgerEntryId equals e.Id
+                              where (e.ChequeStatus == ChequeStatus.Pending && !db.LedgerEntries.Any(r => r.ReversesEntryId == e.Id)) || e.ChequeStatus == ChequeStatus.Bounced
+                              select new { a.BillId, e.ChequeStatus }).ToListAsync(ct)).ToLookup(x => x.BillId, x => x.ChequeStatus);
         var found = rows.Select(b =>
         {
             var due = b.Cancelled ? 0 : dueOf.GetValueOrDefault(b.Id);
@@ -73,7 +81,8 @@ public static class BillFinder
             var credit = b.CustomerId != null && b.PaidAmount + b.ExchangeCredit < b.Total;
             var mode = b.Split ? "split" : b.PaidAmount > 0 || b.CustomerId == null ? (b.PaymentMode ?? PaymentMode.Cash).ToString().ToLowerInvariant() : null;
             return new FoundBill(b.Id, Bill.No(b.Prefix, b.FinancialYear, b.Number), b.OccurredAt, b.Total, b.Customer?.Name, b.Customer?.Phone,
-                b.Lines, string.Join(", ", b.Names) + (b.Lines > 3 ? $" +{b.Lines - 3}" : ""), b.Cancelled, due, state, credit ? "credit" : "cash", mode);
+                b.Lines, string.Join(", ", b.Names) + (b.Lines > 3 ? $" +{b.Lines - 3}" : ""), b.Cancelled, due, state, credit ? "credit" : "cash", mode,
+                b.Cancelled ? null : cheques[b.Id].Contains(ChequeStatus.Pending) ? "pending" : due > 0 && cheques[b.Id].Contains(ChequeStatus.Bounced) ? "bounced" : null);
         }).ToList();
 
         var live = found.Where(b => !b.Cancelled).ToList();

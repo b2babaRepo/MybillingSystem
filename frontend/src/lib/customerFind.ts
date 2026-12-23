@@ -16,6 +16,9 @@ export function findCustomers<T extends Findable>(customers: T[], text: string, 
   return customers.filter((c) => (digits ? (c.phone ?? '').replace(/\D/g, '').includes(digits) : nameMatches(c.name, query))).slice(0, limit)
 }
 
+/** "Meena Devi" → "MD". Whole letters, so a Hindi name keeps its matra. */
+export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w.match(/^.\p{M}*/u)?.[0] ?? '').join('').toUpperCase()
+
 /** What to hand back from the cash received; negative when it falls short. */
 export function changeDue(received: number, paying: number): number {
   return Math.round((received - paying) * 100) / 100

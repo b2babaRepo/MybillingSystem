@@ -9976,6 +9976,11 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("bill_id");
 
+                    b.Property<string>("ChequeAccount")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("cheque_account");
+
                     b.Property<string>("ChequeBank")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
@@ -9984,6 +9989,10 @@ namespace GroceryKhata.Api.Persistence.Migrations
                     b.Property<DateOnly?>("ChequeDate")
                         .HasColumnType("date")
                         .HasColumnName("cheque_date");
+
+                    b.Property<DateOnly?>("ChequeDepositedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("cheque_deposited_on");
 
                     b.Property<string>("ChequeNo")
                         .HasMaxLength(12)

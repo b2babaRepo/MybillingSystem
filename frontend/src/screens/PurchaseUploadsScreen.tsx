@@ -9,6 +9,7 @@ import { api, request } from '../lib/api'
 import { billFile } from '../lib/billFile'
 import { whatsAppLink } from '../lib/format'
 import { navigate } from '../router'
+import { NewSupplierSheet } from '../components/SupplierForm'
 import { UPLOAD_DRAFT_KEY, type InvoiceDraft } from './SuppliersScreen'
 import { useNow } from '../lib/useNow'
 import { shownError, shownDone } from '../lib/notify'
@@ -50,6 +51,7 @@ export function PurchaseUploadsScreen({ shopId }: { shopId: string }) {
   const ai = useQuery({ queryKey: ['ai-status'], queryFn: () => api<{ consentedAt: string | null; canReadPhotos: boolean }>('/v1/me/ai') }).data
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [read, setRead] = useState<{ uploadId: string; draft: InvoiceDraft | null; supplierId: string } | null>(null)
   const [link, setLink] = useState<{ url: string; qr: string; until: number; sentTo: string | null } | null>(null)
   const refresh = () => queryClient.invalidateQueries({ queryKey: [shopId, 'purchase-uploads'] })
@@ -112,23 +114,13 @@ export function PurchaseUploadsScreen({ shopId }: { shopId: string }) {
     }
   }
 
-  async function newSupplier(name: string) {
-    const id = crypto.randomUUID()
-    await api('/v1/suppliers', 'POST', { id, name: name.trim(), phone: null })
-    await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
-    return id
-  }
-
-  async function goToBill() {
-    if (!read) return
-    try {
-      const supplierId = read.supplierId === 'new' ? await newSupplier(read.draft?.supplierName ?? t('upload.unknownSupplier')) : read.supplierId
-      sessionStorage.setItem(UPLOAD_DRAFT_KEY, JSON.stringify({ uploadId: read.uploadId, supplierId, draft: read.draft }))
-      sessionStorage.setItem('gk-open-supplier', supplierId)
-      navigate('/suppliers')
-    } catch (e) {
-      setMessage(shownError(e))
-    }
+  /** To the supplier's page with the bill read; one the shop doesn't have yet is added first, on the same form as anywhere. */
+  function goToBill(supplierId = read?.supplierId) {
+    if (!read || !supplierId) return
+    if (supplierId === 'new') { setAdding(true); return }
+    sessionStorage.setItem(UPLOAD_DRAFT_KEY, JSON.stringify({ uploadId: read.uploadId, supplierId, draft: read.draft }))
+    sessionStorage.setItem('gk-open-supplier', supplierId)
+    navigate('/suppliers')
   }
 
   async function remove(u: Upload) {
@@ -191,6 +183,7 @@ export function PurchaseUploadsScreen({ shopId }: { shopId: string }) {
       {ai && !ai.canReadPhotos && <p className="rounded-card bg-warn-soft p-3 text-sm">{t('upload.noAi')}</p>}
       {message && <p role="status" className="text-sm font-semibold text-brand-deep">{message}</p>}
 
+      {adding && read && <NewSupplierSheet shopId={shopId} name={read.draft?.supplierName ?? ''} onClose={() => setAdding(false)} onSaved={(id) => goToBill(id)} />}
       {read && (
         <section className="flex flex-col gap-2 rounded-card border-2 border-brand bg-white p-4 shadow-sm">
           {read.draft ? <>
@@ -204,7 +197,7 @@ export function PurchaseUploadsScreen({ shopId }: { shopId: string }) {
               {read.draft?.supplierName && <option value="new">{t('upload.addSupplier', { name: read.draft.supplierName })}</option>}
             </select></label>
           <div className="flex flex-wrap gap-2">
-            <button disabled={!read.supplierId} onClick={() => void goToBill()} className={`min-h-12 flex-1 px-4 rounded-xl ${btn.solid}`}>{read.draft ? t('upload.checkAndSave') : t('upload.typeIn')}</button>
+            <button disabled={!read.supplierId} onClick={() => goToBill()} className={`min-h-12 flex-1 px-4 rounded-xl ${btn.solid}`}>{read.draft ? t('upload.checkAndSave') : t('upload.typeIn')}</button>
             <button onClick={() => setRead(null)} className="min-h-12 rounded-2xl border border-line px-4 font-semibold">{t('cancel')}</button>
           </div>
           <p className="text-xs text-muted">{read.draft ? t('upload.whatHappens') : t('upload.typeHappens')}</p>

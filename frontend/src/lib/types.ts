@@ -217,6 +217,9 @@ export interface StatementLine {
   upiRef?: string | null
   chequeNo?: string | null
   chequeStatus?: 'pending' | 'cleared' | 'bounced' | null
+  /** The day the cheque was paid in at the bank; null while it is still in hand. */
+  chequeDepositedOn?: string | null
+  chequeSettledAt?: string | null
   /** The latest dispute the customer raised on this line. */
   dispute?: DisputeView | null
   /** Written more than a day after the date it carries. */
@@ -389,6 +392,8 @@ export interface BillView {
     /** Swiggy, Zomato or another app that pays this bill's GST under section 9(5), and its GSTIN. */
     ecoOperator?: string | null
     ecoGstin?: string | null
+    /** Cheques given for this bill, and where each stands at the bank. */
+    cheques?: { chequeNo: string | null; bank: string | null; amount: number; status: 'pending' | 'cleared' | 'bounced'; depositedOn: string | null; settledAt: string | null }[] | null
     /** The khata part is due on this day ("2026-12-01"). */
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */
@@ -422,11 +427,15 @@ export interface Today {
   /** Bank transfers (NEFT, RTGS, IMPS) taken on bills. */
   bank?: number
   card?: number
-  /** Cheques cleared that were received today. */
+  /** Cheques received today, cleared or not. */
   cheque?: number
   /** Cheques still waiting on the bank, shop-wide. */
   chequesPending?: number
   chequesPendingCount?: number
+  /** Of those: still in the shop, and paid in at the bank. */
+  chequesInHand?: number
+  chequesInHandAmount?: number
+  chequesAtBank?: number
   /** Udhaar to people not named yet. */
   nameLaterDue?: number
   nameLaterCount?: number

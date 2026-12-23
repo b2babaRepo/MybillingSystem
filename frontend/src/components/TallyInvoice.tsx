@@ -48,7 +48,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
   }
   const pos = stateLabel(bill.placeOfSupply)
   const payment = (bill.payments?.length ?? 0) > 0 ? bill.payments!.filter((p) => p.amount > 0).map((p) => t(p.mode)).join(', ') : bill.paymentMode ? t(bill.paymentMode) : ''
-  const payTerms = [payment, bill.onKhata > 0 ? `${t('print.onKhata')} ${formatRupees(bill.onKhata)}` : ''].filter(Boolean).join(' · ')
+  const payTerms = [payment, ...(bill.cheques ?? []).map((c) => `${t(`cheques.onBill.${c.status}`)}${c.chequeNo ? ` ${c.chequeNo}` : ''}`), bill.onKhata > 0 ? `${t('print.onKhata')} ${formatRupees(bill.onKhata)}` : ''].filter(Boolean).join(' · ')
   const cell = 'border border-black px-1.5 py-1 align-top'
   const party = (head: string) => (
     <div className={`${cell} border-t-0 text-sm`}>

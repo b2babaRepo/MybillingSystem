@@ -6,7 +6,7 @@ import { CustomerFinder } from '../components/CustomerFinder'
 import { Button, Drawer } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
-import { addCustomer, useCustomers } from '../lib/data'
+import { useCustomers } from '../lib/data'
 import { formatRupees } from '../lib/format'
 import { GOLD_PURITIES, grams, karat, type JewelleryPiece, type Metal } from '../lib/jewellery'
 import { GirviTicketDrawer } from './GirviTicket'
@@ -43,7 +43,7 @@ function useRun() {
 /** The customer picker used in every form here, with "add a new customer" built in. */
 function WhoField({ shopId, value, onChange }: { shopId: string; value: string | null; onChange: (id: string) => void }) {
   const { customers } = useCustomers(shopId)
-  return <CustomerFinder customers={customers} selected={customers.find((c) => c.id === value) ?? null} onKhata={0} onPick={onChange} onCreate={(name, phone) => addCustomer(shopId, name, phone)} inputId="jwl-customer" />
+  return <CustomerFinder customers={customers} selected={customers.find((c) => c.id === value) ?? null} onKhata={0} onPick={onChange} shopId={shopId} canAdd inputId="jwl-customer" />
 }
 
 /* ---------------- girvi ---------------- */

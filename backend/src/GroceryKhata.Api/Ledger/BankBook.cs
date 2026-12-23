@@ -90,7 +90,7 @@ public static class BankBook
         return app;
     }
 
-    private static async Task<BankSetup> SetupAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct)
+    internal static async Task<BankSetup> SetupAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct)
     {
         var shop = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => new { s.BankAccounts, s.BankOpeningBalance, s.BankOpeningDate }).SingleAsync(ct);
         return BankSetup.Read(shop.BankAccounts, shop.BankOpeningBalance, shop.BankOpeningDate);
@@ -229,11 +229,11 @@ public static class BankBook
                                    || (e.PaymentMode == PaymentMode.Cheque && e.ChequeStatus == ChequeStatus.Cleared
                                        && (e.ReversesEntryId == null ? e.ChequeSettledAt >= start && e.ChequeSettledAt < end : e.OccurredAt >= start && e.OccurredAt < end)))
                            join c in db.Customers.AsNoTracking() on e.CustomerId equals c.Id
-                           select new { e.Kind, e.Amount, e.PaymentMode, e.OccurredAt, e.ChequeSettledAt, e.ReversesEntryId, e.UpiRef, e.ChequeNo, c.Name }).ToListAsync(ct);
+                           select new { e.Kind, e.Amount, e.PaymentMode, e.OccurredAt, e.ChequeSettledAt, e.ReversesEntryId, e.UpiRef, e.ChequeNo, e.ChequeAccount, c.Name }).ToListAsync(ct);
         lines.AddRange(khata.Select(e => new BankBookLine(
             e.PaymentMode == PaymentMode.Cheque && e.ReversesEntryId == null ? e.ChequeSettledAt!.Value : e.OccurredAt,
             e.Kind == LedgerEntryKind.Reversal ? BankBookSource.Reversal : BankBookSource.KhataPayment, e.Name, e.PaymentMode!.Value, -e.Amount,
-            e.UpiRef ?? e.ChequeNo, 0)));
+            e.UpiRef ?? e.ChequeNo, 0, null, e.ChequeAccount)));
 
         // Money out by UPI or bank; and cash deposited from the galla, which comes in here.
         var spent = await db.Expenses.AsNoTracking()

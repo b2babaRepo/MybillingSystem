@@ -29,13 +29,20 @@ public static partial class CustomerCard
             .Select(c => new CustomerCardRequest(c.Gstin, c.Address, c.State, c.ContactPerson, c.WhatsApp, c.Email, c.City, c.Pincode, c.Pan, c.BankName, c.BankAccount, c.BankIfsc, c.MessageLanguage))
             .SingleOrDefaultAsync(ct) is { } card ? TypedResults.Ok(card) : TypedResults.NotFound();
 
-    private static async Task<IResult> SaveAsync(Guid id, CustomerCardRequest request, AppDbContext db, CancellationToken ct)
+    private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// <summary>What is wrong with a card, by field; empty when it can be saved.</summary>
+    internal static Dictionary<string, string[]> Problems(CustomerCardRequest? request)
     {
-        static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        var problems = new Dictionary<string, string[]>();
+        if (request is null)
+        {
+            return problems;
+        }
+
         var gstin = Clean(request.Gstin)?.ToUpperInvariant();
         var pan = Clean(request.Pan)?.ToUpperInvariant();
         var ifsc = Clean(request.BankIfsc)?.ToUpperInvariant();
-        var problems = new Dictionary<string, string[]>();
         void Check(bool bad, string field, string message) { if (bad) problems[field] = [message]; }
 
         Check(gstin is not null && !GstExport.IsValidGstin(gstin), "Gstin", "This GSTIN isn't valid: check each letter and digit (the last one is a check digit).");
@@ -51,7 +58,12 @@ public static partial class CustomerCard
         Check(request.BankName?.Trim().Length > 80, "BankName", "Keep the bank name under 80 letters.");
         Check(Clean(request.BankAccount) is { } a && !Account().IsMatch(a), "BankAccount", "A bank account number has 6 to 18 digits.");
         Check(ifsc is not null && !Ifsc().IsMatch(ifsc), "BankIfsc", "An IFSC looks like SBIN0001234.");
-        if (problems.Count > 0)
+        return problems;
+    }
+
+    private static async Task<IResult> SaveAsync(Guid id, CustomerCardRequest request, AppDbContext db, CancellationToken ct)
+    {
+        if (Problems(request) is { Count: > 0 } problems)
         {
             return TypedResults.ValidationProblem(problems);
         }
@@ -62,11 +74,20 @@ public static partial class CustomerCard
             return TypedResults.NotFound();
         }
 
+        Apply(customer, request);
+        await db.SaveChangesAsync(ct);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Writes a checked card onto the customer; a blank field clears it.</summary>
+    internal static void Apply(Customer customer, CustomerCardRequest request)
+    {
+        var gstin = Clean(request.Gstin)?.ToUpperInvariant();
         customer.Gstin = gstin;
         customer.Address = Clean(request.Address);
         // A registered customer's state is the GSTIN's first two digits, and their PAN is inside it.
         customer.State = gstin?[..2] ?? Clean(request.State);
-        customer.Pan = gstin?.Substring(2, 10) ?? pan;
+        customer.Pan = gstin?.Substring(2, 10) ?? Clean(request.Pan)?.ToUpperInvariant();
         customer.ContactPerson = Clean(request.ContactPerson);
         customer.WhatsApp = Clean(request.WhatsApp);
         customer.Email = Clean(request.Email);
@@ -75,9 +96,7 @@ public static partial class CustomerCard
         customer.Pincode = Clean(request.Pincode);
         customer.BankName = Clean(request.BankName);
         customer.BankAccount = Clean(request.BankAccount);
-        customer.BankIfsc = ifsc;
-        await db.SaveChangesAsync(ct);
-        return TypedResults.NoContent();
+        customer.BankIfsc = Clean(request.BankIfsc)?.ToUpperInvariant();
     }
 
     [GeneratedRegex(@"^[6-9]\d{9}$")] private static partial Regex Mobile();

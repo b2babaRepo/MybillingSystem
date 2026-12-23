@@ -29,7 +29,11 @@ public sealed record TodayDto(
     // Old gold and metal deposits taken as payment on jewellery bills: part of the sale, but not cash or UPI.
     decimal OldGold = 0m,
     // Bank transfers (NEFT, RTGS, IMPS) taken on bills.
-    decimal Bank = 0m);
+    decimal Bank = 0m,
+    // The pending cheques by where they are: still in the shop, or paid in and waiting on the bank.
+    int ChequesInHand = 0,
+    int ChequesAtBank = 0,
+    decimal ChequesInHandAmount = 0m);
 
 /// <summary>
 /// Today's gross profit: sales before GST less what those goods cost. Lines whose cost isn't known are left out of both
@@ -117,6 +121,9 @@ public static class DashboardEndpoints
             unnamed.Sum(),
             unnamed.Count,
             goods.Sum(g => g.Value),
-            Received(PaymentMode.Bank));
+            Received(PaymentMode.Bank),
+            pending.InHand,
+            pending.Count - pending.InHand,
+            pending.InHandAmount);
     }
 }
