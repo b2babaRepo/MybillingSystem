@@ -1,8 +1,9 @@
+import { billNumberText, financialYear } from '../lib/billNumber'
 import { GstinCheck } from '../components/GstinCheck'
 import { LoyaltySlabs } from '../components/LoyaltySlabs'
 import { isTrade } from '../lib/reports'
 import { ThemePicker } from '../components/ThemePicker'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { navigate } from '../router'
@@ -134,6 +135,7 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
     contractorDiscountPercent: String(initial.contractorDiscountPercent ?? 0),
     dealerDiscountPercent: String(initial.dealerDiscountPercent ?? 0),
     billPrefix: initial.billPrefix ?? '',
+    shortBillNo: !!initial.shortBillNo || !initial.billPrefix,
     billFields: [0, 1, 2, 3].map((i) => initial.billFields?.[i] ?? ''),
     scaleLabel: initial.scaleLabel ?? '',
     loyaltyEarnPer: initial.loyaltyEarnPer ? String(initial.loyaltyEarnPer) : '',
@@ -143,11 +145,19 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value })
   const preview = buildReminder(form.reminderTemplate, { name: 'Suresh', amount: 1320, shop: form.name, upi: form.upiId.trim() || null })
 
+  // The next bill's number: shown as it stands, sent only when the owner typed another.
+  const [nextNumber, setNextNumber] = useState<string | null>(null)
+  const upcoming = useQuery({ queryKey: [shopId, 'bills', 'next-number', ''], queryFn: () => api<{ billNo: string; number?: number }>('/v1/bills/next-number') }).data?.number
+  const showNumber = Number(nextNumber) || upcoming || 1
+  const year = financialYear(new Date())
+
   async function save() {
     setMessage('')
     try {
-      const saved = await api<ShopSettings>('/v1/shop', 'PUT', { ...form, gstComposition: !!form.gstComposition, deliversGoods: !!form.deliversGoods, roundBills: !!form.roundBills, blockBelowStock: !!form.blockBelowStock, staffMaxDiscountPercent: Number(form.staffMaxDiscountPercent) || 0, staffMaxWriteOff: Number(form.staffMaxWriteOff) || 0, exchangeSlipDays: Number(form.exchangeSlipDays) || 90, exchangeSlipHelperMax: Number(form.exchangeSlipHelperMax) || 0, cashReceiptLimit: Number(form.cashReceiptLimit) || 200000, panFrom: Number(form.panFrom) || 200000, cashPayoutLimit: Number(form.cashPayoutLimit) || 0, girviState: form.girviState, girviLicence: form.girviLicence, girviMaxYearlyRate: Number(form.girviMaxYearlyRate) || 0, girviNoticeDays: Number(form.girviNoticeDays) || 0, contractorDiscountPercent: Number(form.contractorDiscountPercent) || 0, dealerDiscountPercent: Number(form.dealerDiscountPercent) || 0, scaleLabel: form.scaleLabel.trim(), loyaltyEarnPer: Number(form.loyaltyEarnPer) || 0, loyaltyPointValue: Number(form.loyaltyPointValue) || 1, billPrefix: form.billPrefix.trim(), billFields: form.billFields.map((f) => f.trim()).filter(Boolean), extraTypes: extra.filter((x) => x !== form.type) })
+      const saved = await api<ShopSettings>('/v1/shop', 'PUT', { ...form, nextBillNumber: Number(nextNumber) && Number(nextNumber) !== upcoming ? Number(nextNumber) : null, gstComposition: !!form.gstComposition, deliversGoods: !!form.deliversGoods, roundBills: !!form.roundBills, blockBelowStock: !!form.blockBelowStock, staffMaxDiscountPercent: Number(form.staffMaxDiscountPercent) || 0, staffMaxWriteOff: Number(form.staffMaxWriteOff) || 0, exchangeSlipDays: Number(form.exchangeSlipDays) || 90, exchangeSlipHelperMax: Number(form.exchangeSlipHelperMax) || 0, cashReceiptLimit: Number(form.cashReceiptLimit) || 200000, panFrom: Number(form.panFrom) || 200000, cashPayoutLimit: Number(form.cashPayoutLimit) || 0, girviState: form.girviState, girviLicence: form.girviLicence, girviMaxYearlyRate: Number(form.girviMaxYearlyRate) || 0, girviNoticeDays: Number(form.girviNoticeDays) || 0, contractorDiscountPercent: Number(form.contractorDiscountPercent) || 0, dealerDiscountPercent: Number(form.dealerDiscountPercent) || 0, scaleLabel: form.scaleLabel.trim(), loyaltyEarnPer: Number(form.loyaltyEarnPer) || 0, loyaltyPointValue: Number(form.loyaltyPointValue) || 1, billPrefix: form.billPrefix.trim(), billFields: form.billFields.map((f) => f.trim()).filter(Boolean), extraTypes: extra.filter((x) => x !== form.type) })
       queryClient.setQueryData([shopId, 'settings'], saved)
+      setNextNumber(null)
+      void queryClient.invalidateQueries({ queryKey: [shopId, 'bills', 'next-number'] })
       setMessage(shownDone(t('settings.saved')))
     } catch (err) {
       setMessage(shownError(err))
@@ -241,12 +251,25 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
           </>}
           {tab === 'bills' && <>
         <div className="flex flex-col gap-2 rounded-2xl border border-line p-3">
-          <label className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-muted">{t('billSetup.prefix')}</span>
-            <input value={form.billPrefix} onChange={(e) => setForm({ ...form, billPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3) })} maxLength={3} placeholder="MB"
-              className="h-12 w-24 rounded-xl border border-line bg-white px-3 text-lg font-bold uppercase outline-none focus:border-brand-line" />
-            <span className="text-sm text-muted">{t('billSetup.looksLike', { no: `${form.billPrefix ? `${form.billPrefix}/` : ''}2026-27/0001` })}</span>
-          </label>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-semibold text-muted">{t('billSetup.prefix')}</span>
+              <input value={form.billPrefix} onChange={(e) => setForm({ ...form, billPrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3), shortBillNo: true })} maxLength={3} placeholder={initial.shortName ?? 'GE'}
+                className="h-12 w-24 rounded-xl border border-line bg-white px-3 text-lg font-bold uppercase outline-none focus:border-brand-line" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-semibold text-muted">{t('billSetup.next')}</span>
+              <input value={nextNumber ?? String(upcoming ?? '')} onChange={(e) => setNextNumber(e.target.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" disabled={upcoming === undefined}
+                className="h-12 w-28 rounded-xl border border-line bg-white px-3 text-lg font-bold tabular-nums outline-none focus:border-brand-line" />
+            </label>
+            {initial.shortName && (!form.billPrefix || !form.shortBillNo) && (
+              <button type="button" onClick={() => setForm({ ...form, billPrefix: form.billPrefix || initial.shortName!, shortBillNo: true })} className="h-12 rounded-xl border border-brand-line px-4 text-sm font-semibold text-brand-ink">
+                {t('billSetup.use', { no: billNumberText(form.billPrefix || initial.shortName, true, year, showNumber) })}
+              </button>
+            )}
+          </div>
+          <p className="text-sm" aria-live="polite">{t('billSetup.looksLike', { no: billNumberText(form.billPrefix, form.shortBillNo, year, showNumber) })}</p>
+          {nextNumber && upcoming !== undefined && Number(nextNumber) < upcoming && <p className="text-sm font-semibold text-red-800">{t('billSetup.tooLow', { number: upcoming })}</p>}
           <p className="text-xs text-muted">{t('billSetup.prefixHint')}</p>
           <span className="text-sm font-semibold text-muted">{t('billSetup.fields')}</span>
           <div className="grid grid-cols-2 gap-2">

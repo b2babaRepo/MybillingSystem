@@ -34,7 +34,9 @@ public static class BillLinks
 
     /// <summary>What may leave the shop on a link.</summary>
     public static PublicBillDto Public(string shopName, BillView view) => new(
-        shopName, view.Bill with { CustomerBalance = null, Prescription = null, CustomerId = null, PainterId = null }, view.Customer?.Name);
+        shopName, view.Bill with { CustomerBalance = null, Prescription = null, CustomerId = null, PainterId = null,
+            // "Only for the shop" is kept from the customer here too, not just off the paper.
+            Comment = view.Bill.CommentPrivate ? null : view.Bill.Comment, CommentPrivate = false }, view.Customer?.Name);
 
     private static async Task<IResult> MakeAsync(Guid id, LedgerService ledger, ITenantContext tenant, AppDbContext db, IOptions<BillingOptions> options, CancellationToken ct)
     {

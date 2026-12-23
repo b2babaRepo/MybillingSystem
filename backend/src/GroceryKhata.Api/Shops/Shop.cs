@@ -43,7 +43,7 @@ public sealed class Shop : Entity
     /// </summary>
     public string? BillPasscodeHash { get; set; }
 
-    /// <summary>Put before every new bill number ("MB" → MB/2026-27/0001): 1 to 3 capital letters or digits. Null: none.</summary>
+    /// <summary>Put before every new bill number ("+GE" → GE001/26-27, or "MB" the older way → MB/2026-27/0001): see <see cref="Ledger.BillNumbers"/>. Null: none.</summary>
     public string? BillPrefix { get; set; }
 
     /// <summary>The shop's own extra fields on bills ("PO no.", "Doctor", "Delivery date"): a JSON list of up to 4 labels. Null: none.</summary>

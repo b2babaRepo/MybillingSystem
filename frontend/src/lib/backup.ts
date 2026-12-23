@@ -12,7 +12,7 @@ import type { PartyRow } from './partyImport'
 /** An item as the import takes it: the CSV columns plus the settings a backup also carries. */
 export type ProductRow = Omit<ImportRow, 'unit'> & {
   unit: string; gstRate: number | null; hsnCode: string | null; packSize: number | null; packUnit: string | null; isService: boolean
-  durationMinutes: number | null; schedule: string | null; unitsPerPack: number | null; tracksSerials: boolean; warrantyMonths: number | null
+  durationMinutes: number | null; schedule: string | null; unitsPerPack: number | null; tracksSerials: boolean; billDetails: string | null; warrantyMonths: number | null
   styleName: string | null; size: string | null; colour: string | null; sizeLabel: string | null; colourLabel: string | null; barcode: string | null; mrp: number | null
   uncounted: boolean; freeServices: number | null; freeServiceEveryDays: number | null
   manufacturer: string | null; salt: string | null; rack: string | null; ptr: number | null; maxStock: number | null; narcotic: boolean
@@ -79,7 +79,7 @@ export function parseBackup(text: string): Backup | { error: string } {
       tracksSerials: p.tracksSerials === true, warrantyMonths: num(p.warrantyMonths), styleName: str(p.styleName), size: str(p.size),
       colour: str(p.colour), sizeLabel: str(p.sizeLabel), colourLabel: str(p.colourLabel), barcode: codeGood ? barcode : null, mrp: mrpGood ? mrp : null, uncounted: p.uncounted === true,
       freeServices: num(p.freeServices), freeServiceEveryDays: num(p.freeServiceEveryDays), manufacturer: str(p.manufacturer), salt: str(p.salt),
-      rack: str(p.rack), ptr: num(p.ptr), maxStock: num(p.maxStock), narcotic: p.narcotic === true,
+      rack: str(p.rack), ptr: num(p.ptr), maxStock: num(p.maxStock), narcotic: p.narcotic === true, billDetails: str(p.billDetails),
     }]
   })
   return {

@@ -228,6 +228,7 @@ public static class PlatformEndpoints
         var shop = new Shop
         {
             Id = shopId,
+            BillPrefix = Ledger.BillNumbers.ForNewShop(shopName),
             MarketId = request.MarketId,
             State = Markets.Clean(request.State),
             District = Markets.Clean(request.District),

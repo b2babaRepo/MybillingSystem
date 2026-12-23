@@ -7,10 +7,13 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { confirmAsk } from '../lib/ask'
 import { Page } from '../components/PrintPage'
+import { CompanyLines, LineDetails } from '../components/CompanyLines'
+import { useCompany } from '../lib/company'
+import { detailLines } from '../lib/itemDetails'
 import { api } from '../lib/api'
 import { useCustomers, useProducts } from '../lib/data'
 import { formatRupees, indiaToday, whatsAppLink } from '../lib/format'
-import type { BillPrint, Unit } from '../lib/types'
+import type { Unit } from '../lib/types'
 import { rupeesInWords } from '../lib/inWords'
 import { navigate } from '../router'
 import { shopTypes, useShopSettings } from '../lib/reports'
@@ -222,7 +225,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
   const e = estimate.data
   const { customers } = useCustomers(shopId)
   // The shop's logo, print style, terms and signature, as on its bills.
-  const printLook = useQuery({ queryKey: ['print-look'], queryFn: () => api<BillPrint>('/v1/shop/print'), staleTime: 300_000, retry: false })
+  const { look, logo, company } = useCompany()
   if (estimate.isError) return <NotFound text={t('hwp2.estimateMissing')} back="/estimates" />
   if (!e) return <p className="p-6">…</p>
   const party = customers.find((c) => c.id === e.customerId)
@@ -234,7 +237,6 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
     `⚠️ ${notBill}`,
   ].join('\n')
   const name = party?.name ?? e.partyName
-  const look = printLook.data
   const sameUnit = e.lines.every((l) => l.unit === e.lines[0]?.unit)
   // A proforma invoice: the same offer, headed as one, with the GST included in the prices shown per rate.
   const gstOf = (l: (typeof e.lines)[number]) => l.gstRate ?? (l.productId ? products.find((p) => p.id === l.productId)?.gstRate ?? null : null)
@@ -251,14 +253,14 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
         { text: day(e.createdAt), align: 'center' },
         ...(name ? [{ text: `${name}${party?.phone ? ` ${party.phone}` : ''}` }] : []),
         { rule: true },
-        ...e.lines.flatMap((l) => [{ text: l.name, bold: true }, { left: `${l.quantity} × ${formatRupees(l.unitPrice)}`, right: formatRupees(l.amount) }]),
+        ...e.lines.flatMap((l) => [{ text: l.name, bold: true }, ...detailLines(l.description, t).map((text) => ({ text })), { left: `${l.quantity} × ${formatRupees(l.unitPrice)}`, right: formatRupees(l.amount) }]),
         { rule: true },
         { left: t('total'), right: formatRupees(e.total), bold: true, big: true },
         { text: t('estimate.waTotal', { total: formatRupees(e.total), until: day(e.validUntil) }) },
         { rule: true },
         { text: notBill, bold: true, align: 'center' },
       ]}
-      logo={look?.logo} theme={look?.theme}>
+      logo={logo} details={<CompanyLines company={company} t={t} />} theme={look?.theme}>
       {/* Print it headed as an estimate, a quotation or a proforma invoice (BUSY's document design). */}
       <div role="radiogroup" aria-label={t('estimatePart.heading')} className="mb-2 flex flex-wrap gap-2 text-sm print:hidden">
         {(['estimate', 'quotation', 'proforma'] as const).map((h) => (
@@ -295,7 +297,7 @@ export function EstimatePrint({ shopId, shopName, id }: { shopId: string; shopNa
           {e.lines.map((l, i) => (
             <tr key={i} className="border-b border-gray-300 align-top">
               <td className="a4-only py-1.5 text-gray-600">{i + 1}</td>
-              <td className="cell-item py-1.5 pr-2">{l.name}{l.description && <span className="block whitespace-pre-line text-xs text-gray-600">{l.description}</span>}</td>
+              <td className="cell-item py-1.5 pr-2">{l.name}<LineDetails text={l.description} t={t} /></td>
               <td className="py-1.5 text-right whitespace-nowrap">{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}</td>
               <td className="cell-rate py-1.5 text-right whitespace-nowrap">{formatRupees(l.unitPrice)}</td>
               <td className="py-1.5 text-right whitespace-nowrap">{formatRupees(l.amount)}</td>

@@ -297,14 +297,20 @@ public sealed class Bill : Entity, ITenantOwned
     /// </summary>
     public string? Prefix { get; set; }
 
-    /// <summary>"2026-27/0457" or "MB/2026-27/0457", as printed.</summary>
+    /// <summary>"GE047/26-27", or "2026-27/0457" and "MB/2026-27/0457" (older), as printed.</summary>
     public string BillNo => No(Prefix, FinancialYear, Number);
 
     /// <summary>A bill number as printed: at most 16 characters, as GST invoices must be (a prefix is at most 3).</summary>
-    public static string No(string? prefix, string year, int number) => prefix is null ? $"{year}/{number:D4}" : $"{prefix}/{year}/{number:D4}";
+    public static string No(string? prefix, string year, int number) => BillNumbers.Text(prefix, year, number);
 
     /// <summary>The shop's own extra bill fields as filled on this bill (PO no., doctor…): JSON [{label, value}]. Null: none.</summary>
     public string? Fields { get; set; }
+
+    /// <summary>What the counter wrote for this bill ("Deliver on Monday"). Printed, unless <see cref="CommentPrivate"/>.</summary>
+    public string? Comment { get; set; }
+
+    /// <summary>The comment is for the shop only: not on the print, nor on the link the customer opens.</summary>
+    public bool CommentPrivate { get; set; }
 
     public decimal PaidAmount { get; set; }
 
@@ -466,4 +472,7 @@ public sealed class BillLine : Entity, ITenantOwned
 
     /// <summary>A charge added to the bill, not an item: freight, packing, loading or other (by name). Null: an item line.</summary>
     public string? Charge { get; set; }
+
+    /// <summary>More about this item, printed under its name: model, engine and chassis number, colour.</summary>
+    public string? Description { get; set; }
 }

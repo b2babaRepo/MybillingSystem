@@ -47,6 +47,43 @@ public sealed class BillLinkTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_comment_prints_for_the_customer_unless_it_is_only_for_the_shop()
+    {
+        var (shop, _) = await api.SignUpAsync("Comment Store");
+        var guest = api.CreateClient();
+        async Task<(BillDto Shop, BillDto Link)> Make(string? comment, bool commentPrivate, string? description = null)
+        {
+            var id = Guid.CreateVersion7();
+            (await shop.PostJsonAsync("/api/v1/bills", new { id, paidAmount = 100m, comment, commentPrivate, lines = new[] { new { name = "Rotavator", quantity = 1m, unitPrice = 100m, description } } })).EnsureSuccessStatusCode();
+            var link = await (await shop.PostJsonAsync($"/api/v1/bills/{id}/link", new { })).ReadAsync<BillLinkDto>();
+            return ((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill, (await guest.GetJsonAsync<PublicBillDto>($"/api/v1/bill/{link.ShopSlug}/{id}?t={link.Token}")).Bill);
+        }
+
+        var shown = await Make("  Deliver on Monday\r\nCall first ", false, "Model: RT-180\nColour: Green");
+        Assert.Equal(("Deliver on Monday\nCall first", "Deliver on Monday\nCall first"), (shown.Shop.Comment, shown.Link.Comment));
+        Assert.Equal("Model: RT-180\nColour: Green", shown.Link.Lines[0].Description);
+
+        var kept = await Make("Pays late", true);
+        Assert.Equal(("Pays late", true), (kept.Shop.Comment, kept.Shop.CommentPrivate));
+        Assert.Equal((null, false), (kept.Link.Comment, kept.Link.CommentPrivate));
+
+        // Nothing written, or too much of it: the bill is still saved.
+        var (empty, _) = await Make("   ", true);
+        Assert.Equal((null, false), (empty.Comment, empty.CommentPrivate));
+        Assert.Equal(BillTexts.Max, (await Make(new string('a', 900), false)).Shop.Comment!.Length);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(" \r\n ", null)]
+    [InlineData(" ok ", "ok")]
+    public void Bill_texts_are_trimmed(string? given, string? kept) => Assert.Equal(kept, BillTexts.Clean(given));
+
+    [Fact]
+    public void A_long_bill_text_is_never_cut_through_an_emoji() =>
+        Assert.Equal(new string('a', BillTexts.Max - 1), BillTexts.Clean(new string('a', BillTexts.Max - 1) + "😀"));
+
+    [Fact]
     public async Task A_wrong_token_or_another_bills_token_finds_nothing()
     {
         var (shop, _) = await api.SignUpAsync("Guard Store");

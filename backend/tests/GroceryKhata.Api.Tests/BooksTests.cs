@@ -46,8 +46,8 @@ public sealed class BooksTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PostJsonAsync("/api/v1/bills", Bill(lastMonth.AddDays(1)))).StatusCode);
         var first = await (await owner.PostJsonAsync("/api/v1/bills", Bill())).ReadAsync<BillDto>();
         var second = await (await owner.PostJsonAsync("/api/v1/bills", Bill())).ReadAsync<BillDto>();
-        Assert.Equal(int.Parse(first.BillNo!.Split('/')[^1]) + 1, int.Parse(second.BillNo!.Split('/')[^1]));
-        Assert.Equal(int.Parse(old.BillNo!.Split('/')[^1]) + 1, int.Parse(first.BillNo!.Split('/')[^1]));
+        Assert.Equal(BillNumbers.Read(first.BillNo)!.Value.Number + 1, BillNumbers.Read(second.BillNo)!.Value.Number);
+        Assert.Equal(BillNumbers.Read(old.BillNo)!.Value.Number + 1, BillNumbers.Read(first.BillNo)!.Value.Number);
 
         // Reopening needs a reason; then the cancel goes through, and the log keeps both steps.
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PostJsonAsync("/api/v1/books/reopen", new { month, reason = "" })).StatusCode);

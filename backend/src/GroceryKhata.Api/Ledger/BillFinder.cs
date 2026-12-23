@@ -144,9 +144,11 @@ public static class BillFinder
             var parts = text.Split('/');
             int? number = int.TryParse(parts[^1], out var n) && n > 0 ? n : null;
             var year = parts.Length >= 2 ? parts[^2] : null;
+            var (shortName, shortNumber, shortYear) = BillNumbers.Read(text) ?? default;
             var like = $"%{text.Replace("%", "").Replace("_", "")}%";
             bills = bills.Where(b =>
                 (number != null && b.Number == number && (year == null || b.FinancialYear == year))
+                || (shortName != null && b.Prefix == shortName && b.Number == shortNumber && (shortYear == null || b.FinancialYear == shortYear))
                 || db.Customers.Any(c => c.Id == b.CustomerId && (EF.Functions.ILike(c.Name, like) || (c.Phone != null && EF.Functions.ILike(c.Phone, like))))
                 || b.Lines.Any(l => EF.Functions.ILike(l.Name, like)));
         }
@@ -156,7 +158,7 @@ public static class BillFinder
 
     private static async Task<IReadOnlyList<FoundBill>> FindAsync(string? q, DateOnly? from, DateOnly? to, AppDbContext db, CancellationToken ct)
     {
-        // "0042", "42", "2026-27/0042" or "MB/2026-27/0042": the bill number. Digits also match a mobile number.
+        // "0042", "42", "2026-27/0042" or "MB/2026-27/0042" or "GE042/26-27": the bill number. Digits also match a mobile number.
         var bills = Filter(db, q, from, to);
         var found = await bills.OrderByDescending(b => b.OccurredAt).Take(50)
             .Select(b => new

@@ -135,6 +135,8 @@ export interface Product {
   mrpLots?: boolean
   /** Sales & service: each unit has a serial number, picked on the bill. */
   tracksSerials?: boolean
+  /** What prints under its name on a bill, a line each: see lib/itemDetails. */
+  billDetails?: string | null
   warrantyMonths?: number | null
   /** Free services after sale, one every freeServiceEveryDays days from the sale. */
   freeServices?: number | null
@@ -305,6 +307,8 @@ export interface CashBook {
 export interface BillLineView {
   /** Tablets in a strip, so a part strip reads as tablets. */
   unitsPerPack?: number | null
+  /** More about the item, a line each ("Engine no.: 123"), printed under its name: see lib/itemDetails. */
+  description?: string | null
   /** Medicines: the batches it came from, "B123 exp 05/27". */
   batch?: string | null
   productId: string | null
@@ -338,16 +342,16 @@ export interface Prescription { doctorName: string; doctorAddress: string | null
 
 export type PrintTheme = 'classic' | 'modern' | 'compact'
 
-export type BillFormat = 'simple' | 'tally' | 'billbook' | 'modern' | 'bold' | 'elegant'
-export const billFormats: BillFormat[] = ['simple', 'billbook', 'tally', 'modern', 'bold', 'elegant']
+export type BillFormat = 'simple' | 'tally' | 'billbook' | 'modern' | 'bold' | 'elegant' | 'company'
+export const billFormats: BillFormat[] = ['simple', 'company', 'billbook', 'tally', 'modern', 'bold', 'elegant']
 
 /** Parts a shop may leave off its bills (what the law asks for is not among them). */
-export type BillPart = 'logo' | 'address' | 'ids' | 'buyer' | 'words' | 'terms' | 'signature' | 'customerSign' | 'thanks'
-export const billParts: BillPart[] = ['logo', 'address', 'ids', 'buyer', 'words', 'terms', 'signature', 'customerSign', 'thanks']
+export type BillPart = 'logo' | 'address' | 'contact' | 'ids' | 'buyer' | 'words' | 'terms' | 'signature' | 'customerSign' | 'thanks'
+export const billParts: BillPart[] = ['logo', 'address', 'contact', 'ids', 'buyer', 'words', 'terms', 'signature', 'customerSign', 'thanks']
 /** Bill colours to pick from (null: each format's own). */
 export const billAccents = ['#0f766e', '#1d4ed8', '#6b1423', '#7c5a1e', '#be123c', '#6d28d9', '#111827']
 
-export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; fssaiNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null; hide?: BillPart[]; accent?: string | null }
+export interface BillPrint { logo: string | null; signature: string | null; theme: PrintTheme; terms: string | null; format?: BillFormat; upiQr?: boolean; stamp?: boolean; upiId?: string | null; pan?: string | null; bisNo?: string | null; fssaiNo?: string | null; billLanguage?: 'en' | 'hi' | 'gu' | null; hide?: BillPart[]; accent?: string | null; phone?: string | null; email?: string | null; bankName?: string | null; bankAccount?: string | null; bankIfsc?: string | null; /** The shop's whole address and GSTIN, as saved in Settings. */ address?: string | null; gstin?: string | null }
 
 export interface BillView {
   bill: {
@@ -398,6 +402,9 @@ export interface BillView {
     dueOn?: string | null
     /** The shop's own extra fields as filled on this bill. */
     fields?: { label: string; value: string }[] | null
+    /** Written at the counter; commentPrivate: only the shop sees it. */
+    comment?: string | null
+    commentPrivate?: boolean
   }
   customer: Customer | null
 }

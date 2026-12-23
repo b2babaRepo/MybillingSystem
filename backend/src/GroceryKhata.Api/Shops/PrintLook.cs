@@ -43,6 +43,18 @@ public sealed class PrintLook : Entity, ITenantOwned
     /// <summary>A food business's 14-digit FSSAI licence or registration number: the law wants it on every bill and cash memo.</summary>
     public string? FssaiNo { get; set; }
 
+    /// <summary>The shop's number for customers, printed on every bill (not the owner's sign-in number, unless they type it).</summary>
+    public string? Phone { get; set; }
+
+    public string? Email { get; set; }
+
+    /// <summary>Where buyers pay into: bank and branch, account number and IFSC, at the foot of the company bill.</summary>
+    public string? BankName { get; set; }
+
+    public string? BankAccount { get; set; }
+
+    public string? BankIfsc { get; set; }
+
     /// <summary>The language bills print in (en, hi, gu), whatever the app's. Null: the app's language.</summary>
     public string? BillLanguage { get; set; }
 
@@ -55,21 +67,25 @@ public sealed class PrintLook : Entity, ITenantOwned
 
 /// <summary>On a bill: what to print it with.</summary>
 public sealed record BillPrintDto(string? Logo, string? Signature, string Theme, string? Terms, string Format = "simple", bool UpiQr = true, bool Stamp = true, string? UpiId = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null,
-    IReadOnlyList<string>? Hide = null, string? Accent = null, string? FssaiNo = null);
+    IReadOnlyList<string>? Hide = null, string? Accent = null, string? FssaiNo = null,
+    string? Phone = null, string? Email = null, string? BankName = null, string? BankAccount = null, string? BankIfsc = null,
+    // The shop's whole address as bills print it (door number to state), and its GSTIN: read only here.
+    string? Address = null, string? Gstin = null);
 
 /// <summary>A null picture removes it; a missing one (<see cref="KeepLogo"/>, <see cref="KeepSignature"/>) leaves it as it is.</summary>
 public sealed record PrintLookRequest(string? Logo, string? Signature, string? Theme, string? Terms, bool KeepLogo = false, bool KeepSignature = false, string? Format = null, bool? UpiQr = null, bool? Stamp = null, string? Pan = null, string? BisNo = null, string? BillLanguage = null,
-    IReadOnlyList<string>? Hide = null, string? Accent = null, string? FssaiNo = null);
+    IReadOnlyList<string>? Hide = null, string? Accent = null, string? FssaiNo = null,
+    string? Phone = null, string? Email = null, string? BankName = null, string? BankAccount = null, string? BankIfsc = null);
 
 public static class PrintLooks
 {
     public const int MaxImageBytes = 60_000;
     public const int MaxTerms = 400;
     public static readonly string[] Themes = ["classic", "modern", "compact"];
-    public static readonly string[] Formats = ["simple", "tally", "billbook", "modern", "bold", "elegant"];
+    public static readonly string[] Formats = ["simple", "tally", "billbook", "modern", "bold", "elegant", "company"];
 
     /// <summary>Parts a shop may leave off its bills. Nothing the law asks for (GSTIN, HSN on a tax invoice, HUID, tax) is here.</summary>
-    public static readonly string[] Parts = ["logo", "address", "ids", "buyer", "words", "terms", "signature", "customerSign", "thanks"];
+    public static readonly string[] Parts = ["logo", "address", "contact", "ids", "buyer", "words", "terms", "signature", "customerSign", "thanks"];
 
     public static IEndpointRouteBuilder MapPrintLook(this IEndpointRouteBuilder app)
     {
@@ -83,9 +99,12 @@ public static class PrintLooks
     public static async Task<BillPrintDto> ForBillAsync(AppDbContext db, CancellationToken ct)
     {
         var look = await db.PrintLooks.AsNoTracking().SingleOrDefaultAsync(ct);
-        var upi = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.UpiId).SingleOrDefaultAsync(ct);
-        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), upi, look?.Pan, look?.BisNo, look?.BillLanguage,
-            look?.HiddenParts?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], look?.Accent, look?.FssaiNo);
+        var shop = await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => new { s.UpiId, s.Gstin, s.ShopNo, s.Address, s.Area, s.Village, s.City, s.District, s.State }).SingleOrDefaultAsync(ct);
+        var address = shop is null ? "" : string.Join(", ", new[] { shop.ShopNo, shop.Address, shop.Area, shop.Village, shop.City, shop.District, shop.State }
+            .Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase));
+        return new BillPrintDto(look?.Logo, look?.Signature, look?.Theme ?? "classic", look?.Terms, look?.Format ?? "simple", !(look?.HideUpiQr ?? false), !(look?.HideStamp ?? false), shop?.UpiId, look?.Pan, look?.BisNo, look?.BillLanguage,
+            look?.HiddenParts?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [], look?.Accent, look?.FssaiNo,
+            look?.Phone, look?.Email, look?.BankName, look?.BankAccount, look?.BankIfsc, address.Length > 0 ? address : null, shop?.Gstin);
     }
 
     private static async Task<IResult> SetAsync(PrintLookRequest request, AppDbContext db, CancellationToken ct)
@@ -120,6 +139,17 @@ public static class PrintLooks
         if (bis?.Length > 40) errors["BisNo"] = ["Keep the BIS number under 40 characters."];
         var fssai = request.FssaiNo is null ? null : new string(request.FssaiNo.Where(char.IsDigit).ToArray());
         if (!string.IsNullOrWhiteSpace(request.FssaiNo) && fssai!.Length != 14) errors["FssaiNo"] = ["An FSSAI licence or registration number has 14 digits."];
+        // Missing: left as it is; empty: removed. Two numbers may go in one box ("98765 43210, 0612 223344").
+        var phone = request.Phone?.Trim();
+        if (!string.IsNullOrEmpty(phone) && (phone.Length > 60 || phone.Count(char.IsDigit) < 6 || !System.Text.RegularExpressions.Regex.IsMatch(phone, @"^[0-9+()\-,/ ]+$"))) errors["Phone"] = ["Enter the contact number in digits (two numbers with a comma between them)."];
+        var email = request.Email?.Trim();
+        if (!string.IsNullOrEmpty(email) && (email.Length > 120 || !System.Text.RegularExpressions.Regex.IsMatch(email, @"^[^@\s]+@[^@\s]+\.[^@\s]+$"))) errors["Email"] = ["Enter the email like shop@example.com."];
+        var bankName = request.BankName?.Trim();
+        if (bankName?.Length > 80) errors["BankName"] = ["Keep the bank and branch under 80 letters."];
+        var account = request.BankAccount?.Replace(" ", "");
+        if (!string.IsNullOrEmpty(account) && !System.Text.RegularExpressions.Regex.IsMatch(account, "^[0-9A-Za-z]{6,20}$")) errors["BankAccount"] = ["An account number is 6 to 20 digits."];
+        var ifsc = request.BankIfsc?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(ifsc) && !System.Text.RegularExpressions.Regex.IsMatch(ifsc, "^[A-Z]{4}0[A-Z0-9]{6}$")) errors["BankIfsc"] = ["An IFSC is 11 characters, like SBIN0001234."];
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -143,6 +173,11 @@ public static class PrintLooks
         if (accent is not null) look.Accent = accent.Length == 0 ? null : accent;
         if (bis is not null) look.BisNo = bis.Length == 0 ? null : bis;
         if (fssai is not null) look.FssaiNo = fssai.Length == 0 ? null : fssai;
+        if (phone is not null) look.Phone = phone.Length == 0 ? null : phone;
+        if (email is not null) look.Email = email.Length == 0 ? null : email;
+        if (bankName is not null) look.BankName = bankName.Length == 0 ? null : bankName;
+        if (account is not null) look.BankAccount = account.Length == 0 ? null : account;
+        if (ifsc is not null) look.BankIfsc = ifsc.Length == 0 ? null : ifsc;
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok(await ForBillAsync(db, ct));
     }

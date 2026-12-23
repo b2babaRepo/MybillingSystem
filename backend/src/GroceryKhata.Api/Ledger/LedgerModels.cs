@@ -59,7 +59,9 @@ public sealed record BillLineRequest(Guid? ProductId, string? Name, decimal Quan
     // Sold by measure in pieces of a size (3 sheets of 8×4 = 96 sq ft): Quantity must be the pieces times one piece.
     Catalogue.LineSize? Size = null,
     // Whole packs (Bags) at the pack's own price: the line comes to exactly this times the packs (Money.PackAmount).
-    decimal? PackPrice = null);
+    decimal? PackPrice = null,
+    // More about the item (model, engine no., colour), printed under its name. Cut to BillTexts.Max, never refused.
+    string? Description = null);
 
 public sealed record BillRequest(
     Guid Id,
@@ -107,7 +109,10 @@ public sealed record BillRequest(
     // Freight, packing, loading and the like added to the bill: each becomes a line (no item, no stock) taxed as the goods.
     IReadOnlyList<BillChargeRequest>? Charges = null,
     // Round to the rupee: what the app added (−0.50 to +0.50) so the total is whole. Checked, never trusted blindly.
-    decimal? RoundOff = null);
+    decimal? RoundOff = null,
+    // A comment on the bill, and whether only the shop sees it. Cut to BillTexts.Max, never refused.
+    string? Comment = null,
+    bool CommentPrivate = false);
 
 /// <summary>A charge on a sale bill: its kind names it ("Freight"), or <see cref="Name"/> for "other". GST-inclusive, or before GST on a "rate + GST" bill.</summary>
 public sealed record BillChargeRequest(BillChargeKind Kind, decimal Amount, string? Name = null);
@@ -143,7 +148,7 @@ public sealed record KhataEntryResponse(LedgerEntryDto Entry, decimal CustomerBa
 
 public sealed record BillLineDto(Guid? ProductId, string Name, decimal Quantity, Unit Unit, decimal UnitPrice, decimal Amount, decimal? GstRate = null, string? HsnCode = null,
     decimal? TaxableValue = null, decimal? Cgst = null, decimal? Sgst = null, decimal? Igst = null, string? Batch = null, decimal? ListPrice = null, string? PrintName = null, decimal? Bags = null, decimal FreeQuantity = 0,
-    string? Size = null, decimal? Pieces = null, int? UnitsPerPack = null);
+    string? Size = null, decimal? Pieces = null, int? UnitsPerPack = null, string? Description = null);
 
 public sealed record BillDto(
     Guid Id,
@@ -188,7 +193,9 @@ public sealed record BillDto(
     string? EcoOperator = null,
     string? EcoGstin = null,
     // Cheques handed over for this bill, newest last, with where each one stands at the bank.
-    IReadOnlyList<BillChequeDto>? Cheques = null);
+    IReadOnlyList<BillChequeDto>? Cheques = null,
+    string? Comment = null,
+    bool CommentPrivate = false);
 
 /// <summary>A cheque given for a bill: <see cref="Amount"/> is the part of it that pays this bill.</summary>
 public sealed record BillChequeDto(string? ChequeNo, string? Bank, decimal Amount, ChequeStatus Status, DateOnly? DepositedOn, DateTimeOffset? SettledAt);

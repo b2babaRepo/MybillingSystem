@@ -90,7 +90,7 @@ public sealed partial class AppDbContext
             b.Property(s => s.ContractorDiscountPercent).HasPrecision(5, 2);
             b.Property(s => s.DealerDiscountPercent).HasPrecision(5, 2);
             b.Property(s => s.State).HasMaxLength(80);
-            b.Property(s => s.BillPrefix).HasMaxLength(3);
+            b.Property(s => s.BillPrefix).HasMaxLength(4);
             b.Property(s => s.BillFields).HasColumnType("jsonb");
             b.Property(s => s.BankAccounts).HasColumnType("jsonb");
             b.Property(s => s.District).HasMaxLength(80);
@@ -251,6 +251,11 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(p => p.Theme).HasMaxLength(20);
             b.Property(p => p.Terms).HasMaxLength(GroceryKhata.Api.Shops.PrintLooks.MaxTerms);
+            b.Property(p => p.Phone).HasMaxLength(60);
+            b.Property(p => p.Email).HasMaxLength(120);
+            b.Property(p => p.BankName).HasMaxLength(80);
+            b.Property(p => p.BankAccount).HasMaxLength(20);
+            b.Property(p => p.BankIfsc).HasMaxLength(11);
             b.HasIndex(p => p.ShopId).IsUnique();
         });
 

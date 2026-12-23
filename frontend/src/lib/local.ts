@@ -1,3 +1,4 @@
+import { afterSale } from './afterSale'
 import { cartAmount } from './stripQty'
 import type { OutboxOp } from './outbox'
 import type { Customer, LedgerEntryKind, Product, Statement, StatementLine, Today } from './types'
@@ -55,7 +56,7 @@ export function mergeProducts(server: Product[], ops: OutboxOp[]): Product[] {
   for (const op of live(ops)) {
     if (op.kind === 'product' && !byId.has(op.id)) {
       const body = op.body as { id: string; name: string; unit: Product['unit']; sellingPrice: number; costPrice: number | null; category?: string | null; reorderLevel?: number | null; openingStock?: number | null }
-        & Pick<Product, 'styleName' | 'size' | 'colour' | 'sizeLabel' | 'colourLabel' | 'mrp' | 'barcode' | 'manufacturer'>
+        & Pick<Product, 'styleName' | 'size' | 'colour' | 'sizeLabel' | 'colourLabel' | 'mrp' | 'barcode' | 'manufacturer' | 'billDetails'>
       const stock = body.openingStock ?? 0
       const reorderLevel = body.reorderLevel ?? null
       // Everything typed, so a variant added offline already sits with its product, scans and filters.
@@ -75,8 +76,12 @@ export function mergeProducts(server: Product[], ops: OutboxOp[]): Product[] {
       const body = op.body as { productId: string; quantity: number }
       move(body.productId, body.quantity)
     } else if (op.kind === 'bill') {
-      for (const line of (op.body as { lines: { productId: string | null; quantity: number }[] }).lines) {
-        if (line.productId) move(line.productId, -line.quantity)
+      for (const line of (op.body as { lines: { productId: string | null; quantity: number; description?: string | null }[] }).lines) {
+        if (!line.productId) continue
+        move(line.productId, -line.quantity)
+        // The machine on this bill is gone, so its engine number must not go on the next bill made with no internet.
+        const product = byId.get(line.productId)
+        if (product?.billDetails) product.billDetails = afterSale(product.billDetails, line.description)
       }
     }
   }

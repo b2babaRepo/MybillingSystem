@@ -1,3 +1,4 @@
+import { SavedDetails } from '../components/SavedDetails'
 import { FixItem } from '../components/FixItem'
 import { RemovedItems } from '../components/RemovedItems'
 import { itemProblems, moneyProblem, qtyProblem, sellsAtLoss, typedValue } from '../lib/itemChecks'
@@ -339,6 +340,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     bonus: product.bonusPoints ? String(product.bonusPoints) : '',
     narcotic: !!product.narcotic,
     serials: !!product.tracksSerials,
+    billDetails: product.billDetails ?? '',
     warranty: product.warrantyMonths ? String(product.warrantyMonths) : '',
     freeServices: product.freeServices ? String(product.freeServices) : '',
     freeEvery: product.freeServiceEveryDays ? String(product.freeServiceEveryDays) : '',
@@ -405,6 +407,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
     wholesalePrice: typedValue(form.wholesale) ?? 0,
     wholesaleMinQty: typedValue(form.wholesale) ? Number(form.wholesaleMin) || null : null,
     description: form.description.trim(),
+    billDetails: form.billDetails.trim(),
     packSize: Number(form.packSize) || 0, packUnit: Number(form.packSize) ? form.packUnit : null,
     priceOnRequest: form.priceOnRequest,
     ...(medical ? { schedule: form.schedule || null, replaceSchedule: true, unitsPerPack: Number(form.perPack) || 0,
@@ -453,6 +456,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
       setMessage(shownDone(t('saved')))
       notify.success(t('notice.itemSaved', { name: product.name }))
       void queryClient.invalidateQueries({ queryKey: [shopId, 'products'] })
+      void queryClient.invalidateQueries({ queryKey: [shopId, 'serials'] })
     } catch (err) {
       setMessage(shownError(err))
     }
@@ -609,6 +613,7 @@ function DetailsForm({ shopId, product }: { shopId: string; product: Product }) 
           </>}
         </div>
       )}
+      {!product.isService && <SavedDetails item={{ name: form.name, hsnCode: form.hsn }} types={types} perMachine={form.serials} value={form.billDetails} onChange={(billDetails) => setForm((f) => ({ ...f, billDetails }))} />}
       <label className="flex flex-col gap-1">
         <span className="text-sm font-medium text-muted">{t('productPage.description')}</span>
         <textarea value={form.description} onChange={set('description')} maxLength={1000} rows={3} placeholder={t(eg(types, 'about'))} className="rounded-xl border border-line bg-white px-3 py-2" />

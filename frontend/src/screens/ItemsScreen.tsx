@@ -1,3 +1,4 @@
+import { SavedDetails } from '../components/SavedDetails'
 import { RemovedItems } from '../components/RemovedItems'
 import { itemProblems, qtyProblem, sellsAtLoss } from '../lib/itemChecks'
 import { TagPhotoButton, type TagGuess } from '../components/TagPhotoButton'
@@ -545,6 +546,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
   const [size, setSize] = useState('')
   const [colour, setColour] = useState('')
   const [details, setDetails] = useState('')
+  const [billDetails, setBillDetails] = useState('')
   const per = t(`units.${unit}`, { count: 1 })
   const shopSettings = useShopSettings(shopId).data
   const gstShop = !!shopSettings?.gstin
@@ -629,6 +631,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
       size: service ? null : size.trim() || null,
       colour: service ? null : colour.trim() || null,
       description: details.trim() || null,
+      billDetails: service ? null : billDetails.trim() || null,
       isService: service,
       durationMinutes: service && Number(minutes) > 0 ? Number(minutes) : null,
     })
@@ -644,6 +647,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
     setSize('')
     setColour('')
     setDetails('')
+    setBillDetails('')
     // The next item has its own level: 5 kg of sugar must not become 5 packets of biscuits.
     setReorder('')
   }
@@ -681,6 +685,7 @@ function AddProductSheet({ shopId, medical, dishes, onClose }: { shopId: string;
           <LowStockNote unit={unit} level={reorder} stock={opening && !hasVariants ? Number(opening) : null} />
         </div>}
         <Field label={service ? t('stock.buyingCost') : `${t('stock.buyingCostShort')} / ${per} (${t('stripSale.forProfit')})`} value={cost} onChange={(e) => setCost(typedNumber(e.target.value))} error={wrong('cost')} inputMode="decimal" placeholder={hasVariants ? t('variantForm.forAll') : ''} />
+        {!service && !hasVariants && <SavedDetails item={{ name, hsnCode: hsn }} types={trades} value={billDetails} onChange={setBillDetails} />}
         {/* What a new shopkeeper doesn't need to sell the item; open by itself for a GST-registered shop. */}
         <button type="button" onClick={() => setMore(!showMore)} aria-expanded={showMore} className="min-h-11 w-full rounded-xl border border-line bg-white px-3 text-left text-sm font-semibold">{showMore ? '▴' : '▾'} {t('quickStock.moreFields')}</button>
         {showMore && <>

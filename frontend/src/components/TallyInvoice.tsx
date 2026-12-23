@@ -1,51 +1,28 @@
 import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
 import { rupeesInWords } from '../lib/inWords'
-import { panFromGstin, stateLabel } from '../lib/states'
+import { stateLabel } from '../lib/states'
+import { invoiceSums, money, round } from '../lib/invoiceSums'
+import { keyDetail } from '../lib/itemDetails'
+import { BillCommentLine, CompanyLines, LineDetails } from './CompanyLines'
+import { companyOf } from '../lib/company'
 import type { BillView } from '../lib/types'
 
 type Bill = BillView['bill']
-type Line = Bill['lines'][number]
-const round = (n: number) => Math.round(n * 100) / 100
-const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-
-/** A line's value before GST and its tax, from what was stored when billed, else worked out (prices include GST). */
-function split(l: Line, gstin: boolean, igst: boolean) {
-  if (!gstin || l.gstRate == null) return { taxable: l.amount, cgst: 0, sgst: 0, igst: 0 }
-  if (l.taxableValue != null) return { taxable: l.taxableValue, cgst: l.cgst ?? 0, sgst: l.sgst ?? 0, igst: l.igst ?? 0 }
-  const taxable = round(l.amount / (1 + l.gstRate / 100))
-  const tax = round(l.amount - taxable)
-  return igst ? { taxable, cgst: 0, sgst: 0, igst: tax } : { taxable, cgst: round(tax / 2), sgst: round(tax - round(tax / 2)), igst: 0 }
-}
 
 /**
  * The boxed GST tax invoice dealers and their buyers know from Tally: seller, consignee and buyer blocks with GSTIN and
  * state, the invoice details box, items with HSN and rate before tax, CGST/SGST (or IGST) inside the table, an HSN-wise
  * tax summary, amount and tax in words, declaration, and the signatory and customer seal boxes.
  */
-export function TallyInvoice({ shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, when, pan, bisNo, fssaiNo, accent }: {
+export function TallyInvoice({ shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, when, accent }: {
   shopName: string; bill: Bill; customerName: string | null; phone: string | null; title: string; copy: string | null
   gst: { rate: number; taxable: number; cgst: number; sgst: number; igst: number }[]; igst: boolean
-  logo: string | null; signature: string | null; terms: string | null; when: string; pan: string | null; bisNo: string | null; fssaiNo?: string | null; accent?: string | null
+  logo: string | null; signature: string | null; terms: string | null; when: string; accent?: string | null
 }) {
   const { t } = useTranslation()
-  const gstin = !!bill.gstin && !bill.billOfSupply
-  const rows = bill.lines.map((l) => ({ l, ...split(l, gstin, igst) }))
-  const taxable = round(rows.reduce((s, r) => s + r.taxable, 0))
-  const cgst = round(rows.reduce((s, r) => s + r.cgst, 0))
-  const sgst = round(rows.reduce((s, r) => s + r.sgst, 0))
-  const igstSum = round(rows.reduce((s, r) => s + r.igst, 0))
-  const tax = round(cgst + sgst + igstSum)
-  const roundOff = round(bill.total - taxable - tax)
-  // HSN-wise summary: one row per HSN code and rate.
-  const byHsn = new Map<string, { hsn: string; rate: number; taxable: number; cgst: number; sgst: number; igst: number }>()
-  for (const r of rows) {
-    if (!gstin || r.l.gstRate == null) continue
-    const key = `${r.l.hsnCode ?? ''}|${r.l.gstRate}`
-    const h = byHsn.get(key) ?? { hsn: r.l.hsnCode ?? '—', rate: r.l.gstRate, taxable: 0, cgst: 0, sgst: 0, igst: 0 }
-    h.taxable += r.taxable; h.cgst += r.cgst; h.sgst += r.sgst; h.igst += r.igst
-    byHsn.set(key, h)
-  }
+  const { gstin, rows, taxable, cgst, sgst, igstSum, tax, roundOff, byHsn } = invoiceSums(bill, igst)
+  const key = keyDetail(bill.lines)
   const pos = stateLabel(bill.placeOfSupply)
   const payment = (bill.payments?.length ?? 0) > 0 ? bill.payments!.filter((p) => p.amount > 0).map((p) => t(p.mode)).join(', ') : bill.paymentMode ? t(bill.paymentMode) : ''
   const payTerms = [payment, ...(bill.cheques ?? []).map((c) => `${t(`cheques.onBill.${c.status}`)}${c.chequeNo ? ` ${c.chequeNo}` : ''}`), bill.onKhata > 0 ? `${t('print.onKhata')} ${formatRupees(bill.onKhata)}` : ''].filter(Boolean).join(' · ')
@@ -77,12 +54,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
             {logo && <img src={logo} alt="" className="h-14 w-14 shrink-0 object-contain" />}
             <div>
               <p className="text-base font-extrabold" style={accent ? { color: accent } : undefined}>{shopName}</p>
-              {bill.shopAddress && <p data-part="address" className="whitespace-pre-line">{bill.shopAddress}</p>}
-              {bill.gstin && <p>GSTIN/UIN: {bill.gstin}</p>}
-              {bill.drugLicence && <p>{bill.drugLicence}</p>}
-              {(pan ?? panFromGstin(bill.gstin)) && <p data-part="ids">PAN: {pan ?? panFromGstin(bill.gstin)}</p>}
-              {bisNo && <p data-part="ids">BIS: {bisNo}</p>}
-              {fssaiNo && <p data-part="ids">FSSAI: {fssaiNo}</p>}
+              <CompanyLines company={companyOf(bill)} t={t} />
               {bill.gstin && <p>{t('billFormat.stateCode')}: {stateLabel(bill.gstin.slice(0, 2)) ?? bill.gstin.slice(0, 2)}, Code: {bill.gstin.slice(0, 2)}</p>}
             </div>
           </div>
@@ -94,7 +66,8 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
           {detail(t('billFormat.dated'), when)}
           {detail(t('billFormat.payment'), payTerms)}
           {detail(t('pos.print'), pos)}
-          {detail(t('billFormat.vehicle'), bill.vehicleNumber)}
+          {(bill.vehicleNumber || !key) && detail(t('billFormat.vehicle'), bill.vehicleNumber)}
+          {key && detail(t(`itemDetail.f.${key.field}`), `${key.value}${key.more ? ` +${key.more}` : ''}`)}
           {detail(t('billFormat.destination'), bill.site)}
           {bill.fields?.map((f) => <div key={f.label} className="contents">{detail(f.label, f.value)}</div>)}
         </div>
@@ -116,7 +89,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
           {rows.map(({ l, taxable: value }, i) => (
             <tr key={i}>
               <td className={`${cell} text-center`}>{i + 1}</td>
-              <td className={cell}><b>{l.printName ?? l.name}</b>{l.batch && <span className="block text-xs">{l.batch.startsWith('S/N') ? l.batch : `Batch ${l.batch}`}</span>}</td>
+              <td className={cell}><b>{l.printName ?? l.name}</b>{l.batch && <span className="block text-xs">{l.batch.startsWith('S/N') ? l.batch : `Batch ${l.batch}`}</span>}<LineDetails text={l.description} t={t} /></td>
               <td className={`${cell} text-center`}>{l.hsnCode ?? ''}</td>
               {gstin && <td className={`${cell} text-center`}>{l.gstRate != null ? `${l.gstRate}%` : ''}</td>}
               <td className={`${cell} text-right whitespace-nowrap font-bold`}>{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}</td>
@@ -152,7 +125,8 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
         <p className="text-xs">{t('billFormat.chargeable')}</p>
         <p className="font-bold">{rupeesInWords(bill.total)}</p>
       </div>
-      {gstin && byHsn.size > 0 && (
+      <BillCommentLine bill={bill} t={t} className="border border-t-0 border-black px-1.5 py-1 text-sm" />
+      {gstin && byHsn.length > 0 && (
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="text-center">
@@ -168,7 +142,7 @@ export function TallyInvoice({ shopName, bill, customerName, phone, title, copy,
             </tr>
           </thead>
           <tbody>
-            {[...byHsn.values()].map((h) => (
+            {byHsn.map((h) => (
               <tr key={`${h.hsn}${h.rate}`} className="text-right">
                 <td className={`${cell} text-left`}>{h.hsn}</td>
                 <td className={cell}>{money(h.taxable)}</td>

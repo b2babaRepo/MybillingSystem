@@ -287,7 +287,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 
 /* Parts a shop leaves off its bills (Print look): the bill names them in data-hide, each part carries data-part. */
 :is([data-hide~="logo"]) [data-part~="logo"],
-[data-hide~="address"] [data-part~="address"], [data-hide~="ids"] [data-part~="ids"], [data-hide~="buyer"] [data-part~="buyer"],
+[data-hide~="address"] [data-part~="address"], [data-hide~="ids"] [data-part~="ids"], [data-hide~="contact"] [data-part~="contact"], [data-hide~="buyer"] [data-part~="buyer"],
 [data-hide~="words"] [data-part~="words"], [data-hide~="terms"] [data-part~="terms"], [data-hide~="signature"] [data-part~="signature"],
 [data-hide~="customerSign"] [data-part~="customerSign"], [data-hide~="thanks"] [data-part~="thanks"] { display: none !important; }
 /* The shop's bill colour on the simple bill: its name and the total. */

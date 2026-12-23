@@ -157,6 +157,9 @@ public sealed class Product : Entity, ITenantOwned
     /// <summary>Sold loose: its own buttons on the bill, "50,100|5,10" (grams or ml, then rupees); null: the usual ones.</summary>
     public string? LooseButtons { get; set; }
 
+    /// <summary>What prints under this item's name on a bill ("Model: RT-180"), a line each. One machine's own numbers are on its <see cref="ProductSerial"/> when the item keeps serials.</summary>
+    public string? BillDetails { get; set; }
+
     /// <summary>Sales &amp; service: each unit has its own serial number (a pump, an inverter), kept from stock-in to sale for warranty claims.</summary>
     public bool TracksSerials { get; set; }
 
