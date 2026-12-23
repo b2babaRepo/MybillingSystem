@@ -46,12 +46,11 @@ function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string; produ
   const recount = !product.isService && form.count.trim() !== String(product.stock)
   const countWrong = recount ? (form.count.trim() === '' ? 'number' as const : qtyProblem(form.count)) : null
   const priced = isOwner && ((typedValue(form.price) ?? 0) !== product.sellingPrice || typedValue(form.cost) !== (product.costPrice || null) || (typedValue(form.mrp) ?? 0) !== (product.mrp ?? 0))
-  const first = countWrong ?? Object.values(problems)[0]
+  const wrong = !!countWrong || Object.keys(problems).length > 0
   const say = (key?: string | null) => (key ? t(`itemCheck.${key}`) : undefined)
 
   async function save() {
-    if (busy) return
-    if (first) { notify.error(new Error(say(first))); return }
+    if (busy || wrong) return
     if (priced && sellsAtLoss(form) && !(await confirmAsk(t('itemCheck.loss', { cost: typedValue(form.cost), price: typedValue(form.price) })))) return
     setBusy(true)
     try {
@@ -86,7 +85,7 @@ function FixSheet({ shopId, product, isOwner, onClose }: { shopId: string; produ
             {!product.isService && <Field label={t('stock.mrp')} value={form.mrp} onChange={set('mrp')} inputMode="decimal" error={say(problems.mrp)} />}
           </>
         )}
-        <Button className="h-14 w-full text-lg" disabled={busy || !(priced || recount)} onClick={() => void save()}>{t('save')}</Button>
+        <Button className="h-14 w-full text-lg" disabled={busy || wrong || !(priced || recount)} onClick={() => void save()}>{t('save')}</Button>
         <button type="button" disabled={busy} onClick={() => void remove(product)} className={`min-h-12 ${btn.dangerOutline}`}>{t('stock.remove')}</button>
       </div>
     </Drawer>
