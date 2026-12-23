@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime, formatRupees } from '../lib/format'
 import type { DisputeItemView, ItemOutcome, StatementLine } from '../lib/types'
+import { ChequeTag } from './ChequeTag'
 import { PendingDot } from './ui'
 import { btn } from '../lib/buttonStyles'
 import { foldCounterPayments, type MergedLine } from '../lib/khataMerge'
@@ -91,7 +92,7 @@ function HistoryRow({ entry: e, open, canRemove, onToggle, onRemove, onDispute }
             <div className={`flex flex-wrap items-center gap-x-2 font-semibold ${e.isReversed ? 'line-through' : ''}`}>
               {paidBill ? t('ledgerView.paidBill') : e.kind === 'reversal' ? t('reversal') : e.kind === 'return' ? t('dispute.returned') : e.kind === 'tds' ? t('tdsIn.short') : e.amount > 0 ? t('creditShort') : t('paymentShort')}
               {modes.map((m) => <span key={m} className="rounded-full bg-[#edf2f1] px-2 py-0.5 text-[11px] font-semibold text-muted uppercase">{t(m)}{e.chequeNo ? ` #${e.chequeNo}` : ''}</span>)}
-              {e.chequeStatus && e.kind !== 'reversal' && <span className={`rounded px-1 text-xs font-normal ${e.chequeStatus === 'cleared' ? 'bg-emerald-50 text-emerald-800' : e.chequeStatus === 'bounced' ? 'bg-due-soft text-red-800' : 'bg-warn-soft text-warn'}`}>{t(`cheques.status.${e.chequeStatus}`)}</span>}
+              <ChequeTag entry={e} />
               {items.length > 0 && (
                 <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-strong">
                   {t('ledgerView.items', { count: items.length })} {open ? '▴' : '▾'}

@@ -180,7 +180,8 @@ public sealed class ClosedBooksInterceptor(ITenantContext tenant) : SaveChangesI
     /// </summary>
     private static readonly HashSet<string> Settling =
     [
-        nameof(Entity.UpdatedAt), nameof(LedgerEntry.ChequeStatus), nameof(LedgerEntry.ChequeSettledAt), nameof(GoodsReceipt.PurchaseId),
+        nameof(Entity.UpdatedAt), nameof(LedgerEntry.ChequeStatus), nameof(LedgerEntry.ChequeSettledAt),
+        nameof(LedgerEntry.ChequeDepositedOn), nameof(LedgerEntry.ChequeAccount), nameof(GoodsReceipt.PurchaseId),
     ];
 
     private static DateOnly? DayOf(object? value) => value switch

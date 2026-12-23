@@ -1,130 +1,206 @@
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ask, confirmAsk } from '../lib/ask'
+import { Button, Sheet } from '../components/ui'
 import { api } from '../lib/api'
+import { btn } from '../lib/buttonStyles'
+import { bounceReasons, chequeGroup, chequeGroups, groupTotal, indiaDay, reasonOf, settleDateProblem, validity, type Cheque, type ChequeGroup } from '../lib/cheques'
 import { formatRupees } from '../lib/format'
-import { navigate } from '../router'
-import { DataTable } from '../components/DataTable'
+import { shownDone, shownError } from '../lib/notify'
 import { useNow } from '../lib/useNow'
-import { shownError } from '../lib/notify'
+import { navigate } from '../router'
 
-interface Cheque {
-  id: string; customerId: string; customer: string; amount: number; chequeNo: string | null; bank: string | null; chequeDate: string | null
-  status: 'pending' | 'cleared' | 'bounced'; receivedAt: string; settledAt: string | null; bounceNote: string | null
-}
-interface ChequeList { cheques: Cheque[]; pendingAmount: number; pendingCount: number; postDatedAmount?: number; postDatedCount?: number }
+interface ChequeList { cheques: Cheque[]; accounts?: { id: string; name: string }[] | null; account?: string | null }
+type Act = 'deposit' | 'clear' | 'bounce'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })
+const cell = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v))
 
 /**
- * Customers' cheques: those waiting on the bank first (oldest date first), with Cleared and Bounced for the owner; then
- * the last 90 days' settled ones. A bounce puts the amount back on the customer's khata with the bank's reason.
+ * Customers' cheques by where each one is: in hand (to deposit), at the bank, bounced, or cleared (the last 90 days). The
+ * owner says when it was paid in and into which account, then the day the bank credited or returned it. The money reaches
+ * the bank book only when it clears; a bounce puts the amount back on the khata and makes the bill due again.
  */
 export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
-  const nowMs = useNow()
   const { t } = useTranslation()
   const client = useQueryClient()
-  const { data } = useQuery({ queryKey: ['cheques'], queryFn: () => api<ChequeList>('/v1/cheques') })
+  const today = indiaDay(useNow())
+  const { data, error: loadError } = useQuery({ queryKey: ['cheques'], queryFn: () => api<ChequeList>('/v1/cheques') })
+  const [group, setGroup] = useState<ChequeGroup>('hand')
+  const [open, setOpen] = useState<{ act: Act; cheque: Cheque } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  // The shop's date in India, so a cheque dated today can clear after midnight IST.
-  const today = new Date(nowMs + 5.5 * 3600_000).toISOString().slice(0, 10)
-  const early = (c: Cheque) => c.chequeDate != null && c.chequeDate > today
+  const cheques = data?.cheques ?? []
+  const shown = cheques.filter((c) => chequeGroup(c) === group)
+  const accountName = (id: string | null | undefined) => ((data?.accounts?.length ?? 0) > 1 ? data!.accounts!.find((a) => a.id === id)?.name : undefined)
 
-  async function settle(c: Cheque, cleared: boolean) {
-    let reason: string | undefined
-    if (cleared) {
-      if (!(await confirmAsk(t('cheques.clearConfirm', { no: c.chequeNo ?? '', amount: formatRupees(c.amount) })))) return
-    } else {
-      reason = (await ask(t('cheques.bounceReason')))?.trim()
-      if (!reason || reason.length < 3) return
-    }
-
+  async function undo(c: Cheque) {
     setBusy(c.id)
-    setError(null)
     try {
-      await api(`/v1/cheques/${c.id}/${cleared ? 'clear' : 'bounce'}`, 'POST', cleared ? {} : { reason })
-      await Promise.all([client.invalidateQueries({ queryKey: ['cheques'] }), client.invalidateQueries()])
+      await api(`/v1/cheques/${c.id}/undo-deposit`, 'POST', {})
+      await client.invalidateQueries()
+      setGroup('hand')
+      shownDone(t('cheques.undone'))
     } catch (e) {
-      setError(shownError(e))
+      shownError(e)
     } finally {
       setBusy(null)
     }
   }
 
-  const pending = data?.cheques.filter((c) => c.status === 'pending') ?? []
-  const done = data?.cheques.filter((c) => c.status !== 'pending') ?? []
-  const row = (c: Cheque) => (
-    <li key={c.id} className="flex flex-col gap-1 rounded-xl bg-white p-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <button className="text-left font-semibold underline-offset-2 hover:underline" onClick={() => navigate(`/c/${c.customerId}`)}>{c.customer}</button>
-        <b className="text-lg">{formatRupees(c.amount)}</b>
-      </div>
-      <p className="text-sm text-muted">
-        #{c.chequeNo}{c.bank ? ` · ${c.bank}` : ''}{c.chequeDate ? ` · ${t('cheques.dated', { date: day(c.chequeDate) })}` : ''} · {t('cheques.received', { date: day(c.receivedAt) })}
-        {c.status === 'pending' && c.chequeDate && c.chequeDate > today && <span className="ml-1 rounded bg-amber-100 px-1 text-warn">{t('cheques.postDated')}</span>}
-      </p>
-      {c.status === 'pending' && isOwner && (
-        <div className="flex gap-2">
-          <button disabled={busy === c.id || early(c)} title={early(c) ? t('cheques.notYet', { date: day(c.chequeDate!) }) : undefined} onClick={() => void settle(c, true)} className="h-10 flex-1 rounded-xl bg-jama px-3 text-sm font-semibold text-white disabled:opacity-50">{t('cheques.clear')}</button>
-          <button disabled={busy === c.id} onClick={() => void settle(c, false)} className="h-10 flex-1 rounded-xl border border-line px-3 text-sm font-semibold text-udhaar disabled:opacity-50">{t('cheques.bounce')}</button>
-        </div>
-      )}
-      {c.status !== 'pending' && (
-        <p className={`text-sm font-semibold ${c.status === 'cleared' ? 'text-jama' : 'text-udhaar'}`}>
-          {t(c.status === 'cleared' ? 'cheques.cleared' : 'cheques.bounced')}{c.settledAt ? ` · ${day(c.settledAt)}` : ''}{c.bounceNote ? ` · ${c.bounceNote}` : ''}
-        </p>
-      )}
-    </li>
-  )
+  function download() {
+    const head = [t('chequeTable.received'), t('chequeTable.customer'), t('chequeTable.no'), t('chequeTable.bank'), t('chequeTable.dated'), t('cheques.depositDate'), t('cheques.settledDate'), t('expense.amount'), t('chequeTable.status')]
+    const rows = cheques.map((c) => [indiaDay(Date.parse(c.receivedAt)), c.customer, c.chequeNo ?? '', c.bank ?? '', c.chequeDate ?? '', c.depositedOn ?? '', c.settledAt ? indiaDay(Date.parse(c.settledAt)) : '', c.amount, t(`cheques.group.${chequeGroup(c)}`)])
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\n')], { type: 'text/csv' }))
+    a.download = 'cheques.csv'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  }
+
+  function state(c: Cheque): { text: string; tone: string } {
+    const plain = 'bg-ground text-ink', wait = 'bg-warn-soft text-warn', bad = 'bg-due-soft text-due', good = 'bg-green-50 text-green-800'
+    if (c.status === 'cleared') return { text: t('cheques.moneyIn', { date: day(c.settledAt ?? c.receivedAt) }), tone: good }
+    if (c.status === 'bounced') return { text: t('cheques.bouncedOn', { date: day(c.settledAt ?? c.receivedAt), reason: reasonOf(c.bounceNote) }), tone: bad }
+    if (c.depositedOn) {
+      const days = c.days ?? 0
+      return c.late ? { text: t('cheques.late', { count: days }), tone: bad } : { text: days === 0 ? t('cheques.depositedToday') : t('cheques.waiting', { count: days }), tone: wait }
+    }
+    if (c.chequeDate && c.chequeDate > today) return { text: t('cheques.depositFrom', { date: day(c.chequeDate) }), tone: wait }
+    const valid = validity(c.validTill, today)
+    if (valid === 'over') return { text: t('cheques.tooOld', { date: day(c.validTill!) }), tone: bad }
+    if (valid === 'soon') return { text: t('cheques.depositBy', { date: day(c.validTill!) }), tone: bad }
+    return { text: (c.days ?? 0) === 0 ? t('cheques.gotToday') : t('cheques.inHand', { count: c.days ?? 0 }), tone: plain }
+  }
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-3 p-4 lg:max-w-none">
-      <h1 className="text-xl font-bold">{t('cheques.title')}</h1>
-      {error && <p className="rounded-xl bg-due-soft p-3 text-sm text-red-800">{error}</p>}
-      {(data?.postDatedCount ?? 0) > 0 && (
-        <p className="rounded-xl bg-warn-soft p-3 text-sm text-warn">{t('cheques.postDatedTotal', { count: data!.postDatedCount, amount: formatRupees(data!.postDatedAmount ?? 0) })}</p>
-      )}
-      {/* A computer: every cheque in one register, waiting ones first. */}
-      {data && data.cheques.length > 0 && (
-        <div className="hidden lg:block">
-          <p className="mb-2 font-semibold">{t('cheques.pending')}{data.pendingCount > 0 ? ` · ${formatRupees(data.pendingAmount)}` : ''}</p>
-          <DataTable label={t('cheques.title')} rows={[...pending, ...done]} rowKey={(c) => c.id} download="cheques"
-            columns={[
-              { key: 'received', header: t('chequeTable.received'), width: 'w-28', sortValue: (c) => c.receivedAt, render: (c) => day(c.receivedAt), csv: (c) => c.receivedAt.slice(0, 10) },
-              { key: 'customer', header: t('chequeTable.customer'), sortValue: (c) => c.customer, filter: { kind: 'text', value: (c) => c.customer },
-                render: (c) => <button className="text-left font-semibold hover:text-brand hover:underline" onClick={() => navigate(`/c/${c.customerId}`)}>{c.customer}</button>, csv: (c) => c.customer },
-              { key: 'no', header: t('chequeTable.no'), width: 'w-28', filter: { kind: 'text', value: (c) => c.chequeNo ?? '' }, render: (c) => c.chequeNo ?? '—', csv: (c) => c.chequeNo ?? '' },
-              { key: 'bank', header: t('chequeTable.bank'), width: 'w-36', sortValue: (c) => c.bank ?? '', filter: { kind: 'text', value: (c) => c.bank ?? '' }, render: (c) => c.bank ?? '—', csv: (c) => c.bank ?? '' },
-              { key: 'dated', header: t('chequeTable.dated'), width: 'w-32', sortValue: (c) => c.chequeDate ?? '',
-                render: (c) => <>{c.chequeDate ? day(c.chequeDate) : '—'}{c.status === 'pending' && c.chequeDate && c.chequeDate > today && <span className="ml-1 rounded bg-amber-100 px-1 text-xs text-warn">{t('cheques.postDated')}</span>}</>, csv: (c) => c.chequeDate ?? '' },
-              { key: 'amount', header: t('expense.amount'), align: 'right', width: 'w-32', sortValue: (c) => c.amount, render: (c) => <b>{formatRupees(c.amount)}</b>, csv: (c) => c.amount },
-              { key: 'status', header: t('chequeTable.status'), width: 'w-36', sortValue: (c) => c.status,
-                filter: { kind: 'select', value: (c) => c.status, options: (['pending', 'cleared', 'bounced'] as const).map((st) => ({ value: st, label: t(`cheques.status.${st}`) })) },
-                render: (c) => <span className={`rounded-full px-2 text-xs font-bold ${c.status === 'cleared' ? 'bg-green-50 text-green-800' : c.status === 'bounced' ? 'bg-due-soft text-due' : 'bg-warn-soft text-warn'}`} title={c.bounceNote ?? undefined}>
-                  {t(`cheques.status.${c.status}`)}{c.settledAt ? ` · ${day(c.settledAt)}` : ''}</span>, csv: (c) => t(`cheques.status.${c.status}`) },
-              { key: 'act', header: '', width: 'w-44', render: (c) => c.status === 'pending' && isOwner ? (
-                <span className="flex justify-end gap-1">
-                  <button disabled={busy === c.id || early(c)} title={early(c) ? t('cheques.notYet', { date: day(c.chequeDate!) }) : undefined} onClick={() => void settle(c, true)} className="h-8 rounded-lg bg-jama px-2 text-xs font-semibold text-white disabled:opacity-50">{t('cheques.clear')}</button>
-                  <button disabled={busy === c.id} onClick={() => void settle(c, false)} className="h-8 rounded-lg border border-line px-2 text-xs font-semibold text-udhaar disabled:opacity-50">{t('cheques.bounce')}</button>
-                </span>) : null },
-            ]} />
+    <div className="mx-auto flex max-w-3xl flex-col gap-3 p-4 lg:max-w-5xl">
+      <section className="rounded-card bg-white p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <h1 className="mr-auto text-xl font-bold">{t('cheques.heading')}</h1>
+          {cheques.length > 0 && <button type="button" onClick={download} className="min-h-11 text-sm font-semibold text-brand underline">{t('billList.excel')}</button>}
         </div>
-      )}
-      <div className="flex flex-col gap-3 lg:hidden">
-      <h2 className="font-semibold">{t('cheques.pending')}{data && data.pendingCount > 0 ? ` · ${formatRupees(data.pendingAmount)}` : ''}</h2>
-      {data && pending.length === 0 && <p className="text-muted">{t('cheques.none')}</p>}
-      <ul className="flex flex-col gap-2">{pending.map(row)}</ul>
-      {done.length > 0 && (
-        <>
-          <h2 className="mt-2 font-semibold">{t('cheques.done')}</h2>
-          <ul className="flex flex-col gap-2">{done.map(row)}</ul>
-        </>
-      )}
-      </div>
-      {data && data.cheques.length === 0 && <p className="hidden text-muted lg:block">{t('cheques.none')}</p>}
+        <div role="group" aria-label={t('cheques.heading')} className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          {chequeGroups.map((g) => {
+            const { count, total } = groupTotal(cheques, g)
+            return (
+              <button key={g} type="button" aria-pressed={group === g} onClick={() => setGroup(g)}
+                className={`flex min-h-16 flex-col items-start justify-center rounded-2xl border-[1.5px] px-3 py-2 text-left ${group === g ? 'border-brand bg-brand-soft' : 'border-line bg-white hover:bg-ground'}`}>
+                <span className={`text-sm ${group === g ? 'font-semibold text-brand-deep' : 'text-muted'}`}>{t(`cheques.group.${g}`)} · {count}</span>
+                <b className="text-lg tabular-nums">{formatRupees(total)}</b>
+              </button>
+            )
+          })}
+        </div>
+        {loadError && <p role="alert" className="mt-3 rounded-xl bg-due-soft p-3 text-sm text-due">{loadError.message}</p>}
+        {data && shown.length === 0 && <p className="py-6 text-center text-muted">{t(cheques.length === 0 ? 'cheques.noneEver' : 'cheques.noneHere')}</p>}
+        <ul className="mt-1 divide-y divide-line">
+          {shown.map((c) => {
+            const now = state(c)
+            const at = chequeGroup(c)
+            const postDated = !!c.chequeDate && c.chequeDate > today
+            const account = accountName(c.account)
+            return (
+              <li key={c.id} className="flex flex-col gap-2 py-3">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <button type="button" onClick={() => navigate(`/c/${c.customerId}`)} className="text-left font-bold underline-offset-2 hover:underline">{c.customer}</button>
+                    <p className="text-sm text-muted">
+                      {t('cheques.number', { no: c.chequeNo ?? '—' })}{c.bank && ` · ${c.bank}`}
+                      {c.bills?.map((b) => <span key={b.id}> · <button type="button" onClick={() => navigate(`/print/bill/${b.id}`)} className="underline underline-offset-2">{t('cheques.bill', { no: b.billNo })}</button></span>)}
+                    </p>
+                    <p className="text-sm text-muted">
+                      {t('cheques.received', { date: day(c.receivedAt) })}
+                      {c.chequeDate && ` · ${t('cheques.dated', { date: day(c.chequeDate) })}`}
+                      {c.depositedOn && ` · ${account ? t('cheques.depositedIn', { date: day(c.depositedOn), account }) : t('cheques.depositedOn', { date: day(c.depositedOn) })}`}
+                    </p>
+                    <span className={`mt-1.5 inline-block rounded-lg px-2 py-0.5 text-sm font-semibold ${now.tone}`}>{now.text}</span>
+                  </div>
+                  <b className="shrink-0 text-lg tabular-nums">{formatRupees(c.amount)}</b>
+                </div>
+                {isOwner && (at === 'hand' ? !postDated : at !== 'cleared') && (
+                  <div className="flex flex-wrap gap-2">
+                    {at === 'hand' && <button type="button" onClick={() => setOpen({ act: 'deposit', cheque: c })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('cheques.deposit')}</button>}
+                    {at === 'bank' && <>
+                      <button type="button" disabled={busy === c.id} onClick={() => setOpen({ act: 'clear', cheque: c })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('cheques.moneyReceived')}</button>
+                      <button type="button" disabled={busy === c.id} onClick={() => setOpen({ act: 'bounce', cheque: c })} className="min-h-11 rounded-xl border border-due px-4 font-semibold text-due hover:bg-due-soft">{t('cheques.bounce')}</button>
+                      <button type="button" disabled={busy === c.id} onClick={() => void undo(c)} className="min-h-11 rounded-xl border border-line px-4 font-semibold disabled:opacity-50">{t('cheques.undo')}</button>
+                    </>}
+                    {at === 'bounced' && <button type="button" onClick={() => navigate(`/c/${c.customerId}`)} className={`min-h-11 rounded-xl px-4 ${btn.outline}`}>{t('cheques.openCustomer')}</button>}
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+      {open && <ChequeStep {...open} today={today} accounts={data?.accounts ?? []} usual={data?.account ?? null} onClose={() => setOpen(null)}
+        onDone={async (to) => { await client.invalidateQueries(); setGroup(to); setOpen(null) }} />}
     </div>
+  )
+}
+
+/** The one question each step asks: which day, and which account (deposit) or what the bank wrote (bounce). */
+function ChequeStep({ act, cheque, today, accounts, usual, onClose, onDone }: {
+  act: Act; cheque: Cheque; today: string; accounts: { id: string; name: string }[]; usual: string | null; onClose: () => void; onDone: (to: ChequeGroup) => Promise<void>
+}) {
+  const { t } = useTranslation()
+  const [on, setOn] = useState(today)
+  const [account, setAccount] = useState(usual ?? accounts[0]?.id ?? '')
+  const [reason, setReason] = useState<(typeof bounceReasons)[number]>('funds')
+  const [other, setOther] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const box = 'h-12 w-full rounded-2xl border-[1.5px] border-line bg-white px-3 text-base outline-none focus:border-brand-line focus:ring-4 focus:ring-brand-line/10'
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const problem = settleDateProblem(act, cheque, on, today)
+    if (problem) { setError(t(`cheques.wrong.${problem.why}`, { date: problem.date ? day(problem.date) : '' })); return }
+    if (act === 'bounce' && reason === 'other' && other.trim().length < 3) { setError(t('cheques.wrong.reason')); return }
+    setError('')
+    setBusy(true)
+    try {
+      await api(`/v1/cheques/${cheque.id}/${act}`, 'POST', {
+        on, ...(act === 'deposit' ? { account: account || null } : {}), ...(act === 'bounce' ? { reason: reason === 'other' ? other.trim() : t(`cheques.reasons.${reason}`) } : {}),
+      })
+      await onDone(act === 'deposit' ? 'bank' : act === 'clear' ? 'cleared' : 'bounced')
+      shownDone(t(`cheques.saved.${act}`, { amount: formatRupees(cheque.amount) }))
+    } catch (err) {
+      setError(shownError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet title={`${t(`cheques.step.${act}`)} · ${formatRupees(cheque.amount)}`} onClose={onClose}>
+      <form onSubmit={(e) => void save(e)} noValidate className="flex flex-col gap-3">
+        <p className="text-sm text-muted">{cheque.customer} · {t('cheques.number', { no: cheque.chequeNo ?? '—' })}. {t(`cheques.ask.${act}`)}</p>
+        <label className="flex flex-col gap-1 text-sm font-semibold text-muted">{t(`cheques.when.${act}`)}
+          <input type="date" value={on} max={today} onChange={(e) => { setOn(e.target.value); setError('') }} aria-invalid={!!error} className={box} />
+        </label>
+        {act === 'deposit' && accounts.length > 1 && (
+          <label className="flex flex-col gap-1 text-sm font-semibold text-muted">{t('cheques.into')}
+            <select value={account} onChange={(e) => setAccount(e.target.value)} className={box}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          </label>
+        )}
+        {act === 'bounce' && (
+          <label className="flex flex-col gap-1 text-sm font-semibold text-muted">{t('cheques.slipReason')}
+            <select value={reason} onChange={(e) => { setReason(e.target.value as typeof reason); setError('') }} className={box}>{bounceReasons.map((r) => <option key={r} value={r}>{t(`cheques.reasons.${r}`)}</option>)}</select>
+          </label>
+        )}
+        {act === 'bounce' && reason === 'other' && (
+          <label className="flex flex-col gap-1 text-sm font-semibold text-muted">{t('cheques.bounceReason')}
+            <input value={other} onChange={(e) => { setOther(e.target.value.slice(0, 120)); setError('') }} className={box} />
+          </label>
+        )}
+        {error && <p role="alert" className="text-sm font-semibold text-due">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          <Button type="button" tone="plain" onClick={onClose}>{t('cancel')}</Button>
+          <Button type="submit" busy={busy}>{t(`cheques.save.${act}`)}</Button>
+        </div>
+      </form>
+    </Sheet>
   )
 }

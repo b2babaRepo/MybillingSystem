@@ -3,7 +3,10 @@ using GroceryKhata.Api.Catalogue;
 namespace GroceryKhata.Api.Ledger;
 
 /// <summary><see cref="Id"/> is made by the app, so a retried or synced-again request finds the same customer.</summary>
-public sealed record CustomerRequest(Guid Id, string? Name, string? Phone, bool NameLater = false);
+/// <see cref="Details"/> and the rest: what else the counter wrote down about a new customer, saved with them in one go.
+/// Credit terms are the owner's to give.
+public sealed record CustomerRequest(Guid Id, string? Name, string? Phone, bool NameLater = false,
+    CustomerCardRequest? Details = null, DateOnly? Birthday = null, DateOnly? Anniversary = null, decimal? CreditLimit = null, int? CreditDays = null);
 
 /// <summary>Puts a paid walk-in bill on a customer's khata after the fact; older than a week needs the owner and a reason.</summary>
 public sealed record AttachCustomerRequest(Guid CustomerId, string? Reason);
@@ -30,7 +33,9 @@ public sealed record KhataEntryRequest(
     string? ChequeBank = null,
     DateOnly? ChequeDate = null,
     // A payment for bills the customer chose: each part pays that bill first (the rest clears the oldest udhaar).
-    IReadOnlyList<BillShareRequest>? Bills = null);
+    IReadOnlyList<BillShareRequest>? Bills = null,
+    // The bill this money was handed over for, made in the same sale: it pays that bill first. Refused if that bill isn't there.
+    Guid? ForBillId = null);
 
 public sealed record BillShareRequest(Guid BillId, decimal Amount);
 
@@ -181,7 +186,12 @@ public sealed record BillDto(
     decimal RoundOff = 0,
     // Swiggy, Zomato or another app that pays this bill's GST under section 9(5), and its GSTIN.
     string? EcoOperator = null,
-    string? EcoGstin = null);
+    string? EcoGstin = null,
+    // Cheques handed over for this bill, newest last, with where each one stands at the bank.
+    IReadOnlyList<BillChequeDto>? Cheques = null);
+
+/// <summary>A cheque given for a bill: <see cref="Amount"/> is the part of it that pays this bill.</summary>
+public sealed record BillChequeDto(string? ChequeNo, string? Bank, decimal Amount, ChequeStatus Status, DateOnly? DepositedOn, DateTimeOffset? SettledAt);
 
 public sealed record CancelBillRequest(string? Reason);
 
@@ -204,7 +214,9 @@ public sealed record StatementLine(
     DateTimeOffset? RecordedAt = null,
     string? ChequeNo = null,
     ChequeStatus? ChequeStatus = null,
-    bool OnBill = false);
+    bool OnBill = false,
+    DateOnly? ChequeDepositedOn = null,
+    DateTimeOffset? ChequeSettledAt = null);
 
 /// <summary>The latest dispute on an entry, as both sides see it.</summary>
 public sealed record DisputeView(

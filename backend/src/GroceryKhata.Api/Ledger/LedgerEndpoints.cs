@@ -15,8 +15,8 @@ public static class LedgerEndpoints
 
         group.MapGet("/customers", (string? search, LedgerService ledger, CancellationToken ct) => ledger.ListCustomersAsync(search, ct));
 
-        group.MapPost("/customers", async (CustomerRequest request, LedgerService ledger, CancellationToken ct) =>
-            (await ledger.CreateCustomerAsync(request, ct)).ToHttp($"/api/v1/customers/{request.Id}/statement"))
+        group.MapPost("/customers", async (CustomerRequest request, ClaimsPrincipal user, LedgerService ledger, CancellationToken ct) =>
+            (await ledger.CreateCustomerAsync(request, ct, IsOwner(user))).ToHttp($"/api/v1/customers/{request.Id}/statement"))
             .AddEndpointFilter(Billing.PlanGate.CustomerLimitAsync);
 
         group.MapGet("/customers/{id:guid}/statement", async (Guid id, string? month, LedgerService ledger, CancellationToken ct) =>
@@ -40,8 +40,9 @@ public static class LedgerEndpoints
         group.MapPost("/khata-entries", async (KhataEntryRequest request, ClaimsPrincipal user, LedgerService ledger, ITenantContext tenant, HttpContext http, CancellationToken ct) =>
         {
             var result = await ledger.AddKhataEntryAsync(request, user.UserId()!.Value, ct, IsOwner(user));
-            // A payment: a receipt goes on WhatsApp by itself if the shop switched it on.
-            if (result.Value is not null && !result.Replayed && request.Type == KhataEntryType.Payment)
+            // A payment: a receipt goes on WhatsApp by itself if the shop switched it on. A cheque's goes when it clears:
+            // until then the money hasn't been received.
+            if (result.Value is not null && !result.Replayed && request.Type == KhataEntryType.Payment && request.PaymentMode != PaymentMode.Cheque)
             {
                 Planner.AutoWhatsApp.Queue(http.RequestServices, new Planner.AutoWhatsAppJob(tenant.ShopId, "receipt", null, request.Id));
             }

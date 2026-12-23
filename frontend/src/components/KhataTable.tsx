@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatDateTime, formatRupees } from '../lib/format'
 import { navigate } from '../router'
+import { ChequeTag } from './ChequeTag'
 import { PendingDot } from './ui'
 import { dueByLine, type Line } from '../lib/khataTable'
 
@@ -83,6 +84,7 @@ export function KhataTable({ entries, customerName, canRemove, onRemove }: {
                   <td className="px-3 py-2 font-semibold">
                     <span className="flex items-center gap-1.5">{label(e)}{e.pending && <PendingDot />}</span>
                     {e.paymentMode && <span className="block text-xs font-normal text-muted">{t(e.paymentMode)}{e.chequeNo ? ` #${e.chequeNo}` : ''}</span>}
+                    <ChequeTag entry={e} />
                     {e.amount > 0 && e.bill && e.bill.items.length > 0 && <span className="block max-w-44 truncate text-xs font-normal text-muted">{e.bill.items.map((i) => i.name).join(', ')}</span>}
                     {e.note && <span className="block max-w-56 truncate text-xs font-normal text-muted">{e.note}</span>}
                   </td>

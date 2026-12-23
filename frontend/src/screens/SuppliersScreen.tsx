@@ -84,7 +84,6 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   const [showAdd, setShowAdd] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const refresh = () => queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
-  const settings = useShopSettings(shopId)
 
   const due = (suppliers.data ?? []).reduce((sum, s) => sum + Math.max(0, s.due), 0)
   // Goods sent back whose credit note hasn't come: the due comes down by this once it does.
@@ -100,7 +99,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
   return (
     <ListDetail hasDetail={!!openId || showAdd || showImport}
       detail={showImport ? <SupplierImport shopId={shopId} open onClose={() => setShowImport(false)} /> : showAdd
-        ? <SupplierForm pharmacy={shopTypes(settings.data).includes('medical')} onCancel={() => setShowAdd(false)} onSaved={(id) => { setShowAdd(false); void refresh(); setOpenId(id) }} />
+        ? <SupplierForm shopId={shopId} onCancel={() => setShowAdd(false)} onSaved={(id) => { setShowAdd(false); void refresh(); setOpenId(id) }} />
         : openId && <SupplierPage shopId={shopId} shopName={shopName} id={openId} onBack={() => setOpenId(null)} />}
       placeholder={t('suppliers.pick')} list={
     <div className="flex flex-col gap-3 p-4">

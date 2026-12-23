@@ -128,7 +128,12 @@ export function mergeToday(server: Today | undefined, ops: OutboxOp[]): Today | 
       else if (body.paymentMode === 'upi') today.upi = round2(today.upi + body.amount)
       else if (body.paymentMode === 'card') today.card = round2((today.card ?? 0) + body.amount)
       // A cheque waits on the bank: not money in yet.
-      else if (body.paymentMode === 'cheque') today.chequesPending = round2((today.chequesPending ?? 0) + body.amount)
+      else if (body.paymentMode === 'cheque') {
+        today.chequesPending = round2((today.chequesPending ?? 0) + body.amount)
+        today.chequesPendingCount = (today.chequesPendingCount ?? 0) + 1
+        today.chequesInHand = (today.chequesInHand ?? 0) + 1
+        today.chequesInHandAmount = round2((today.chequesInHandAmount ?? 0) + body.amount)
+      }
       else today.cash = round2(today.cash + body.amount)
     } else if (op.kind === 'bill') {
       const body = op.body as { customerId: string | null; lines: { quantity: number; unitPrice: number; unit?: string; bags?: number | null; packPrice?: number | null }[]; paidAmount: number; paymentMode: 'cash' | 'upi'; payments?: { mode: string; amount: number }[] }

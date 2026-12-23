@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
-import { addCustomer, useCustomers } from '../lib/data'
+import { useCustomers } from '../lib/data'
 import { CustomerFinder } from './CustomerFinder'
 import { CashLimitNote } from './CashLimitNote'
 import { useNow } from '../lib/useNow'
@@ -44,7 +44,7 @@ export function AttachCustomer({ shopId, billId, occurredAt, cash, onDone }: { s
     <section className="mt-4 flex flex-col gap-2 rounded-xl border border-line p-3 text-sm print:hidden">
       <b>{t('attach.title')}</b>
       <p className="text-muted">{t('attach.hint')}</p>
-      <CustomerFinder customers={customers} selected={customer} onKhata={0} onPick={(id) => setPicked(id || null)} onCreate={(name, phone) => addCustomer(shopId, name, phone)} inputId="attach-customer" />
+      <CustomerFinder customers={customers} selected={customer} onKhata={0} onPick={(id) => setPicked(id || null)} shopId={shopId} canAdd forBill inputId="attach-customer" />
       {/* The ₹2 lakh cash rule counts per person per day: with a name, this bill's cash joins what they paid that day. */}
       {picked && <CashLimitNote customerId={picked} cash={cash} day={new Date(Date.parse(occurredAt) + 19_800_000).toISOString().slice(0, 10)} />}
       {old && (

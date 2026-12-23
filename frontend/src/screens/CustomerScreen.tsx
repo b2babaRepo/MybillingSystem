@@ -63,6 +63,9 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
   const queryClient = useQueryClient()
   const customer = customers.find((c) => c.id === customerId)
   const { entries, confirmed } = useStatement(shopId, customer)
+  // Already counted off the balance, but the bank hasn't given it yet.
+  const takenBack = new Set(entries.map((e) => e.reversesEntryId).filter(Boolean))
+  const chequesWaiting = Math.round(entries.reduce((sum, e) => sum + (e.kind === 'payment' && e.chequeStatus === 'pending' && !takenBack.has(e.id) ? Math.abs(e.amount) : 0), 0) * 100) / 100
   const settings = useShopSettings(shopId)
   const [amount, setAmount] = useState('')
   const [mode, setMode] = useState<PaymentMode>('cash')
@@ -274,6 +277,7 @@ export function CustomerScreen({ shopId, shopName, customerId, focusEntryId, isO
           </span>
           <div className={`shrink-0 rounded-2xl px-4 py-2 ${owes ? 'bg-due-soft' : customer.balance < 0 ? 'bg-green-50' : 'bg-[#edf2f1]'}`}><Balance amount={customer.balance} large /></div>
         </div>
+        {chequesWaiting > 0 && <button type="button" onClick={() => navigate('/cheques')} className="min-h-11 rounded-xl bg-warn-soft px-3 py-2 text-left text-sm font-semibold text-warn-ink">{t('cheques.includes', { amount: formatRupees(chequesWaiting) })}</button>}
         {customer.phone && !customer.isNew && (
           <div className="flex gap-2">
             <a href={`tel:${customer.phone}`} aria-label={t('quick.call')} title={t('quick.call')} className="flex h-11 w-11 items-center justify-center rounded-full bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]">{icon('M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2')}</a>

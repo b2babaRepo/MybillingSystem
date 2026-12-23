@@ -71,13 +71,17 @@ public static class CustomerOccasions
             CreditLimitBills: customer.CreditLimitBills, CreditLimitDays: customer.CreditLimitDays));
     }
 
+    internal const string DateProblem = "Pick a date that has already passed.";
+
+    internal static bool AreValid(DateOnly? birthday, DateOnly? anniversary, DateOnly today) =>
+        new[] { birthday, anniversary }.All(d => d is not { } day || (day <= today && day.Year >= 1900));
+
     /// <summary>Anyone at the counter may note a birthday the customer mentions; the dates are not money.</summary>
     private static async Task<IResult> SetOccasionsAsync(Guid id, OccasionsRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
-        var today = IndiaTime.Today(clock);
-        if (request.Birthday is { } born && (born > today || born.Year < 1900) || request.Anniversary is { } wed && (wed > today || wed.Year < 1900))
+        if (!AreValid(request.Birthday, request.Anniversary, IndiaTime.Today(clock)))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Birthday"] = ["Pick a date that has already passed."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["Birthday"] = [DateProblem] });
         }
 
         var customer = await db.Customers.SingleOrDefaultAsync(c => c.Id == id, ct);

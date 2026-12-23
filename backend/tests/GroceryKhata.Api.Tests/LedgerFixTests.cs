@@ -1424,6 +1424,113 @@ public sealed class LedgerFixTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task A_cheque_is_followed_from_the_shop_to_the_bank_and_the_money_counts_on_the_day_the_bank_gave_it()
+    {
+        var (shop, _) = await api.SignUpAsync("Cheque Steps Store");
+        var helper = await HelperOfAsync(shop);
+        var customer = await KhataTests.CreateCustomerAsync(shop, "Meena");
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+        await shop.PutAsJsonAsync("/api/v1/bank-book/opening", new { amount = 1000m, date = today.AddDays(-20).ToString("yyyy-MM-dd") });
+        var setup = await (await shop.PutAsJsonAsync("/api/v1/bank-book/accounts", new
+        {
+            accounts = new[] { new { id = "main", name = "SBI" }, new { id = "", name = "HDFC" } }, upi = "main", card = "main", cheque = "main", @out = "main", deposit = "main",
+        })).ReadAsync<BankSetup>();
+        var hdfc = setup.Accounts[1].Id;
+
+        // Came in 12 days ago, still in the shop.
+        var id = (await (await shop.PostJsonAsync("/api/v1/khata-entries", new
+        {
+            id = Guid.CreateVersion7(), customerId = customer, type = "payment", amount = 500m, paymentMode = "cheque", chequeNo = "123456", occurredAt = DateTimeOffset.UtcNow.AddDays(-12),
+        })).ReadAsync<KhataEntryResponse>()).Entry.Id;
+        async Task<ChequeView> One() => Assert.Single((await shop.GetJsonAsync<ChequeListDto>("/api/v1/cheques")).Cheques);
+        Task<HttpResponseMessage> Step(string step, object body) => shop.PostJsonAsync($"/api/v1/cheques/{id}/{step}", body);
+        string Day(int back) => today.AddDays(-back).ToString("yyyy-MM-dd");
+        var cheque = await One();
+        Assert.Equal(((DateOnly?)null, 12, false), (cheque.DepositedOn, cheque.Days, cheque.Late));
+        var home = await shop.GetJsonAsync<TodayDto>("/api/v1/dashboard/today");
+        Assert.Equal((1, 0, 500m), (home.ChequesInHand, home.ChequesAtBank, home.ChequesInHandAmount));
+
+        // Not tomorrow, not before it came in, not into somebody else's account; and only the owner.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step("deposit", new { on = Day(-1) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step("deposit", new { on = Day(13) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step("deposit", new { on = Day(10), account = "nobody" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await helper.PostJsonAsync($"/api/v1/cheques/{id}/deposit", new { on = Day(10) })).StatusCode);
+
+        // Ten days at the bank is far longer than banks take. A wrong deposit can be taken back.
+        Assert.Equal(HttpStatusCode.Created, (await Step("deposit", new { on = Day(10), account = hdfc })).StatusCode);
+        cheque = await One();
+        Assert.Equal(((DateOnly?)today.AddDays(-10), hdfc, 10, true), (cheque.DepositedOn, cheque.Account, cheque.Days, cheque.Late));
+        home = await shop.GetJsonAsync<TodayDto>("/api/v1/dashboard/today");
+        Assert.Equal((0, 1, 0m), (home.ChequesInHand, home.ChequesAtBank, home.ChequesInHandAmount));
+        Assert.Equal(HttpStatusCode.Created, (await Step("undo-deposit", new { })).StatusCode);
+        Assert.Null((await One()).DepositedOn);
+        Assert.Equal(HttpStatusCode.Created, (await Step("deposit", new { on = Day(10), account = hdfc })).StatusCode);
+
+        // The money came nine days ago: that is its day in the bank book, in the account it went to.
+        Assert.Equal(HttpStatusCode.BadRequest, (await Step("clear", new { on = Day(11) })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await Step("clear", new { on = Day(9) })).StatusCode);
+        var book = await shop.GetJsonAsync<BankBookDto>($"/api/v1/bank-book?account={hdfc}&from={Day(9)}&to={Day(9)}");
+        Assert.Equal(500m, book.InBy.Cheque);
+        Assert.Equal(0m, (await shop.GetJsonAsync<BankBookDto>($"/api/v1/bank-book?account={hdfc}&from={Day(0)}&to={Day(0)}")).InBy.Cheque);
+        Assert.Equal(HttpStatusCode.Conflict, (await Step("deposit", new { on = Day(0) })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_cheque_given_with_a_sale_pays_that_bill_and_a_bounce_makes_the_bill_due_again_from_its_own_day()
+    {
+        var (shop, _) = await api.SignUpAsync("Cheque Bill Store");
+        var saree = await ItemAsync(shop, "Saree", 1000m, 5m);
+        var customer = await KhataTests.CreateCustomerAsync(shop, "Meena");
+        // An older bill, forty days back, stays unpaid: the cheque is for the new one.
+        object Bill(int back) => new { id = Guid.CreateVersion7(), customerId = customer, lines = new[] { new { productId = saree.Id, quantity = 1m, unitPrice = 1000m } }, paidAmount = 0m, occurredAt = DateTimeOffset.UtcNow.AddDays(-back) };
+        var old = await (await shop.PostJsonAsync("/api/v1/bills", Bill(40))).ReadAsync<BillDto>();
+        var bill = await (await shop.PostJsonAsync("/api/v1/bills", Bill(0))).ReadAsync<BillDto>();
+        object Cheque(Guid forBill) => new { id = Guid.CreateVersion7(), customerId = customer, type = "payment", amount = 1000m, paymentMode = "cheque", chequeNo = "123456", forBillId = forBill };
+        // A bill the server refused: its cheque is refused with it, not left loose on the khata.
+        Assert.NotEqual(HttpStatusCode.Created, (await shop.PostJsonAsync("/api/v1/khata-entries", Cheque(Guid.CreateVersion7()))).StatusCode);
+        var id = (await (await shop.PostJsonAsync("/api/v1/khata-entries", Cheque(bill.Id))).ReadAsync<KhataEntryResponse>()).Entry.Id;
+
+        var view = Assert.Single((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{bill.Id}")).Bill.Cheques!);
+        Assert.Equal(("123456", 1000m, ChequeStatus.Pending), (view.ChequeNo, view.Amount, view.Status));
+        Assert.Empty((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{old.Id}")).Bill.Cheques ?? []);
+
+        Assert.Equal(HttpStatusCode.Created, (await shop.PostJsonAsync($"/api/v1/cheques/{id}/bounce", new { reason = "Not enough money in account" })).StatusCode);
+        Assert.Equal(ChequeStatus.Bounced, Assert.Single((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{bill.Id}")).Bill.Cheques!).Status);
+        var dues = await shop.GetJsonAsync<DuesReport>("/api/v1/reports/dues");
+        Assert.Equal((2000m, 1000m, 1000m), (dues.Total, dues.Days0To7, dues.Over30));
+    }
+
+    [Fact]
+    public async Task A_helper_adds_a_customer_with_address_and_birthday_in_one_go_but_not_credit_terms()
+    {
+        var shop = await ShopAsync("hardware");
+        var helper = await HelperOfAsync(shop);
+        object Customer(Guid id, object? limit = null, string? pin = "395001", string birthday = "1990-05-04") => new
+        {
+            id, name = "Meena Devi", phone = "9876501234", birthday, creditLimit = limit, details = new { address = "Station Road", gstin = (string?)null, state = "24", pincode = pin, whatsApp = "9876501235" },
+        };
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/customers", Customer(Guid.CreateVersion7(), 5000m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/customers", Customer(Guid.CreateVersion7(), pin: "12"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await helper.PostJsonAsync("/api/v1/customers", Customer(Guid.CreateVersion7(), birthday: "2990-05-04"))).StatusCode);
+
+        var id = Guid.CreateVersion7();
+        var made = await (await helper.PostJsonAsync("/api/v1/customers", Customer(id))).ReadAsync<CustomerDto>();
+        Assert.Equal(new DateOnly(1990, 5, 4), made.Birthday);
+        var details = await helper.GetJsonAsync<CustomerBillDetails>($"/api/v1/customers/{id}/bill-details");
+        Assert.Equal(("Station Road", "24", 0, (DateTimeOffset?)null), (details.Address, details.State, details.Bills, details.LastBillAt));
+
+        var owned = Guid.CreateVersion7();
+        Assert.Equal(5000m, (await (await shop.PostJsonAsync("/api/v1/customers", new { id = owned, name = "Ramesh", creditLimit = 5000m, creditDays = 30 })).ReadAsync<CustomerDto>()).CreditLimit);
+    }
+
+    [Theory]
+    [InlineData("2026-12-11", "2026-12-14", 1)] // Friday to Monday over the second Saturday
+    [InlineData("2026-12-18", "2026-12-21", 2)] // the third Saturday is a working one
+    [InlineData("2026-12-21", "2026-12-21", 0)]
+    public void Bank_working_days_leave_out_sundays_and_the_second_and_fourth_saturdays(string from, string to, int days) =>
+        Assert.Equal(days, Cheques.WorkingDays(DateOnly.Parse(from), DateOnly.Parse(to)));
+
+    [Fact]
     public async Task The_bank_book_runs_from_the_passbook_balance_with_upi_card_cleared_cheques_and_cash_deposits()
     {
         var (shop, _) = await api.SignUpAsync("Bank Book Store");

@@ -770,7 +770,7 @@ public sealed partial class LedgerService
             return null;
         }
 
-        var unpaid = Ageing.Unpaid((await db.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == customerId && (e.BillId == null || e.BillId != billId))
+        var unpaid = Ageing.Unpaid((await db.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == customerId && (e.BillId == null || e.BillId != billId) && e.ChequeStatus != ChequeStatus.Bounced)
             .Select(e => new { e.OccurredAt, e.Amount }).ToListAsync(ct)).Select(e => new Ageing.Entry(e.OccurredAt, e.Amount)));
         if (maxBills is { } most && unpaid.Count >= most)
         {
@@ -971,7 +971,8 @@ public sealed partial class LedgerService
             bill.ExchangeCredit,
             bill.ExchangeNoteId is { } exchangeId ? (await db.CreditNotes.AsNoTracking().Where(n => n.Id == exchangeId).Select(n => new { n.FinancialYear, n.Number, n.TaxFree }).SingleOrDefaultAsync(cancellationToken)) is { } x ? CreditNote.No(x.FinancialYear, x.Number, x.TaxFree) : null : null,
             bill.PlaceOfSupply, Payments: bill.Parts(), Counter: bill.Counter, Fields: BillFields.Values(bill.Fields), DueOn: bill.DueOn, DiscountReason: bill.DiscountReason,
-            EcoOperator: bill.EcoOperator, EcoGstin: bill.EcoGstin, RoundOff: bill.RoundOff);
+            EcoOperator: bill.EcoOperator, EcoGstin: bill.EcoGstin, RoundOff: bill.RoundOff,
+            Cheques: await Ledger.Cheques.OfBillAsync(db, id, cancellationToken));
     }
 
     /// <summary>

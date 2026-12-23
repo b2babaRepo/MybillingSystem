@@ -1,16 +1,19 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { backDate, backDatedAt, firstBackDate, newMobile, newNamed, setBillParty, todayIso, useBillParty } from '../lib/billParty'
-import { addCustomer, useCustomers } from '../lib/data'
-import { formatRupees } from '../lib/format'
-import { shownError } from '../lib/notify'
+import { useCustomers } from '../lib/data'
+import { formatPhone, formatRupees } from '../lib/format'
+import { Avatar, useBillDetails } from './CustomerFinder'
+import { NewCustomerSheet } from './CustomerForm'
+import { NewSupplierSheet } from './SupplierForm'
+import { shownLocale } from '../i18n'
 import { useShopSettings } from '../lib/reports'
 import { GST_STATES, stateLabel } from '../lib/states'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; gstin?: string | null; paymentDays?: number | null; isActive?: boolean; drugLicenceExpiry?: string | null }
-interface Pick { id: string; name: string; sub: string; also?: string }
+interface Pick { id: string; name: string; sub: string; due: number; also?: string }
 
 const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
 
@@ -26,11 +29,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
   const suppliers = useQuery({ queryKey: [shopId, 'suppliers'], queryFn: () => api<Supplier[]>('/v1/suppliers'), enabled: buying }).data ?? []
   const customer = buying ? null : customers.find((c) => c.id === id) ?? null
   const supplier = buying ? suppliers.find((s) => s.id === id) ?? null : null
-  const details = useQuery({
-    queryKey: [shopId, 'bill-details', id],
-    queryFn: () => api<{ gstin: string | null; state: string | null }>(`/v1/customers/${id}/bill-details`),
-    enabled: !buying && !!id,
-  }).data
+  const details = useBillDetails(shopId, buying ? '' : id)
   const expiring = useQuery({
     queryKey: [shopId, 'batches', 'expiring-by-supplier', 120],
     queryFn: () => api<{ supplierId: string | null; batches: { inHand: number }[] }[]>('/v1/batches/expiring-by-supplier?days=120'),
@@ -48,56 +47,20 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
   }).data?.billNo
 
   const [text, setText] = useState<string | null>(null)
-  // A new customer by mobile: the number typed that nobody has, then their name. Added at once (offline too, by the
-  // outbox), so the bill is theirs; until the server answers, the name shows from here.
-  const [adding, setAdding] = useState<{ phone: string; name: string } | null>(null)
+  // Someone new opens the full form over the bill with what was typed in it. Until the server answers, the name shows from here.
+  const [adding, setAdding] = useState<string | null>(null)
   const [made, setMade] = useState<{ id: string; name: string } | null>(null)
   const fresh = buying || text === null ? null : newMobile(text, customers.map((c) => c.phone))
   const name = customer?.name ?? supplier?.name ?? (made && made.id === id ? made.name : '')
   const q = (text ?? '').trim().toLowerCase()
   const all: Pick[] = buying
-    ? suppliers.filter((s) => s.isActive !== false).map((s) => ({ id: s.id, name: s.name, sub: s.phone ?? '', also: (s.gstin ?? '').toLowerCase() }))
-    : customers.map((c) => ({ id: c.id, name: c.name, sub: c.phone ?? '' }))
+    ? suppliers.filter((s) => s.isActive !== false).map((s) => ({ id: s.id, name: s.name, sub: s.phone ?? '', due: s.due, also: (s.gstin ?? '').toLowerCase() }))
+    : customers.map((c) => ({ id: c.id, name: c.name, sub: c.phone ?? '', due: c.balance }))
   const hits = text === null ? [] : all.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sub.includes(q) || (!!p.also && p.also.includes(q))).slice(0, 6)
-  const [addError, setAddError] = useState('')
-  // A distributor buying from for the first time: the name is enough, the rest is filled in on their page later.
-  const queryClient = useQueryClient()
-  const newSupplier = buying && q.length >= 2 && hits.length === 0 ? (text ?? '').trim() : null
-  const addSupplier = async (supplierName: string) => {
-    try {
-      const newId = crypto.randomUUID()
-      await api('/v1/suppliers', 'POST', { id: newId, name: supplierName })
-      await queryClient.invalidateQueries({ queryKey: [shopId, 'suppliers'] })
-      setBillParty({ supplierId: newId })
-      setText(null)
-    } catch (e) {
-      shownError(e)
-    }
-  }
-  const startAdding = (phone: string) => { setAdding({ phone, name: '' }); setAddError(''); setText(null) }
-  const addNew = async () => {
-    if (!adding || !adding.name.trim()) return
-    try {
-      const newId = await addCustomer(shopId, adding.name.trim(), adding.phone)
-      setMade({ id: newId, name: adding.name.trim() })
-      setBillParty({ customerId: newId })
-      setAdding(null)
-    } catch (e) {
-      setAddError(shownError(e))
-    }
-  }
-  // A first-time customer typed by name (and number): added at once, so a credit sale doesn't mean leaving the bill.
-  const named = buying || text === null || fresh || hits.length > 0 ? null : newNamed(text, customers.map((c) => c.phone))
-  const addNamed = async (who: { name: string; phone: string }) => {
-    try {
-      const newId = await addCustomer(shopId, who.name, who.phone)
-      setMade({ id: newId, name: who.name })
-      setBillParty({ customerId: newId })
-      setText(null)
-    } catch (e) {
-      setAddError(shownError(e))
-    }
-  }
+  // Nobody by that name or number: Enter opens the form for them.
+  const typed = (text ?? '').trim()
+  const canAdd = typed.length >= 2 && (buying ? hits.length === 0 : !!(fresh || newNamed(typed, customers.map((c) => c.phone))))
+  const startAdding = (what: string) => { setAdding(what); setText(null) }
   const choose = (pid: string) => { setBillParty(buying ? { supplierId: pid } : { customerId: pid }); setText(null) }
 
   const gstin = buying ? supplier?.gstin ?? null : details?.gstin ?? null
@@ -134,52 +97,41 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
           <div className="flex gap-1">
             <input id="bill-party" autoComplete="off" value={text ?? name} placeholder={buying ? t('partyHead.findSupplier') : t('partyHead.walkIn')}
               onFocus={() => setText('')} onBlur={() => setTimeout(() => setText(null), 150)} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Enter' && fresh) { e.preventDefault(); startAdding(fresh) } else if (e.key === 'Enter' && named) { e.preventDefault(); void addNamed(named) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && hits[0]) { e.preventDefault(); choose(hits[0].id) } else if (e.key === 'Enter' && canAdd) { e.preventDefault(); startAdding(typed) } else if (e.key === 'Escape') { setText(null); e.currentTarget.blur() } }}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
           </div>
-          {fresh && hits.length === 0 && (
-            <button onMouseDown={(e) => { e.preventDefault(); startAdding(fresh) }}
-              className="absolute z-30 mt-1 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
-              {t('partyHead.newByPhone', { phone: fresh })} <span className="text-xs font-normal text-gray-400">Enter</span>
-            </button>
+          {!id && text === null && counter && (
+            <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button type="button" onClick={() => startAdding('')} className="min-h-11 rounded-xl border-[1.5px] border-brand bg-white px-3.5 text-sm font-bold text-brand-strong hover:bg-brand-soft">+ {t('partyForm.newCustomer')}</button>
+              <span className="text-xs text-muted max-sm:hidden">{t('partyForm.walkIn')}</span>
+            </span>
           )}
-          {named && (
-            <button onMouseDown={(e) => { e.preventDefault(); void addNamed(named) }}
-              className="absolute z-30 mt-1 min-h-11 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
-              {t('partyHead.newByName', { name: named.name })}{named.phone && <span className="font-normal text-gray-500"> · {named.phone}</span>} <span className="text-xs font-normal text-gray-400">Enter</span>
-            </button>
-          )}
-          {!adding && addError && <p role="alert" className="mt-1 text-xs text-red-700">{addError}</p>}
-          {newSupplier && (
-            <button onMouseDown={(e) => { e.preventDefault(); void addSupplier(newSupplier) }}
-              className="absolute z-30 mt-1 min-h-11 w-full rounded-lg bg-white px-3 py-2 text-left text-sm font-semibold text-emerald-700 shadow-lg ring-1 ring-gray-200 hover:bg-gray-50">
-              {t('stripSale.newSupplier', { name: newSupplier })}
-            </button>
-          )}
-          {adding && (
-            <div className="absolute z-30 mt-1 flex w-full flex-col gap-2 rounded-lg bg-white p-3 text-sm shadow-lg ring-1 ring-gray-200">
-              <label htmlFor="bill-party-new" className="text-xs text-gray-500">{t('partyHead.newName', { phone: adding.phone })}</label>
-              <div className="flex gap-2">
-                <input id="bill-party-new" autoFocus autoComplete="off" maxLength={120} value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void addNew() } else if (e.key === 'Escape') setAdding(null) }}
-                  className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2" />
-                <button onClick={() => void addNew()} disabled={!adding.name.trim()} className="rounded-lg bg-emerald-600 px-3 font-semibold text-white disabled:opacity-40">{t('partyHead.add')}</button>
-                <button onClick={() => setAdding(null)} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-gray-500">×</button>
-              </div>
-              {addError && <p role="alert" className="text-xs text-red-700">{addError}</p>}
-              <p className="text-xs text-gray-400">{t('partyHead.newHint')}</p>
-            </div>
-          )}
-          {hits.length > 0 && (
-            <ul role="listbox" className="absolute z-30 mt-1 w-full rounded-lg bg-white text-sm shadow-lg ring-1 ring-gray-200">
+          {!buying && customer && made?.id === id && <p role="status" className="mt-1 text-sm font-semibold text-green-800">{t('partyForm.savedToBill')}</p>}
+          {!buying && customer && <p className="mt-1 truncate text-sm text-muted">{[customer.phone ? formatPhone(customer.phone) : t('partyForm.noMobile'), details?.address].filter(Boolean).join(' · ')}</p>}
+          {adding !== null && (buying
+            ? <NewSupplierSheet shopId={shopId} name={adding} onClose={() => setAdding(null)} />
+            : <NewCustomerSheet shopId={shopId} typed={adding} forBill onClose={() => setAdding(null)} onSaved={(newId, newName, existing) => { setMade(existing ? null : { id: newId, name: newName }); setBillParty({ customerId: newId }) }} />)}
+          {(hits.length > 0 || canAdd) && text !== null && (
+            <ul role="listbox" className="absolute z-30 mt-1 max-h-[60vh] w-full overflow-y-auto rounded-xl bg-white text-sm shadow-lg ring-1 ring-gray-200">
               {hits.map((p, i) => (
                 <li key={p.id} role="option" aria-selected={i === 0}>
-                  <button onMouseDown={(e) => { e.preventDefault(); choose(p.id) }} className={`flex w-full justify-between px-3 py-2 text-left hover:bg-gray-50 ${i === 0 ? 'bg-gray-50' : ''}`}>
-                    <span>{p.name}</span><span className="text-xs text-gray-400">{p.sub}</span>
+                  <button type="button" onMouseDown={(e) => { e.preventDefault(); choose(p.id) }} className={`flex min-h-14 w-full items-center gap-3 px-3 py-1.5 text-left hover:bg-brand-soft ${i === 0 ? 'bg-brand-soft/60' : ''}`}>
+                    <Avatar name={p.name} />
+                    <span className="min-w-0 flex-1"><b className="block truncate text-base">{p.name}</b>{p.sub && <span className="block text-muted">{p.sub}</span>}</span>
+                    {p.due > 0 && <span className="shrink-0 font-semibold text-due">{t(buying ? 'partyForm.youOwe' : 'billFind.owes', { amount: formatRupees(p.due) })}</span>}
                   </button>
                 </li>
               ))}
+              {canAdd && (
+                <li role="option" aria-selected={hits.length === 0}>
+                  <button type="button" onMouseDown={(e) => { e.preventDefault(); startAdding(typed) }} className="flex min-h-14 w-full items-center gap-3 border-t border-line px-3 py-1.5 text-left hover:bg-brand-soft">
+                    <Avatar name="+" />
+                    <span className="min-w-0"><b className="block truncate text-base text-brand-strong">{t(buying ? 'partyForm.addSupplierAs' : 'partyForm.addAs', { text: typed })}</b>
+                      <span className="block text-muted">{t(hits.length ? 'partyForm.noneRight' : buying ? 'partyForm.noneFoundSupplier' : 'partyForm.noneFound')}</span></span>
+                  </button>
+                </li>
+              )}
             </ul>
           )}
         </div>
@@ -193,6 +145,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
         <div className={id ? '' : 'max-sm:hidden'}>
           <p className="text-xs text-gray-500">{buying ? t('partyHead.youOwe') : t('partyHead.theyOwe')}</p>
           <p className={`text-lg font-semibold ${balance > 0 ? 'text-amber-700' : 'text-gray-700'}`}>{id ? formatRupees(balance) : '—'}</p>
+          {!buying && !!id && details?.bills !== undefined && <p className="text-xs text-muted">{details.lastBillAt ? t('partyForm.historyLine', { date: new Date(details.lastBillAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }), count: details.bills }) : t('partyForm.firstBill')}</p>}
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-2 text-xs empty:hidden">

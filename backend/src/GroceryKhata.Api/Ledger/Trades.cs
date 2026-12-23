@@ -190,7 +190,7 @@ public sealed record CustomerBrandDiscountDto(string Brand, decimal? Percent);
 public sealed record CustomerRouteRequest(string? Route);
 
 /// <summary>What a bill needs to know about its customer: where the tax goes, and whether the bill has an address.</summary>
-public sealed record CustomerBillDetails(string? Gstin, string? Address, string? State);
+public sealed record CustomerBillDetails(string? Gstin, string? Address, string? State, DateTimeOffset? LastBillAt = null, int Bills = 0);
 
 /// <summary>What a contractor's khata adds up to at one site.</summary>
 public sealed record SiteTotal(string Site, int Bills, decimal Billed, int OpenChallans);
@@ -228,7 +228,8 @@ public static class TradeEndpoints
             Results.Ok(new CustomerAddressRequest(await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => c.Address).SingleOrDefaultAsync(ct))));
         shop.MapPut("/customers/{id:guid}/address", SetAddressAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapGet("/customers/{id:guid}/bill-details", async (Guid id, AppDbContext db, CancellationToken ct) =>
-            await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => new CustomerBillDetails(c.Gstin, c.Address, c.State)).SingleOrDefaultAsync(ct) is { } details
+            await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => new CustomerBillDetails(c.Gstin, c.Address, c.State,
+                db.Bills.Where(b => b.CustomerId == c.Id && b.CancelledAt == null).Max(b => (DateTimeOffset?)b.OccurredAt), db.Bills.Count(b => b.CustomerId == c.Id && b.CancelledAt == null))).SingleOrDefaultAsync(ct) is { } details
                 ? Results.Ok(details) : Results.NotFound());
         shop.MapPut("/customers/{id:guid}/state", SetStateAsync).RequireAuthorization(AppPolicies.ShopOwner);
         shop.MapPut("/customers/{id:guid}/price-group", SetPriceGroupAsync).RequireAuthorization(AppPolicies.ShopOwner);

@@ -63,9 +63,9 @@ public static class PharmacyMonth
         var expiryLoss = settled.Sum(r => Math.Max(0, r.Value - (r.CreditAmount ?? 0)));
         var expired = await db.ProductBatches.AsNoTracking().Where(b => b.Quantity > 0 && b.Expiry < today).Select(b => new { b.Quantity, b.CostPrice }).ToListAsync(ct);
 
-        // Money received: bills paid at the counter, and khata payments taken later.
+        // Money received: bills paid at the counter, and khata payments taken later, less those removed or bounced.
         var counter = bills.SelectMany(b => b.Parts()).GroupBy(p => p.Mode).ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
-        var khata = await db.LedgerEntries.AsNoTracking().Where(e => e.Kind == LedgerEntryKind.Payment && e.BillId == null && (e.OccurredAt >= start && e.OccurredAt < end))
+        var khata = await db.LedgerEntries.AsNoTracking().Where(e => (e.Kind == LedgerEntryKind.Payment || (e.Kind == LedgerEntryKind.Reversal && e.PaymentMode != null)) && e.BillId == null && (e.OccurredAt >= start && e.OccurredAt < end))
             .GroupBy(e => e.PaymentMode).Select(g => new { g.Key, Total = -g.Sum(e => e.Amount) }).ToListAsync(ct);
         // Less money handed back to walk-ins on this month's credit notes, the way it went back.
         decimal Received(PaymentMode mode) => counter.GetValueOrDefault(mode) + khata.Where(k => (k.Key ?? PaymentMode.Cash) == mode).Sum(k => k.Total)

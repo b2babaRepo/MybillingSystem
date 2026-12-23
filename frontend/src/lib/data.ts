@@ -135,11 +135,20 @@ export function installSyncHandler(queryClient: QueryClient) {
 
 // ---- Writes: all go through the outbox, so they work the same online and offline. ----
 
-export async function addCustomer(shopId: string, name: string, phone: string, nameLater = false) {
+/** What the new-customer form asks beyond name and mobile; it goes with the customer in one write, so a helper can send it too. */
+export interface CustomerExtras {
+  details?: Record<string, string | null>
+  birthday?: string | null
+  anniversary?: string | null
+  creditLimit?: number | null
+  creditDays?: number | null
+}
+
+export async function addCustomer(shopId: string, name: string, phone: string, nameLater = false, extras: CustomerExtras = {}) {
   if (!phoneOk(phone)) throw new Error('Enter a valid 10-digit mobile number, or leave it empty.')
   const id = uuidv7()
   // "Name later": udhaar to someone who gave no name yet; the server numbers it ("Name later 3").
-  await enqueue({ id, shopId, kind: 'customer', path: '/v1/customers', body: { id, name: nameLater ? 'Name later' : name, phone: phone || null, nameLater }, label: `+ ${nameLater ? 'Name later' : name}` })
+  await enqueue({ id, shopId, kind: 'customer', path: '/v1/customers', body: { id, name: nameLater ? 'Name later' : name, phone: phone || null, nameLater, ...extras }, label: `+ ${nameLater ? 'Name later' : name}` })
   return id
 }
 
@@ -154,6 +163,8 @@ export async function addKhataEntry(
   cheque?: { no: string; bank: string; date: string },
   /** A payment for bills the customer chose: each pays that bill first. */
   bills?: { billId: string; amount: number }[],
+  /** Handed over with a sale: it pays that bill first, and is refused if the bill was. */
+  forBillId?: string,
 ) {
   const id = uuidv7()
   const isCheque = type === 'payment' && paymentMode === 'cheque' && !!cheque
@@ -175,6 +186,7 @@ export async function addKhataEntry(
       chequeBank: isCheque && cheque.bank.trim() ? cheque.bank.trim() : null,
       chequeDate: isCheque && cheque.date ? cheque.date : null,
       bills: type === 'payment' && bills?.length ? bills : undefined,
+      forBillId,
     },
     customerId: customer.id,
     delta: type === 'credit' ? amount : -amount,

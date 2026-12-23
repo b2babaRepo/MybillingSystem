@@ -71,8 +71,11 @@ export function Balance({ amount, large = false, owes }: { amount: number; large
   )
 }
 
-/** A panel that slides up from the bottom: as wide as the app, never taller than the screen, with a close button. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/**
+ * A panel that slides up from the bottom: as wide as the app, never taller than the screen, with a close button.
+ * `keep`: a tap outside doesn't close it, so a half-filled form isn't lost to a slip.
+ */
+export function Sheet({ title, onClose, children, keep = false }: { title: string; onClose: () => void; children: ReactNode; keep?: boolean }) {
   const { t } = useTranslation()
   useBackToClose(true, onClose)
   useEffect(() => {
@@ -81,7 +84,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 lg:items-center lg:p-6" onClick={onClose}>
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 lg:items-center lg:p-6 print:hidden" onClick={keep ? undefined : onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[calc(100dvh-1.5rem)] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl bg-ground p-4 pb-[calc(2rem+env(safe-area-inset-bottom))] lg:max-w-lg lg:rounded-3xl lg:p-5" onClick={(e) => e.stopPropagation()}>
         <div aria-hidden className="mx-auto -mt-1 mb-3 h-1.5 w-10 rounded-full bg-line lg:hidden" />
         <div className="mb-3 flex items-center justify-between gap-2">

@@ -60,7 +60,7 @@ public static class KhataDues
         var result = new List<KhataDueDto>();
         foreach (var k in khatas)
         {
-            var entries = await CustomerExtras.ReadAsShopAsync(scopes, k.ShopId, shopDb => shopDb.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == k.Id)
+            var entries = await CustomerExtras.ReadAsShopAsync(scopes, k.ShopId, shopDb => shopDb.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == k.Id && e.ChequeStatus != ChequeStatus.Bounced)
                 .Select(e => new Ageing.Entry(e.OccurredAt, e.Amount)).ToListAsync(ct));
             var (dueOn, amount, overdue) = Due(entries, k.Days, today);
             result.Add(new KhataDueDto(k.ShopId, k.Name, k.Id, k.Balance, k.Days, dueOn, amount, overdue));
@@ -89,7 +89,7 @@ public static class KhataDues
                 var list = new List<(Guid CustomerId, string Phone, decimal Amount, bool Today)>();
                 foreach (var c in customers)
                 {
-                    var entries = await shopDb.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == c.Id).Select(e => new Ageing.Entry(e.OccurredAt, e.Amount)).ToListAsync(ct);
+                    var entries = await shopDb.LedgerEntries.AsNoTracking().Where(e => e.CustomerId == c.Id && e.ChequeStatus != ChequeStatus.Bounced).Select(e => new Ageing.Entry(e.OccurredAt, e.Amount)).ToListAsync(ct);
                     var (dueOn, amount, _) = Due(entries, c.CreditDays!.Value, today);
                     if (dueOn == today || dueOn == today.AddDays(1))
                     {
