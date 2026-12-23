@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { afterSale, autoDetails, detailKind, detailLines, imeiLooksWrong, keyDetail, readDetails, writeDetails } from './itemDetails'
+import { afterSale } from './afterSale'
+import { autoDetails, detailKind, detailLines, imeiLooksWrong, keyDetail, readDetails, writeDetails } from './itemDetails'
 
 describe('what an item is asked for', () => {
   it('goes by HSN, then the name, then the shop', () => {

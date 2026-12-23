@@ -1,4 +1,4 @@
-import { afterSale } from './itemDetails'
+import { afterSale } from './afterSale'
 import { cartAmount } from './stripQty'
 import type { OutboxOp } from './outbox'
 import type { Customer, LedgerEntryKind, Product, Statement, StatementLine, Today } from './types'

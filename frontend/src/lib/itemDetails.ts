@@ -104,15 +104,6 @@ export const detailLines = (text: string | null | undefined, t: (key: string) =>
 /** An IMEI is 15 digits: said while typing, never a reason to stop the sale. */
 export const imeiLooksWrong = (value: string | undefined) => !!value?.trim() && value.split(/[,/]/).some((x) => x.replace(/\s/g, '').length > 0 && !/^\d{15}$/.test(x.replace(/\s/g, '')))
 
-/** One machine's own numbers, never another's (the server has the same list: BillTexts). */
-const unitFields: DetailField[] = ['serialNo', 'chassisNo', 'engineNo', 'imei', 'imei2', 'vehicleNo']
-
-/** An item's details once a machine is sold: the numbers that went on the bill are not the next one's. */
-export function afterSale(details: string, sold: string | null | undefined): string {
-  const gone = new Set((sold ?? '').split('\n').map((x) => x.trim()))
-  return details.split('\n').filter((line) => { const known = lineOf(line); return !(known && unitFields.includes(known[0]) && gone.has(line.trim())) }).join('\n')
-}
-
 /** What a bill line prints by itself: the item's details, with those of the machines picked for it. Two machines: "E-1, E-2". */
 export function autoDetails(item: string | null | undefined, units: (string | null | undefined)[] = []): string {
   const base = readDetails(item)
