@@ -1103,10 +1103,10 @@ public sealed partial class LedgerService
     }
 
     /// <summary>
-    /// The number the next bill dated <paramref name="at"/> will most likely get, for the counter's header ("next: MB/2026-27/0043").
+    /// The number the next bill dated <paramref name="at"/> will most likely get, for the counter's header ("next: GE043/26-27").
     /// Only a look: nothing is taken, so a bill saved meanwhile at another counter can move it on by one.
     /// </summary>
-    public async Task<string> PeekBillNoAsync(DateTimeOffset? at, CancellationToken cancellationToken)
+    public async Task<(string No, int Number)> PeekBillNoAsync(DateTimeOffset? at, CancellationToken cancellationToken)
     {
         var year = FinancialYear(OccurredAt(at));
         var last = (await db.Database.SqlQuery<int>($"""
@@ -1114,7 +1114,21 @@ public sealed partial class LedgerService
             WHERE shop_id = NULLIF(current_setting('app.shop_id', true), '')::uuid AND financial_year = {year}
             """).ToListAsync(cancellationToken)).SingleOrDefault();
         var prefix = await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.BillPrefix).SingleAsync(cancellationToken);
-        return Bill.No(prefix, year, last + 1);
+        return (Bill.No(prefix, year, last + 1), last + 1);
+    }
+
+    /// <summary>
+    /// The number this year's next bill gets, set by the owner to carry on from a paper bill book. Only upwards: a number
+    /// already given is never given again. False when it isn't above the last one.
+    /// </summary>
+    public static async Task<bool> StartBillNumberAsync(AppDbContext db, DateTimeOffset now, int next, CancellationToken ct)
+    {
+        var (year, last) = (FinancialYear(now), next - 1);
+        return await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO bill_counters (shop_id, financial_year, last_number)
+            VALUES (NULLIF(current_setting('app.shop_id', true), '')::uuid, {year}, {last})
+            ON CONFLICT (shop_id, financial_year) DO UPDATE SET last_number = {last} WHERE bill_counters.last_number <= {last}
+            """, ct) == 1;
     }
 
     private async Task<int> NextBillNumberAsync(string year, CancellationToken cancellationToken)

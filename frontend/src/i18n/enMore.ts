@@ -1595,8 +1595,9 @@ export const enMore = {
     chipOpen: 'Shift: {{counter}}', chipNone: 'No shift open',
   },
   billSetup: {
-    prefix: 'Bill number prefix', looksLike: 'New bills: {{no}}',
-    prefixHint: '1 to 3 letters or digits (your shop\'s initials). Bills already made keep their number; numbering goes on as before.',
+    prefix: 'Short name on bills', looksLike: 'New bills: {{no}}',
+    prefixHint: '1 to 3 letters or digits: your shop\'s initials, like GE for Girja Enterprises. Bills already made keep their number. Change the next number to carry on from your bill book; it can only go up.',
+    next: 'Next bill number', use: 'Print like {{no}}', tooLow: 'Bills up to there are already made this year. Use {{number}} or more.',
     fields: 'Your own bill fields', fieldsHint: 'Up to 4, filled on the bill screen and printed on the bill. Leave empty for none.',
     example0: 'PO no.', example1: 'Doctor', example2: 'Delivery date', example3: 'Site',
     scale: 'Weighing scale labels', scaleOff: 'Off', scaleWeight: 'Weight on label', scalePrice: 'Price on label', scaleOwn: 'Layout',

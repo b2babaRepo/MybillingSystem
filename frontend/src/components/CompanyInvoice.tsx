@@ -60,13 +60,14 @@ export function CompanyInvoice({ shopName, bill, customerName, phone, title, cop
   }
   const before = gstin ? 7 : 6
   const sum = (label: string, value: number) => (
-    <tr key={label}><td className={`${cell} border-t text-right`} colSpan={before}>{label}</td><td className="border-t border-black px-1.5 py-1 text-right font-semibold">{money(value)}</td></tr>
+    <tr><td className={`${cell} border-t text-right`} colSpan={before}>{label}</td><td className="border-t border-black px-1.5 py-1 text-right font-semibold">{money(value)}</td></tr>
   )
   const sameUnit = bill.lines.length > 0 && bill.lines.every((l) => l.unit === bill.lines[0].unit)
   const bank = look?.bankName || look?.bankAccount || look?.bankIfsc
   const head = `${cell} border-y text-xs font-bold`
   return (
-    <div className="company-invoice text-sm text-black">
+    <div className="not-print:max-sm:overflow-x-auto not-print:max-sm:overflow-y-hidden">
+    <div className="company-invoice min-w-[600px] text-sm text-black print:min-w-0">
       <div className="mb-1 grid grid-cols-[1fr_auto_1fr] items-end">
         <span />
         <h1 className="text-center text-lg font-extrabold uppercase">{title}</h1>
@@ -85,7 +86,7 @@ export function CompanyInvoice({ shopName, bill, customerName, phone, title, cop
           <div className="grid auto-rows-fr grid-cols-2">
             {boxes.map(([label, value], i) => (
               <div key={i} className={`min-w-0 border-black px-2 py-1 ${i % 2 ? '' : 'border-r'} ${i < boxes.length - 2 ? 'border-b' : ''}`}>
-                <p className="text-xs text-gray-700">{label}</p><p className="font-bold break-words">{value}</p>
+                <p className="text-xs text-gray-700">{label}</p><p className={`font-bold ${i === 0 ? 'whitespace-nowrap' : 'break-words'}`}>{value}</p>
               </div>
             ))}
           </div>
@@ -197,6 +198,7 @@ export function CompanyInvoice({ shopName, bill, customerName, phone, title, cop
         </div>
       </div>
       <p className="mt-1 text-center text-xs">{t('billFormat.computer')}</p>
+    </div>
     </div>
   )
 }

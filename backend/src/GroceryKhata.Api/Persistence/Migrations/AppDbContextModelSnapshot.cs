@@ -5048,8 +5048,8 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnName("place_of_supply");
 
                     b.Property<string>("Prefix")
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
                         .HasColumnName("prefix");
 
                     b.Property<decimal>("RoundOff")
@@ -16720,8 +16720,8 @@ namespace GroceryKhata.Api.Persistence.Migrations
                         .HasColumnName("bill_passcode_hash");
 
                     b.Property<string>("BillPrefix")
-                        .HasMaxLength(3)
-                        .HasColumnType("character varying(3)")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
                         .HasColumnName("bill_prefix");
 
                     b.Property<bool>("BlockBelowStock")

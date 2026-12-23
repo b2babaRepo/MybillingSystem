@@ -394,10 +394,13 @@ public static class SubsidyFarmers
         if (await FindAsync(db, id, ct) is not { } farmer) return TypedResults.NotFound();
         if (await LiveSubsidies(db).AnyAsync(s => s.ApplicationNo == farmer.ReferenceNo, ct)) return Invalid("BillNo", "This farmer's machine is already on a bill.");
         var typed = request.BillNo?.Trim() ?? "";
-        if (!int.TryParse(typed.Split('/')[^1], out var number)) return Invalid("BillNo", "Enter the bill number, as printed on the bill.");
+        var named = BillNumbers.Read(typed);
+        var number = named?.Number ?? 0;
+        if (named is null && !int.TryParse(typed.Split('/')[^1], out number)) return Invalid("BillNo", "Enter the bill number, as printed on the bill.");
         var candidates = await db.Bills.AsNoTracking().Where(b => b.Number == number && b.CancelledAt == null).OrderByDescending(b => b.OccurredAt)
             .Select(b => new { b.Id, b.Prefix, b.FinancialYear, b.Number }).Take(20).ToListAsync(ct);
-        var matches = typed.Contains('/') ? candidates.Where(b => string.Equals(Bill.No(b.Prefix, b.FinancialYear, b.Number), typed, StringComparison.OrdinalIgnoreCase)).ToList() : candidates;
+        var matches = named is { } wanted ? candidates.Where(b => b.Prefix == wanted.Prefix && (wanted.Year is null || b.FinancialYear == wanted.Year)).ToList()
+            : typed.Contains('/') ? candidates.Where(b => string.Equals(Bill.No(b.Prefix, b.FinancialYear, b.Number), typed, StringComparison.OrdinalIgnoreCase)).ToList() : candidates;
         if (matches.Count == 0) return Invalid("BillNo", "No bill has that number.");
         if (matches.Count > 1) return Invalid("BillNo", "More than one bill has that number. Enter it in full, as printed.");
 

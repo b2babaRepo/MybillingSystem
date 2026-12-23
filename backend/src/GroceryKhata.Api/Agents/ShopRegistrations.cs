@@ -401,7 +401,7 @@ public static class ShopRegistrationEndpoints
             await db.RefreshTokens.Where(t => t.UserId == user.Id && t.RevokedAt == null).ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
         }
 
-        var shop = new Shop { Name = r.ShopName, Slug = AuthService.NewSlug(r.ShopName), Area = r.Market, Type = r.Type, Gstin = r.Gstin, ApprovedAt = now };
+        var shop = new Shop { Name = r.ShopName, BillPrefix = Ledger.BillNumbers.ForNewShop(r.ShopName), Slug = AuthService.NewSlug(r.ShopName), Area = r.Market, Type = r.Type, Gstin = r.Gstin, ApprovedAt = now };
         // What the agent collected at the shop stays with it.
         (shop.Address, shop.Latitude, shop.Longitude) = (r.Address[..Math.Min(r.Address.Length, 200)], r.Latitude, r.Longitude);
         var marketName = r.Market.Trim().ToLower();

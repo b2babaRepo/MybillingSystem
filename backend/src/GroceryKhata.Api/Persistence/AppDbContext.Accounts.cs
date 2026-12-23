@@ -90,7 +90,7 @@ public sealed partial class AppDbContext
             b.Property(s => s.ContractorDiscountPercent).HasPrecision(5, 2);
             b.Property(s => s.DealerDiscountPercent).HasPrecision(5, 2);
             b.Property(s => s.State).HasMaxLength(80);
-            b.Property(s => s.BillPrefix).HasMaxLength(3);
+            b.Property(s => s.BillPrefix).HasMaxLength(4);
             b.Property(s => s.BillFields).HasColumnType("jsonb");
             b.Property(s => s.BankAccounts).HasColumnType("jsonb");
             b.Property(s => s.District).HasMaxLength(80);

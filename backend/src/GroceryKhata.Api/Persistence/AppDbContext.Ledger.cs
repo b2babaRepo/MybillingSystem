@@ -455,7 +455,7 @@ public sealed partial class AppDbContext
             b.Property(x => x.DiscountReason).HasMaxLength(200);
             b.ToTable("bills");
             b.Property(x => x.Payments).HasColumnType("jsonb");
-            b.Property(x => x.Prefix).HasMaxLength(3);
+            b.Property(x => x.Prefix).HasMaxLength(4);
             b.Property(x => x.Fields).HasColumnType("jsonb");
             b.Property(x => x.Comment).HasMaxLength(BillTexts.Max);
             b.HasTenantKey();

@@ -160,17 +160,17 @@ public sealed class HardeningTests(ApiFactory api)
         }
 
         var before = await BillAsync();
-        Assert.DoesNotContain("PS/", before.GetProperty("billNo").GetString());
+        Assert.DoesNotContain("PX", before.GetProperty("billNo").GetString());
 
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Prefix Store", billPrefix = "ABCD" })).StatusCode);
-        (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Prefix Store", billPrefix = "ps", billFields = new[] { "PO no.", " ", "Site" } })).EnsureSuccessStatusCode();
+        (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Prefix Store", billPrefix = "px", billFields = new[] { "PO no.", " ", "Site" } })).EnsureSuccessStatusCode();
         var settings = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop")).RootElement;
-        Assert.Equal("PS", settings.GetProperty("billPrefix").GetString());
+        Assert.Equal("PX", settings.GetProperty("billPrefix").GetString());
         Assert.Equal(["PO no.", "Site"], settings.GetProperty("billFields").EnumerateArray().Select(f => f.GetString()));
 
         var after = await BillAsync(new[] { new { label = "PO no.", value = "4471" }, new { label = "Site", value = " " } });
         var number = after.GetProperty("billNo").GetString()!;
-        Assert.StartsWith("PS/", number);
+        Assert.StartsWith("PX", number);
         Assert.True(number.Length <= 16);
         var fields = after.GetProperty("fields").EnumerateArray().ToList();
         Assert.Single(fields); // the blank one is dropped
@@ -190,14 +190,22 @@ public sealed class HardeningTests(ApiFactory api)
         async Task<string> NextAsync() => JsonDocument.Parse(await shop.GetStringAsync("/api/v1/bills/next-number")).RootElement.GetProperty("billNo").GetString()!;
 
         var first = await NextAsync();
-        Assert.StartsWith("NN/", first);
-        Assert.EndsWith("/0001", first);
+        Assert.StartsWith("NN001/", first);
         Assert.Equal(first, await NextAsync()); // a look doesn't use the number up
 
         var saved = await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Atta", quantity = 1m, unitPrice = 50m } }, paidAmount = 50m, paymentMode = "cash" });
         saved.EnsureSuccessStatusCode();
         Assert.Equal(first, JsonDocument.Parse(await saved.Content.ReadAsStringAsync()).RootElement.GetProperty("billNo").GetString());
-        Assert.EndsWith("/0002", await NextAsync());
+        Assert.StartsWith("NN002/", await NextAsync());
+
+        // The same settings saved again change nothing; the number moves on from a paper bill book, never back.
+        (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Next Number Store", billPrefix = "NN", nextBillNumber = 47 })).EnsureSuccessStatusCode();
+        Assert.StartsWith("NN047/", await NextAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Next Number Store", nextBillNumber = 46 })).StatusCode);
+        (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Next Number Store", shortBillNo = false })).EnsureSuccessStatusCode();
+        Assert.StartsWith("NN/", await NextAsync());
+        (await shop.PutAsJsonAsync("/api/v1/shop", new { name = "Next Number Store", billPrefix = "NN" })).EnsureSuccessStatusCode();
+        Assert.StartsWith("NN/", await NextAsync()); // a shop on the older way stays on it
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+import { useFollowLine } from '../lib/useFollowLine'
 import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/payRef'
 import { PaymentRefBox } from '../components/PaymentRefBox'
 import { inPacks } from '../lib/packs'
@@ -381,13 +382,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const stripOf = (l: CartLine) => { const p = l.productId ? productById.get(l.productId) : undefined; return p && inStrips(p) ? p : null }
   /** Where − or + takes the line: a piece, a strip, a tablet of an open strip, 50 g, or ₹5 on one asked in rupees; 0 takes it off. */
   const stepTo = (l: CartLine, by: 1 | -1) => stripOf(l) ? stripStep(l.quantity, by, stripOf(l)!.unitsPerPack!) : !looseOf(l) ? Math.max(0, Math.round((l.quantity + by) * 1000) / 1000) : l.asked && !tab.exclusive ? rupeeStep(l.asked, by) : looseStep(l.quantity, by)
-  // On a phone a new line may land under the bar or off the screen: bring the last one into view.
-  const lines = tab.cart.length
-  const before = useRef(lines)
-  useEffect(() => {
-    if (lines > before.current && onPhone()) document.querySelector(`[data-line="${lines - 1}"]`)?.scrollIntoView({ block: 'nearest' })
-    before.current = lines
-  }, [lines])
+  // The newest line stays in view as items go in; on a computer with the row for the next item under it.
+  useFollowLine(tab.cart, (line) => (!onPhone() && line === tab.cart.length - 1 ? document.querySelector('[data-next]') : null) ?? document.querySelector(`[data-line="${line}"]`))
   const showRx = () => {
     const boxes = [...document.querySelectorAll<HTMLInputElement>('[data-rx] input')].filter((x) => x.getClientRects().length > 0)
     const first = boxes.find((x) => !x.value.trim()) ?? boxes[0]
@@ -680,6 +676,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
 
       <div className="flex flex-col gap-4">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
+      {/* On a computer the item box, the total and the save buttons stay put while the list below follows the newest item. */}
+      <div className="max-lg:contents lg:sticky lg:top-16 lg:z-[6] lg:-mx-5 lg:flex lg:flex-col lg:gap-3 lg:bg-[var(--bl-bg)] lg:px-5 lg:py-2">
       <header className={`flex flex-wrap items-center gap-2 max-lg:relative max-lg:min-h-12 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:[scrollbar-width:none] [&>button]:shrink-0 ${switchGap ? 'max-lg:mr-44' : ''}`}>
         <h1 className="mr-2 max-lg:sr-only text-xl font-bold">{t('billCounter.title')}</h1>
         {tabs.map((x, i) => (
@@ -792,6 +790,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
           )}
         </div>
         </div>
+      </div>
         {miss && <p role="alert" className="text-sm font-semibold text-[var(--bl-due)]">{t('billCounter.noCode', { code: miss })}</p>}
         {hits === 0 && query.trim().length >= 2 && !miss && <p className={`text-sm ${muted}`}>{t('billCounter.noMatch', { text: query.trim() })}</p>}
 
@@ -826,7 +825,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                   const notes = l.productId && ((p?.schedule || medical) || isOwner)
                   return (
                   <Fragment key={i}>
-                  <tr className={`border-t border-[var(--bl-line)] max-lg:grid max-lg:grid-cols-12 max-lg:mb-2 max-lg:scroll-mt-40 max-lg:scroll-mb-56 max-lg:items-end max-lg:gap-x-2 max-lg:rounded-2xl max-lg:border max-lg:bg-[var(--bl-card)] max-lg:p-3 ${infoAt === i ? 'lg:bg-[var(--bl-card2)]' : ''}`} data-line={i} onFocusCapture={() => setInfoAt(i)} onClick={() => setInfoAt(i)}>
+                  <tr className={`border-t border-[var(--bl-line)] max-lg:grid max-lg:grid-cols-12 max-lg:mb-2 max-lg:scroll-mt-40 max-lg:scroll-mb-56 lg:scroll-mt-72 lg:scroll-mb-6 max-lg:items-end max-lg:gap-x-2 max-lg:rounded-2xl max-lg:border max-lg:bg-[var(--bl-card)] max-lg:p-3 ${infoAt === i ? 'lg:bg-[var(--bl-card2)]' : ''}`} data-line={i} onFocusCapture={() => setInfoAt(i)} onClick={() => setInfoAt(i)}>
                     <td className={`py-2 tabular-nums max-lg:hidden ${muted}`}>{String(i + 1).padStart(2, '0')}</td>
                     <td className="min-w-0 py-2.5 max-lg:col-span-8 max-lg:self-start max-lg:py-1"><span className="text-lg font-semibold max-lg:leading-tight">{l.name}</span>
                       <span className={`block text-sm ${muted}`}>{looseOf(l) && l.asked && !tab.exclusive && <b className="text-[var(--bl-ink)] lg:hidden">{said(l)} </b>}{[looseOf(l) ? null : stripOf(l) ? t('stripSale.perStrip', { count: stripOf(l)!.unitsPerPack! }) : t(`units.${l.unit}`), p?.salt, p?.hsnCode ? `HSN ${p.hsnCode}` : null, p?.rack ? t('billLook.rack', { rack: p.rack }) : null].filter(Boolean).join(' · ')}{!noGst && gstOf(l) != null && <span className="lg:hidden"> {t('billLook.gst')} {gstOf(l)}%</span>}</span>
@@ -914,7 +913,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                   </tr>
                 )}
                 {/* A phone adds from the box on top, which stays in view. */}
-                <tr className="border-t border-[var(--bl-line)] max-lg:hidden"><td colSpan={10} className="pt-1">
+                <tr data-next className="scroll-mt-72 scroll-mb-6 border-t border-[var(--bl-line)] max-lg:hidden"><td colSpan={10} className="pt-1">
                   <input ref={rowBox} value={inRow ? text : ''} onChange={(e) => { setText(e.target.value); setPick(0) }} onFocus={() => setInRow(true)} onKeyDown={boxKeys}
                     aria-label={t('billLook.nextItem')} placeholder={`+ ${t('billLook.nextItem')}`}
                     className="h-10 w-full rounded-lg bg-transparent px-1 text-sm outline-none placeholder:text-[var(--bl-muted)] focus:bg-[var(--bl-card2)]" />

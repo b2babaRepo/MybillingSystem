@@ -1,3 +1,4 @@
+import { billNumberText, financialYear } from '../lib/billNumber'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useMemo, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -31,12 +32,12 @@ export function PrintLookPanel() {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const current = useQuery({ queryKey: ['print-look'], queryFn: () => api<BillPrint>('/v1/shop/print') })
-  const shop = useQuery({ queryKey: ['print-look', 'shop'], queryFn: () => api<{ name: string; address?: string | null; gstin?: string | null }>('/v1/shop') }).data
+  const shop = useQuery({ queryKey: ['print-look', 'shop'], queryFn: () => api<{ name: string; address?: string | null; gstin?: string | null; billPrefix?: string | null; shortBillNo?: boolean }>('/v1/shop') }).data
   if (!current.data) return null
   return <PrintLookForm shop={shop} initial={current.data} onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['print-look'] }); void queryClient.invalidateQueries({ queryKey: ['print'] }) }} t={t} />
 }
 
-function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; address?: string | null; gstin?: string | null }; initial: BillPrint; onSaved: () => void; t: (key: string, values?: Record<string, unknown>) => string }) {
+function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; address?: string | null; gstin?: string | null; billPrefix?: string | null; shortBillNo?: boolean }; initial: BillPrint; onSaved: () => void; t: (key: string, values?: Record<string, unknown>) => string }) {
   const [logo, setLogo] = useState(initial.logo)
   const [signature, setSignature] = useState(initial.signature)
   const [theme, setTheme] = useState<PrintTheme>(initial.theme)
@@ -88,7 +89,7 @@ function PrintLookForm({ shop, initial, onSaved, t }: { shop?: { name: string; a
   // A made-up bill drawn with what is on this form, unsaved: every change shows at once.
   const sample = useMemo<BillView['bill']>(() => ({
     id: '00000000-0000-0000-0000-000000000000', customerId: null, total: 2950, paidAmount: 2000, onKhata: 950, paymentMode: 'cash', occurredAt: new Date().toISOString(),
-    customerBalance: null, billNo: '2026-27/0001', gstin: shop?.gstin ?? null, shopAddress: initial.address || shop?.address || t('billParts.sampleAddress'), buyerAddress: t('billParts.sampleBuyerAddress'),
+    customerBalance: null, billNo: billNumberText(shop?.billPrefix ?? '', !!shop?.shortBillNo, financialYear(new Date()), 1), gstin: shop?.gstin ?? null, shopAddress: initial.address || shop?.address || t('billParts.sampleAddress'), buyerAddress: t('billParts.sampleBuyerAddress'),
     lines: [
       { productId: null, name: t('billParts.sampleItem1'), quantity: 2, unit: 'piece', unitPrice: 1000, amount: 2000, hsnCode: '7113', gstRate: shop?.gstin ? 3 : null },
       { productId: null, name: t('billParts.sampleItem2'), quantity: 1, unit: 'piece', unitPrice: 950, amount: 950, hsnCode: '7113', gstRate: shop?.gstin ? 3 : null },

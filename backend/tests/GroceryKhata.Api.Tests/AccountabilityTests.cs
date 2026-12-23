@@ -12,6 +12,11 @@ namespace GroceryKhata.Api.Tests;
 [Collection(ApiCollection.Name)]
 public sealed class AccountabilityTests(ApiFactory api)
 {
+    /// <summary>A new shop's bills start with its initials: "Sharma General Store" → SGS001/26-27.</summary>
+    private static string No(int number) => No("+SGS", number);
+
+    private static string No(string name, int number) => BillNumbers.Text(name, LedgerService.FinancialYear(DateTimeOffset.UtcNow), number);
+
     [Fact]
     public async Task Bills_saved_at_the_same_moment_by_many_tills_get_one_number_each_with_no_gaps()
     {
@@ -25,7 +30,7 @@ public sealed class AccountabilityTests(ApiFactory api)
             numbers.Add((await save.ReadAsync<BillDto>()).BillNo);
         }
 
-        Assert.Equal(Enumerable.Range(1, 30).Select(n => $"{year}/{n:0000}"), numbers.Order());
+        Assert.Equal(Enumerable.Range(1, 30).Select(n => No(n)), numbers.Order());
     }
 
     [Fact]
@@ -42,10 +47,10 @@ public sealed class AccountabilityTests(ApiFactory api)
         (await shop.PostJsonAsync($"/api/v1/products/{med}/batches", new { id = Guid.CreateVersion7(), batchNo = "B1", expiryMonth = expiry, mrp = 32m, quantity = 2m })).EnsureSuccessStatusCode();
         object Bill(decimal quantity) => new { id = Guid.CreateVersion7(), lines = new[] { new { productId = med, quantity, unitPrice = 30m } }, paidAmount = 30m * quantity, paymentMode = "cash" };
 
-        Assert.Equal($"{year}/0001", (await (await shop.PostJsonAsync("/api/v1/bills", Bill(1m))).ReadAsync<BillDto>()).BillNo);
+        Assert.Equal(No("+GM", 1), (await (await shop.PostJsonAsync("/api/v1/bills", Bill(1m))).ReadAsync<BillDto>()).BillNo);
         // Only 1 strip left in batches: refused when its batches are taken, after the bill row was already written.
         Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", Bill(5m))).StatusCode);
-        Assert.Equal($"{year}/0002", (await (await shop.PostJsonAsync("/api/v1/bills", Bill(1m))).ReadAsync<BillDto>()).BillNo);
+        Assert.Equal(No("+GM", 2), (await (await shop.PostJsonAsync("/api/v1/bills", Bill(1m))).ReadAsync<BillDto>()).BillNo);
     }
 
     [Fact]
@@ -62,13 +67,13 @@ public sealed class AccountabilityTests(ApiFactory api)
             numbers.Add((await (await shop.PostJsonAsync("/api/v1/bills", bill)).ReadAsync<BillDto>()).BillNo);
         }
 
-        Assert.Equal([$"{year}/0001", $"{year}/0002", $"{year}/0003"], numbers);
-        Assert.Equal($"{year}/0001", (await (await shop.PostJsonAsync("/api/v1/bills", first!)).ReadAsync<BillDto>()).BillNo);
+        Assert.Equal([No(1), No(2), No(3)], numbers);
+        Assert.Equal(No(1), (await (await shop.PostJsonAsync("/api/v1/bills", first!)).ReadAsync<BillDto>()).BillNo);
 
         // Another shop starts its own series.
         var (other, _) = await api.SignUpAsync();
         var theirs = new { id = Guid.CreateVersion7(), lines = new[] { new { name = "Dal", quantity = 1m, unitPrice = 90m } }, paidAmount = 90m, paymentMode = "cash" };
-        Assert.Equal($"{year}/0001", (await (await other.PostJsonAsync("/api/v1/bills", theirs)).ReadAsync<BillDto>()).BillNo);
+        Assert.Equal(No(1), (await (await other.PostJsonAsync("/api/v1/bills", theirs)).ReadAsync<BillDto>()).BillNo);
     }
 
     [Theory]

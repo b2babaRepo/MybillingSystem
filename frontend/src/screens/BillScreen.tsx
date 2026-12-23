@@ -1,3 +1,4 @@
+import { useFollowLine } from '../lib/useFollowLine'
 import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/payRef'
 import { PaymentRefBox } from '../components/PaymentRefBox'
 import { inPacks } from '../lib/packs'
@@ -463,6 +464,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const setLook = (v: Look) => { setLookState(v); setOpenLine(null); try { localStorage.setItem('gk-bill-look', v) } catch { /* storage off */ } }
   const [openLine, setOpenLine] = useState<number | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  // The bill's own panel follows the newest item. On a phone only while its sheet is open: the menu page stays where it is.
+  useFollowLine(cart, (line) => (sheet || !window.matchMedia('(max-width: 1023.98px)').matches ? billRef.current?.querySelector(`[data-line="${line}"]`) : null))
   const [keysHelp, setKeysHelp] = useState(false)
   // A counter PC with a keyboard (no touch): the search box stays ready for the next item or scan.
   const keyboardDesk = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (pointer: fine)').matches
@@ -1253,7 +1256,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         )}
         {cart.map((l, i) => look !== 'classic' && openLine !== i ? (
           look === 'card' ? (
-            <div key={`${l.productId ?? l.name}-${i}`} className="mb-2 rounded-[20px] border border-line bg-white p-3 shadow-[0_4px_10px_rgba(16,32,29,0.06)]">
+            <div key={`${l.productId ?? l.name}-${i}`} data-line={i} className="mb-2 scroll-mt-16 scroll-mb-4 rounded-[20px] border border-line bg-white p-3 shadow-[0_4px_10px_rgba(16,32,29,0.06)]">
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1"><b className="line-clamp-3 break-words">{l.name}</b>
                   <span className={`text-sm ${l.unitPrice > 0 ? 'text-muted' : 'font-semibold text-udhaar'}`}>{l.unitPrice > 0 ? `${formatRupees(l.unitPrice)} / ${t(`units.${l.unit}`)}` : t('billStyle.noPrice')}</span>
@@ -1264,7 +1267,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               <div className="mt-2 flex items-center gap-2">
                 <span className="flex items-center rounded-2xl bg-brand text-white">
                   <button aria-label="−" disabled={l.quantity <= 1} onClick={() => setQuantity(i, Math.max(1, round2(l.quantity - 1)))} className="h-11 w-11 text-2xl font-bold disabled:opacity-40">−</button>
-                  <span className="text-ink"><QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} /></span>
+                  <span className="rounded-lg bg-white text-ink"><QuantityInput value={l.quantity} onChange={(q) => { if (q > 0) setQuantity(i, q) }} label={`${t('quantity')}: ${l.name}`} /></span>
                   <button aria-label="+" onClick={() => setQuantity(i, round2(l.quantity + 1))} className="h-11 w-11 text-2xl font-bold">+</button>
                 </span>
                 <span className="text-sm text-muted">{t(`units.${l.unit}`)}</span>
@@ -1277,7 +1280,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               </div>
             </div>
           ) : (
-            <div key={`${l.productId ?? l.name}-${i}`} className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] items-center gap-2 border-b border-[#edf2f1] px-1 py-1.5 text-sm">
+            <div key={`${l.productId ?? l.name}-${i}`} data-line={i} className="grid grid-cols-[1fr_auto_3.5rem_4.5rem] items-center gap-2 border-b border-[#edf2f1] px-1 py-1.5 text-sm">
               <button type="button" onClick={() => setOpenLine(i)} className="min-h-11 min-w-0 text-left">
                 <b className="line-clamp-3 break-words">{l.name}</b>
               </button>
@@ -1287,7 +1290,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </div>
           )
         ) : (
-          <div key={`${l.productId ?? l.name}-${i}`} className={look !== 'classic' ? 'mb-2 rounded-[20px] border-2 border-brand bg-brand-soft/40 p-3' : undefined}>
+          <div key={`${l.productId ?? l.name}-${i}`} data-line={i} className={look !== 'classic' ? 'mb-2 rounded-[20px] border-2 border-brand bg-brand-soft/40 p-3' : undefined}>
           {look !== 'classic' && (
             <div className="mb-1 flex items-center justify-between gap-2 @min-[480px]:hidden">
               <b className="flex items-center gap-1.5 text-sm text-brand-strong"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>{t('billStyle.editing')}</b>

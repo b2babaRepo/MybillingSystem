@@ -12,7 +12,9 @@ public sealed record ShopSettingsDto(string Name, string Slug, string? Area, str
     decimal CashReceiptLimit = 200_000m, decimal PanFrom = 200_000m, decimal CashPayoutLimit = 10_000m,
     string? GirviState = null, string? GirviLicence = null, decimal? GirviMaxYearlyRate = null, int GirviNoticeDays = 15,
     decimal ContractorDiscountPercent = 0, decimal DealerDiscountPercent = 0, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal LoyaltyPointValue = 1m,
-    IReadOnlyList<ShopType>? RequestedTypes = null, bool RoundBills = false, bool BlockBelowStock = true);
+    IReadOnlyList<ShopType>? RequestedTypes = null, bool RoundBills = false, bool BlockBelowStock = true,
+    // The bill number printed as "GE047/26-27" (else the older "GE/2026-27/0047"), and the shop's initials to offer.
+    bool ShortBillNo = false, string? ShortName = null);
 
 /// <summary>The trades the owner asks the platform team for: the main one first, then any others it also sells.</summary>
 public sealed record TradeRequest(IReadOnlyList<ShopType> Types);
@@ -24,7 +26,9 @@ public sealed record ShopSettingsUpdate(string? Name, string? Area, string? Addr
     decimal? CashReceiptLimit = null, decimal? PanFrom = null, decimal? CashPayoutLimit = null,
     // Girvi state rules: "" clears the state, licence or cap; null keeps them.
     string? GirviState = null, string? GirviLicence = null, decimal? GirviMaxYearlyRate = null, int? GirviNoticeDays = null,
-    decimal? ContractorDiscountPercent = null, decimal? DealerDiscountPercent = null, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal? LoyaltyPointValue = null, bool? RoundBills = null, bool? BlockBelowStock = null);
+    decimal? ContractorDiscountPercent = null, decimal? DealerDiscountPercent = null, string? ScaleLabel = null, decimal? LoyaltyEarnPer = null, decimal? LoyaltyPointValue = null, bool? RoundBills = null, bool? BlockBelowStock = null,
+    // Print as "GE047/26-27"; the next bill's number, only upwards. Null keeps both.
+    bool? ShortBillNo = null, int? NextBillNumber = null);
 
 /// <summary>The shop's own details: name, where it is, UPI ID and reminder wording. Everyone reads; the owner changes.</summary>
 public static partial class ShopSettingsEndpoints
@@ -75,10 +79,10 @@ public static partial class ShopSettingsEndpoints
     private static async Task<IResult> GetAsync(AppDbContext db, ITenantContext tenant, CancellationToken ct) =>
         await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId)
             .SingleOrDefaultAsync(ct) is { } s
-            ? TypedResults.Ok(new ShopSettingsDto(s.Name, s.Slug, s.Area, s.Address, s.UpiId, s.ReminderTemplate, s.Type, s.Gstin, s.GstComposition, ShopTypes.Parse(s.ExtraTypes), s.StaffMaxDiscountPercent, s.DeliversGoods, s.StaffMaxWriteOff, s.ExchangeSlipDays, s.ExchangeSlipHelperMax, s.BillPrefix, Ledger.BillFields.Labels(s.BillFields), s.CashReceiptLimit, s.PanFrom, s.CashPayoutLimit, s.GirviState, s.GirviLicence, s.GirviMaxYearlyRate, s.GirviNoticeDays, s.ContractorDiscountPercent, s.DealerDiscountPercent, s.ScaleLabel, s.LoyaltyEarnPer, s.LoyaltyPointValue, s.RequestedTypes is null ? null : ShopTypes.Parse(s.RequestedTypes), s.RoundBills, s.BlockBelowStock))
+            ? TypedResults.Ok(new ShopSettingsDto(s.Name, s.Slug, s.Area, s.Address, s.UpiId, s.ReminderTemplate, s.Type, s.Gstin, s.GstComposition, ShopTypes.Parse(s.ExtraTypes), s.StaffMaxDiscountPercent, s.DeliversGoods, s.StaffMaxWriteOff, s.ExchangeSlipDays, s.ExchangeSlipHelperMax, Ledger.BillNumbers.Bare(s.BillPrefix), Ledger.BillFields.Labels(s.BillFields), s.CashReceiptLimit, s.PanFrom, s.CashPayoutLimit, s.GirviState, s.GirviLicence, s.GirviMaxYearlyRate, s.GirviNoticeDays, s.ContractorDiscountPercent, s.DealerDiscountPercent, s.ScaleLabel, s.LoyaltyEarnPer, s.LoyaltyPointValue, s.RequestedTypes is null ? null : ShopTypes.Parse(s.RequestedTypes), s.RoundBills, s.BlockBelowStock, Ledger.BillNumbers.IsShort(s.BillPrefix), Ledger.BillNumbers.ShortName(s.Name)))
             : TypedResults.NotFound();
 
-    private static async Task<IResult> UpdateAsync(ShopSettingsUpdate request, AppDbContext db, ITenantContext tenant, CancellationToken ct)
+    private static async Task<IResult> UpdateAsync(ShopSettingsUpdate request, AppDbContext db, ITenantContext tenant, TimeProvider clock, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 120)
@@ -148,6 +152,11 @@ public static partial class ShopSettingsEndpoints
             errors[nameof(request.BillPrefix)] = ["A bill-number prefix is 1 to 3 letters or digits, like MB."];
         }
 
+        if (request.NextBillNumber is < 1 or > Ledger.BillNumbers.MaxNumber)
+        {
+            errors[nameof(request.NextBillNumber)] = ["The next bill number is from 1 to 999999."];
+        }
+
         var fieldLabels = request.BillFields is null ? null : Ledger.BillFields.CleanLabels(request.BillFields);
         if (request.BillFields is not null && fieldLabels is null)
         {
@@ -170,6 +179,13 @@ public static partial class ShopSettingsEndpoints
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
+        }
+
+        // With the settings or not at all.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (request.NextBillNumber is { } next && !await Ledger.LedgerService.StartBillNumberAsync(db, clock.GetUtcNow(), next, ct))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { [nameof(request.NextBillNumber)] = ["Bills with that number are already made this year. Give a higher number."] });
         }
 
         var shop = await db.Shops.SingleAsync(s => s.Id == tenant.ShopId, ct);
@@ -195,7 +211,10 @@ public static partial class ShopSettingsEndpoints
         shop.ContractorDiscountPercent = request.ContractorDiscountPercent is { } cp ? decimal.Round(Math.Clamp(cp, 0, 50), 2) : shop.ContractorDiscountPercent;
         shop.DealerDiscountPercent = request.DealerDiscountPercent is { } dp ? decimal.Round(Math.Clamp(dp, 0, 50), 2) : shop.DealerDiscountPercent;
         // New bills take the prefix; bills already made keep theirs.
-        if (prefix is not null) shop.BillPrefix = prefix.Length == 0 ? null : prefix;
+        // A name typed fresh prints the new way; the same name sent back by a settings save changes nothing.
+        prefix ??= Ledger.BillNumbers.Bare(shop.BillPrefix) ?? "";
+        var shortNo = request.ShortBillNo ?? (prefix != Ledger.BillNumbers.Bare(shop.BillPrefix) || Ledger.BillNumbers.IsShort(shop.BillPrefix));
+        shop.BillPrefix = prefix.Length == 0 ? null : shortNo ? $"+{prefix}" : prefix;
         if (fieldLabels is not null) shop.BillFields = Ledger.BillFields.LabelsJson(fieldLabels);
         if (scale is not null) shop.ScaleLabel = scale.Length == 0 ? null : scale;
         if (request.LoyaltyEarnPer is { } earnPer) shop.LoyaltyEarnPer = earnPer == 0 ? null : earnPer;
@@ -203,7 +222,8 @@ public static partial class ShopSettingsEndpoints
         if (request.RoundBills is { } roundBills) shop.RoundBills = roundBills;
         if (request.BlockBelowStock is { } block) shop.BlockBelowStock = block;
         await db.SaveChangesAsync(ct);
-        return TypedResults.Ok(new ShopSettingsDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.UpiId, shop.ReminderTemplate, shop.Type, shop.Gstin, shop.GstComposition, ShopTypes.Parse(shop.ExtraTypes), shop.StaffMaxDiscountPercent, shop.DeliversGoods, shop.StaffMaxWriteOff, shop.ExchangeSlipDays, shop.ExchangeSlipHelperMax, shop.BillPrefix, Ledger.BillFields.Labels(shop.BillFields), shop.CashReceiptLimit, shop.PanFrom, shop.CashPayoutLimit, shop.GirviState, shop.GirviLicence, shop.GirviMaxYearlyRate, shop.GirviNoticeDays, shop.ContractorDiscountPercent, shop.DealerDiscountPercent, shop.ScaleLabel, shop.LoyaltyEarnPer, shop.LoyaltyPointValue, shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), shop.RoundBills, shop.BlockBelowStock));
+        await transaction.CommitAsync(ct);
+        return TypedResults.Ok(new ShopSettingsDto(shop.Name, shop.Slug, shop.Area, shop.Address, shop.UpiId, shop.ReminderTemplate, shop.Type, shop.Gstin, shop.GstComposition, ShopTypes.Parse(shop.ExtraTypes), shop.StaffMaxDiscountPercent, shop.DeliversGoods, shop.StaffMaxWriteOff, shop.ExchangeSlipDays, shop.ExchangeSlipHelperMax, Ledger.BillNumbers.Bare(shop.BillPrefix), Ledger.BillFields.Labels(shop.BillFields), shop.CashReceiptLimit, shop.PanFrom, shop.CashPayoutLimit, shop.GirviState, shop.GirviLicence, shop.GirviMaxYearlyRate, shop.GirviNoticeDays, shop.ContractorDiscountPercent, shop.DealerDiscountPercent, shop.ScaleLabel, shop.LoyaltyEarnPer, shop.LoyaltyPointValue, shop.RequestedTypes is null ? null : ShopTypes.Parse(shop.RequestedTypes), shop.RoundBills, shop.BlockBelowStock, Ledger.BillNumbers.IsShort(shop.BillPrefix), Ledger.BillNumbers.ShortName(shop.Name)));
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

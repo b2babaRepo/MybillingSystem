@@ -78,6 +78,7 @@ public sealed class AuthService(
             // On for real shops; the old tests sell items they never stocked, so the test setup starts shops with it off.
             BlockBelowStock = config.GetValue("Shops:BlockBelowStock", true),
             Name = shopName.Trim(),
+            BillPrefix = Ledger.BillNumbers.ForNewShop(shopName),
             Slug = NewSlug(shopName),
             Area = string.IsNullOrWhiteSpace(area) ? null : area.Trim()[..Math.Min(area.Trim().Length, 120)],
             Type = type ?? ShopType.Kirana,

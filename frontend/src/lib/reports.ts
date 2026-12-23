@@ -115,7 +115,11 @@ export interface ShopSettings {
   girviNoticeDays?: number
   contractorDiscountPercent?: number
   dealerDiscountPercent?: number
-  /** Put before new bill numbers ("MB" → MB/2026-27/0001). Null: none. */
+  /** Bill numbers print as GE047/26-27; else the older GE/2026-27/0047. */
+  shortBillNo?: boolean
+  /** The shop's initials, offered as its short name. */
+  shortName?: string | null
+  /** The shop's short name on new bill numbers ("GE"). Null: none. */
   billPrefix?: string | null
   /** The shop's own extra bill fields ("PO no.", "Doctor"): up to 4 labels. */
   billFields?: string[]
