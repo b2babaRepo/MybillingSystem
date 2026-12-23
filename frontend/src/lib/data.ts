@@ -130,6 +130,8 @@ export function installSyncHandler(queryClient: QueryClient) {
 
     void writeCache(`${op.shopId}:customers`, queryClient.getQueryData(customersKey))
     void queryClient.invalidateQueries({ queryKey: [op.shopId] })
+    // Reports and other lists not keyed by shop: read again when next opened.
+    void queryClient.invalidateQueries({ refetchType: 'none' })
   })
 }
 

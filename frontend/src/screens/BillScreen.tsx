@@ -59,6 +59,7 @@ import { EmailButton } from '../components/EmailButton'
 import { round2 } from '../lib/local'
 import type { BillPrint, BillView, PaymentMode, Product, Unit } from '../lib/types'
 import { useShopSettings, shopTypes, isTrade, sendsToSites, upiUri, buysFromCompanies } from '../lib/reports'
+import { stopsAtStock } from '../lib/shelf'
 import { navigate } from '../router'
 import { useSerialsInStock, type Serial } from '../lib/serials'
 import { ask, askSecret, confirmAsk, tell } from '../lib/ask'
@@ -465,7 +466,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   const [openLine, setOpenLine] = useState<number | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   // The bill's own panel follows the newest item. On a phone only while its sheet is open: the menu page stays where it is.
-  useFollowLine(cart, (line) => (sheet || !window.matchMedia('(max-width: 1023.98px)').matches ? billRef.current?.querySelector(`[data-line="${line}"]`) : null))
+  useFollowLine(cart, (line) => (sheet || !window.matchMedia('(max-width: 1023.98px)').matches ? billRef.current?.querySelector(`[data-line="${line}"]`) : null), sheet)
   const [keysHelp, setKeysHelp] = useState(false)
   // A counter PC with a keyboard (no touch): the search box stays ready for the next item or scan.
   const keyboardDesk = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (pointer: fine)').matches
@@ -880,7 +881,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // Items billed past their stock: the bill can't be saved until the count is fixed, so stock never goes below zero.
   const short = [...cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity) : m, new Map<string, number>())]
     .map(([id, qty]) => ({ p: products.find((x) => x.id === id), qty }))
-    .filter(({ p, qty }) => settings?.blockBelowStock !== false && p && !p.isService && !p.uncounted && qty > p.stock)
+    .filter(({ p, qty }) => stopsAtStock(settings) && p && !p.isService && !p.uncounted && qty > p.stock)
   const canSave = short.length === 0 && total > 0 && !unpriced && !rxMissing && !serialsMissing && !overLimit && !(creditAsked && !customer)
   // Desktop keys: F2 search, F4 amount paid, Ctrl+Enter save, Esc clear search, ? the key list.
   function allOnKhata() {
@@ -1873,12 +1874,15 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
               <button type="button" id="estimate-save" onClick={() => void saveEstimate()} disabled={cart.length === 0 || !!fromEstimate} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#e8effd] px-3 text-sm font-bold text-[#1d4ed8] transition hover:bg-[#dbe5fc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M14 3H6v18h12V7zM14 3v4h4M9 13h6M9 17h4" /></svg>{t('estimate.save')}</button>
               <button type="button" onClick={() => void saveOrder()} disabled={cart.length === 0 || !customerId || !!fromOrder} title={!customerId ? t('saleOrder.needCustomer') : undefined} className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#fdf1e3] px-3 text-sm font-bold text-[#a1460a] transition hover:bg-[#fbe6cc] active:scale-[0.98] disabled:opacity-45"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10" /></svg>{t('saleOrder.save')}</button>
             </div>
-            <div className={`flex gap-2 border-t border-line pt-4 ${estimating ? 'hidden' : ''}`}>
-              <button type="button" onClick={holdBill} className={`flex min-h-14 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.outline}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M8 5v14M16 5v14" /></svg>{t('hold.button')}</button>
-              <Button className="h-14 flex-1 text-lg shadow-md shadow-teal-900/15" id="bill-save" onClick={save} disabled={!canSave}>
-                {mode === 'upi' && paidAmount > 0 ? t('upiPay.save', { amount: formatRupees(due) }) : `${t('saveBill')} · ${formatRupees(due)}`}
-              </Button>
-            </div>
+          </div>
+        )}
+        {/* On the phone's sheet it stays in view, so saving a long bill needs no scrolling. */}
+        {cart.length > 0 && (
+          <div className={`mt-4 flex gap-2 border-t border-line pt-4 ${estimating ? 'hidden' : ''} ${sheet ? 'max-lg:sticky max-lg:bottom-0 max-lg:z-[1] max-lg:-mx-3 max-lg:-mb-4 max-lg:bg-white max-lg:p-3' : ''}`}>
+            <button type="button" onClick={holdBill} className={`flex min-h-14 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.outline}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M8 5v14M16 5v14" /></svg>{t('hold.button')}</button>
+            <Button className="h-14 flex-1 text-lg shadow-md shadow-teal-900/15" id="bill-save" onClick={save} disabled={!canSave}>
+              {mode === 'upi' && paidAmount > 0 ? t('upiPay.save', { amount: formatRupees(due) }) : `${t('saveBill')} · ${formatRupees(due)}`}
+            </Button>
           </div>
         )}
       </div>

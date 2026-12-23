@@ -14,6 +14,9 @@ public static class ShopTypes
     /// </summary>
     public static ShopType Current(ShopType type) => type == ShopType.Paint ? ShopType.Hardware : type;
 
+    /// <summary>Farm equipment and hygiene (Diversey) shops bill what they order in: their stock count never stops a bill.</summary>
+    public static bool StopsAtStock(ShopType type, bool blockBelowStock) => blockBelowStock && type is not (ShopType.AgriEquipment or ShopType.Hygiene);
+
     /// <summary>Trades as stored, each once, with paint kept as hardware.</summary>
     public static string[] Kept(IEnumerable<string> names) => names.Select(n => n == Name(ShopType.Paint) ? Name(ShopType.Hardware) : n).Distinct().ToArray();
 

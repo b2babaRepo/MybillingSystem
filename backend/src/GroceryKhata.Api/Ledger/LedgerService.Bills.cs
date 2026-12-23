@@ -1,6 +1,7 @@
 using GroceryKhata.Api.Catalogue;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Persistence;
+using GroceryKhata.Api.Shops;
 using Microsoft.EntityFrameworkCore;
 
 namespace GroceryKhata.Api.Ledger;
@@ -359,7 +360,7 @@ public sealed partial class LedgerService
 
                 // At the counter, an item can't be sold past its stock: the shopkeeper fixes the count first, so stock never
                 // goes below zero. A bill made offline and sent later is kept: those goods already left the shop.
-                if (errors.Count == 0 && checkStock && !stockAlreadyOut && await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => s.BlockBelowStock).SingleAsync(cancellationToken) && (request.OccurredAt is null || request.OccurredAt > DateTimeOffset.UtcNow.AddMinutes(-10)))
+                if (errors.Count == 0 && checkStock && !stockAlreadyOut && await db.Shops.AsNoTracking().Where(s => s.Id == tenant.ShopId).Select(s => ShopTypes.StopsAtStock(s.Type, s.BlockBelowStock)).SingleAsync(cancellationToken) && (request.OccurredAt is null || request.OccurredAt > DateTimeOffset.UtcNow.AddMinutes(-10)))
                 {
                     foreach (var g in lines.Where(l => l.ProductId is { } id && products.GetValueOrDefault(id) is { IsService: false, Uncounted: false })
                         .GroupBy(l => l.ProductId!.Value))

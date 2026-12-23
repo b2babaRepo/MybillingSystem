@@ -799,13 +799,11 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
 
       {panel === 'pay' && (
         <Drawer title={`${t('suppliers.pay')} · ${s?.name ?? ''}`} onClose={() => setPanel(null)}>
-        <div className="flex gap-2">
-          <input aria-label={t('suppliers.pay')} value={pay} onChange={(e) => setPay(e.target.value)} inputMode="decimal" className={`${input} flex-1`} />
-          <Button disabled={!(Number(pay) > 0)} onClick={() => void savePayment()}>{t('save')}</Button>
-        </div>
+        <Field label={t('expense.amount')} value={pay} onChange={(e) => setPay(e.target.value)} inputMode="decimal" />
         <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.cashDiscount')}</span><input aria-label={t('supplier2.cashDiscount')} value={cashDiscount} onChange={(e) => setCashDiscount(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="₹" className={`${input} w-28`} /></label>
         <label className="flex items-center justify-between gap-2 text-sm"><span className="text-muted">{t('supplier2.paidOn')}</span><input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={input} /></label>
           {modePick}
+          <Button disabled={!(Number(pay) > 0)} onClick={() => void savePayment()}>{t('save')}</Button>
           {message && <p role="status" className="text-sm text-muted">{message}</p>}
         </Drawer>
       )}
@@ -995,8 +993,8 @@ detail.data && !detail.data.entries.some((e) => e.kind === 'opening') && (
       )}
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={consign} onChange={(e) => setConsign(e.target.checked)} className="h-5 w-5" />{t('consign.toggle')}</label>
       {consign ? <p className="text-xs text-muted">{t('consign.toggleHint')}</p> : <Field label={t('suppliers.paidNow')} value={paid} onChange={(e) => setPaid(e.target.value)} inputMode="decimal" />}
+      {!consign && modePick}
       <Button disabled={valid.length === 0} onClick={() => void saveBill()}>{t('suppliers.saveBill')}</Button>
-          {modePick}
           {message && <p role="status" className="text-sm text-muted">{message}</p>}
         </Drawer>
       )}

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Persistence;
+using GroceryKhata.Api.Shops;
 using Microsoft.EntityFrameworkCore;
 
 namespace GroceryKhata.Api.Catalogue;
@@ -413,7 +414,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
 
         // Taking off more than there is would leave the stock below zero, as the bill also refuses to.
         if (request.Quantity < 0 && !item.Uncounted && item.Stock + request.Quantity < 0
-            && await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => s.BlockBelowStock).SingleAsync(ct))
+            && await db.Shops.AsNoTracking().Where(s => s.Id == db.ShopIdNow).Select(s => ShopTypes.StopsAtStock(s.Type, s.BlockBelowStock)).SingleAsync(ct))
         {
             return (null, new() { [nameof(request.Quantity)] = [$"Only {Math.Max(0, item.Stock):0.###} of {item.Name} in stock: take off that much or less."] }, false);
         }

@@ -1,6 +1,6 @@
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Sheet } from '../components/ui'
 import { api } from '../lib/api'
@@ -8,6 +8,7 @@ import { btn } from '../lib/buttonStyles'
 import { bounceReasons, chequeGroup, chequeGroups, groupTotal, indiaDay, reasonOf, settleDateProblem, validity, type Cheque, type ChequeGroup } from '../lib/cheques'
 import { formatRupees } from '../lib/format'
 import { shownDone, shownError } from '../lib/notify'
+import { getSession } from '../lib/session'
 import { useNow } from '../lib/useNow'
 import { navigate } from '../router'
 
@@ -26,7 +27,7 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation()
   const client = useQueryClient()
   const today = indiaDay(useNow())
-  const { data, error: loadError } = useQuery({ queryKey: ['cheques'], queryFn: () => api<ChequeList>('/v1/cheques') })
+  const { data, error: loadError } = useQuery({ queryKey: [getSession()?.shopId, 'cheques'], queryFn: () => api<ChequeList>('/v1/cheques') })
   const [group, setGroup] = useState<ChequeGroup>('hand')
   const [open, setOpen] = useState<{ act: Act; cheque: Cheque } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -73,9 +74,26 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
     return { text: (c.days ?? 0) === 0 ? t('cheques.gotToday') : t('cheques.inHand', { count: c.days ?? 0 }), tone: plain }
   }
 
+  /** What the owner can do next with a cheque; nothing for staff, a cleared cheque or one dated later. */
+  function actions(c: Cheque): ReactNode {
+    const at = chequeGroup(c)
+    if (!isOwner || at === 'cleared' || (at === 'hand' && !!c.chequeDate && c.chequeDate > today)) return null
+    return <>
+      {at === 'hand' && <button type="button" onClick={() => setOpen({ act: 'deposit', cheque: c })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('cheques.deposit')}</button>}
+      {at === 'bank' && <>
+        <button type="button" disabled={busy === c.id} onClick={() => setOpen({ act: 'clear', cheque: c })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('cheques.moneyReceived')}</button>
+        <button type="button" disabled={busy === c.id} onClick={() => setOpen({ act: 'bounce', cheque: c })} className="min-h-11 rounded-xl border border-due px-4 font-semibold text-due hover:bg-due-soft">{t('cheques.bounce')}</button>
+        <button type="button" disabled={busy === c.id} onClick={() => void undo(c)} className="min-h-11 rounded-xl border border-line px-4 font-semibold disabled:opacity-50">{t('cheques.undo')}</button>
+      </>}
+      {at === 'bounced' && <button type="button" onClick={() => navigate(`/c/${c.customerId}`)} className={`min-h-11 rounded-xl px-4 ${btn.outline}`}>{t('cheques.openCustomer')}</button>}
+    </>
+  }
+
+  const heads = [t('chequeTable.customer'), t('chequeTable.no'), t('partyHead.billNo'), t('chequeTable.received'), t('chequeTable.dated'), ...(group === 'hand' ? [] : [t('cheques.depositDate')]), t('chequeTable.status')]
+
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-3 p-4 lg:max-w-5xl">
-      <section className="rounded-card bg-white p-4 shadow-sm">
+    <div className="mx-auto flex max-w-3xl flex-col gap-3 p-4 lg:max-w-6xl">
+      <section className="@container rounded-card bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h1 className="mr-auto text-xl font-bold">{t('cheques.heading')}</h1>
           {cheques.length > 0 && <button type="button" onClick={download} className="min-h-11 text-sm font-semibold text-brand underline">{t('billList.excel')}</button>}
@@ -94,12 +112,46 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
         </div>
         {loadError && <p role="alert" className="mt-3 rounded-xl bg-due-soft p-3 text-sm text-due">{loadError.message}</p>}
         {data && shown.length === 0 && <p className="py-6 text-center text-muted">{t(cheques.length === 0 ? 'cheques.noneEver' : 'cheques.noneHere')}</p>}
-        <ul className="mt-1 divide-y divide-line">
+        {/* A table where there is room for its columns; stacked rows on a phone. */}
+        {shown.length > 0 && (
+          <div className="mt-3 hidden overflow-x-auto rounded-xl border border-line @min-[820px]:block">
+            <table className="w-full border-collapse text-sm tabular-nums">
+              <caption className="sr-only">{t('cheques.heading')}: {t(`cheques.group.${group}`)}</caption>
+              <thead className="bg-ground text-left text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  {heads.map((h) => <th key={h} scope="col" className="px-3 py-3 font-bold">{h}</th>)}
+                  <th scope="col" className="px-3 py-3 text-right font-bold">{t('expense.amount')}</th>
+                  {isOwner && group !== 'cleared' && <th scope="col" className="px-3 py-3 text-right font-bold">{t('plat3.action')}</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {shown.map((c) => {
+                  const now = state(c)
+                  const account = accountName(c.account)
+                  const steps = actions(c)
+                  return (
+                    <tr key={c.id} className="hover:bg-ground/60">
+                      <td className="px-3 py-3"><button type="button" onClick={() => navigate(`/c/${c.customerId}`)} className="text-left font-bold underline-offset-2 hover:underline">{c.customer}</button></td>
+                      <td className="px-3 py-3 font-semibold">{c.chequeNo ?? '—'}{c.bank && <span className="block text-xs font-normal text-muted">{c.bank}</span>}</td>
+                      <td className="px-3 py-3">{c.bills?.length ? c.bills.map((b) => <button key={b.id} type="button" onClick={() => navigate(`/print/bill/${b.id}`)} className="block whitespace-nowrap underline underline-offset-2">{b.billNo}</button>) : '—'}</td>
+                      <td className="whitespace-nowrap px-3 py-3">{day(c.receivedAt)}</td>
+                      <td className="whitespace-nowrap px-3 py-3">{c.chequeDate ? day(c.chequeDate) : '—'}</td>
+                      {group !== 'hand' && <td className="whitespace-nowrap px-3 py-3">{c.depositedOn ? day(c.depositedOn) : '—'}{account && <span className="block text-xs text-muted">{account}</span>}</td>}
+                      <td className="px-3 py-3"><span className={`inline-block rounded-lg px-2 py-0.5 font-semibold ${now.tone}`}>{now.text}</span></td>
+                      <td className="whitespace-nowrap px-3 py-3 text-right text-base font-bold">{formatRupees(c.amount)}</td>
+                      {isOwner && group !== 'cleared' && <td className="px-3 py-2">{steps && <div className="flex flex-wrap justify-end gap-2">{steps}</div>}</td>}
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <ul className="mt-1 divide-y divide-line @min-[820px]:hidden">
           {shown.map((c) => {
             const now = state(c)
-            const at = chequeGroup(c)
-            const postDated = !!c.chequeDate && c.chequeDate > today
             const account = accountName(c.account)
+            const steps = actions(c)
             return (
               <li key={c.id} className="flex flex-col gap-2 py-3">
                 <div className="flex items-start gap-3">
@@ -118,17 +170,7 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
                   </div>
                   <b className="shrink-0 text-lg tabular-nums">{formatRupees(c.amount)}</b>
                 </div>
-                {isOwner && (at === 'hand' ? !postDated : at !== 'cleared') && (
-                  <div className="flex flex-wrap gap-2">
-                    {at === 'hand' && <button type="button" onClick={() => setOpen({ act: 'deposit', cheque: c })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('cheques.deposit')}</button>}
-                    {at === 'bank' && <>
-                      <button type="button" disabled={busy === c.id} onClick={() => setOpen({ act: 'clear', cheque: c })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('cheques.moneyReceived')}</button>
-                      <button type="button" disabled={busy === c.id} onClick={() => setOpen({ act: 'bounce', cheque: c })} className="min-h-11 rounded-xl border border-due px-4 font-semibold text-due hover:bg-due-soft">{t('cheques.bounce')}</button>
-                      <button type="button" disabled={busy === c.id} onClick={() => void undo(c)} className="min-h-11 rounded-xl border border-line px-4 font-semibold disabled:opacity-50">{t('cheques.undo')}</button>
-                    </>}
-                    {at === 'bounced' && <button type="button" onClick={() => navigate(`/c/${c.customerId}`)} className={`min-h-11 rounded-xl px-4 ${btn.outline}`}>{t('cheques.openCustomer')}</button>}
-                  </div>
-                )}
+                {steps && <div className="flex flex-wrap gap-2">{steps}</div>}
               </li>
             )
           })}

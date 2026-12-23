@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { navigate } from '../router'
 import { Button, Field } from '../components/ui'
 import { api } from '../lib/api'
+import { countsShelf } from '../lib/shelf'
 import { buildReminder, DEFAULT_REMINDER, SHOP_TYPES, useShopSettings, type ShopSettings, type ShopType, sendsToSites, SERVICE_TYPES } from '../lib/reports'
 
 /** The shop's name and place, its UPI ID, and the reminder wording, with a live preview. */
@@ -240,8 +241,8 @@ function SettingsForm({ shopId, isOwner, initial }: { shopId: string; isOwner: b
         )}
         <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.roundBills} onChange={(e) => setForm({ ...form, roundBills: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />
           <span>{t('settings.roundBills')}</span></label>
-        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.blockBelowStock} onChange={(e) => setForm({ ...form, blockBelowStock: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />
-          <span>{t('stockBlock.setting')}</span></label>
+        {countsShelf(form.type as ShopType) && <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={!!form.blockBelowStock} onChange={(e) => setForm({ ...form, blockBelowStock: e.target.checked ? 'yes' : '' })} className="h-5 w-5" />
+          <span>{t('stockBlock.setting')}</span></label>}
         <Field label={t('settings.area')} value={form.area} onChange={set('area')} />
         <Field label={t('settings.address')} value={form.address} onChange={set('address')} />
         <div>

@@ -24,6 +24,7 @@ import { groupOff, groupPrice } from '../lib/priceGroup'
 import { useWithAbove } from '../lib/shopTree'
 import { promoteCart, type Promotion } from '../lib/promotions'
 import { shopTypes, useShopSettings } from '../lib/reports'
+import { stopsAtStock } from '../lib/shelf'
 import type { PaymentMode, Product } from '../lib/types'
 import { fitPrice, priceFor } from '../lib/wholesale'
 import { navigate } from '../router'
@@ -122,7 +123,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const [look] = useState(savedLook)
   const byCode = useMemo(() => barcodeIndex(products), [products])
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products])
-  const overStock = settings?.blockBelowStock !== false && tab.cart.some((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return !!p && !p.isService && !p.uncounted
+  const overStock = stopsAtStock(settings) && tab.cart.some((l) => { const p = l.productId ? productById.get(l.productId) : undefined; return !!p && !p.isService && !p.uncounted
     && tab.cart.filter((x) => x.productId === p.id).reduce((n, x) => n + x.quantity + (x.freeQuantity ?? 0), 0) > p.stock })
   // Every item is findable, priced or not: one with no rate yet (sold by weight, or new) gets its rate typed on the line.
   const live = products
@@ -719,7 +720,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
             {(() => {
               // Past its stock an item can't be billed: fix the count first, so stock never goes below zero.
               const short = [...tab.cart.reduce((m, l) => l.productId ? m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity + (l.freeQuantity ?? 0)) : m, new Map<string, number>())]
-                .map(([id, qty]) => ({ p: productById.get(id), qty })).filter(({ p, qty }) => settings?.blockBelowStock !== false && p && !p.isService && !p.uncounted && qty > p.stock)
+                .map(([id, qty]) => ({ p: productById.get(id), qty })).filter(({ p, qty }) => stopsAtStock(settings) && p && !p.isService && !p.uncounted && qty > p.stock)
               return short.length > 0 && (
                 <div role="alert" className="mb-2 rounded-xl border border-[var(--bl-due)]/40 p-2 text-sm">
                   <p className="font-bold text-[var(--bl-due)]">{t('stockBlock.title')}</p>

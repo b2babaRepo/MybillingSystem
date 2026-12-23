@@ -874,6 +874,27 @@ public sealed class LedgerFixTests(ApiFactory api)
         (await shop.PostJsonAsync("/api/v1/bills", Bill(1m, DateTimeOffset.UtcNow.AddHours(-1)))).EnsureSuccessStatusCode();
     }
 
+    [Theory]
+    [InlineData("agri_equipment", true)]
+    [InlineData("hygiene", true)]
+    [InlineData("kirana", false)]
+    public async Task Farm_and_hygiene_shops_bill_past_the_stock(string type, bool goesThrough)
+    {
+        // The trade is picked at sign-up: later only a platform admin changes it.
+        var shop = api.CreateClient();
+        var auth = await (await shop.PostJsonAsync("/api/v1/auth/sign-up",
+            new { shopName = "Order In Store", fullName = "Ramesh Sharma", phone = ApiFactory.NewPhone(), password = "secret123", language = "hi", type })).ReadAsync<AuthResponse>();
+        shop.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        (await shop.PutJsonAsync("/api/v1/shop", new { name = "Order In Store", blockBelowStock = true })).EnsureSuccessStatusCode();
+        var id = Guid.CreateVersion7();
+        (await shop.PostJsonAsync("/api/v1/products", new { id, name = "Rotavator", unit = "piece", sellingPrice = 500m })).EnsureSuccessStatusCode();
+
+        var bill = await shop.PostJsonAsync("/api/v1/bills", new { id = Guid.CreateVersion7(), lines = new[] { new { productId = id, name = "Rotavator", quantity = 1m, unit = "piece", unitPrice = 500m } }, paidAmount = 500m, paymentMode = "cash" });
+        Assert.Equal(goesThrough, bill.IsSuccessStatusCode);
+        var takenOff = await shop.PostJsonAsync("/api/v1/stock-movements", new { id = Guid.CreateVersion7(), productId = id, kind = "adjustment", quantity = -1m, reason = "damage" });
+        Assert.Equal(goesThrough, takenOff.IsSuccessStatusCode);
+    }
+
     [Fact]
     public async Task An_offer_on_a_brand_covers_its_items_in_every_group()
     {
@@ -1332,6 +1353,13 @@ public sealed class LedgerFixTests(ApiFactory api)
 
         var paid = (await shop.GetJsonAsync<SupplierDetail>($"/api/v1/suppliers/{supplier}")).Entries.Single(e => e.Kind == SupplierEntryKind.Payment);
         Assert.Equal(("NEFT HDFCN52026122300045", PaymentMode.Bank), (paid.Reference, paid.Mode!.Value));
+
+        // The bank book names the supplier and carries the number the bank's own statement shows; a UPI payment without one is still named.
+        (await shop.PostJsonAsync($"/api/v1/suppliers/{supplier}/pay", new { id = Guid.CreateVersion7(), amount = 25m, paymentMode = "upi" })).EnsureSuccessStatusCode();
+        (await shop.PostJsonAsync("/api/v1/expenses", new { id = Guid.CreateVersion7(), amount = 30m, category = "other", note = "Courier", mode = "upi" })).EnsureSuccessStatusCode();
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)).ToString("yyyy-MM-dd");
+        var paidOut = (await shop.GetJsonAsync<BankBookDto>($"/api/v1/bank-book?from={day}&to={day}")).Lines.Where(l => l.Source == BankBookSource.Expense).Select(l => (l.Who, l.Reference, l.Amount));
+        Assert.Equal([("Jain Traders", "NEFT HDFCN52026122300045", -60m), ("Jain Traders", null, -25m), ("Courier", null, -30m)], paidOut);
     }
 
     [Fact]
