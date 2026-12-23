@@ -72,6 +72,7 @@ public sealed partial class AppDbContext
             b.HasOne(p => p.MasterItem).WithMany().HasForeignKey(p => p.MasterItemId).OnDelete(DeleteBehavior.SetNull);
             b.Property(p => p.Name).HasMaxLength(120);
             b.Property(p => p.PackSize).HasPrecision(12, 3);
+            b.Property(p => p.BillDetails).HasMaxLength(GroceryKhata.Api.Ledger.BillTexts.Max);
             b.Property(p => p.GstRate).HasPrecision(5, 2);
             b.Property(p => p.HsnCode).HasMaxLength(8);
             b.Property(p => p.Salt).HasMaxLength(120);
@@ -163,6 +164,7 @@ public sealed partial class AppDbContext
             b.ToTable("product_serials");
             b.HasTenantKey();
             b.Property(s => s.SerialNo).HasMaxLength(40);
+            b.Property(s => s.Details).HasMaxLength(GroceryKhata.Api.Ledger.BillTexts.Max);
             b.Property(s => s.DeliveryChecks).HasMaxLength(1000);
             b.Property(s => s.DeliveryNote).HasMaxLength(300);
             b.HasIndex(s => new { s.ShopId, s.ProductId, s.SerialNo }).IsUnique();

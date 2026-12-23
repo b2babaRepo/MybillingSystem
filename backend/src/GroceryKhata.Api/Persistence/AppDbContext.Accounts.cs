@@ -251,6 +251,11 @@ public sealed partial class AppDbContext
             b.HasTenantKey();
             b.Property(p => p.Theme).HasMaxLength(20);
             b.Property(p => p.Terms).HasMaxLength(GroceryKhata.Api.Shops.PrintLooks.MaxTerms);
+            b.Property(p => p.Phone).HasMaxLength(60);
+            b.Property(p => p.Email).HasMaxLength(120);
+            b.Property(p => p.BankName).HasMaxLength(80);
+            b.Property(p => p.BankAccount).HasMaxLength(20);
+            b.Property(p => p.BankIfsc).HasMaxLength(11);
             b.HasIndex(p => p.ShopId).IsUnique();
         });
 

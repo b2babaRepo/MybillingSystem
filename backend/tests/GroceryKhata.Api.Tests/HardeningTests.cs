@@ -366,6 +366,21 @@ public sealed class HardeningTests(ApiFactory api)
         parts = JsonDocument.Parse(await shop.GetStringAsync("/api/v1/shop/print")).RootElement;
         Assert.Empty(parts.GetProperty("hide").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, parts.GetProperty("accent").ValueKind);
+
+        // The company details: each checked, kept when a request leaves them out, and removed when sent empty.
+        foreach (var wrong in new object[]
+        {
+            new { theme = "modern", phone = "call me", keepLogo = true, keepSignature = true }, new { theme = "modern", email = "shop at example", keepLogo = true, keepSignature = true },
+            new { theme = "modern", bankAccount = "12", keepLogo = true, keepSignature = true }, new { theme = "modern", bankIfsc = "SBIN1234", keepLogo = true, keepSignature = true },
+        })
+        {
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await shop.PutAsJsonAsync("/api/v1/shop/print", wrong)).StatusCode);
+        }
+
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", format = "company", phone = "90000 00000, 0612 223344", email = "shop@example.com", bankName = "Sample Bank, Main Road", bankAccount = "0000 1111 2222", bankIfsc = "sbin0001234", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        (await shop.PutAsJsonAsync("/api/v1/shop/print", new { theme = "modern", email = "", keepLogo = true, keepSignature = true })).EnsureSuccessStatusCode();
+        var company = await shop.GetJsonAsync<GroceryKhata.Api.Shops.BillPrintDto>("/api/v1/shop/print");
+        Assert.Equal(("company", "90000 00000, 0612 223344", null, "Sample Bank, Main Road", "000011112222", "SBIN0001234"), (company.Format, company.Phone, company.Email, company.BankName, company.BankAccount, company.BankIfsc));
     }
 
     [Fact]

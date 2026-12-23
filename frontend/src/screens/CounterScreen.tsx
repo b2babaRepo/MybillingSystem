@@ -37,6 +37,10 @@ import { garmentRate, garmentRateBeforeGst } from '../lib/gst'
 import { buttonsFor, inStrips, looseStep, rupeeStep, sellsLoose, shortQty, worthOf } from '../lib/loose'
 import { aboveBatchMrp } from '../lib/batchMrp'
 import type { LooseAsk } from '../components/LooseSheet'
+import { BillCommentBox } from '../components/BillCommentBox'
+import { ItemDetails } from '../components/ItemDetails'
+import { autoDetails } from '../lib/itemDetails'
+import { noNote, noteFields, rememberComment, type BillNote } from '../lib/billComment'
 import { clearCarried, leaveCarried, peekCarried, useCarryOnLeave } from '../lib/saleCarry'
 
 const ScanSheet = lazy(() => import('../components/ScanSheet').then((module) => ({ default: module.ScanSheet })))
@@ -55,7 +59,7 @@ const batchLabel = (b: Batch) => isLot(b) ? b.batchNo : `${b.batchNo} · ${b.exp
 /** rx: the doctor and patient, for Schedule H, H1 and X medicines (the register needs them). */
 /** noGst: a GST-registered shop's choice to make this one bill without GST (Marg's non-GST sale): stock and khata as usual. */
 interface Rx { doctorName: string; doctorAddress: string; doctorRegNo: string; patientName: string; patientAddress: string; prescribedOn: string }
-interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; pos: string | null; exclusive: boolean; rx: Rx; noGst?: boolean }
+interface Tab { cart: CartLine[]; customerId: string; startedAt: number | null; pos: string | null; exclusive: boolean; rx: Rx; noGst?: boolean; note?: BillNote }
 const emptyRx = (): Rx => ({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
 const emptyTab = (): Tab => ({ cart: [], customerId: '', startedAt: null, pos: null, exclusive: false, rx: emptyRx() })
 const MAX_TABS = 5
@@ -65,7 +69,7 @@ let kept: { shopId: string; tabs: Tab[]; at: number } | null = null
 /** The bills to open with: the ones left here, the one in front as the menu screen last had it (saved there: empty). */
 function openBills(shopId: string): { tabs: Tab[]; at: number } {
   const c = peekCarried(shopId)
-  const front = (was?: Tab): Tab => !c ? emptyTab() : was && was.cart === c.cart && was.customerId === c.customerId ? was : { ...emptyTab(), cart: c.cart, customerId: c.customerId, startedAt: Date.now() }
+  const front = (was?: Tab): Tab => !c ? emptyTab() : was && was.cart === c.cart && was.customerId === c.customerId ? { ...was, note: c.note } : { ...emptyTab(), cart: c.cart, customerId: c.customerId, note: c.note, startedAt: Date.now() }
   return kept?.shopId === shopId ? { at: kept.at, tabs: kept.tabs.map((x, i) => (i === kept!.at ? front(x) : x)) } : { at: 0, tabs: [front()] }
 }
 const PAY_MODES: PaymentMode[] = ['cash', 'upi', 'card', 'bank']
@@ -82,14 +86,14 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   const products = useWithAbove(shopId, useProducts(shopId).products)
   const { customers } = useCustomers(shopId)
   const settings = useShopSettings(shopId).data
-  const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string }>(shopId)
+  const { held, hold, take } = useHeldBills<{ cart: CartLine[]; customerId: string; note?: BillNote }>(shopId)
   // A bill started on the menu screen comes along when the shopkeeper switches to the counter.
   const [opened] = useState(() => openBills(shopId))
   const [tabs, setTabs] = useState<Tab[]>(opened.tabs)
   const [at, setAt] = useState(opened.at)
   useEffect(() => { kept = { shopId, tabs, at } }, [shopId, tabs, at])
   const tab = tabs[at] ?? tabs[0]
-  useCarryOnLeave(shopId, tab.cart, tab.customerId)
+  useCarryOnLeave(shopId, tab.cart, tab.customerId, tab.note)
   const [text, setText] = useState('')
   const [pick, setPick] = useState(0)
   const [paying, setPaying] = useState(false)
@@ -327,6 +331,8 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
   function setLine(i: number, patch: Partial<CartLine>) {
     setTab((x) => ({ ...x, cart: x.cart.map((l, j) => (j === i ? { ...l, ...('unitPrice' in patch ? { asked: null } : {}), ...patch } : l)) }))
   }
+  /** What prints under the line: its own details, else what the item was saved with. */
+  const detailsOf = (l: CartLine) => l.description ?? autoDetails(productById.get(l.productId ?? '')?.billDetails)
   /** A new quantity: the line moves between its regular and wholesale price as the quantity crosses the minimum. */
   function setQty(i: number, quantity: number) {
     // Whole coils (or cartons): a quantity typed by hand is loose again, at the loose rate.
@@ -424,13 +430,13 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     kept = { shopId, tabs: next, at: front }
     clearCarried()
     setBillParty({ customerId: next[front].customerId })
-    leaveCarried({ shopId, cart: next[front].cart, customerId: next[front].customerId })
+    leaveCarried({ shopId, cart: next[front].cart, customerId: next[front].customerId, note: next[front].note })
   }
 
   /** F3: parks this bill on the server (any till can pick it up) and frees this tab. */
   async function park() {
     if (tab.cart.length === 0) return
-    await hold({ cart: tab.cart, customerId: tab.customerId }, { label: customer?.name ?? null, total, lines: tab.cart.length })
+    await hold({ cart: tab.cart, customerId: tab.customerId, note: tab.note }, { label: customer?.name ?? null, total, lines: tab.cart.length })
     closeTab(at)
     notify.success(t('billCounter.parked'))
     focusBox()
@@ -444,7 +450,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     try {
       const e = await api<{ id: string; number: number }>('/v1/estimates', 'POST', {
         id: crypto.randomUUID(), customerId: tab.customerId || null,
-        lines: gstUp(tab.cart).map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null, description: l.description?.trim() || null })),
+        lines: gstUp(tab.cart).map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, bags: l.bags ?? null, description: detailsOf(l).trim() || null })),
       })
       closeTab(at)
       notify.success(t('estimate.savedCounter', { number: e.number }))
@@ -460,7 +466,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
     try {
       const payload = await take(bill)
       const free = tabs.findIndex((x) => x.cart.length === 0)
-      const next: Tab = { ...emptyTab(), cart: payload.cart, customerId: payload.customerId, startedAt: Date.now() }
+      const next: Tab = { ...emptyTab(), cart: payload.cart, customerId: payload.customerId, note: payload.note, startedAt: Date.now() }
       if (free >= 0) { setTabs((all) => all.map((x, i) => (i === free ? next : x))); setAt(free) }
       else if (tabs.length < MAX_TABS) { setTabs((all) => [...all, next]); setAt(tabs.length) }
       else { notify.error(new Error(t('billCounter.tooMany', { count: MAX_TABS }))); return }
@@ -538,11 +544,13 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
       // A "rate + GST" bill goes as GST-inclusive prices, worked out the way the server would.
       // The state goes only when it isn't plain: one chosen here, or an unregistered buyer's own state.
       const placeOfSupply = tab.pos ?? (!gstinState && buyer?.state && buyer.state !== shopState ? buyer.state : null)
-      const result = await saveBill(shopId, gstUp(billed.lines), customer && { id: customer.id, name: customer.name }, paid2, main, {
+      const result = await saveBill(shopId, gstUp(billed.lines).map((l) => ({ ...l, description: detailsOf(l) || null })), customer && { id: customer.id, name: customer.name }, paid2, main, {
         ...(dated ? { occurredAt: backDatedAt(dated) } : {}),
         payments, creditReason, entrySeconds: billSeconds(tab.startedAt, Date.now()), billOfferId: billed.billOfferId, placeOfSupply: noGst ? null : placeOfSupply, withoutGst: noGst,
         prescription: schedules.length > 0 ? { doctorName: rx.doctorName.trim(), doctorAddress: rx.doctorAddress.trim() || null, doctorRegNo: rx.doctorRegNo.trim() || null, patientName: rx.patientName.trim(), patientAddress: rx.patientAddress.trim() || null, prescribedOn: rx.prescribedOn || null } : null,
+        ...noteFields(tab.note),
       })
+      rememberComment(shopId, tab.note)
       // A cheque goes against the khata the bill is on, pending until it clears. In the same queue, after the bill.
       if (byCheque && customer) { const c = refOf('cheque'); await addKhataEntry(shopId, { id: customer.id, name: customer.name }, 'payment', total, 'cheque', '', '', { no: c.no, bank: c.bank, date: c.date }, undefined, result.id) }
       notify.success(customer ? t('notice.billSavedFor', { amount: formatRupees(total), name: customer.name }) : t('notice.billSaved', { amount: formatRupees(total) }))
@@ -880,6 +888,9 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
                     <td className="py-1.5 max-lg:order-2 max-lg:col-span-2 lg:hidden"><button onClick={() => setOpenLine(openLine === i ? null : i)} aria-expanded={openLine === i} aria-label={`${t(openLine === i ? 'a11y.less' : 'a11y.more')}: ${l.name}`}
                       className={`h-11 w-full rounded-lg border border-[var(--bl-line)] text-lg ${muted}`}>{openLine === i ? '▴' : '▾'}</button></td>
                   </tr>
+                  <tr className="max-lg:mb-2 max-lg:block"><td className="max-lg:hidden" /><td colSpan={9} className="pb-1 max-lg:block max-lg:px-3">
+                    <ItemDetails item={{ name: l.name, hsnCode: p?.hsnCode }} types={shopTypes(settings)} value={detailsOf(l)} onChange={(description) => setLine(i, { description })} />
+                  </td></tr>
                   {/* Under the line, across the whole table (Marg's status bar): the expiry warning and, for the owner, what it cost. */}
                   {notes && l.productId && (
                     <tr className="max-lg:block"><td className="max-lg:hidden" /><td colSpan={9} className="pb-2 empty:hidden max-lg:block max-lg:overflow-x-auto max-lg:px-3 max-lg:has-[>:only-child.hidden-phone]:hidden">
@@ -927,6 +938,7 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
             </>
           )
         })()}
+        {tab.cart.length > 0 && <BillCommentBox shopId={shopId} value={tab.note ?? noNote} onChange={(note) => setTab((x) => ({ ...x, note }))} />}
         <p className={`hidden text-xs lg:block ${muted}`}>{t('billCounter.keysLine')}</p>
       </section>
 

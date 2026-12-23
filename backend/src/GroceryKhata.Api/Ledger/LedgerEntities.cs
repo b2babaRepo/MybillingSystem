@@ -306,6 +306,12 @@ public sealed class Bill : Entity, ITenantOwned
     /// <summary>The shop's own extra bill fields as filled on this bill (PO no., doctor…): JSON [{label, value}]. Null: none.</summary>
     public string? Fields { get; set; }
 
+    /// <summary>What the counter wrote for this bill ("Deliver on Monday"). Printed, unless <see cref="CommentPrivate"/>.</summary>
+    public string? Comment { get; set; }
+
+    /// <summary>The comment is for the shop only: not on the print, nor on the link the customer opens.</summary>
+    public bool CommentPrivate { get; set; }
+
     public decimal PaidAmount { get; set; }
 
     /// <summary>An exchange: the credit note whose returned goods pay part of this bill, and how much of it this bill used.</summary>
@@ -466,4 +472,7 @@ public sealed class BillLine : Entity, ITenantOwned
 
     /// <summary>A charge added to the bill, not an item: freight, packing, loading or other (by name). Null: an item line.</summary>
     public string? Charge { get; set; }
+
+    /// <summary>More about this item, printed under its name: model, engine and chassis number, colour.</summary>
+    public string? Description { get; set; }
 }

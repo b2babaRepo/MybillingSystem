@@ -173,6 +173,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         (product.MaxStock, product.Narcotic) = (CleanMax(request.MaxStock), request.Narcotic ?? false);
         (product.PackSize, product.PackUnit) = CleanPack(request.PackSize, request.PackUnit);
         product.BagPrice = product.BagSize is not null && request.BagPrice is > 0 and var bp && Money.IsValidAmount(bp) ? bp : null;
+        await SetBillDetailsAsync(product, request.BillDetails, ct);
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);
         if (request.OpeningStock is > 0 && !request.IsService)
@@ -344,6 +345,8 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             // The regular price came down to or below it: it is no longer a wholesale price.
             (product.WholesalePrice, product.WholesaleMinQty) = (null, null);
         }
+
+        if (request.BillDetails is not null) await SetBillDetailsAsync(product, request.BillDetails, ct);
 
         await db.SaveChangesAsync(ct);
         return (await FindAsync(id, ct), null);
@@ -671,6 +674,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
             product.UnitsPerPack = product.IsService ? null : row.UnitsPerPack;
             (product.TracksSerials, product.WarrantyMonths) = product.IsService ? (false, null) : (row.TracksSerials, row.WarrantyMonths);
             (product.FreeServices, product.FreeServiceEveryDays) = FreeServicesOf(product.TracksSerials, row.FreeServices, row.FreeServiceEveryDays);
+            product.BillDetails = Ledger.BillTexts.Clean(row.BillDetails);
             db.Products.Add(product);
             if (!product.IsService && row.OpeningStock is > 0 and var opening)
             {
@@ -913,6 +917,26 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
+    /// <summary>
+    /// The details an item prints on a bill. An item kept by serial number has only what all of them share; the engine or
+    /// chassis number typed with it goes on that one machine, added to its units (or corrected there, while in stock).
+    /// </summary>
+    private async Task SetBillDetailsAsync(Product product, string? details, CancellationToken ct)
+    {
+        var (common, unit, number) = Ledger.BillTexts.Split(details);
+        var serial = Serials.Clean(number ?? "");
+        if (!product.TracksSerials || serial.Length is 0 or > 40)
+        {
+            product.BillDetails = Ledger.BillTexts.Clean(details);
+            return;
+        }
+
+        product.BillDetails = common;
+        var known = await db.ProductSerials.SingleOrDefaultAsync(s => s.ProductId == product.Id && s.SerialNo == serial, ct);
+        if (known is null) db.ProductSerials.Add(new ProductSerial { ProductId = product.Id, SerialNo = serial, Status = SerialStatus.InStock, ReceivedOn = IndiaTime.Today(clock), Details = unit });
+        else if (known.Status == SerialStatus.InStock) known.Details = unit;
+    }
+
     /// <summary>Free services after sale: only for items sold by serial, 1..12 of them, 7..365 days apart (90 when not said).</summary>
     private static (int?, int?) FreeServicesOf(bool tracksSerials, int? count, int? every) =>
         tracksSerials && count is > 0 and <= 12 ? (count, every is >= 7 and <= 365 ? every : 90) : (null, null);
@@ -932,7 +956,7 @@ public sealed class StockService(AppDbContext db, TimeProvider clock)
         p.MasterItem != null ? p.MasterItem.Name : p.CatalogueItem != null ? p.CatalogueItem.NameEn : null,
         p.MasterItem != null ? p.MasterItem.NameHi : p.CatalogueItem != null ? p.CatalogueItem.Name : null,
         p.WholesalePrice, p.WholesaleMinQty, null, p.ExtraBarcodes, p.BagPrice, p.Description, p.PriceOnRequest, p.FreeServices, p.FreeServiceEveryDays,
-        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId, p.LooseButtons, p.SizeLabel, p.ColourLabel);
+        p.Salt, p.Manufacturer, p.Rack, p.Ptr, p.MaxStock, p.Narcotic, false, p.MaxDiscountPercent, p.MinMarginPercent, p.NoOffers, p.BonusPoints, p.MinStock, p.CategoryId, p.LooseButtons, p.SizeLabel, p.ColourLabel, p.BillDetails);
 
     /// <summary>A max stock level above 0 (three decimals at most); 0 or less clears it.</summary>
     /// <summary>A pack of a weight, volume or count (5 kg, 500 ml, 12 pieces); anything else, or 0, clears it.</summary>

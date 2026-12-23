@@ -2,7 +2,8 @@ import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
 import { rupeesInWords } from '../lib/inWords'
 import { karat, type JewelleryBill } from '../lib/jewellery'
-import { panFromGstin } from '../lib/states'
+import { companyOf } from '../lib/company'
+import { BillCommentLine, CompanyLines, LineDetails } from './CompanyLines'
 import type { BillView } from '../lib/types'
 
 type Bill = BillView['bill']
@@ -24,21 +25,19 @@ const day = (iso: string) => new Date(iso.length === 10 ? `${iso}T00:00:00` : is
  * signatures), Modern (coloured band), Bold (big title, side stripe) and Elegant (serif, centred). A jewellery bill gets
  * purity, gross/net weight, rate, metal and making columns.
  */
-export function DesignedInvoice({ design, shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, jewel, paid, pan, bisNo, fssaiNo, accent }: {
+export function DesignedInvoice({ design, shopName, bill, customerName, phone, title, copy, gst, igst, logo, signature, terms, jewel, paid, accent }: {
   design: Design; shopName: string; bill: Bill; customerName: string | null; phone: string | null; title: string; copy: string | null
   gst: { rate: number; taxable: number; cgst: number; sgst: number; igst: number }[]; igst: boolean
-  logo: string | null; signature: string | null; terms: string | null; jewel: JewelleryBill | undefined; paid: { label: string; amount: number }[]; pan: string | null; bisNo: string | null; fssaiNo?: string | null; accent?: string | null
+  logo: string | null; signature: string | null; terms: string | null; jewel: JewelleryBill | undefined; paid: { label: string; amount: number }[]; accent?: string | null
 }) {
   const { t } = useTranslation()
   const look = looks[design]
   const a = accent || look.accent
   const line = design === 'billbook' ? 'border-[#1f2937]' : 'border-gray-300'
-  const shownPan = pan ?? panFromGstin(bill.gstin)
-  const ids = [shownPan && `PAN ${shownPan}`, bisNo && `BIS ${bisNo}`, fssaiNo && `FSSAI ${fssaiNo}`].filter(Boolean).join(' · ')
 
   const head = (() => {
     const name = <h1 className={`font-extrabold ${look.head === 'centre' ? 'text-3xl tracking-wide' : 'text-3xl'}`} style={{ color: look.head === 'band' ? '#fff' : design === 'billbook' ? '#111827' : a }}>{design === 'billbook' ? shopName.toUpperCase() : shopName}</h1>
-    const details = <>{bill.shopAddress && <p data-part="address" className="text-sm">{bill.shopAddress}</p>}{bill.gstin && <p className="text-sm">GSTIN {bill.gstin}</p>}{bill.drugLicence && <p className="text-sm">{bill.drugLicence}</p>}{ids && <p data-part="ids" className="text-sm">{ids}</p>}</>
+    const details = <CompanyLines company={companyOf(bill)} t={t} />
     if (look.head === 'band') return (
       <div className="flex items-center gap-3 px-5 py-4 text-white" style={{ background: a }}>
         {logo && <img src={logo} alt="" className="h-14 w-14 rounded bg-white object-contain p-1" />}
@@ -109,6 +108,7 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
           {j?.tagNo && <p className="text-xs text-gray-600">J-{j.tagNo}{j.huid ? ` · HUID ${j.huid}` : ''}</p>}
           {!j && l.hsnCode && <p className="text-xs text-gray-600">HSN {l.hsnCode}</p>}
           {l.batch && <p className="text-xs text-gray-600">{l.batch}</p>}
+          <LineDetails text={l.description} t={t} />
           {gone && <p className="text-xs font-bold text-gray-600">{t('roll.returned')}</p>}
         </td>
         {j ? <>
@@ -170,6 +170,7 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
       <div className={`grid grid-cols-[1.4fr_1fr] ${look.box ? `border-t ${line}` : 'mt-3 gap-4'}`}>
         <div className={look.box ? `border-r ${line} px-4 py-2` : ''}>
           <p data-part="words" className="text-sm"><b>{t('print.inWords')}</b> {rupeesInWords(bill.total)}</p>
+          <BillCommentLine bill={bill} t={t} className="mt-2 text-sm" />
           {(jewel?.oldMetal.length ?? 0) > 0 && (
             <div className="mt-2 text-xs">
               <b>{t('jwl.oldMetalTaken')}</b>

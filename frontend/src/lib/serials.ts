@@ -9,6 +9,8 @@ export interface Serial {
   /** Who it was bought from, on which purchase bill (when its serial was entered on the bill). */
   supplierName?: string | null; purchaseId?: string | null; purchaseBillNo?: string | null
   installedOn?: string | null
+  /** This machine's own details for the bill: engine and chassis number, colour. */
+  details?: string | null
 }
 
 /** The handover checklist for a machine (the server has the same keys, in this order). */

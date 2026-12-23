@@ -52,6 +52,9 @@ public sealed class ProductSerial : Entity, ITenantOwned
     public string? DeliveryNote { get; set; }
 
     public Guid? DeliveredByUserId { get; set; }
+
+    /// <summary>This machine's own details for the bill, a line each: "Engine no.: 123", "Colour: Green".</summary>
+    public string? Details { get; set; }
 }
 
 public enum SerialStatus
@@ -73,6 +76,8 @@ public enum SerialStatus
 
 public sealed record SerialDeliveryRequest(IReadOnlyList<string>? Checks, string? Note, DateOnly? DeliveredOn);
 
+public sealed record SerialDetailsRequest(string? Details);
+
 public sealed record SerialReceiveRequest(Guid ProductId, IReadOnlyList<string>? Serials);
 
 public sealed record SerialDto(
@@ -82,7 +87,7 @@ public sealed record SerialDto(
     // Free services after sale: how many the item gives, how many are done (jobs marked as one), and when the next is due.
     int? FreeServices = null, int FreeServicesDone = 0, int? NextFreeServiceNo = null, DateOnly? NextFreeServiceDue = null, string? CustomerPhone = null,
     // Where the unit came from: the supplier and their bill number.
-    string? SupplierName = null, Guid? PurchaseId = null, string? PurchaseBillNo = null, DateOnly? InstalledOn = null);
+    string? SupplierName = null, Guid? PurchaseId = null, string? PurchaseBillNo = null, DateOnly? InstalledOn = null, string? Details = null);
 
 /// <summary>A serial search: <see cref="Exact"/> when the number matched as typed; otherwise near matches (same last digits, or O/0 and I/L/1 mixed up).</summary>
 public sealed record SerialSearchDto(bool Exact, IReadOnlyList<SerialDto> Items);
@@ -100,6 +105,7 @@ public static class Serials
         group.MapGet("/lookup", LookupAsync);
         group.MapPost("/{id:guid}/registered", RegisteredAsync);
         group.MapPost("/{id:guid}/delivery", DeliveryAsync);
+        group.MapPost("/{id:guid}/details", DetailsAsync);
         return app;
     }
 
@@ -153,7 +159,7 @@ public static class Serials
                 s.BillId is { } b ? bills.GetValueOrDefault(b) : null, s.CustomerId is { } c ? customers.GetValueOrDefault(c)?.Name : null, s.SoldOn, s.WarrantyUntil,
                 s.WarrantyUntil is { } until && until >= today, s.WarrantyRegistered, s.DeliveredOn, ReadChecks(s.DeliveryChecks), s.DeliveryNote,
                 free, free is null ? 0 : done.Count(k => k <= free), next, due, s.CustomerId is { } cp ? customers.GetValueOrDefault(cp)?.Phone : null,
-                s.SupplierId is { } sup ? suppliers.GetValueOrDefault(sup) : null, s.PurchaseId, s.PurchaseId is { } pu ? purchases.GetValueOrDefault(pu) : null, s.InstalledOn);
+                s.SupplierId is { } sup ? suppliers.GetValueOrDefault(sup) : null, s.PurchaseId, s.PurchaseId is { } pu ? purchases.GetValueOrDefault(pu) : null, s.InstalledOn, s.Details);
         }).ToList();
     }
 
@@ -224,6 +230,16 @@ public static class Serials
         if (s is null) return TypedResults.NotFound();
         if (s.Status != SerialStatus.Sold) return Invalid("Status", "Register the warranty after the unit is sold.");
         s.WarrantyRegistered = true;
+        await db.SaveChangesAsync(ct);
+        return TypedResults.Ok((await ToDtosAsync(db, db.ProductSerials.Where(x => x.Id == id), clock, ct)).Single());
+    }
+
+    /// <summary>A machine's engine and chassis number, colour: what its bill will print. A bill already made keeps what it printed.</summary>
+    private static async Task<IResult> DetailsAsync(Guid id, SerialDetailsRequest request, AppDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        var s = await db.ProductSerials.SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (s is null) return TypedResults.NotFound();
+        s.Details = BillTexts.Clean(request.Details);
         await db.SaveChangesAsync(ct);
         return TypedResults.Ok((await ToDtosAsync(db, db.ProductSerials.Where(x => x.Id == id), clock, ct)).Single());
     }

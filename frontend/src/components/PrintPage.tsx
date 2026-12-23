@@ -9,7 +9,7 @@ import type { ReceiptRow } from '../lib/escpos'
 import { shownError, shownDone } from '../lib/notify'
 
 /** A print page: back, print, WhatsApp and the paper choice (A4, 80 mm, 58 mm roll), then the shop's header and the content. */
-export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer }: {
+export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer, details }: {
   title: string; subtitle: string; shareText: string; phone: string | null; children: ReactNode; receipt?: () => ReceiptRow[]; pdfName?: string
   /** The shop's logo (a data URL), beside its name. */
   logo?: string | null
@@ -33,6 +33,8 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   accent?: string | null
   /** Opened by the customer from a link: only print and save, none of the shop's printer and layout controls. */
   customer?: boolean
+  /** Under the shop's name: its address, contact, GSTIN. What this paper is then goes to the right. */
+  details?: ReactNode
 }) {
   const { t } = useTranslation()
   const [btState, setBtState] = useState<string | null>(null)
@@ -121,9 +123,12 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
           {logo && <img src={logo} alt="" className="print-logo h-16 w-16 shrink-0 object-contain" />}
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-extrabold">{title}</h1>
-            <p className="text-base">{subtitle}</p>
+            {details ?? <p className="text-base">{subtitle}</p>}
           </div>
-          {corner && <div className="shrink-0 text-right text-xs font-bold uppercase">{corner}</div>}
+          {(corner || details) && <div className="max-w-[45%] shrink-0 text-right">
+            {details && <p className="text-base font-bold">{subtitle}</p>}
+            {corner && <p className="text-xs font-bold uppercase">{corner}</p>}
+          </div>}
         </header>}
         {children}
       </div>}

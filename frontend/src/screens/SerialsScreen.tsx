@@ -1,3 +1,5 @@
+import { shopTypes, useShopSettings } from '../lib/reports'
+import { ItemDetails } from '../components/ItemDetails'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -97,8 +99,15 @@ export function ServiceReportCard() {
   )
 }
 
+/** The engine and chassis number, colour of one machine in stock: its bill prints them by themselves. */
+function UnitDetails({ unit, hsnCode, types, onSave }: { unit: Serial; hsnCode?: string | null; types: readonly string[]; onSave: (details: string) => Promise<void> }) {
+  const [text, setText] = useState(unit.details ?? '')
+  return <ItemDetails item={{ name: unit.productName, hsnCode }} types={types} value={text} onChange={setText} onDone={() => { if (text !== (unit.details ?? '')) void onSave(text) }} />
+}
+
 export function SerialsScreen({ shopId }: { shopId: string }) {
   const { t } = useTranslation()
+  const types = shopTypes(useShopSettings(shopId).data)
   const queryClient = useQueryClient()
   const units = useProducts(shopId).products.filter((p) => p.tracksSerials)
   const [productId, setProductId] = useState('')
@@ -166,6 +175,7 @@ export function SerialsScreen({ shopId }: { shopId: string }) {
       {s.status === 'in_stock'
         ? <p className="text-brand-strong">{t('serials.inStock', { date: day(s.receivedOn) })}</p>
         : <p>{t('serials.sold', { date: s.soldOn ? day(s.soldOn) : '', bill: s.billNo ?? '', customer: s.customerName ?? t('walkIn') })}</p>}
+      {s.status === 'in_stock' && <UnitDetails unit={s} hsnCode={units.find((p) => p.id === s.productId)?.hsnCode} types={types} onSave={(details) => run(() => api(`/v1/serials/${s.id}/details`, 'POST', { details }), t('saved'))} />}
       {s.supplierName && <p className="text-muted">{t('purchaseSerials.boughtFrom', { supplier: s.supplierName, bill: s.purchaseBillNo ?? '—', date: day(s.receivedOn) })}</p>}
       {s.warrantyUntil && <p className={s.inWarranty ? 'text-brand-strong' : 'text-due'}>{t(s.inWarranty ? 'serials.warrantyTill' : 'serials.warrantyOver', { date: day(s.warrantyUntil) })}</p>}
       {s.status === 'sold' && (s.warrantyRegistered

@@ -53,7 +53,9 @@ public sealed record ProductRequest(
     string? SizeLabel = null,
     string? ColourLabel = null,
     // A cooked dish or a loose thing nobody counts: it never runs out on a bill.
-    bool Uncounted = false);
+    bool Uncounted = false,
+    // What prints under its name on a bill: model, colour, engine and chassis number.
+    string? BillDetails = null);
 
 /// <summary>An item off the list. <see cref="RemovedAt"/>: when it last changed, which is when it was removed.</summary>
 public sealed record RemovedItem(Guid Id, string Name, Unit Unit, decimal Stock, decimal SellingPrice, DateTimeOffset RemovedAt);
@@ -89,7 +91,9 @@ public sealed record ProductUpdate(
     Unit? PackUnit = null,
     // What the style calls its two variant types ("Pack Weight", "Grade"); none: Size and Colour. Shared by the whole style.
     string? SizeLabel = null,
-    string? ColourLabel = null);
+    string? ColourLabel = null,
+    // Null keeps them; empty clears them.
+    string? BillDetails = null);
 
 /// <summary><see cref="IsLow"/>: out of stock, or at/below the reorder level.</summary>
 public sealed record ProductDto(
@@ -178,7 +182,8 @@ public sealed record ProductDto(
     string? LooseButtons = null,
     // What the style calls its two variant types ("Pack Weight", "Grade"); none: Size and Colour. Shared by the whole style.
     string? SizeLabel = null,
-    string? ColourLabel = null);
+    string? ColourLabel = null,
+    string? BillDetails = null);
 
 public sealed record OutTodayRequest(bool Out);
 
@@ -243,7 +248,8 @@ public sealed record ImportRow(
     decimal? Mrp = null,
     string? Colour = null,
     string? SizeLabel = null,
-    string? ColourLabel = null);
+    string? ColourLabel = null,
+    string? BillDetails = null);
 
 /// <summary>One item's new rate on the "today's rates" screen.</summary>
 /// <summary><see cref="CostPrice"/>: the buying cost too, when sent (null keeps it).</summary>
