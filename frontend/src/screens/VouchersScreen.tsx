@@ -72,7 +72,7 @@ export function VouchersScreen({ shopId, shopName, isOwner }: { shopId: string; 
       </section>
       {message && <p className="text-sm text-due">{message}</p>}
       {sold && (
-        <section className="mx-auto flex w-full max-w-sm flex-col gap-2 rounded-card border-2 border-dashed border-ink bg-white p-4 text-center">
+        <section data-light className="mx-auto flex w-full max-w-sm flex-col gap-2 rounded-card border-2 border-dashed border-ink bg-white p-4 text-center text-ink">
           <p className="font-bold">{shopName}</p>
           <p className="text-sm uppercase tracking-widest text-muted">{t('gift.title')}</p>
           <p className="text-4xl font-extrabold">{formatRupees(sold.amount)}</p>

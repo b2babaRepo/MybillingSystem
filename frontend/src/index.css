@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./looks.css";
+@import "./midnight.css";
 
 /* Style A "Clean Teal" from the design canvas: teal header, white rounded cards on a soft green-grey ground. */
 @theme {
@@ -152,10 +153,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
     --color-line: #2b3c38;
     --color-udhaar: #fb923c;
     --color-jama: #34d399;
-    --color-due: #f87171;
+    --color-due: #fb8080;
     --color-brand-soft: rgb(20 184 166 / 0.12);
     --color-warn-soft: rgb(245 158 11 / 0.12);
     --color-due-soft: rgb(239 68 68 / 0.12);
+    /* Link, note and card colours where a screen names the token itself (ItemDetails, BillCommentBox). */
+    --link-ink: #5eead4;
+    --note-ink: #fcd34d;
+    --card: #16221f;
   }
   /* The print sheet keeps the light colours. */
   [data-light] {
@@ -169,6 +174,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
     --color-brand-soft: var(--color-teal-50);
     --color-warn-soft: var(--color-amber-50);
     --color-due-soft: var(--color-red-50);
+    --link-ink: initial;
+    --note-ink: initial;
+    --card: initial;
   }
   /* Brand and warning text lighten on dark backgrounds, as the palette classes they replace did. */
   .text-brand:not([data-light], [data-light] *), .text-brand-strong:not([data-light], [data-light] *), .text-brand-deep:not([data-light], [data-light] *) { color: #5eead4; }
@@ -289,6 +297,22 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
   }
   .text-\[\#166534\]:not([data-light], [data-light] *), .text-\[\#3f6212\]:not([data-light], [data-light] *), .text-lime-700:not([data-light], [data-light] *) { color: #86efac; }
   .text-\[\#b42318\]:not([data-light], [data-light] *) { color: #fca5a5; }
+  .text-\[\#128C7E\]:not([data-light], [data-light] *), .text-\[\#128c4a\]:not([data-light], [data-light] *), .text-\[\#15803d\]:not([data-light], [data-light] *) { color: #86efac; }
+  .text-\[\#1e40af\]:not([data-light], [data-light] *) { color: #93c5fd; }
+  .text-cyan-700:not([data-light], [data-light] *) { color: #67e8f9; }
+  .text-sky-600:not([data-light], [data-light] *), .text-sky-700:not([data-light], [data-light] *) { color: #7dd3fc; }
+  .text-pink-700:not([data-light], [data-light] *), .text-rose-700:not([data-light], [data-light] *) { color: #fda4af; }
+  .text-slate-600:not([data-light], [data-light] *), .text-slate-700:not([data-light], [data-light] *) { color: var(--color-muted); }
+  .border-gray-100:not([data-light], [data-light] *), .border-gray-300:not([data-light], [data-light] *), .border-\[\#d9ccff\]:not([data-light], [data-light] *), .border-\[\#f1f4f3\]:not([data-light], [data-light] *) { border-color: var(--color-line); }
+  .border-red-300:not([data-light], [data-light] *) { border-color: rgb(239 68 68 / 0.35); }
+  .divide-amber-200:not([data-light], [data-light] *) > :not(:last-child) { border-color: rgb(245 158 11 / 0.35); }
+  .ring-gray-200:not([data-light], [data-light] *), .ring-gray-300:not([data-light], [data-light] *), .ring-teal-200:not([data-light], [data-light] *), .ring-amber-300:not([data-light], [data-light] *), .ring-\[\#bbf7d0\]:not([data-light], [data-light] *) { --tw-ring-color: rgb(148 163 184 / 0.3); }
+  /* On solid amber the text stays dark; the WhatsApp green is deeper, so its white text is easy to read. */
+  .bg-amber-400.text-\[\#1c1917\]:not([data-light], [data-light] *) { color: #1c1917; }
+  .bg-\[\#1f9d55\].text-white:not([data-light], [data-light] *), .bg-\[\#25D366\].text-white:not([data-light], [data-light] *) { background-color: #15803d; }
+  /* Tables with a pinned first column: their solid background is set below, white for light mode. */
+  .pin-first:not([data-light] *) :is(thead, tbody, tfoot) { background-color: #16221f; }
+  .pin-first:not([data-light] *) :is(th, td):first-child { box-shadow: inset -1px 0 0 var(--color-line); }
   /* Count badges and solid chips: white text keeps the deeper light-mode colour behind it. */
   .bg-udhaar.text-white:not([data-light], [data-light] *) { background-color: #c2410c; }
   .bg-due.text-white:not([data-light], [data-light] *) { background-color: #b91c1c; }
@@ -335,9 +359,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--color-brand); 
 @media (max-width: 1023px) {
   .bill-look[data-look='daylight'] { --bl-bg: var(--color-ground); --bl-card2: #eaf4f2; --bl-line: var(--color-line); --bl-ink: var(--color-ink); --bl-muted: var(--color-muted); --bl-accent: #0f766e; --bl-soft: #e6f5f2; }
 }
-/* A phone in dark mode: the daylight counter's cards turn dark too, so the dark mode text (light) stays readable on them. */
-@media screen and (max-width: 1023px) and (prefers-color-scheme: dark) {
-  .bill-look[data-look='daylight'] { --bl-card: #16221f; --bl-card2: #1b2b27; --bl-soft: #12302b; --bl-accent: #2dd4bf; --bl-on-accent: #04221d; --bl-due: #f87171; --bl-warn: #fbbf24; --bl-warn-bg: #2a1f0c; --bl-total-bg: #0f766e; --bl-total-ink: #ffffff; color-scheme: dark; }
+/* In dark mode the daylight counter turns dark too, on a phone and a computer, so the dark mode text (light) stays readable on it. */
+@media screen and (prefers-color-scheme: dark) {
+  .bill-look[data-look='daylight']:not([data-light] *) { --bl-bg: var(--color-ground); --bl-line: var(--color-line); --bl-ink: var(--color-ink); --bl-muted: var(--color-muted); --bl-card: #16221f; --bl-card2: #1b2b27; --bl-soft: #12302b; --bl-accent: #2dd4bf; --bl-on-accent: #04221d; --bl-due: #f87171; --bl-warn: #fbbf24; --bl-warn-bg: #2a1f0c; --bl-total-bg: #0f766e; --bl-total-ink: #ffffff; color-scheme: dark; }
 }
 .bill-look { background: var(--bl-bg); color: var(--bl-ink); }
 .bill-look input { color: var(--bl-ink); }

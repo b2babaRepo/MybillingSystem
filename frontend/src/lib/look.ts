@@ -9,6 +9,8 @@ export function getLook(): Look {
 
 export function setLook(look: Look) {
   localStorage.setItem('gk-look', look)
+  // These two are light looks: data-light keeps the dark mode rules off them on a phone set to dark.
+  document.documentElement.toggleAttribute('data-light', look === 'pro' || look === 'unslop')
   if (look === 'now') delete document.documentElement.dataset.look
   else document.documentElement.dataset.look = look
 }

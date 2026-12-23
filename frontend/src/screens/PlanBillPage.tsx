@@ -49,7 +49,7 @@ export function PlanBillPage({ path }: { path: string }) {
   const date = (iso: string) => new Date(iso).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric' })
 
   return (
-    <div className="mx-auto max-w-xl bg-white p-6 text-[15px] text-black print:p-0">
+    <div data-light className="mx-auto max-w-xl bg-white p-6 text-[15px] text-black print:p-0">
       <header className="flex items-start justify-between gap-4 border-b-2 border-black pb-3">
         <div>
           <h1 className="text-2xl font-extrabold">{b.sellerName}</h1>

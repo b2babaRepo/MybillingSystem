@@ -15,11 +15,11 @@ export function BillCommentBox({ shopId, value, onChange }: { shopId: string; va
         {value.text.length > 0 && <span className={`text-xs tabular-nums ${muted}`}>{value.text.length} / {maxComment}</span>}
       </div>
       <textarea id={id} rows={2} maxLength={maxComment} value={value.text} aria-describedby={`${id}-help`} onChange={(e) => onChange({ ...value, text: e.target.value })}
-        className="w-full rounded-xl border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,#fff)] px-3 py-2 text-base outline-none focus:border-[var(--bl-accent,var(--color-brand-line))]" />
+        className="w-full rounded-xl border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,var(--card,#fff))] px-3 py-2 text-base outline-none focus:border-[var(--bl-accent,var(--color-brand-line))]" />
       <div className="flex flex-wrap gap-2">
         {ready.map((line) => (
           <button key={line} type="button" onClick={() => onChange({ ...value, text: addLine(value.text, line) })}
-            className="min-h-10 rounded-xl border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,#fff)] px-3 text-left text-sm font-semibold">+ {line}</button>
+            className="min-h-10 rounded-xl border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,var(--card,#fff))] px-3 text-left text-sm font-semibold">+ {line}</button>
         ))}
       </div>
       {value.text.trim() && (
