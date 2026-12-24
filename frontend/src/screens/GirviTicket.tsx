@@ -14,7 +14,7 @@ function Ticket({ g, shopName }: { g: Girvi; shopName: string }) {
   const row = (label: string, value: string) => <tr><td className="py-1 pr-3 align-top text-gray-600">{label}</td><td className="py-1 font-semibold">{value}</td></tr>
   const lentMore = g.payments.filter((p) => p.amount < 0).reduce((s, p) => s - p.amount, 0)
   return (
-    <div className="girvi-ticket mx-auto flex max-w-[148mm] flex-col gap-3 bg-white p-6 text-[13px] text-black">
+    <div data-light className="girvi-ticket mx-auto flex max-w-[148mm] flex-col gap-3 bg-white p-6 text-[13px] text-black">
       <div className="flex items-start justify-between border-b-2 border-black pb-2">
         <div><b className="text-lg">{shopName}</b><p className="m-0">{t('jwl5.ticketTitle')}</p></div>
         <div className="text-right"><p className="m-0">{t('jwl5.ticketNo')} <b className="font-mono text-lg">{g.number}</b></p><p className="m-0">{t('jwl5.ticketDate')} {date(g.pledgedOn)}</p></div>

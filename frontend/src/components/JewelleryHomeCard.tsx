@@ -78,23 +78,23 @@ function JewelleryBooks({ shopId }: { shopId: string }) {
   const open = (kind: string) => (orders ?? []).filter((o) => o.kind === kind)
   const karigars = (parties ?? []).filter((p) => p.kind === 'karigar' && p.isActive)
   const cards: { tab: string; title: string; value: string | null; sub: string; alert: boolean; tone: string }[] = [
-    { tab: 'girvi', title: t('jwlHome.girvi'), value: girvi ? inr(girvi.reduce((s, g) => s + g.principalLeft, 0)) : null, tone: '#be123c',
+    { tab: 'girvi', title: t('jwlHome.girvi'), value: girvi ? inr(girvi.reduce((s, g) => s + g.principalLeft, 0)) : null, tone: 'text-[#be123c] border-t-[#be123c]',
       sub: girvi ? t('jwlHome.girviSub', { count: girvi.length, overdue: girvi.filter((g) => g.overdue).length }) : '', alert: !!girvi?.some((g) => g.overdue) },
-    { tab: 'schemes', title: t('jwlHome.schemes'), value: members ? inr(members.reduce((s, m) => s + m.paidTotal, 0)) : null, tone: '#0b5e4f',
+    { tab: 'schemes', title: t('jwlHome.schemes'), value: members ? inr(members.reduce((s, m) => s + m.paidTotal, 0)) : null, tone: 'text-[#0b5e4f] border-t-[#0b5e4f]',
       sub: members ? t('jwlHome.schemesSub', { count: members.length, missed: members.filter((m) => m.missed > 0).length }) : '', alert: !!members?.some((m) => m.missed > 0) },
     ...(['order', 'repair'] as const).map((kind) => {
       const list = orders ? open(kind) : null
-      return { tab: 'orders', title: t(kind === 'order' ? 'jwlHome.orders' : 'jwlHome.repairs'), value: list ? String(list.length) : null, tone: kind === 'order' ? '#1d4ed8' : '#6d28d9',
+      return { tab: 'orders', title: t(kind === 'order' ? 'jwlHome.orders' : 'jwlHome.repairs'), value: list ? String(list.length) : null, tone: kind === 'order' ? 'text-[#1d4ed8] border-t-[#1d4ed8]' : 'text-[#6d28d9] border-t-[#6d28d9]',
         sub: list ? t('jwlHome.ordersSub', { ready: list.filter((o) => o.status === 'ready').length, late: list.filter((o) => o.late).length }) : '', alert: !!list?.some((o) => o.late) }
     }),
-    { tab: 'workshop', title: t('jwlHome.karigar'), value: parties ? grams(karigars.reduce((s, p) => s + p.gold, 0)) : null, tone: '#a1460a',
+    { tab: 'workshop', title: t('jwlHome.karigar'), value: parties ? grams(karigars.reduce((s, p) => s + p.gold, 0)) : null, tone: 'text-[#a1460a] border-t-[#a1460a]',
       sub: parties ? t('jwlHome.karigarSub', { count: karigars.length, labour: inr(karigars.reduce((s, p) => s + p.labourDue, 0)) }) : '', alert: false },
   ]
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
       {cards.map((c) => (
-        <button key={c.title} onClick={() => openTab(c.tab)} className={`rounded-card bg-white p-3 text-left shadow-sm transition hover:shadow ${c.alert ? 'ring-2 ring-due/50' : ''}`} style={{ borderTop: `4px solid ${c.tone}` }}>
-          <p className="text-sm font-bold" style={{ color: c.tone }}>{c.title}</p>
+        <button key={c.title} onClick={() => openTab(c.tab)} className={`rounded-card bg-white p-3 text-left text-ink shadow-sm transition hover:shadow border-t-4 ${c.tone.split(' ')[1]} ${c.alert ? 'ring-2 ring-due/50' : ''}`}>
+          <p className={`text-sm font-bold ${c.tone.split(' ')[0]}`}>{c.title}</p>
           <p className="text-lg font-extrabold">{c.value ?? '…'}</p>
           <p className={`text-xs ${c.alert ? 'font-bold text-due' : 'text-muted'}`}>{c.sub}</p>
         </button>

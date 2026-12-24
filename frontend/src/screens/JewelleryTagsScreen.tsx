@@ -44,7 +44,7 @@ function HuidQr({ huid, size }: { huid: string; size: number }) {
 function Tag({ p, shopName, w, h, code }: { p: JewelleryPiece; shopName: string; w: number; h: number; code: string | null }) {
   const text = `${Math.min(2.2, h * 0.17)}mm`
   return (
-    <div className="label-page flex overflow-hidden bg-white text-black" style={{ width: `${w}mm`, height: `${h}mm`, padding: '0.8mm 1.2mm', fontSize: text, lineHeight: 1.15 }}>
+    <div data-light className="label-page flex overflow-hidden bg-white text-black" style={{ width: `${w}mm`, height: `${h}mm`, padding: '0.8mm 1.2mm', fontSize: text, lineHeight: 1.15 }}>
       <div className="flex w-1/2 min-w-0 flex-col justify-center">
         <b className="truncate">{p.name}</b>
         <span className="truncate">{p.metal === 'gold' ? karat(p.metal, p.purity) : `S${p.purity}`} · G {p.gross.toFixed(3)}</span>

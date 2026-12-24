@@ -21,9 +21,9 @@ export function ItemDetails({ item, types, value, onChange, onDone, pieces = 1 }
   const [changed, setChanged] = useState<Partial<Record<DetailKind, DetailField[]>>>({})
   const ticks = changed[kind] ?? ticksOf(kind)
   const muted = 'text-[var(--bl-muted,var(--color-muted))]'
-  const accent = 'text-[var(--bl-accent,var(--color-brand-strong))]'
+  const accent = 'text-[var(--bl-accent,var(--link-ink,var(--color-brand-strong)))]'
   const short = missingNumbers(value, pieces)
-  const shortNote = short && <span role="status" className="mt-0.5 block text-xs font-semibold text-[var(--bl-warn,var(--color-warn-ink))]">{t('itemDetail.short', { pieces, have: short.have, field: t(`itemDetail.f.${short.field}`) })}</span>
+  const shortNote = short && <span role="status" className="mt-0.5 block text-xs font-semibold text-[var(--bl-warn,var(--note-ink,var(--color-warn-ink)))]">{t('itemDetail.short', { pieces, have: short.have, field: t(`itemDetail.f.${short.field}`) })}</span>
   if (!open) {
     const lines = detailLines(value, t)
     return lines.length > 0
@@ -41,7 +41,7 @@ export function ItemDetails({ item, types, value, onChange, onDone, pieces = 1 }
     if (!checked) put(writeDetails({ ...values, [f]: '' }, more))
   }
   const put = (next: string) => { if (next.length <= maxDetails) onChange(next) }
-  const box = 'h-11 w-full rounded-lg border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,#fff)] px-2 text-base font-normal outline-none focus:border-[var(--bl-accent,var(--color-brand-line))]'
+  const box = 'h-11 w-full rounded-lg border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,var(--card,#fff))] px-2 text-base font-normal outline-none focus:border-[var(--bl-accent,var(--color-brand-line))]'
   return (
     <div role="group" aria-label={t('itemDetail.edit', { name: item.name })} className="my-1 grid w-full grid-cols-1 gap-2 rounded-xl border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-soft,var(--color-brand-soft))] p-2 sm:grid-cols-2">
       <label className="block text-xs font-semibold sm:col-span-2">{t('itemDetail.kind')}
@@ -53,7 +53,7 @@ export function ItemDetails({ item, types, value, onChange, onDone, pieces = 1 }
         <legend className="text-xs font-semibold">{t('itemDetail.tick')}</legend>
         <div className="mt-1 flex flex-wrap gap-2">
           {fields.map((f) => (
-            <label key={f} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,#fff)] px-3 text-sm font-semibold">
+            <label key={f} className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--bl-line,var(--color-line))] bg-[var(--bl-card,var(--card,#fff))] px-3 text-sm font-semibold">
               <input type="checkbox" checked={on(f)} onChange={(e) => tick(f, e.target.checked)} className="h-5 w-5 accent-[var(--bl-accent,var(--color-brand))]" />{t(`itemDetail.f.${f}`)}
             </label>
           ))}
@@ -63,14 +63,14 @@ export function ItemDetails({ item, types, value, onChange, onDone, pieces = 1 }
         <label key={f} className="block text-xs font-semibold">{t(`itemDetail.f.${f}`)}
           <input value={values[f] ?? ''} inputMode={f === 'imei' || f === 'imei2' ? 'numeric' : undefined} autoCapitalize={f.endsWith('No') ? 'characters' : undefined}
             onChange={(e) => put(writeDetails({ ...values, [f]: e.target.value }, more))} onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey) e.preventDefault() }} className={box} />
-          {(f === 'imei' || f === 'imei2') && imeiLooksWrong(values[f]) && <span className="mt-0.5 block text-[var(--bl-warn,var(--color-warn-ink))]">{t('itemDetail.imeiHint')}</span>}
+          {(f === 'imei' || f === 'imei2') && imeiLooksWrong(values[f]) && <span className="mt-0.5 block text-[var(--bl-warn,var(--note-ink,var(--color-warn-ink)))]">{t('itemDetail.imeiHint')}</span>}
         </label>
       ))}
       <label className="block text-xs font-semibold sm:col-span-2">{t('itemDetail.more')}
         <textarea rows={2} value={more} onChange={(e) => put(writeDetails(values, e.target.value))} className={`${box} h-auto py-2`} />
       </label>
       {shortNote && <div className="sm:col-span-2">{shortNote}</div>}
-      <button type="button" onClick={() => { setOpen(false); onDone?.() }} className="min-h-11 rounded-lg border border-[var(--bl-accent,var(--color-brand))] bg-[var(--bl-card,#fff)] px-4 text-sm font-bold sm:col-span-2 sm:justify-self-end">{t('itemDetail.done')}</button>
+      <button type="button" onClick={() => { setOpen(false); onDone?.() }} className="min-h-11 rounded-lg border border-[var(--bl-accent,var(--color-brand))] bg-[var(--bl-card,var(--card,#fff))] px-4 text-sm font-bold sm:col-span-2 sm:justify-self-end">{t('itemDetail.done')}</button>
     </div>
   )
 }
