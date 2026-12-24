@@ -1,3 +1,4 @@
+import { DataTable } from '../components/DataTable'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -82,15 +83,16 @@ export function VouchersScreen({ shopId, shopName, isOwner }: { shopId: string; 
           <button type="button" onClick={() => window.print()} className={`min-h-11 rounded-xl print:hidden ${btn.outline}`}>{t('gift.print')}</button>
         </section>
       )}
-      <ul className="flex flex-col gap-2 print:hidden">
-        {list.data?.map((v) => (
-          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-white p-3 text-sm">
-            <span><b className="font-mono">{v.code}</b> · {formatRupees(v.amount)}{v.buyerName ? ` · ${v.buyerName}` : ''} · {date(v.soldAt)}</span>
-            <span className={v.cancelledAt ? 'text-due' : 'font-semibold'}>{v.cancelledAt ? t('gift.cancelled') : t('gift.left', { amount: formatRupees(v.balance), date: date(v.expiresOn) })}</span>
-            {isOwner && !v.cancelledAt && v.balance === v.amount && <button type="button" onClick={() => void cancel(v)} className={`min-h-9 rounded-lg px-3 text-xs ${btn.dangerOutline}`}>{t('gift.cancel')}</button>}
-          </li>
-        ))}
-      </ul>
+      {(list.data?.length ?? 0) > 0 && <DataTable label={t('gift.title')} rows={list.data!} rowKey={(v) => v.id}
+        columns={[
+          { key: 'code', header: t('giftTable.code'), narrow: 'lead', render: (v) => <b className="font-mono whitespace-nowrap">{v.code}</b> },
+          { key: 'buyer', header: t('chequeTable.customer'), sortValue: (v) => v.buyerName ?? '', render: (v) => v.buyerName || '—' },
+          { key: 'sold', header: t('cashTable.date'), sortValue: (v) => v.soldAt, render: (v) => date(v.soldAt) },
+          { key: 'till', header: t('slip.validTill'), sortValue: (v) => v.expiresOn, render: (v) => date(v.expiresOn) },
+          { key: 'amount', header: t('expense.amount'), align: 'right', sortValue: (v) => v.amount, render: (v) => formatRupees(v.amount) },
+          { key: 'left', header: t('slipTable.left'), align: 'right', sortValue: (v) => v.balance, render: (v) => (v.cancelledAt ? <span className="text-due">{t('gift.cancelled')}</span> : <b>{formatRupees(v.balance)}</b>) },
+          { key: 'act', header: '', render: (v) => (isOwner && !v.cancelledAt && v.balance === v.amount ? <button type="button" onClick={() => void cancel(v)} className={`min-h-11 rounded-lg px-3 text-sm ${btn.dangerOutline}`}>{t('gift.cancel')}</button> : null) },
+        ]} />}
     </div>
   )
 }

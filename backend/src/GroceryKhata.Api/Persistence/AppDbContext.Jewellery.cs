@@ -50,6 +50,16 @@ public sealed partial class AppDbContext
             b.HasIndex(p => new { p.ShopId, p.LotId });
         });
 
+        modelBuilder.Entity<JewelleryPiecePhoto>(b =>
+        {
+            b.ToTable("jewellery_piece_photos");
+            b.HasKey(p => p.PieceId);
+            b.HasIndex(p => p.ShopId);
+            b.Property(p => p.ContentType).HasMaxLength(20);
+            b.Property(p => p.ThumbType).HasMaxLength(20);
+            b.HasOne<JewelleryPiece>().WithOne().HasForeignKey<JewelleryPiecePhoto>(p => p.PieceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<JewelleryLot>(b =>
         {
             b.ToTable("jewellery_lots");
@@ -57,6 +67,9 @@ public sealed partial class AppDbContext
             b.Property(x => x.BillNo).HasMaxLength(40);
             b.Property(x => x.Metal).HasMaxLength(10);
             b.Property(x => x.Gross).HasPrecision(10, 3);
+            b.Property(x => x.TaggedGross).HasPrecision(10, 3);
+            b.Property(x => x.DifferenceReason).HasMaxLength(10);
+            b.Property(x => x.Item).HasMaxLength(80);
             b.Property(x => x.Fine).HasPrecision(10, 3);
             b.Property(x => x.Cost).HasPrecision(14, 2);
             b.Property(x => x.GstPercent).HasPrecision(5, 2);
@@ -89,7 +102,7 @@ public sealed partial class AppDbContext
             foreach (var w in new[] { nameof(JewelleryBillLine.Gross), nameof(JewelleryBillLine.Stone), nameof(JewelleryBillLine.Net) }) b.Property(w).HasPrecision(10, 3);
             foreach (var m in new[] { nameof(JewelleryBillLine.RatePerGram), nameof(JewelleryBillLine.MetalValue), nameof(JewelleryBillLine.WastagePercent), nameof(JewelleryBillLine.WastageValue),
                 nameof(JewelleryBillLine.MakingValue), nameof(JewelleryBillLine.MakingAmount), nameof(JewelleryBillLine.StoneValue), nameof(JewelleryBillLine.HallmarkCharge),
-                nameof(JewelleryBillLine.Taxable), nameof(JewelleryBillLine.Gst) }) b.Property(m).HasPrecision(14, 2);
+                nameof(JewelleryBillLine.Taxable), nameof(JewelleryBillLine.Gst), nameof(JewelleryBillLine.Discount) }) b.Property(m).HasPrecision(14, 2);
             b.HasIndex(l => new { l.ShopId, l.BillId });
         });
 

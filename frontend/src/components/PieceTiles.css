@@ -1,0 +1,144 @@
+/* The jewellery counter's picture tiles (PieceTiles.tsx). Ground, ink and lines are the app's own tokens, so every look and
+   dark mode carry over; the velvet a piece lies on is the look's own deep, pale and brand colour. */
+.pt, .pt-big, .pt-sheet { --pt-deep: var(--color-teal-900, #134e4a); --pt-mid: var(--color-brand, #0f766e); --pt-pale: color-mix(in srgb, var(--color-teal-100, #ccfbf1), var(--color-teal-200, #99f6e4)); --pt-dark: color-mix(in srgb, var(--pt-deep) 82%, #000); }
+.pt { container-type: inline-size; --pt-top: 64px; scroll-margin-top: calc(var(--pt-top) + 8px); }
+/* One window. clip, not hidden: the head, the groups and the bill bar stick to the page as it scrolls. */
+.pt-frame { overflow: clip; border-radius: 8px; border: 1px solid var(--color-line); background: var(--color-ground); }
+
+/* The head and the bill bar are the picked look's deepest colour, by day and in the dark. */
+.pt-top { position: relative; z-index: 2; }
+.pt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--pt-deep); color: #fff; }
+/* Phone: the views and the two small buttons on one line, the search under them. */
+.pt-find { display: flex; align-items: center; gap: 10px; order: 3; flex: 1 0 100%; height: 46px; padding: 0 14px; border-radius: 14px; background: #fff; color: var(--pt-dark); }
+.pt-find:focus-within { box-shadow: 0 0 0 3px var(--look-ring, #c9a227); }
+.pt-find svg { flex: none; }
+.pt-find input { width: 100%; min-width: 0; height: 44px; border: 0; background: none; color: inherit; font-size: 17px; }
+.pt-find input { outline: 0 !important; } /* the box around it shows the focus */
+.pt-find input::placeholder { color: color-mix(in srgb, var(--pt-deep) 75%, #fff); opacity: 1; }
+.pt-view { display: flex; flex: 1; min-width: 0; padding: 2px; border-radius: 12px; background: rgb(255 255 255 / .14); }
+.pt-view button { display: flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 0 6px; border-radius: 10px; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.pt-view button[aria-pressed='true'] { background: #fff; color: var(--pt-deep); }
+.pt-view svg { display: none; flex: none; }
+.pt-cv { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 46px; min-height: 46px; padding: 0 10px; border: 2px solid #fff; border-radius: 12px; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.pt-cv svg { flex: none; }
+.pt-cv span { display: none; }
+.pt-note { max-height: 50vh; overflow-y: auto; padding: 8px; background: var(--card, #fff); color: var(--color-ink); border: 1px solid var(--color-line); }
+.pt-cv[aria-pressed='true'], .pt-cv[aria-expanded='true'] { background: #fff; color: var(--pt-deep); }
+
+/* The same bar over the grid, where every line of height counts. */
+.pt-over { position: relative; z-index: 3; }
+.pt-over .pt-top { position: static; }
+.pt-over .pt-head { min-height: 0; border-radius: 8px; }
+.pt-over .pt-find { position: relative; }
+
+/* Groups: chips to swipe on a phone and beside the bill, a rail of pictures where there is room. */
+/* One line that slides sideways; a mouse gets a thin bar to drag, a finger needs none. */
+.pt-rail { display: flex; gap: 8px; overflow-x: auto; padding: 8px 10px; scroll-padding-inline: 48px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.pt-group { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 66px; height: 60px; padding: 4px 7px 3px; border: 1.5px solid color-mix(in srgb, var(--color-muted, #6c4058) 45%, var(--color-line)); border-radius: 10px; background: var(--card, #fff); color: var(--color-ink); font-size: 13px; line-height: 1.2; font-weight: 600; text-align: center; }
+/* The picture on top takes whatever height the word under it leaves. */
+/* Its width is given: an uploaded picture's own size must not widen the button. */
+.pt-group img { flex: 1 1 0; min-height: 0; width: 42px; object-fit: contain; }
+.pt-group img.pt-own { width: 36px; border-radius: 7px; object-fit: cover; }
+.pt-group span { flex: none; max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pt-group:hover { border-color: var(--link-ink, var(--color-brand)); }
+.pt-group[aria-pressed='true'] { border-color: var(--pt-mid); background: var(--pt-mid); color: #fff; font-weight: 700; }
+@media (pointer: fine) { .pt-rail { scrollbar-width: thin; } }
+.pt-rail-title, .pt-sizes { display: none; }
+.pt-size { display: grid; flex: 1 1 340px; gap: 4px; min-width: 0; }
+.pt-size legend { padding: 0 0 2px; font-weight: 700; }
+.pt-size-row { display: grid; grid-template-columns: 64px minmax(80px, 1fr) 68px 18px; align-items: center; gap: 10px; font-size: 15px; }
+.pt-size-row input[type='range'] { width: 100%; height: 44px; accent-color: var(--color-brand); cursor: pointer; }
+.pt-size-row input:not([type='range']) { height: 40px; width: 100%; border: 1px solid var(--color-line); border-radius: 8px; background: var(--card, #fff); color: inherit; text-align: center; font-size: 16px; font-weight: 700; }
+.pt-size-do { display: flex; gap: 8px; margin-left: auto; }
+.pt-size-do button { min-height: 44px; padding: 0 16px; border: 1.5px solid var(--color-brand); border-radius: 10px; font-weight: 700; white-space: nowrap; }
+
+.pt-list { display: flex; min-width: 0; flex-direction: column; gap: 12px; padding: 4px 10px 14px; }
+.pt-grid { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pt-tile { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; text-align: left; border-radius: 6px; background: var(--card, #fff); color: var(--color-ink); box-shadow: 0 0 0 1px var(--color-line); transition: box-shadow .18s, transform .12s; }
+.pt-tile:hover { box-shadow: 0 0 0 1px var(--color-line), 0 8px 22px rgb(59 15 44 / .2); }
+.pt-tile:active { transform: scale(.98); }
+.pt-tile[data-on] { box-shadow: 0 0 0 4px var(--link-ink, var(--color-brand)); }
+.pt-velvet { position: relative; display: grid; place-items: center; grid-template: 100% / 100%; width: 100%; height: 92px; background: var(--pt-deep); overflow: hidden; }
+.pt-grid > :nth-child(3n + 2) .pt-velvet { background: var(--pt-pale); }
+.pt-grid > :nth-child(4n) .pt-velvet { background: var(--pt-mid); }
+.pt-big { height: 260px; }
+.pt-photo { width: 100%; height: 100%; object-fit: cover; }
+.pt-big .pt-photo { object-fit: contain; }
+.pt-art { width: 76%; height: 84%; object-fit: contain; filter: drop-shadow(0 6px 8px rgb(0 0 0 / .28)); }
+.pt-on { position: absolute; right: 5px; top: 5px; border-radius: 999px; background: var(--pt-mid); color: #fff; padding: 3px 9px; font-size: 13px; font-weight: 800; box-shadow: 0 0 0 1px rgb(255 255 255 / .5); }
+.pt-text { display: flex; flex: 1; flex-direction: column; gap: 1px; padding: 6px 8px 8px; }
+.pt-text .text-sm { font-size: 13px; line-height: 1.3; }
+.pt-name { font-family: var(--font-head, inherit); font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pt-open { display: flex; flex: 1; flex-direction: column; min-width: 0; text-align: left; }
+.pt-open:focus-visible { outline-offset: -4px; }
+.pt-add { min-height: 44px; margin: 0 7px 7px; border: 1.5px solid var(--color-brand); border-radius: 8px; background: var(--color-brand); color: #fff; font-size: 15px; font-weight: 700; }
+.pt-count { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; min-height: 44px; margin: 0 7px 7px; border: 1.5px solid var(--color-brand); border-radius: 8px; overflow: hidden; text-align: center; font-size: 17px; font-variant-numeric: tabular-nums; }
+.pt-count button { height: 100%; min-height: 41px; background: var(--color-brand); color: #fff; font-size: 22px; font-weight: 700; line-height: 1; }
+.pt-count button:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+.pt-count button[aria-disabled='true'] { background: transparent; color: var(--color-muted); }
+.pt-price { margin-top: auto; padding-top: 2px; font-size: 16px; font-variant-numeric: tabular-nums; }
+
+/* The bill so far. On a phone it stands above the app's own bar at the bottom. */
+/* A small box in the bottom corner, over the pictures: only as wide as what it says. */
+.pt-bar { position: sticky; z-index: 2; bottom: calc(5rem + env(safe-area-inset-bottom)); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 8px; width: fit-content; max-width: calc(100% - 16px); margin: 0 8px 8px auto; padding: 6px 8px 6px 12px; border-radius: 12px; background: var(--pt-dark); color: #fff; box-shadow: 0 0 0 1px rgb(255 255 255 / .35), 0 8px 24px rgb(59 15 44 / .35); }
+/* On a phone the count stands over the total, and both buttons share its line. */
+.pt-bar p { grid-area: 1 / 1; min-width: 0; font-size: 13px; line-height: 1.3; }
+.pt-bar small { display: block; max-width: 150px; font-size: 13px; opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-bar > b { grid-area: 2 / 1; font-size: 19px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.pt-bar button { grid-row: 1 / 3; min-height: 44px; padding: 0 12px; border: 1.5px solid #fff; border-radius: 8px; font-size: 15px; font-weight: 700; white-space: nowrap; }
+.pt-bar button:disabled { opacity: .5; }
+.pt-pay { background: #fff; color: var(--pt-dark); }
+
+/* The bill and the payment steps, over the collection. */
+.pt-sheet { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(500px, 100vw); overflow-y: auto; overscroll-behavior: contain; background: var(--card, #fff); box-shadow: -18px 0 44px rgb(0 0 0 / .25); }
+
+/* A phone needs one search box, the one in the bar. */
+@media (max-width: 639px) { .pt { margin-inline: -16px; } .pt-frame { border-radius: 0; border-inline: 0; } }
+@media (min-width: 1024px) { .pt-top { position: sticky; top: var(--pt-top); } .pt-bar { bottom: 12px; } }
+/* Three to a row on every usual phone. */
+@container (min-width: 340px) { .pt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 560px) {
+  .pt-group { min-width: 76px; height: 72px; font-size: 15px; }
+  .pt-on { right: 8px; top: 8px; padding: 6px 14px; font-size: 14px; }
+  .pt-text .text-sm { font-size: 14px; }
+  .pt-head { flex-wrap: nowrap; gap: 10px; min-height: 70px; padding: 9px 14px; }
+  .pt-find { order: 0; flex: 1; height: 48px; }
+  .pt-view { flex: none; }
+  .pt-view button { padding: 0 12px; }
+  .pt-cv { min-height: 48px; min-width: 48px; }
+  .pt-rail { padding: 10px 14px; }
+  .pt-list { padding: 4px 14px 16px; }
+  .pt-grid { gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pt-velvet { height: 170px; }
+  .pt-big { height: 260px; }
+  .pt-text { padding: 12px 14px; }
+  .pt-name { font-size: 20px; }
+  .pt-price { font-size: 20px; }
+  .pt-bar { margin: 0 12px 12px auto; }
+}
+@container (min-width: 900px) {
+  .pt-view svg { display: block; }
+  .pt-cv { padding: 0 14px; }
+  .pt-cv span { display: inline; }
+  .pt-body { display: grid; grid-template-columns: calc(var(--cat-w, 130px) + 24px) minmax(0, 1fr); align-items: start; }
+  .pt-rail { position: sticky; top: calc(var(--pt-top) + 70px); max-height: calc(100dvh - var(--pt-top) - 160px); flex-flow: column nowrap; overflow: hidden auto; padding: 14px 10px 14px 14px; scrollbar-width: thin; }
+  .pt-sizes { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 32px; padding: 12px 16px; border-bottom: 1px solid var(--color-line); background: var(--card, #fff); color: var(--color-ink); }
+  .pt-rail-title { display: flex; align-items: center; justify-content: space-between; padding-left: 2px; font-size: 15px; font-weight: 700; color: var(--color-ink); }
+  .pt-rail-title button { min-height: 32px; padding: 0 8px; border-radius: 8px; font-size: 14px; color: var(--link-ink, var(--color-brand)); text-decoration: underline; text-underline-offset: 3px; }
+  .pt-group { height: var(--cat-h, 92px); padding: 7px 8px 6px; font-size: 16px; }
+  .pt-group img { width: auto; max-width: 100%; aspect-ratio: 6 / 5; }
+  .pt-group img.pt-own { width: auto; aspect-ratio: 1; }
+  .pt-list { padding: 14px 18px 18px 8px; }
+  .pt-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pt-velvet { height: var(--pic-h, 196px); }
+  .pt[data-own-width] .pt-grid { grid-template-columns: repeat(auto-fill, min(100%, var(--pic-w))); }
+}
+@container (min-width: 1500px) { .pt:not([data-own-width]) .pt-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .pt-tile { transition: none; } .pt-tile:active { transform: none; } }
+/* Menu and Counter: the pictures come in from the left, the grid from the right, as their buttons stand. */
+@media (prefers-reduced-motion: no-preference) {
+  .from-left { animation: face-left .22s ease-out; }
+  .from-right { animation: face-right .22s ease-out; }
+}
+@keyframes face-left { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes face-right { from { opacity: 0; transform: translateX(28px); } }

@@ -43,14 +43,14 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
         {lost > 0 && <p className="rounded-xl bg-due-soft p-2 text-sm font-semibold text-due">{t('batches.expiredValue', { value: formatRupees(lost) })}</p>}
         {expiring.length === 0 && <p className="text-sm text-muted">{t('batches.noneExpiring')}</p>}
         {expiring.length > 0 && (
-          <div className="hidden lg:block">
+          <div>
             <DataTable label={t('batches.expiring')} rows={expiring} rowKey={(e) => e.id} download={`expiring-${days}-days`} defaultSort={{ key: 'expiry', dir: 1 }}
               columns={[
                 { key: 'name', header: t('batches.medicine'), sortValue: (e) => e.productName, filter: { kind: 'text', value: (e) => e.productName }, render: (e) => <span className="font-semibold">{e.productName}</span>, csv: (e) => e.productName },
                 { key: 'batch', header: t('batches.batchNo'), width: 'w-32', sortValue: (e) => e.batchNo, filter: { kind: 'text', value: (e) => e.batchNo }, render: (e) => <span className="font-mono text-xs">{e.batchNo}</span>, csv: (e) => e.batchNo },
                 { key: 'expiry', header: t('batches.expiry'), width: 'w-28', sortValue: (e) => e.expiry, render: (e) => month(e.expiry), csv: (e) => e.expiry },
                 { key: 'qty', header: t('batches.quantity'), align: 'right', width: 'w-20', sortValue: (e) => e.quantity, render: (e) => shown(e), csv: (e) => e.quantity },
-                { key: 'value', header: t('stockTable.value'), align: 'right', width: 'w-28', sortValue: (e) => e.value, render: (e) => <b>{formatRupees(e.value)}</b>, csv: (e) => e.value },
+                { key: 'value', narrow: 'keep', header: t('stockTable.value'), align: 'right', width: 'w-28', sortValue: (e) => e.value, render: (e) => <b>{formatRupees(e.value)}</b>, csv: (e) => e.value },
                 { key: 'left', header: t('reorderTable.daysLeft'), width: 'w-36', sortValue: (e) => e.daysLeft,
                   filter: { kind: 'select', value: (e) => (e.expired ? 'expired' : e.daysLeft <= 30 ? 'soon' : 'later'), options: (['expired', 'soon', 'later'] as const).map((k) => ({ value: k, label: t(`medTable.${k}`) })) },
                   render: (e) => <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${e.expired ? 'bg-due-soft text-due' : e.daysLeft <= 30 ? 'bg-warn-soft text-warn' : 'bg-[#edf2f1] text-muted'}`}>{e.expired ? t('batches.expired') : t('batches.daysLeft', { count: e.daysLeft })}</span>, csv: (e) => (e.expired ? -1 : e.daysLeft) },
@@ -58,12 +58,6 @@ export function MedicineStockScreen({ shopId }: { shopId: string }) {
               footer={[t('supTable.items', { count: expiring.length }), '', '', String(expiring.reduce((n, e) => n + e.quantity, 0)), formatRupees(expiring.reduce((n, e) => n + e.value, 0)), '']} />
           </div>
         )}
-        {expiring.map((e) => (
-          <div key={e.id} className={`lg:hidden flex justify-between gap-2 rounded-xl p-2 text-sm ${e.expired ? 'bg-due-soft' : e.daysLeft <= 30 ? 'bg-warn-soft' : 'bg-ground'}`}>
-            <span><b>{e.productName}</b><span className="block text-xs">{t('batches.batchLine', { batch: e.batchNo, month: month(e.expiry), qty: shown(e) })} · {e.expired ? t('batches.expired') : t('batches.daysLeft', { count: e.daysLeft })}</span></span>
-            <span className="shrink-0 font-semibold">{formatRupees(e.value)}</span>
-          </div>
-        ))}
       </section>
     </div>
   )

@@ -799,12 +799,16 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
         <div className={`${card} p-3 ${tab.cart.length ? 'max-lg:border-0 max-lg:bg-transparent max-lg:p-0' : ''}`}>
           {/* The customer is picked in the party header above; how GST goes on this bill sits with its items. */}
           <div className="mb-2 flex flex-wrap items-center justify-end gap-2">
-          {picksGst && (
-            <button onClick={() => setTab((x) => ({ ...x, noGst: !x.noGst, exclusive: x.noGst ? x.exclusive : false }))} aria-pressed={noGst}
-              className={`rounded-full px-3 py-1 text-xs font-bold ${noGst ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : ghost}`}>{t('counterGst.toggle')}</button>
-          )}
+          {/* One choice of how GST goes on this bill: in the rates, added on top at each item's own rate, or none. */}
+          <label className="flex min-w-0 items-center gap-2 text-sm font-semibold"><span className={`shrink-0 ${muted}`}>{t('billLook.gst')}</span>
+            <select value={noGst ? 'none' : tab.exclusive ? 'plus' : 'in'} onChange={(e) => { const v = e.target.value; setTab((x) => ({ ...x, noGst: v === 'none', exclusive: v === 'plus' })) }}
+              className={`h-11 min-w-0 rounded-xl px-2 font-bold ${noGst ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : ghost}`}>
+              <option value="in">{t('entryGrid.gstIn')}</option>
+              <option value="plus">{t('billLook.rateGst')}</option>
+              {picksGst && <option value="none">{t('counterGst.toggle')}</option>}
+            </select></label>
           {shopState && !noGst && (
-            <label className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${interState ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
+            <label className={`flex min-h-11 items-center gap-1 rounded-xl px-3 text-sm font-bold ${interState ? 'bg-[var(--bl-warn-bg)] text-[var(--bl-warn)]' : 'bg-[var(--bl-soft)] text-[var(--bl-accent)]'}`}>
               {interState ? t('billLook.igst', { state: GST_STATES[supplyState!] ?? supplyState }) : t('billLook.local')}
               <select aria-label={t('billLook.supplyTo')} value={tab.pos ?? ''} onChange={(e) => setTab((x) => ({ ...x, pos: e.target.value || null }))}
                 className="w-5 cursor-pointer bg-transparent text-xs outline-none">
@@ -813,8 +817,6 @@ export function CounterScreen({ shopId, isOwner = true, switchGap = false }: { s
               </select>
             </label>
           )}
-          {!noGst && <button onClick={() => setTab((x) => ({ ...x, exclusive: !x.exclusive }))} aria-pressed={tab.exclusive}
-            className={`rounded-full px-3 py-1 text-xs font-bold ${tab.exclusive ? solid : ghost}`}>{t('billLook.rateGst')}</button>}
           </div>
           {noGst && <p className="mb-2 rounded-xl bg-[var(--bl-warn-bg)] p-2 text-xs text-[var(--bl-warn)]">{t('gstLine.noGstHint')}</p>}
           {tab.cart.length === 0 ? <p className={`p-6 text-center ${muted}`}><span className="max-lg:hidden">{t('billCounter.emptyHint')}</span><span className="lg:hidden">{t('stripSale.emptyPhone')}</span></p> : (

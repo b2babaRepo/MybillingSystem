@@ -60,13 +60,13 @@ export function RemindersScreen({ shopId, shopName }: { shopId: string; shopName
       {message && <p className="text-sm font-semibold text-due">{message}</p>}
       {/* A computer: everyone owing in one table, ready to send first, the rest with why they are left alone. */}
       {ready.length + held.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('reminders.title')} rows={[...ready, ...held]} rowKey={(i) => i.customerId} download="reminders"
             columns={[
               { key: 'name', header: t('chequeTable.customer'), sortValue: (i) => i.name, filter: { kind: 'text', value: (i) => `${i.name} ${i.phone ?? ''}` },
                 render: (i) => <button onClick={() => navigate(`/c/${i.customerId}`)} className="text-left font-semibold hover:text-brand hover:underline">{i.name}</button>, csv: (i) => i.name },
               { key: 'phone', header: t('remTable.phone'), width: 'w-36', render: (i) => <span className="text-muted">{i.phone ?? '—'}</span>, csv: (i) => i.phone ?? '' },
-              { key: 'owes', header: t('remTable.owes'), align: 'right', width: 'w-28', sortValue: (i) => i.balance, render: (i) => <b className="text-due">{formatRupees(i.balance)}</b>, csv: (i) => i.balance },
+              { key: 'owes', narrow: 'keep', header: t('remTable.owes'), align: 'right', width: 'w-28', sortValue: (i) => i.balance, render: (i) => <b className="text-due">{formatRupees(i.balance)}</b>, csv: (i) => i.balance },
               { key: 'oldest', header: t('supTable.oldest'), align: 'right', width: 'w-28', sortValue: (i) => i.oldestDays, render: (i) => t('supTable.days', { count: i.oldestDays }), csv: (i) => i.oldestDays },
               { key: 'last', header: t('remTable.last'), width: 'w-32', sortValue: (i) => i.lastRemindedAt ?? '', render: (i) => (i.lastRemindedAt ? new Date(i.lastRemindedAt).toLocaleDateString() : '—'), csv: (i) => i.lastRemindedAt?.slice(0, 10) ?? '' },
               { key: 'status', header: t('chequeTable.status'), width: 'w-48', sortValue: (i) => i.hold ?? '',
@@ -83,39 +83,6 @@ export function RemindersScreen({ shopId, shopName }: { shopId: string; shopName
             footer={[t('remTable.total', { count: ready.length + held.length }), '', formatRupees([...ready, ...held].reduce((n, i) => n + i.balance, 0)), '', '', '', '']} />
         </div>
       )}
-      <div className="flex flex-col gap-3 lg:hidden">
-      {ready.length === 0 && <p className="rounded-card bg-white p-4 text-center text-muted">{t('reminders.none')}</p>}
-      {ready.map((i) => (
-        <section key={i.customerId} className="flex flex-col gap-2 rounded-card bg-white p-4">
-          <button onClick={() => navigate(`/c/${i.customerId}`)} className="flex items-start justify-between gap-2 text-left">
-            <span className="min-w-0">
-              <span className="block truncate font-bold">{i.name}</span>
-              <span className="block text-sm text-muted">{t('dues.oldest', { days: i.oldestDays })}</span>
-            </span>
-            <span className="shrink-0 text-lg font-bold text-due">{formatRupees(i.balance)}</span>
-          </button>
-          <a href={whatsAppLink(i.phone, buildReminder(settings.data?.reminderTemplate, { name: i.name, amount: i.balance, shop: shopName, upi: settings.data?.upiId ?? null, slug: settings.data?.slug }))}
-            target="_blank" rel="noreferrer" onClick={() => sent(i)} className="flex h-12 items-center justify-center rounded-2xl bg-[#15803d] font-bold text-white">{t('reminders.send')}</a>
-          <button onClick={() => void consent(i, false)} className="min-h-11 self-start text-sm font-semibold text-brand underline">{t('reminders.stop')}</button>
-        </section>
-      ))}
-      {reasons.map((reason) => {
-        const group = held.filter((h) => h.hold === reason)
-        return group.length === 0 ? null : (
-          <section key={reason} className="flex flex-col gap-1 rounded-card bg-white p-4">
-            <h2 className="font-bold">{t(`reminders.hold_${reason}`)} · {group.length}</h2>
-            <ul className="divide-y divide-[#edf2f1]">
-              {group.map((h) => (
-                <li key={h.customerId} className="flex items-center justify-between gap-2 py-1.5 text-sm">
-                  <button onClick={() => navigate(`/c/${h.customerId}`)} className="min-h-11 min-w-0 truncate text-left">{h.name} · {formatRupees(h.balance)}</button>
-                  {reason === 'noConsent' && <button onClick={() => void consent(h, true)} className="min-h-11 shrink-0 font-semibold text-brand underline">{t('reminders.agreed')}</button>}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
-      </div>
     </div>
   )
 }

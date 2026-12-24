@@ -1,3 +1,4 @@
+import { DataTable } from '../components/DataTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -172,33 +173,31 @@ export function WorkshopPanel({ shopId, isOwner }: { shopId: string; isOwner: bo
         </div>
       )}
       {parties.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl3.noParties')}</p>}
-      <div className="grid gap-3 lg:grid-cols-2">
-        {parties.map((p) => (
-          <section key={p.id} className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${kindTone[p.kind]}`}>{kindLabel(p.kind)}</span>
-              <b className="text-lg">{p.name}</b>{p.phone && <span className="text-sm text-muted">{p.phone}</span>}
-              {isOwner && <button onClick={() => setEditing({ id: p.id, name: p.name, phone: p.phone ?? '', kind: p.kind, customerId: p.customerId ?? '', allowance: p.allowancePercent ? String(p.allowancePercent) : '', onFine: p.allowanceOnFine, labour: p.labourPerGram ? String(p.labourPerGram) : '', gst: p.gstRegistered })}
-                className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl.edit')}</button>}
-            </div>
-            <div className="flex flex-col gap-0.5 text-sm"><Balance fine={p.gold} metal="gold" />{Math.abs(p.silver) >= 0.0005 && <Balance fine={p.silver} metal="silver" />}</div>
-            {p.kind === 'karigar' && (
-              <p className="text-xs text-muted">{t('jwl3.terms', { allowance: p.allowancePercent, on: p.allowanceOnFine ? t('jwl3.onFine') : t('jwl3.onGross'), labour: formatRupees(p.labourPerGram) })}
-                {p.labourDue > 0 && <> · <b className="text-ink">{t('jwl3.labourOwed', { amount: formatRupees(p.labourDue) })}</b></>}
-                {p.reverseChargeGst > 0 && <> · {t('jwl3.rcm', { amount: formatRupees(p.reverseChargeGst) })}</>}</p>
-            )}
-            {p.kind === 'customer' && <p className="text-xs text-muted">{p.customerId ? t('jwl8.linkedKhata', { name: customers.find((c) => c.id === p.customerId)?.name ?? '…' }) : t('jwl8.notLinked')}</p>}
-            {p.yearPassed && p.oldestDue && <p className="rounded-xl bg-due-soft p-2 text-xs font-semibold text-due">{t('jwl3.yearPassed', { date: date(p.oldestDue) })}</p>}
-            <div className="flex flex-wrap gap-2 border-t border-line pt-2">
-              <button onClick={() => startMove(p, 'issue')} className={`min-h-9 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl3.issue')}</button>
-              <button onClick={() => startMove(p, 'receive')} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl3.receive')}</button>
-              {isOwner && <button onClick={() => startMove(p, 'rate_cut')} className="min-h-9 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl3.rateCut')}</button>}
-              {isOwner && p.kind === 'karigar' && p.labourDue > 0 && <button onClick={() => startMove(p, 'labour_paid')} className="min-h-9 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl3.payLabour')}</button>}
-              <button onClick={() => setHistory(p)} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl3.history')}</button>
-            </div>
-          </section>
-        ))}
-      </div>
+      {parties.length > 0 && (
+        <DataTable label={t('jwlTable.party')} rows={parties} rowKey={(p) => p.id}
+          columns={[
+            { key: 'name', narrow: 'lead', header: t('jwlTable.party'), sortValue: (p) => p.name, render: (p) => (
+              <span className="flex flex-col items-start gap-0.5">
+                <span><b>{p.name}</b> <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${kindTone[p.kind]}`}>{kindLabel(p.kind)}</span></span>
+                {p.phone && <span className="text-xs text-muted">{p.phone}</span>}
+                {p.kind === 'karigar' && <span className="text-xs text-muted">{t('jwl3.terms', { allowance: p.allowancePercent, on: p.allowanceOnFine ? t('jwl3.onFine') : t('jwl3.onGross'), labour: formatRupees(p.labourPerGram) })}{p.reverseChargeGst > 0 && <> · {t('jwl3.rcm', { amount: formatRupees(p.reverseChargeGst) })}</>}</span>}
+                {p.kind === 'customer' && <span className="text-xs text-muted">{p.customerId ? t('jwl8.linkedKhata', { name: customers.find((c) => c.id === p.customerId)?.name ?? '…' }) : t('jwl8.notLinked')}</span>}
+                {p.yearPassed && p.oldestDue && <span className="rounded-lg bg-due-soft px-2 py-1 text-xs font-semibold text-due">{t('jwl3.yearPassed', { date: date(p.oldestDue) })}</span>}
+              </span>) },
+            { key: 'gold', narrow: 'keep', header: t('jwl.gold'), sortValue: (p) => p.gold, render: (p) => <Balance fine={p.gold} metal="gold" /> },
+            { key: 'silver', header: t('jwl.silver'), sortValue: (p) => p.silver, render: (p) => (Math.abs(p.silver) >= 0.0005 ? <Balance fine={p.silver} metal="silver" /> : '—') },
+            { key: 'labour', header: t('jwl.making'), align: 'right', sortValue: (p) => p.labourDue, render: (p) => (p.labourDue > 0 ? <b>{t('jwl3.labourOwed', { amount: formatRupees(p.labourDue) })}</b> : '—') },
+            { key: 'act', header: '', render: (p) => (
+              <span className="flex flex-wrap justify-end gap-2">
+                <button onClick={() => startMove(p, 'issue')} className={`min-h-11 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl3.issue')}</button>
+                <button onClick={() => startMove(p, 'receive')} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl3.receive')}</button>
+                {isOwner && <button onClick={() => startMove(p, 'rate_cut')} className="min-h-11 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl3.rateCut')}</button>}
+                {isOwner && p.kind === 'karigar' && p.labourDue > 0 && <button onClick={() => startMove(p, 'labour_paid')} className="min-h-11 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl3.payLabour')}</button>}
+                <button onClick={() => setHistory(p)} className={`min-h-11 text-sm ${btn.link}`}>{t('jwl3.history')}</button>
+                {isOwner && <button onClick={() => setEditing({ id: p.id, name: p.name, phone: p.phone ?? '', kind: p.kind, customerId: p.customerId ?? '', allowance: p.allowancePercent ? String(p.allowancePercent) : '', onFine: p.allowanceOnFine, labour: p.labourPerGram ? String(p.labourPerGram) : '', gst: p.gstRegistered })} className={`min-h-11 text-sm ${btn.link}`}>{t('jwl.edit')}</button>}
+              </span>) },
+          ]} />
+      )}
 
       {editing && (
         <Drawer title={editing.id ? editing.name : t('jwl3.addParty')} onClose={() => setEditing(null)}>
@@ -334,26 +333,27 @@ export function TraysPanel({ shopId, isOwner }: { shopId: string; isOwner: boole
     <div className="flex flex-col gap-3">
       <p className="rounded-xl bg-white p-3 text-sm text-muted shadow-sm">{t('jwl3.trayHow')}</p>
       {trays.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl.noPieces')}</p>}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {trays.map((x) => (
-          <section key={x.tray} className="flex flex-col gap-1 rounded-[18px] bg-white p-4 shadow-sm">
-            <b className="text-lg">{x.tray || t('jwl3.noTray')}</b>
-            <span className="text-sm">{t('jwl3.trayLine', { count: x.pieces, gross: grams(x.gross) })}</span>
-            <span className={`text-xs font-semibold ${x.lastCountAt == null ? 'text-muted' : x.lastCountClean ? 'text-brand-strong' : 'text-due'}`}>
-              {x.lastCountAt == null ? t('jwl3.neverCounted') : t(x.lastCountClean ? 'jwl3.lastClean' : 'jwl3.lastDiff', { when: when(x.lastCountAt), kind: t(`jwl3.countKind.${x.lastCountKind}`) })}</span>
-            <button onClick={() => { setResult(null); setCounting({ tray: x.tray, kind: hour < 14 ? 'opening' : 'closing', tags: [], text: '', gross: '' }) }} className={`mt-1 min-h-10 self-start rounded-xl px-4 text-sm ${btn.solid}`}>{t('jwl3.countTray')}</button>
-          </section>
-        ))}
-      </div>
+      {trays.length > 0 && (
+        <DataTable label={t('jwl3.tray')} rows={trays} rowKey={(x) => x.tray || '—'}
+          columns={[
+            { key: 'tray', narrow: 'lead', header: t('jwl3.tray'), sortValue: (x) => x.tray, render: (x) => <b>{x.tray || t('jwl3.noTray')}</b> },
+            { key: 'pieces', header: t('jwl.pieces'), align: 'right', sortValue: (x) => x.pieces, render: (x) => x.pieces },
+            { key: 'gross', header: t('jwl.gross'), align: 'right', sortValue: (x) => x.gross, render: (x) => <b>{grams(x.gross)}</b> },
+            { key: 'last', header: t('jwlTable.count'), render: (x) => <span className={x.lastCountAt == null ? 'text-muted' : x.lastCountClean ? 'font-semibold text-brand-strong' : 'font-semibold text-due'}>
+              {x.lastCountAt == null ? t('jwl3.neverCounted') : t(x.lastCountClean ? 'jwl3.lastClean' : 'jwl3.lastDiff', { when: when(x.lastCountAt), kind: t(`jwl3.countKind.${x.lastCountKind}`) })}</span> },
+            { key: 'act', header: '', align: 'right', render: (x) => <button onClick={() => { setResult(null); setCounting({ tray: x.tray, kind: hour < 14 ? 'opening' : 'closing', tags: [], text: '', gross: '' }) }} className={`min-h-11 rounded-xl px-4 text-sm ${btn.solid}`}>{t('jwl3.countTray')}</button> },
+          ]} />
+      )}
       {counts.length > 0 && (
         <section className="flex flex-col gap-1 rounded-card bg-white p-4 shadow-sm">
           <b>{t('jwl3.recentCounts')}</b>
-          {counts.slice(0, 12).map((c) => (
-            <p key={c.id} className="flex flex-wrap gap-2 border-t border-line pt-1 text-sm">
-              <span className="w-32 text-muted">{when(c.at)}</span><b>{c.tray || t('jwl3.noTray')}</b><span className="text-muted">{t(`jwl3.countKind.${c.kind}`)}</span>
-              <span className={`ml-auto font-semibold ${c.clean ? 'text-brand-strong' : 'text-due'}`}>{c.clean ? t('jwl3.allThere', { count: c.countedPieces }) : t('jwl3.diffShort', { missing: c.missing.length, extra: c.extra.length })}</span>
-            </p>
-          ))}
+          <DataTable label={t('jwl3.recentCounts')} rows={counts.slice(0, 12)} rowKey={(c) => c.id}
+            columns={[
+              { key: 'at', header: t('cashTable.date'), sortValue: (c) => c.at, render: (c) => when(c.at) },
+              { key: 'tray', narrow: 'lead', header: t('jwl3.tray'), sortValue: (c) => c.tray, render: (c) => <b>{c.tray || t('jwl3.noTray')}</b> },
+              { key: 'kind', header: t('jwlTable.count'), render: (c) => t(`jwl3.countKind.${c.kind}`) },
+              { key: 'result', header: t('chequeTable.status'), align: 'right', render: (c) => <span className={`font-semibold ${c.clean ? 'text-brand-strong' : 'text-due'}`}>{c.clean ? t('jwl3.allThere', { count: c.countedPieces }) : t('jwl3.diffShort', { missing: c.missing.length, extra: c.extra.length })}</span> },
+            ]} />
         </section>
       )}
 

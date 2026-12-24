@@ -889,7 +889,7 @@ public static class ReportEndpoints
         // added by hand the cost the owner gave it (none: counted, not valued). In the shop means made before then and
         // taken back as often as sold by then, from its bills and credit notes, so a piece sold and later taken back is
         // out of stock between the two.
-        var pieces = await db.JewelleryPieces.AsNoTracking().Where(p => p.CreatedAt < at).Select(p => new { p.Id, p.Cost, p.CreatedAt }).ToListAsync(ct);
+        var pieces = await db.JewelleryPieces.AsNoTracking().Where(p => p.CreatedAt < at).Select(p => new { p.Id, p.Cost, p.CreatedAt, p.LotId }).ToListAsync(ct);
         var sales = (await (from l in db.JewelleryBillLines.AsNoTracking()
                             join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
                             where l.PieceId != null && b.CancelledAt == null && b.OccurredAt < at
@@ -903,6 +903,10 @@ public static class ReportEndpoints
         {
             if (p.Cost is { } c) value += c; else missing++;
         }
+
+        // A supplier's lot whose pieces were still waiting for tags then: what its tags had not taken of the cost.
+        var lots = await db.JewelleryLots.AsNoTracking().Where(l => l.CreatedAt < at && (l.TagsDoneAt == null || l.TagsDoneAt >= at)).Select(l => new { l.Id, l.Cost }).ToListAsync(ct);
+        value += lots.Sum(l => l.Cost - pieces.Where(p => p.LotId == l.Id).Sum(p => p.Cost ?? 0));
 
         return (value, missing);
     }

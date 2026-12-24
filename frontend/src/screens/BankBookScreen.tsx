@@ -120,42 +120,26 @@ export function BankBookScreen({ shopId }: { shopId: string }) {
 
           {/* A computer: the bank book as a passbook-style table. */}
           {data.lines.length > 0 && (
-            <div className="hidden lg:block">
+            <div>
               <DataTable label={t('bankBook.title')} rows={data.lines.map((l, i) => ({ ...l, n: i }))} rowKey={(l) => String(l.n)} download={`bank-book-${month}`}
                 onRowClick={(l) => { if (l.billId) navigate(`/print/bill/${l.billId}`) }}
                 columns={[
                   { key: 'at', header: t('cashTable.date'), width: 'w-36', sortValue: (l) => l.at, render: (l) => when(l.at), csv: (l) => new Date(l.at).toLocaleString() },
-                  { key: 'type', header: t('cashTable.type'), width: 'w-40', sortValue: (l) => t(`bankBook.sources.${l.source}`),
+                  { key: 'type', narrow: 'lead', header: t('cashTable.type'), width: 'w-40', sortValue: (l) => t(`bankBook.sources.${l.source}`),
                     filter: { kind: 'select', value: (l) => l.source, options: [...new Set(data.lines.map((l) => l.source))].map((src) => ({ value: src, label: t(`bankBook.sources.${src}`) })) },
                     render: (l) => <span className="font-semibold">{t(`bankBook.sources.${l.source}`)}</span>, csv: (l) => t(`bankBook.sources.${l.source}`) },
                   { key: 'who', header: t('cashTable.party'), sortValue: (l) => l.who || '', filter: { kind: 'text', value: (l) => l.who ?? '' }, render: (l) => l.who || '—', csv: (l) => l.who ?? '' },
                   { key: 'mode', header: t('loans.paidBy'), width: 'w-28', filter: { kind: 'select', value: (l) => (l.source === 'deposit' ? 'galla' : l.mode), options: [...new Set(data.lines.map((l) => (l.source === 'deposit' ? 'galla' : l.mode)))].map((m) => ({ value: m, label: m === 'galla' ? t('bankBook.fromGalla') : t(m) })) },
                     render: (l) => (l.source === 'deposit' ? t('bankBook.fromGalla') : t(l.mode)), csv: (l) => (l.source === 'deposit' ? t('bankBook.fromGalla') : t(l.mode)) },
                   { key: 'ref', header: t('bankTable.ref'), width: 'w-32', filter: { kind: 'text', value: (l) => l.reference ?? '' }, render: (l) => l.reference ?? '—', csv: (l) => l.reference ?? '' },
-                  { key: 'in', header: t('bankTable.in'), align: 'right', width: 'w-28', sortValue: (l) => (l.amount > 0 ? l.amount : null), render: (l) => <span className="font-semibold text-jama">{l.amount > 0 ? formatRupees(l.amount) : ''}</span>, csv: (l) => (l.amount > 0 ? l.amount : '') },
-                  { key: 'out', header: t('bankTable.out'), align: 'right', width: 'w-28', sortValue: (l) => (l.amount < 0 ? -l.amount : null), render: (l) => <span className="font-semibold text-udhaar">{l.amount < 0 ? formatRupees(-l.amount) : ''}</span>, csv: (l) => (l.amount < 0 ? -l.amount : '') },
+                  { key: 'in', narrow: 'keep', header: t('bankTable.in'), align: 'right', width: 'w-28', sortValue: (l) => (l.amount > 0 ? l.amount : null), render: (l) => <span className="font-semibold text-jama">{l.amount > 0 ? formatRupees(l.amount) : ''}</span>, csv: (l) => (l.amount > 0 ? l.amount : '') },
+                  { key: 'out', narrow: 'keep', header: t('bankTable.out'), align: 'right', width: 'w-28', sortValue: (l) => (l.amount < 0 ? -l.amount : null), render: (l) => <span className="font-semibold text-udhaar">{l.amount < 0 ? formatRupees(-l.amount) : ''}</span>, csv: (l) => (l.amount < 0 ? -l.amount : '') },
                   { key: 'bal', header: t('cashTable.balance'), align: 'right', width: 'w-32', render: (l) => formatRupees(l.balance), csv: (l) => l.balance },
                 ]}
                 footer={[t('bankTable.totals', { opening: formatRupees(data.opening) }), '', '', '', '', formatRupees(data.in), formatRupees(data.out), formatRupees(data.closing)]} />
             </div>
           )}
-          {data.lines.length === 0 ? <p className="flex items-center gap-3 rounded-card bg-white p-4 text-muted shadow-sm"><span aria-hidden className="flex h-10 w-10 items-center justify-center rounded-full bg-[#edf2f1]"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18" /></svg></span>{t('bankBook.empty')}</p> : (
-            <ul className="flex flex-col divide-y divide-line rounded-[20px] bg-white shadow-sm lg:hidden">
-              {data.lines.map((l, i) => (
-                <li key={i} className="flex items-center gap-3 p-3 text-sm">
-                  <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${l.amount < 0 ? 'bg-due-soft text-due' : 'bg-emerald-50 text-emerald-700'}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={l.amount < 0 ? 'M12 5v14M5 12l7 7 7-7' : 'M12 19V5M5 12l7-7 7 7'} /></svg></span>
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="font-semibold">{t(`bankBook.sources.${l.source}`)}{l.who ? ` · ${l.who}` : ''}</span>
-                    <span className="text-xs text-muted">{when(l.at)} · {l.source === 'deposit' ? t('bankBook.fromGalla') : t(l.mode)}{l.reference ? ` · ${l.reference}` : ''}</span>
-                  </div>
-                  <span className="flex flex-col items-end">
-                    <b className={l.amount < 0 ? 'text-udhaar' : 'text-jama'}>{l.amount < 0 ? '−' : '+'}{formatRupees(Math.abs(l.amount))}</b>
-                    <span className="text-xs text-muted">{formatRupees(l.balance)}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          {data.lines.length === 0 && <p className="flex items-center gap-3 rounded-card bg-white p-4 text-muted shadow-sm"><span aria-hidden className="flex h-10 w-10 items-center justify-center rounded-full bg-[#edf2f1]"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 21h18" /></svg></span>{t('bankBook.empty')}</p>}
           <BankReconcilePanel from={`${month}-01`} to={to} account={data.account} />
         </>
       )}

@@ -277,6 +277,8 @@ public sealed partial class AppDbContext(DbContextOptions<AppDbContext> options,
     public DbSet<MetalParty> MetalParties => Set<MetalParty>();
     public DbSet<MetalMove> MetalMoves => Set<MetalMove>();
     public DbSet<PieceStone> PieceStones => Set<PieceStone>();
+
+    public DbSet<JewelleryPiecePhoto> JewelleryPiecePhotos => Set<JewelleryPiecePhoto>();
     public DbSet<TrayCount> TrayCounts => Set<TrayCount>();
     public DbSet<WeighingScale> WeighingScales => Set<WeighingScale>();
     public DbSet<GirviPayment> GirviPayments => Set<GirviPayment>();

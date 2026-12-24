@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '../lib/api'
 import { formatRupees } from '../lib/format'
-import { karat, type JewelleryBill } from '../lib/jewellery'
+import { gstInside, karat, type JewelleryBill } from '../lib/jewellery'
 
 /**
  * On a jewellery bill: every piece's weights, purity, rate, wastage, making, stones and hallmark charge, the old metal
@@ -14,6 +14,8 @@ export function JewelleryBreakdown({ billId, enabled }: { billId: string; enable
   const { t } = useTranslation()
   const bill = useQuery({ queryKey: ['jewellery-bill', billId], queryFn: () => api<JewelleryBill>(`/v1/jewellery/bills/${billId}`), enabled, retry: false, staleTime: Infinity }).data
   if (!bill) return null
+  const off = bill.lines.some((l) => l.discount)
+  const inside = bill.lines.some((l) => gstInside(l) > 0)
   const cell = 'border border-gray-300 px-1.5 py-1'
   return (
     <div className="mt-3 flex flex-col gap-2 text-[12px]">
@@ -26,6 +28,8 @@ export function JewelleryBreakdown({ billId, enabled }: { billId: string; enable
             ...(l.wastageValue ? [[t('jwl.wastageShortHead'), `${formatRupees(l.wastageValue)} (${l.wastagePercent}%)`] as [string, string]] : []),
             ...(l.makingAmount ? [[t('jwl.making'), formatRupees(l.makingAmount)] as [string, string]] : []),
             ...(l.stoneValue + l.hallmarkCharge ? [[t('jwl.stoneValueShort'), formatRupees(l.stoneValue + l.hallmarkCharge)] as [string, string]] : []),
+            ...(l.discount ? [[t('discount.total'), `−${formatRupees(l.discount)}`] as [string, string]] : []),
+            ...(gstInside(l) ? [[t('jwl.gstInside'), `−${formatRupees(gstInside(l))}`] as [string, string]] : []),
           ]
           return (
             <li key={l.lineNo} className="rounded-md border border-gray-300 p-2 text-[13px]">
@@ -42,7 +46,7 @@ export function JewelleryBreakdown({ billId, enabled }: { billId: string; enable
             <th className={cell}>{t('jwl.item')}</th><th className={cell}>{t('jwl.purity')}</th><th className={`${cell} text-right`}>{t('jwl.gross')}</th>
             <th className={`${cell} text-right`}>{t('jwl.stoneWt')}</th><th className={`${cell} text-right`}>{t('jwl.net')}</th><th className={`${cell} text-right`}>{t('jwl.ratePerG')}</th>
             <th className={`${cell} text-right`}>{t('jwl.metalValue')}</th><th className={`${cell} text-right`}>{t('jwl.wastageShortHead')}</th><th className={`${cell} text-right`}>{t('jwl.making')}</th>
-            <th className={`${cell} text-right`}>{t('jwl.stoneValueShort')}</th><th className={`${cell} text-right`}>{t('jwl.taxable')}</th>
+            <th className={`${cell} text-right`}>{t('jwl.stoneValueShort')}</th>{off && <th className={`${cell} text-right`}>{t('discount.total')}</th>}{inside && <th className={`${cell} text-right`}>{t('jwl.gstInside')}</th>}<th className={`${cell} text-right`}>{t('jwl.taxable')}</th>
           </tr>
         </thead>
         <tbody>
@@ -58,6 +62,8 @@ export function JewelleryBreakdown({ billId, enabled }: { billId: string; enable
               <td className={`${cell} text-right`}>{l.wastageValue ? `${formatRupees(l.wastageValue)} (${l.wastagePercent}%)` : '—'}</td>
               <td className={`${cell} text-right`}>{l.makingAmount ? formatRupees(l.makingAmount) : '—'}</td>
               <td className={`${cell} text-right`}>{l.stoneValue + l.hallmarkCharge ? formatRupees(l.stoneValue + l.hallmarkCharge) : '—'}</td>
+              {off && <td className={`${cell} text-right whitespace-nowrap`}>{l.discount ? `−${formatRupees(l.discount)}` : '—'}</td>}
+              {inside && <td className={`${cell} text-right whitespace-nowrap`}>{gstInside(l) ? `−${formatRupees(gstInside(l))}` : '—'}</td>}
               <td className={`${cell} text-right font-bold`}>{formatRupees(l.taxable)}</td>
             </tr>
           ))}

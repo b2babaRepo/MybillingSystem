@@ -68,6 +68,12 @@ export function useSyncedParty(kind: keyof BillParty, local: string, setLocal: (
   })
 }
 
+/** useSyncedParty for a screen that shows the header only some of the time: put this beside the header. */
+export function PartySync({ kind, local, setLocal }: { kind: keyof BillParty; local: string; setLocal: (id: string) => void }) {
+  useSyncedParty(kind, local, setLocal)
+  return null
+}
+
 /**
  * A mobile number typed in the customer box that no customer has: the counter offers to add them. "+91 98…" and
  * "098…" count as the same ten digits.

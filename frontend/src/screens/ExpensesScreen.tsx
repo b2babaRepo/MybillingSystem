@@ -354,15 +354,15 @@ export function ExpensesScreen({ shopId, shopName, isOwner, month = false }: { s
             <div><div className="text-xs text-muted">{t('expense.upiOut')}</div><div className="text-lg font-extrabold">{formatRupees(upiOut)}</div></div>
             <div><div className="text-xs text-muted">{t('expense.total')}</div><div className="text-lg font-extrabold">{formatRupees(live.reduce((sum, l) => sum + l.amount, 0))}</div></div>
           </div>
-          {/* A computer: the day's kharcha as a table to sort, filter and download; a phone keeps the notebook page. */}
-          <div className="hidden p-3 lg:block">
+          {/* A computer: the day's kharcha as a table to sort, filter and download; on a phone what does not fit folds under the heading. */}
+          <div className="p-3">
             <DataTable label={t('expense.total')} rows={lines} rowKey={(l) => l.id} download={`kharcha-${day}`}
               onRowClick={(l) => { if (!l.struckAt) void strike(l) }}
               empty={<p className="p-3 text-muted">{t('expense.empty')}</p>}
               columns={[
                 { key: 'time', header: t('cashTable.date'), width: 'w-28', sortValue: (l) => l.occurredAt,
                   render: (l) => new Date(l.occurredAt).toLocaleTimeString(shownLocale(), { hour: 'numeric', minute: '2-digit' }), csv: (l) => new Date(l.occurredAt).toLocaleString() },
-                { key: 'heading', header: t('expense.heading'), sortValue: (l) => t(`expense.cat.${l.category}`),
+                { key: 'heading', narrow: 'lead', header: t('expense.heading'), sortValue: (l) => t(`expense.cat.${l.category}`),
                   filter: { kind: 'select', value: (l) => l.category, options: [...new Set(lines.map((l) => l.category))].map((c) => ({ value: c, label: t(`expense.cat.${c}`) })) },
                   render: (l) => <span className={l.struckAt ? 'text-muted line-through' : 'font-semibold'}>{ICONS[l.category]} {t(`expense.cat.${l.category}`)}</span>, csv: (l) => t(`expense.cat.${l.category}`) },
                 { key: 'note', header: t('expense.note'), filter: { kind: 'text', value: (l) => l.note ?? '' },
@@ -375,24 +375,6 @@ export function ExpensesScreen({ shopId, shopName, isOwner, month = false }: { s
               ]}
               footer={[t('yearRep.total'), '', '', '', '', formatRupees(live.reduce((sum, l) => sum + l.amount, 0))]} />
           </div>
-          <ul className="border-l-2 border-red-300 pl-3 lg:hidden" style={{ backgroundImage: 'repeating-linear-gradient(transparent 0 55px, #e8dfc8 55px 56px)' }}>
-            {lines.length === 0 && <li className="flex min-h-14 items-center pr-3 text-muted">{t('expense.empty')}</li>}
-            {lines.map((line) => (
-              <li key={line.id}>
-                <button onClick={() => !line.struckAt && strike(line)} disabled={!!line.struckAt}
-                  className={`flex min-h-14 w-full items-center gap-2 pr-3 text-left ${line.struckAt ? 'text-muted line-through' : ''}`}>
-                  <span aria-hidden className="text-xl">{ICONS[line.category]}</span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate font-semibold">{line.note ?? t(`expense.cat.${line.category}`)}</span>
-                    <span className="text-xs text-muted">
-                      {new Date(line.occurredAt).toLocaleTimeString(shownLocale(), { hour: 'numeric', minute: '2-digit' })} · {t(line.mode)}{line.by ? ` · ${line.by}` : ''}{'pending' in line ? ` · ⏳ ${t('expense.waiting')}` : ''}
-                    </span>
-                  </span>
-                  <span className="font-bold">{formatRupees(line.amount)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
           <p className="p-3 text-xs text-muted">{t('expense.hint')}</p>
         </section>
       )}

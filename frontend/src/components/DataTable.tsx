@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FoldTable } from './FoldTable'
 import { filterBox } from '../lib/tableSort'
 import { csvValue, saveXlsx } from '../lib/xlsx'
 
@@ -22,19 +23,20 @@ export interface Column<T> {
   filter?: ColumnFilter<T>
   /** The cell in the Excel download; without it the column is left out of the file. */
   csv?: (row: T) => string | number | null | undefined
+  /** On a narrow screen: the column that carries the row's name, or an amount that stays. Without either the table decides. */
+  narrow?: 'lead' | 'keep'
 }
 
 /**
- * Desktop (1024px+): a dense table like Sale bills: tinted heads that sort (▲ ▼, ↕ when not in use), a filter under any
- * column that asks for one, "N of M shown" while filtering, and Download for Excel. Phone: the caller's card for each row
- * (renderCard), or the same table if none is given.
+ * A dense table like Sale bills: tinted heads that sort (▲ ▼, ↕ when not in use), a filter under any column that asks for
+ * one, "N of M shown" while filtering, and Download for Excel. On a phone it is the same table: what does not fit folds
+ * under the row's name (FoldTable).
  */
-export function DataTable<T>({ columns, rows, rowKey, onRowClick, renderCard, footer, empty, label, selectedKey, download, defaultSort }: {
+export function DataTable<T>({ columns, rows, rowKey, onRowClick, footer, empty, label, selectedKey, download, defaultSort }: {
   columns: Column<T>[]
   rows: T[]
   rowKey: (row: T) => string
   onRowClick?: (row: T) => void
-  renderCard?: (row: T) => ReactNode
   /** The total row. While a filter is on it is replaced by "N of M shown", since its sums would be for all rows. */
   footer?: ReactNode[]
   empty?: ReactNode
@@ -77,9 +79,7 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, renderCard, fo
   }
 
   return (
-    <>
-      {renderCard && <div className="lg:hidden">{sorted.map((row) => <div key={rowKey(row)}>{renderCard(row)}</div>)}</div>}
-      <div className={`${renderCard ? 'hidden lg:flex' : 'flex'} flex-col gap-1.5`}>
+      <div className="flex min-w-0 flex-col gap-1.5">
         {(download || filtering) && (
           <div className="flex items-center justify-between gap-2 px-1 text-sm">
             <span className="text-muted">{filtering ? t('table.shown', { shown: sorted.length, count: rows.length }) : ''}
@@ -88,11 +88,11 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, renderCard, fo
           </div>
         )}
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <table className="w-full border-collapse text-sm" aria-label={label}>
+          <FoldTable className="w-full border-collapse text-sm" label={label}>
             <thead className="sticky top-0 bg-brand-soft text-xs tracking-wide">
               <tr className="align-top">
                 {columns.map((c) => (
-                  <th key={c.key} scope="col" className={`px-3 py-2 font-bold ${alignClass(c.align)} ${c.width ?? ''}`}
+                  <th key={c.key} scope="col" data-name={typeof c.header === 'string' ? c.header : undefined} data-lead={c.narrow === 'lead' ? '' : undefined} data-keep={c.narrow === 'keep' ? '' : undefined} className={`px-3 py-2 font-bold ${alignClass(c.align)} ${c.width ?? ''}`}
                     aria-sort={sort?.key === c.key ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
                     {c.sortValue ? (
                       <button type="button" className={`inline-flex items-center gap-1 uppercase hover:text-brand-strong ${c.align === 'right' ? 'flex-row-reverse' : ''}`}
@@ -134,9 +134,8 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, renderCard, fo
                 </tr>
               </tfoot>
             )}
-          </table>
+          </FoldTable>
         </div>
       </div>
-    </>
   )
 }

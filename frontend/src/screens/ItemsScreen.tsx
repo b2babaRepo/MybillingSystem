@@ -60,6 +60,8 @@ let kept: { shopId: string; search: string; filter: ItemFilter } | null = null
 export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwner?: boolean }) {
   const shopType = useShopSettings(shopId).data?.type ?? 'kirana'
   const isKirana = shopType === 'kirana'
+  // A jeweller's tags are for pieces with their own J- number; the labels for other items are one tap from there.
+  const jeweller = shopTypes(useShopSettings(shopId).data).includes('jewellery')
   const { t } = useTranslation()
   const { products, isLoading } = useProducts(shopId)
   const [adding, setAdding] = useState(false)
@@ -166,7 +168,7 @@ export function ItemsScreen({ shopId, isOwner = false }: { shopId: string; isOwn
     { d: 'M9 5h11M9 12h11M9 19h11M4 5h.01M4 12h.01M4 19h.01', label: t('items2.master'), to: '/items/pick', tone: 'bg-[#e3f2ee] text-brand-strong hover:bg-[#d2ebe4]' },
     { d: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8', label: t('items2.stocktake'), to: '/stocktake', tone: 'bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]' },
     { d: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', label: t('items2.import'), to: '/import', tone: 'bg-[#f1eafd] text-[#6d28d9] hover:bg-[#e7dcfb]' },
-    ...(isOwner ? [{ d: 'M4 6v12M7 6v12M11 6v12M14 6v12M17 6v12M20 6v12', label: t('labels.open'), to: '/tags', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' }] : []),
+    ...(isOwner ? [{ d: 'M4 6v12M7 6v12M11 6v12M14 6v12M17 6v12M20 6v12', label: t('labels.open'), to: jeweller ? '/jewellery/tags' : '/tags', tone: 'bg-[#fdf1e3] text-[#a1460a] hover:bg-[#fbe6cc]' }] : []),
   ]
   // Pages about the stock, as small links instead of four big cards.
   const reports = [

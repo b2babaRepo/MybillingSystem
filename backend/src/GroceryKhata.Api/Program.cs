@@ -312,6 +312,7 @@ app.MapEmailCodes();
 app.MapKhataView();
 app.MapDisputes();
 app.MapProductImages();
+app.MapJewelleryPhotos();
 app.MapShopPictures();
 app.MapGstr2bMatch();
 app.MapServiceRecords();

@@ -74,12 +74,12 @@ export function SalesByScreen({ shopId }: { shopId: string }) {
         </section>
       )}
       {!rolled && data && data.groups.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('sl.salesBy')} rows={data.groups} rowKey={(g) => g.key || 'none'} defaultSort={{ key: 'sales', dir: -1 }}
             onRowClick={by === 'customer' ? (g) => { if (g.key) navigate(`/c/${g.key}`) } : undefined}
             columns={[
               { key: 'name', header: t(`sl.byWhat.${by}`), sortValue: (g) => label(g), filter: { kind: 'text', value: (g) => label(g) }, render: (g) => <span className="font-semibold">{label(g)}</span> },
-              { key: 'sales', header: t('sl.sales'), align: 'right', width: 'w-32', sortValue: (g) => g.sales, render: (g) => <b>{formatRupees(g.sales)}</b> },
+              { key: 'sales', narrow: 'keep', header: t('sl.sales'), align: 'right', width: 'w-32', sortValue: (g) => g.sales, render: (g) => <b>{formatRupees(g.sales)}</b> },
               { key: 'share', header: t('sl.share'), width: 'w-48', sortValue: (g) => g.share,
                 render: (g) => <span className="flex items-center gap-2"><span className="h-2 flex-1 overflow-hidden rounded-full bg-[#edf2f1]"><span className="block h-full rounded-full bg-teal-600" style={{ width: `${Math.max(2, g.share)}%` }} /></span><span className="w-12 text-right text-xs">{g.share}%</span></span> },
               { key: 'qty', header: t('sl.qty'), align: 'right', width: 'w-24', sortValue: (g) => g.quantity, render: (g) => g.quantity },
@@ -90,24 +90,7 @@ export function SalesByScreen({ shopId }: { shopId: string }) {
             footer={[t('yearRep.total'), formatRupees(data.total), '', '', '', formatRupees(data.groups.reduce((n, g) => n + (g.profit ?? 0), 0))]} />
         </div>
       )}
-      {!rolled && <ul className="flex flex-col gap-2 lg:hidden">
-        {data?.groups.map((g) => (
-          <li key={g.key || 'none'}>
-            <button disabled={by !== 'customer' || !g.key} onClick={() => navigate(`/c/${g.key}`)} className="flex w-full flex-col gap-1.5 rounded-2xl bg-white p-3 text-left shadow-sm enabled:hover:bg-[#f6faf9]">
-              <span className="flex items-baseline justify-between gap-2">
-                <b className="truncate">{label(g)}</b>
-                <b className="shrink-0">{formatRupees(g.sales)}</b>
-              </span>
-              <span className="h-2 overflow-hidden rounded-full bg-[#edf2f1]"><span className="block h-full rounded-full bg-teal-600" style={{ width: `${Math.max(2, g.share)}%` }} /></span>
-              <span className="flex justify-between text-xs text-muted">
-                <span>{g.share}% · {t('sl.billsCount', { count: g.bills })}</span>
-                {g.profit !== null && <span className={g.profit >= 0 ? 'font-semibold text-jama' : 'font-semibold text-due'}>{t('sl.profit')} {formatRupees(g.profit)}</span>}
-              </span>
-            </button>
-          </li>
-        ))}
-        {data && data.groups.length === 0 && <p className="py-6 text-center text-muted">{t('sl.none')}</p>}
-      </ul>}
+      {!rolled && data && data.groups.length === 0 && <p className="py-6 text-center text-muted">{t('sl.none')}</p>}
     </div>
   )
 }

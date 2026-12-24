@@ -164,7 +164,7 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
       {anyOff && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} className="h-5 w-5" />{t('supplier2.showOff')}</label>}
       {/* A computer: Supplier | Owed, like the customer list, with the oldest unpaid bill. */}
       {ordered.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('suppliers.title')} rows={ordered} rowKey={(x) => x.id} selectedKey={openId} onRowClick={(x) => { setShowAdd(false); setShowImport(false); setOpenId(x.id) }} download="suppliers"
             columns={[
               { key: 'name', header: t('poTable.supplier'), sortValue: (x) => x.name,
@@ -177,23 +177,6 @@ export function SuppliersScreen({ shopId, shopName = '' }: { shopId: string; sho
             footer={[t('supTable.total', { count: ordered.length }), '', formatRupees(ordered.reduce((n, x) => n + Math.max(0, x.due), 0))]} />
         </div>
       )}
-      <ul className="flex flex-col gap-2 lg:hidden">
-        {ordered.map((s) => (
-          <li key={s.id}>
-            <button onClick={() => { setShowAdd(false); setShowImport(false); setOpenId(s.id) }} aria-current={openId === s.id ? 'true' : undefined} className={`flex min-h-16 w-full items-center gap-3 rounded-card bg-white px-3 py-2 text-left shadow-sm transition hover:bg-[#f6faf9] lg:hover:shadow-md ${openId === s.id ? 'lg:ring-2 lg:ring-brand' : ''}`}>
-              <span aria-hidden className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold ${s.due > 0 ? 'bg-due-soft text-due' : s.due < 0 ? 'bg-green-50 text-jama' : 'bg-[#edf2f1] text-muted'}`}>{s.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')}</span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-bold">{s.name}{s.isActive === false ? ` · ${t('supplier2.off')}` : ''}</span>
-                {s.due > 0 && (s.oldestDays ?? 0) > 0 && (
-                  <span className={`text-[13px] font-semibold ${(s.oldestDays ?? 0) > 30 ? 'text-due' : (s.oldestDays ?? 0) > 15 ? 'text-udhaar' : 'text-muted'}`}>{t('suppliers.oldest', { days: s.oldestDays })}</span>
-                )}
-              </span>
-              <span className={`shrink-0 text-right font-bold ${s.due > 0 ? 'text-due' : 'text-muted'}`}>{formatRupees(Math.abs(s.due))}{s.due !== 0 && <span className="block text-xs font-normal text-muted">{t(s.due > 0 ? 'heads.weOwe' : 'heads.theyOwe')}</span>}</span>
-              <span aria-hidden className="text-muted">›</span>
-            </button>
-          </li>
-        ))}
-      </ul>
     </div>} />
   )
 }

@@ -1,0 +1,178 @@
+/* The bill as a grid to type in, and the band under it (EntryGrid.tsx, PieceGrid.tsx, EntryFoot.tsx). Only the app's
+   tokens, so every look and dark mode carry over. On a computer it is the whole window: a grid that scrolls in its own
+   frame, then charges, tax and the grand total. Where the space is narrow each row becomes a card. */
+.eg { container-type: inline-size; }
+.eg-frame { border: 1px solid var(--color-line); border-radius: 12px; background: var(--card, #fff); overflow: auto; overscroll-behavior-y: auto; scroll-padding: 44px 0 8px; }
+.eg table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+.eg th { height: 38px; padding: 0 10px; text-align: right; font-size: 15px; font-weight: 700; color: var(--color-ink); background: linear-gradient(var(--color-brand-soft), var(--color-brand-soft)), var(--card, #fff); border-bottom: 1px solid var(--color-line); white-space: nowrap; }
+.eg-frame th { position: sticky; top: 0; z-index: 1; }
+.eg :is(th, td).eg-left { text-align: left; }
+.eg td { height: 37px; padding: 0; text-align: right; border-bottom: 1px solid var(--color-line); }
+.eg td + td, .eg th + th { border-left: 1px solid var(--color-line); }
+.eg .eg-text { padding: 5px 10px; }
+.eg :is(th, td).eg-no { padding: 0 4px; text-align: center; color: var(--color-muted); }
+.eg td :is(input, select) { width: 100%; height: 36px; padding: 0 10px; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; }
+/* The cell draws the focus ring itself. */
+.eg td :is(input, select):is(:focus, :focus-visible) { outline: none !important; }
+.eg td:focus-within { box-shadow: inset 0 0 0 2px var(--color-brand-line); }
+.eg input:disabled { color: var(--color-muted); }
+.eg td select { text-align: left; padding: 0 4px 0 6px; }
+.eg option { color: #10201d; background: #fff; }
+.eg .eg-missing { box-shadow: inset 0 0 0 2px var(--color-udhaar); }
+.eg .eg-now td { background: var(--color-brand-soft); }
+.eg .eg-now td.eg-no { background: var(--color-brand); color: #fff; font-weight: 700; }
+.eg .eg-amount { font-weight: 600; }
+.eg-x { display: grid; place-items: center; width: 100%; min-height: 36px; color: var(--color-due); font-size: 20px; line-height: 1; }
+.eg-x:hover { background: var(--color-due-soft); }
+.eg tfoot td { position: sticky; bottom: 0; border-bottom: 0; padding: 0 10px; font-weight: 700; background: linear-gradient(var(--color-brand-soft), var(--color-brand-soft)), var(--card, #fff); }
+.eg-w-no { width: 46px; } .eg-w-qty { width: 92px; } .eg-w-unit { width: 116px; } .eg-w-list { width: 120px; } .eg-w-disc { width: 88px; } .eg-w-off { width: 134px; } .eg-w-amt { width: 142px; } .eg-w-x { width: 42px; }
+.eg-info { display: flex; flex-wrap: wrap; gap: 4px 22px; min-height: 24px; margin-top: 7px; font-size: 15px; color: var(--color-muted); }
+.eg-info b { color: var(--color-ink); }
+
+/* The matches under the box being typed in (UnderBox.tsx). */
+.eg-list { position: fixed; z-index: 45; overflow-y: auto; border: 1px solid var(--color-line); border-radius: 0 0 10px 10px; background: var(--card, #fff); box-shadow: 0 14px 34px rgb(0 0 0 / .2); text-align: left; }
+.eg-list li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 12px; cursor: pointer; }
+.eg-list li[aria-selected='true'] { background: var(--color-brand-soft); box-shadow: inset 3px 0 0 var(--color-brand-line); }
+
+/* The band: charges, then tax, note and price, then the grand total. */
+.ef { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 316px; gap: 16px; align-items: start; }
+.ef-charges table { border: 1px solid var(--color-line); border-radius: 12px; overflow: hidden; background: var(--card, #fff); }
+.ef-charges tr:last-child td { border-bottom: 0; }
+.ef-charges th { height: 34px; }
+.ef-charges input::placeholder { color: var(--color-muted); }
+.ef-apply { margin-top: 8px; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--color-brand-line); border-radius: 10px; font-weight: 700; color: var(--color-ink); }
+.ef-mid { display: grid; gap: 6px; }
+.ef-fold { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; font-size: 16px; font-weight: 600; color: var(--color-ink); text-decoration: underline; text-decoration-color: var(--color-brand-line); text-underline-offset: 4px; }
+.ef-hint { margin: 2px 0 6px; font-size: 15px; color: var(--color-muted); }
+.ef .ef-tax { margin: 2px 0 6px; border: 1px solid var(--color-line); border-radius: 10px; overflow: hidden; font-size: 15px; background: var(--card, #fff); }
+.ef-tax :is(th, td) { height: 32px; padding: 0 8px; }
+.ef-tax th { font-size: 14px; }
+.ef-tax th:first-child { width: 58px; }
+.ef-price { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.ef-price > span { flex: none; font-weight: 600; color: var(--color-muted); }
+.ef-price select { min-width: 0; flex: 1; height: 38px; padding: 0 8px; border: 1px solid var(--color-line); border-radius: 9px; background: var(--card, #fff); color: var(--color-ink); font-size: 16px; }
+.ef-total { display: grid; gap: 3px; padding: 10px 16px 14px; border: 1px solid var(--color-brand-line); border-radius: 14px; background: var(--card, #fff); font-size: 15.5px; font-variant-numeric: tabular-nums; }
+.ef-total p { display: flex; justify-content: space-between; gap: 10px; }
+.ef-total p span:last-child { white-space: nowrap; }
+.ef-total .ef-grand { align-items: baseline; font-size: 17px; font-weight: 700; }
+.ef-grand b { font-size: 31px; font-weight: 800; line-height: 1.2; color: var(--link-ink, var(--color-brand)); }
+.ef-total button { margin-top: 7px; min-height: 52px; border-radius: 12px; background: var(--color-brand); color: #fff; font-size: 18px; font-weight: 700; }
+.ef-total button:hover { background: var(--color-brand-strong); }
+.ef-total button:disabled { opacity: .5; }
+
+@media (min-width: 1024px) {
+  /* What stands above the grid shares one line, so the grid gets the height. */
+  .eg-top { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .eg-top > * { flex: 1 1 100%; min-width: 0; }
+  .eg-top > .eg-bar { flex: 0 1 auto; }
+  .eg-top > .eg-tools { flex: 1 1 640px; }
+  .eg-frame { height: clamp(262px, calc(100dvh - 672px), 484px); }
+  /* The jewellery counter has its own tabs and rates above. */
+  .eg-frame.eg-short { height: clamp(226px, calc(100dvh - 790px), 484px); }
+  /* The Menu | Counter switch stands among the buttons above the grid, not on a line of its own. */
+  .bill-face:has(.eg-top) > [role='group'] { display: none; }
+  /* Save bill: the bill's own payment steps, over the window's right side. */
+  .eg-drawer { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(500px, 92vw); overflow-y: auto; overscroll-behavior: contain; background: var(--card, #fff); box-shadow: -18px 0 44px rgb(0 0 0 / .25); }
+}
+@media (pointer: coarse) {
+  .eg td, .eg td :is(input, select), .eg-x { height: 44px; }
+}
+@container (max-width: 1060px) {
+  .ef { grid-template-columns: minmax(0, 1fr) 316px; grid-template-rows: auto 1fr; row-gap: 10px; }
+  .ef-charges { grid-column: 1; }
+  /* Side by side while closed, so the whole band stays in the window. */
+  .ef-mid { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; }
+  .ef-mid > :has([aria-expanded='true']) { flex: 1 1 100%; }
+  .ef-price { flex: 1 1 230px; }
+  .ef-total { grid-column: 2; grid-row: 1 / 3; }
+}
+/* A computer with the side menu open: the rupees off are left out (the percent stays), so the names keep their room. */
+@container (max-width: 859.98px) {
+  .eg .eg-off { display: none; }
+  .eg .eg-w-off { display: none; }
+  .eg-w-no { width: 38px; } .eg-w-qty { width: 76px; } .eg-w-unit { width: 98px; } .eg-w-list { width: 100px; } .eg-w-disc { width: 70px; } .eg-w-amt { width: 112px; }
+  .eg table { font-size: 15px; }
+  .eg th { padding: 0 8px; font-size: 14px; }
+  .eg .eg-text { padding: 5px 8px; }
+  .eg td :is(input, select) { padding: 0 8px; }
+}
+
+/* The grocery bill's rows become cards; the jewellery bill (eg-tab) stays a table, below. */
+@container (max-width: 619.98px) {
+  .eg-frame:not(.eg-tab) { height: auto; overflow: visible; border: 0; background: transparent; }
+  .eg-frame:not(.eg-tab) table, .eg-frame:not(.eg-tab) tbody, .eg-frame:not(.eg-tab) tfoot { display: block; }
+  .eg-frame:not(.eg-tab) colgroup, .eg-frame:not(.eg-tab) thead, .eg-frame:not(.eg-tab) .eg-blank { display: none; }
+  .eg-frame:not(.eg-tab) tbody tr { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 10px; border: 1px solid var(--color-line); border-radius: 10px; background: var(--card, #fff); }
+  .eg-frame:not(.eg-tab) td { height: auto; border: 0 !important; text-align: left; }
+  .eg-frame:not(.eg-tab) td[data-l]::before { content: attr(data-l); display: block; padding: 6px 10px 0; font-size: 12px; color: var(--color-muted); }
+  .eg-frame:not(.eg-tab) tbody td { grid-column: span 2; }
+  .eg-frame:not(.eg-tab) .eg-now td { background: transparent; }
+  .eg-frame:not(.eg-tab) tr.eg-now { border-color: var(--color-brand-line); }
+  .eg-frame:not(.eg-tab) td.eg-no { display: none; }
+  .eg-frame:not(.eg-tab) .eg-name { grid-column: 1 / 6; }
+  .eg-frame:not(.eg-tab) .eg-cut { grid-column: 6; grid-row: 1; justify-self: end; width: 44px; }
+  .eg-frame:not(.eg-tab) td.eg-text { padding: 0; }
+  .eg-frame:not(.eg-tab) td.eg-text:not(.eg-name) { padding: 0 10px 8px; }
+  .eg-frame:not(.eg-tab) td.eg-text[data-l]::before { padding: 6px 0 10px; font-weight: 400; }
+  .eg-frame:not(.eg-tab) span.eg-text { padding: 10px; }
+  .eg-frame:not(.eg-tab) td.eg-name.eg-text { padding: 11px 10px 4px; font-weight: 700; }
+  .eg-frame:not(.eg-tab) td :is(input, select) { height: 44px; font-size: 16px; padding: 0 10px; }
+  .eg-frame:not(.eg-tab) .eg-x { height: 44px; }
+  .eg-frame:not(.eg-tab) .eg-amount { font-weight: 700; }
+  .eg-frame:not(.eg-tab) tr.eg-new { grid-template-columns: 1fr; border: 2px solid var(--color-brand-line); }
+  .eg-frame:not(.eg-tab) tr.eg-new td:not(.eg-name) { display: none; }
+  .eg-frame:not(.eg-tab) tr.eg-new .eg-name { grid-column: 1; }
+  .eg-frame:not(.eg-tab) tfoot tr { display: flex; justify-content: space-between; border-radius: 10px; background: var(--color-brand-soft); }
+  .eg-frame:not(.eg-tab) tfoot td { position: static; padding: 10px; background: transparent; }
+  .eg-frame:not(.eg-tab) tfoot td:empty { display: none; }
+}
+/* The jewellery bill is a table at every width, typed in all the same: first the columns draw in, and on a phone the name stands on a line of its own with its figures in columns under it.
+   Boxes keep 16px, or an iPhone zooms in on them. */
+.eg-tab .eg-w-list { width: 96px; }
+.eg-tab .eg-round { display: none; }
+@container (max-width: 859.98px) {
+  .eg-tab .eg-w-no { width: 32px; } .eg-tab .eg-w-list { width: 74px; } .eg-tab .eg-w-amt { width: 86px; } .eg-tab .eg-w-x { width: 38px; }
+  .eg-tab th { height: auto; padding: 6px; font-size: 13px; line-height: 1.2; white-space: normal; vertical-align: bottom; }
+  .eg-tab td :is(input, select) { height: 44px; padding: 0 6px; font-size: 16px; }
+  .eg .eg-tab .eg-text { padding: 5px 6px; }
+  .eg-tab tfoot td { padding: 8px 6px; }
+  .eg-tab .eg-x { min-height: 44px; }
+  .eg-tab .eg-paise { display: none; }
+  .eg-tab .eg-round { display: inline; }
+  .eg-tab tbody > .eg-blank:nth-child(n + 6) { display: none; }
+}
+@container (max-width: 699.98px) {
+  .eg-tab .eg-w-list { width: 66px; } .eg-tab .eg-w-net { width: 76px; }
+}
+@container (max-width: 619.98px) {
+  .eg-tab .eg-w-no, .eg-tab tr > :nth-child(1) { display: none; }
+  .eg-tab .eg-left { border-left: 0 !important; }
+  .eg-tab .eg-w-list { width: 57px; } .eg-tab .eg-w-net { width: 70px; } .eg-tab .eg-w-amt { width: 80px; } .eg-tab .eg-w-x { width: 32px; }
+  .eg-tab th { padding: 6px 4px; font-size: 12px; }
+  .eg-tab td :is(input, select) { padding: 0 4px; }
+  .eg .eg-tab .eg-text { padding: 5px 4px; }
+  .eg .eg-tab .eg-left { padding-left: 8px; }
+}
+@container (max-width: 479.98px) {
+  .eg-tab :is(table, thead, tbody, tfoot) { display: block; }
+  .eg-tab colgroup, .eg-tab .eg-blank, .eg-tab .eg-g { display: none; }
+  .eg-tab tr { display: grid; grid-template-columns: 1fr 1.02fr .92fr .92fr 1fr 1.5fr; border-bottom: 1px solid var(--color-line); }
+  .eg-tab :is(th, td) { min-width: 0; border-bottom: 0; }
+  .eg-tab .eg-left { grid-column: 1 / 6; }
+  .eg-tab :is(th, td):last-child { grid-column: 6; grid-row: 1; border-left: 0; }
+  .eg-tab :is(th, td):nth-child(3) { border-left: 0; }
+  .eg-tab tbody tr:not(.eg-new) > td:nth-child(n + 3):nth-child(-n + 8) { border-top: 1px dashed var(--color-line); }
+  .eg-tab th { padding: 5px 3px; font-size: 11.5px; background: none; }
+  .eg-tab thead tr { background: var(--color-brand-soft); }
+  .eg .eg-tab .eg-name { padding: 6px 8px; }
+  .eg-tab tbody tr:not(.eg-new) > td:is(:nth-child(3), :nth-child(8)) { display: grid; align-items: center; justify-items: end; padding: 0 4px; font-size: 14px; }
+  .eg-tab .eg-x { width: 44px; margin-left: auto; }
+  .eg-tab .eg-new .eg-left { grid-column: 1 / -1; }
+  .eg-tab .eg-new td:not(.eg-left), .eg-tab tfoot td:empty { display: none; }
+  .eg-tab tfoot tr { border-bottom: 0; background: var(--color-brand-soft); }
+  .eg-tab tfoot td { background: none; border-left: 0; }
+  .eg-tab tfoot .eg-left { grid-column: 1 / 3; }
+  .eg-tab tfoot .eg-g { display: inline; }
+  .eg-tab tfoot td:nth-child(3) { grid-column: 3 / 5; }
+  .eg-tab tfoot td:nth-child(8) { grid-column: 5 / -1; }
+}

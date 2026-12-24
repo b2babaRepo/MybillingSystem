@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { DataTable } from '../components/DataTable'
 import { btn } from '../lib/buttonStyles'
 import { shownLocale } from '../i18n'
@@ -158,30 +159,30 @@ export function CashLedgerScreen({ shopId }: { shopId: string }) {
       </section>
 
       {data && data.lines.length > 0 && (
-        <div className="hidden flex-col gap-2 lg:flex">
+        <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <h2 className="px-1 font-bold">{t('cashTable.title', { month: label })}</h2>
             <button onClick={download} className={`flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm ${btn.outline}`}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M12 3v12M7 10l5 5 5-5M4 15v5h16v-5" /></svg>{t('billList.excel')}</button>
           </div>
           <div className="overflow-x-auto rounded-card shadow-sm">
-          <table className="w-full min-w-[920px] table-fixed border-collapse bg-white text-sm">
+          <FoldTable className="w-full border-collapse bg-white text-sm">
             <thead className="bg-brand-soft text-left text-xs tracking-wide">
               <tr className="align-top">
                 <th className="w-10 px-3 py-2 uppercase">#</th>
-                <th className="w-36 px-2 py-2"><SortHead label={t('cashTable.date')} active={sort.key === 'at'} up={sort.up} onClick={() => setSort(nextSort(sort, 'at', true))} sortLabel={t('billList.sortBy', { col: t('cashTable.date') })} /></th>
-                <th className="w-36 px-2 py-2"><SortHead label={t('cashTable.type')} active={sort.key === 'type'} up={sort.up} onClick={() => setSort(nextSort(sort, 'type', true))} sortLabel={t('billList.sortBy', { col: t('cashTable.type') })}>
+                <th className="px-2 py-2"><SortHead label={t('cashTable.date')} active={sort.key === 'at'} up={sort.up} onClick={() => setSort(nextSort(sort, 'at', true))} sortLabel={t('billList.sortBy', { col: t('cashTable.date') })} /></th>
+                <th data-lead className="px-2 py-2"><SortHead label={t('cashTable.type')} active={sort.key === 'type'} up={sort.up} onClick={() => setSort(nextSort(sort, 'type', true))} sortLabel={t('billList.sortBy', { col: t('cashTable.type') })}>
                   <select value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} aria-label={t('billList.filterBy', { col: t('cashTable.type') })} className={filterBox}>
                     <option value="">{t('billList.status.all')}</option>
                     {sources.map((src) => <option key={src} value={src}>{typeOf({ source: src })}</option>)}
                   </select></SortHead></th>
                 <th className="px-2 py-2"><SortHead label={t('cashTable.party')} active={sort.key === 'who'} up={sort.up} onClick={() => setSort(nextSort(sort, 'who', true))} sortLabel={t('billList.sortBy', { col: t('cashTable.party') })}>
                   <input value={filter.who} onChange={(e) => setFilter({ ...filter, who: e.target.value })} aria-label={t('billList.filterBy', { col: t('cashTable.party') })} className={filterBox} /></SortHead></th>
-                <th className="w-28 px-2 py-2 text-right"><SortHead right label={t('cashTable.in')} active={sort.key === 'in'} up={sort.up} onClick={() => setSort(nextSort(sort, 'in', false))} sortLabel={t('billList.sortBy', { col: t('cashTable.in') })}>
+                <th data-keep className="px-2 py-2 text-right"><SortHead right label={t('cashTable.in')} active={sort.key === 'in'} up={sort.up} onClick={() => setSort(nextSort(sort, 'in', false))} sortLabel={t('billList.sortBy', { col: t('cashTable.in') })}>
                   <select value={filter.way} onChange={(e) => setFilter({ ...filter, way: e.target.value })} aria-label={t('billList.filterBy', { col: t('cashTable.way') })} className={filterBox}>
                     <option value="">{t('cashTable.both')}</option><option value="in">{t('cashTable.onlyIn')}</option><option value="out">{t('cashTable.onlyOut')}</option>
                   </select></SortHead></th>
-                <th className="w-28 px-2 py-2 text-right"><SortHead right label={t('cashTable.out')} active={sort.key === 'out'} up={sort.up} onClick={() => setSort(nextSort(sort, 'out', false))} sortLabel={t('billList.sortBy', { col: t('cashTable.out') })} /></th>
-                <th className="w-28 px-2 py-2 text-right uppercase">{t('cashTable.balance')}</th>
+                <th data-keep className="px-2 py-2 text-right"><SortHead right label={t('cashTable.out')} active={sort.key === 'out'} up={sort.up} onClick={() => setSort(nextSort(sort, 'out', false))} sortLabel={t('billList.sortBy', { col: t('cashTable.out') })} /></th>
+                <th className="px-2 py-2 text-right uppercase">{t('cashTable.balance')}</th>
                 <th className="w-16 px-3 py-2" />
               </tr>
             </thead>
@@ -198,7 +199,7 @@ export function CashLedgerScreen({ shopId }: { shopId: string }) {
                   <td className="px-3 py-2 text-muted">{l.n}</td>
                   <td className="whitespace-nowrap px-2 py-2">{when(l.at)}</td>
                   <td className="px-2 py-2 font-semibold">{typeOf(l)}</td>
-                  <td className="truncate px-2 py-2" title={l.who}>{l.who || '—'}</td>
+                  <td className="max-w-64 truncate px-2 py-2" title={l.who}>{l.who || '—'}</td>
                   <td className="px-2 py-2 text-right font-semibold text-jama">{l.amount > 0 ? formatRupees(l.amount) : ''}</td>
                   <td className="px-2 py-2 text-right font-semibold text-udhaar">{l.amount < 0 ? formatRupees(-l.amount) : ''}</td>
                   <td className="px-2 py-2 text-right tabular-nums">{formatRupees(l.balance)}</td>
@@ -218,27 +219,11 @@ export function CashLedgerScreen({ shopId }: { shopId: string }) {
                 <td />
               </tr>
             </tfoot>
-          </table>
+          </FoldTable>
           </div>
         </div>
       )}
-      {data && (data.lines.length === 0 ? <p className="text-muted">{t('cashLedger.empty')}</p> : (
-        <ul className="flex flex-col divide-y divide-line rounded-[20px] bg-white lg:hidden">
-          {data.lines.map((l, i) => (
-            <li key={i} className="flex items-center gap-3 p-3 text-sm">
-              <div className="flex flex-1 flex-col">
-                <span className="font-semibold">{t(`book.sources.${l.source}`, { defaultValue: t(`cashLedger.sources.${l.source}`, { defaultValue: l.source }) })}{l.who ? ` · ${l.who}` : ''}</span>
-                <span className="text-xs text-muted">{when(l.at)}</span>
-              </div>
-              <span className="flex flex-col items-end">
-                <b className={l.amount < 0 ? 'text-udhaar' : 'text-jama'}>{l.amount < 0 ? '−' : '+'}{formatRupees(Math.abs(l.amount))}</b>
-                <span className="text-xs text-muted">{formatRupees(l.balance)}</span>
-              </span>
-              {l.moveId && <button onClick={() => void strike(l.moveId!)} aria-label={t('expense.remove')} className="h-11 w-11 text-xl text-muted">×</button>}
-            </li>
-          ))}
-        </ul>
-      ))}
+      {data && data.lines.length === 0 && <p className="text-muted">{t('cashLedger.empty')}</p>}
 
       {data && data.days.some((d) => d.counted !== null) && (
         <section className="flex flex-col gap-2 text-sm">

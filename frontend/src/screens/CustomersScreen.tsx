@@ -1,6 +1,7 @@
+import { FoldTable } from '../components/FoldTable'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Balance, Button, PendingDot, Sheet } from '../components/ui'
+import { Button, PendingDot, Sheet } from '../components/ui'
 import { useCustomers } from '../lib/data'
 import { notify } from '../lib/notify'
 import { formatPhone, formatRupees } from '../lib/format'
@@ -9,7 +10,7 @@ import { OpenDisputesBanner } from '../components/OpenDisputesBanner'
 import { CustomerForm } from '../components/CustomerForm'
 
 /** Everyone on khata, most due first ("who owes me?"). */
-export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopId: string; selectedId?: string; isOwner?: boolean }) {
+export function CustomersScreen({ shopId, isOwner = false }: { shopId: string; isOwner?: boolean }) {
   const { t } = useTranslation()
   const { customers, isLoading } = useCustomers(shopId)
   const [search, setSearch] = useState('')
@@ -102,8 +103,8 @@ export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopI
       {!isLoading && customers.length === 0 && <p className="py-8 text-center text-muted">{t('noCustomers')}</p>}
       {/* A computer: one full-width register (BUSY / Tally style). A row opens that customer's khata as its own page. */}
       {shown.length > 0 && (
-        <div className="hidden overflow-x-auto rounded-card bg-white shadow-sm lg:block">
-          <table className="w-full border-collapse text-sm tabular-nums">
+        <div className="overflow-x-auto rounded-card bg-white shadow-sm">
+          <FoldTable className="w-full border-collapse text-sm tabular-nums">
             <thead className="sticky top-0 bg-[#f3f6f5] text-left text-xs uppercase tracking-wide text-muted">
               <tr>
                 <th className="px-4 py-3"><button onClick={() => setSort('az')} className="flex items-center gap-1 font-bold uppercase" aria-label={t('custTable.sortName')}>{t('custTable.party')}<span aria-hidden>{sort === 'az' ? '▲' : '↕'}</span></button></th>
@@ -150,26 +151,9 @@ export function CustomersScreen({ shopId, selectedId, isOwner = false }: { shopI
                 <td />
               </tr>
             </tfoot>
-          </table>
+          </FoldTable>
         </div>
       )}
-      <ul className="divide-y divide-[#edf2f1] rounded-card bg-white shadow-sm lg:hidden">
-        {shown.map((c) => (
-          <li key={c.id}>
-            <button aria-current={selectedId === c.id ? 'true' : undefined} className={`flex min-h-16 w-full items-center gap-3 px-3.5 py-3 text-left active:bg-slate-50 lg:hover:bg-[#f6faf9] ${selectedId === c.id ? 'lg:bg-brand-soft' : ''}`} onClick={() => navigate(`/c/${c.id}`)}>
-              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full font-bold ${c.balance > 0 ? 'bg-due-soft text-due' : c.balance < 0 ? 'bg-green-50 text-jama' : 'bg-[#e0efec] text-brand'}`}>{initials(c.name)}</span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-[17px] font-semibold">
-                  {c.name} {c.pending > 0 && <PendingDot />}
-                </div>
-                {c.phone && <div className="text-[13px] text-muted">{formatPhone(c.phone)}</div>}
-              </div>
-              <Balance amount={c.balance} />
-              <span aria-hidden className="text-xl text-muted">›</span>
-            </button>
-          </li>
-        ))}
-      </ul>
       <Button className="fixed right-[max(1rem,calc(50vw-17rem))] bottom-24 h-14 lg:hidden rounded-full! px-6 shadow-[0_6px_16px_rgba(15,118,110,0.35)]" onClick={() => setAdding(true)}>
         + {t('addCustomer')}
       </Button>

@@ -1,4 +1,4 @@
-import { StackTable } from '../components/StackTable'
+import { FoldTable } from '../components/FoldTable'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -35,7 +35,7 @@ export function JewelleryBookReport({ shopId }: { shopId: string }) {
         <p className="text-sm text-muted">{t('jwl5.deadHint')}</p>
         {slow.length === 0 ? <p className="py-3 text-center text-muted">{t('jwl5.deadNone')}</p> : (
           <div className="overflow-x-auto rounded-xl border border-line">
-            <StackTable className="w-full min-w-[480px] border-collapse text-sm">
+            <FoldTable className="w-full border-collapse text-sm">
               <tbody>
                 {slow.map(({ piece: p, age }) => (
                   <tr key={p.id} className="border-t border-line first:border-0">
@@ -47,7 +47,7 @@ export function JewelleryBookReport({ shopId }: { shopId: string }) {
                   </tr>
                 ))}
               </tbody>
-            </StackTable>
+            </FoldTable>
           </div>
         )}
       </section>

@@ -740,6 +740,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
         if (j.wastageValue) rows.push({ left: `${t('jwl.wastageShortHead')} (${j.wastagePercent}%)`, right: formatRupees(j.wastageValue) })
         if (j.makingAmount) rows.push({ left: t('jwl.making'), right: formatRupees(j.makingAmount) })
         if (j.stoneValue + j.hallmarkCharge) rows.push({ left: t('jwl.stoneValueShort'), right: formatRupees(j.stoneValue + j.hallmarkCharge) })
+        if (j.discount) rows.push({ left: t('discount.total'), right: `−${formatRupees(j.discount)}` })
         rows.push({ left: `${t('jwl.taxable')}${gstin && l.gstRate != null ? ` (GST ${l.gstRate}%)` : ''}`, right: formatRupees(j.taxable), bold: true })
       } else rows.push({ left: `${soldQty(l, t)} × ${formatRupees(l.unitPrice)}${perOf(l, t)}`, right: formatRupees(l.amount), bold: true })
       if (i < bill.lines.length - 1) rows.push({ gap: true })

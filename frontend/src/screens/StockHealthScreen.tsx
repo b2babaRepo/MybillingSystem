@@ -78,7 +78,7 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
       {health.isError && <p className="text-sm text-due">{t('error')}</p>}
       {h && items.length === 0 && <p className="py-6 text-center text-muted">{t('sh.none')}</p>}
       {items.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('sh.title')} rows={items} rowKey={(i) => i.productId} download="stock-health" onRowClick={(i) => navigate(`/p/${i.productId}`)} defaultSort={{ key: 'value', dir: -1 }}
             columns={[
               { key: 'name', header: t('stock.colItem'), sortValue: (i) => i.name, filter: { kind: 'text', value: (i) => i.name }, render: (i) => <span className="font-semibold">{i.name}</span>, csv: (i) => i.name },
@@ -89,7 +89,7 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
                 filter: { kind: 'select', value: (i) => i.movement, options: (['dead', 'slow', 'new', 'fast'] as const).map((m) => ({ value: m, label: t(`sh.m.${m}`) })) },
                 render: (i) => <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[i.movement]}`}>{t(`sh.m.${i.movement}`)}</span>, csv: (i) => t(`sh.m.${i.movement}`) },
               { key: 'stock', header: t('items2.colStock'), align: 'right', width: 'w-24', sortValue: (i) => i.stock, render: (i) => `${i.stock} ${i.unit}`, csv: (i) => i.stock },
-              { key: 'value', header: t('stockTable.value'), align: 'right', width: 'w-28', sortValue: (i) => i.value, render: (i) => <b>{i.value == null ? '—' : formatRupees(i.value)}</b>, csv: (i) => i.value ?? '' },
+              { key: 'value', narrow: 'keep', header: t('stockTable.value'), align: 'right', width: 'w-28', sortValue: (i) => i.value, render: (i) => <b>{i.value == null ? '—' : formatRupees(i.value)}</b>, csv: (i) => i.value ?? '' },
               { key: 'sold', header: t('shTable.sold'), align: 'right', width: 'w-24', sortValue: (i) => i.sold90, render: (i) => i.sold90, csv: (i) => i.sold90 },
               { key: 'sales', header: t('shTable.sales'), align: 'right', width: 'w-28', sortValue: (i) => i.sales90, render: (i) => formatRupees(i.sales90), csv: (i) => i.sales90 },
               { key: 'last', header: t('shTable.last'), align: 'right', width: 'w-28', sortValue: (i) => i.daysSinceSale,
@@ -99,20 +99,6 @@ export function StockHealthScreen({ shopId }: { shopId: string }) {
             footer={[t('supTable.items', { count: items.length }), '', '', '', '', formatRupees(items.reduce((n, i) => n + (i.value ?? 0), 0)), '', formatRupees(items.reduce((n, i) => n + i.sales90, 0)), '', '']} />
         </div>
       )}
-      {items.map((i) => (
-        <button key={i.productId} onClick={() => navigate(`/p/${i.productId}`)} className="lg:hidden flex items-center justify-between gap-2 rounded-2xl bg-white p-3 text-left shadow-sm hover:bg-[#f6faf9]">
-          <span className="flex min-w-0 flex-col">
-            <b className="truncate">{i.name} <span className="ml-1 rounded bg-slate-100 px-1 text-[11px] text-muted">{i.rank}</span></b>
-            <span className="text-xs text-muted">
-              {i.stock} {i.unit} · {i.daysSinceSale == null ? t('sh.neverSold') : t('sh.lastSold', { n: i.daysSinceSale })}{i.daysOfCover != null && ` · ${t('sh.cover', { n: i.daysOfCover })}`}
-            </span>
-          </span>
-          <span className="flex shrink-0 flex-col items-end gap-1">
-            <b>{i.value == null ? '—' : formatRupees(i.value)}</b>
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[i.movement]}`}>{t(`sh.m.${i.movement}`)}</span>
-          </span>
-        </button>
-      ))}
     </div>
   )
 }

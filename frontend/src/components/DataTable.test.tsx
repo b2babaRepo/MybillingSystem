@@ -24,12 +24,12 @@ describe('DataTable', () => {
     expect(html).toContain('bg-brand-soft') // the chosen row
   })
 
-  it('shows the phone cards and hides the table below desktop width when a card is given', () => {
+  it('is the same table on a phone, told which columns to keep', () => {
     const html = renderToStaticMarkup(
-      <DataTable rows={rows} rowKey={(r) => r.id} columns={columns} renderCard={(r) => <p>card {r.name}</p>} />)
-    expect(html).toContain('lg:hidden')
-    expect(html).toContain('hidden lg:flex')
-    expect(html).toContain('card Sunita Devi')
+      <DataTable rows={rows} rowKey={(r) => r.id} columns={[{ ...columns[0]!, narrow: 'lead' as const }, { ...columns[1]!, narrow: 'keep' as const }]} />)
+    expect(html).not.toContain('lg:hidden')
+    expect(html).toContain('fold-table')
+    expect(html).toMatch(/data-lead="".*Customer.*data-keep="".*Total due/s)
   })
 
   it('shows the empty message when there are no rows', () => {

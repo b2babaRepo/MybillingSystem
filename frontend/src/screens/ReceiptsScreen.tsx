@@ -1,3 +1,4 @@
+import { bringUp } from '../lib/bringUp'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -115,11 +116,11 @@ export function ReceiptsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
       {message && <p className="text-sm font-semibold text-due">{message}</p>}
       {tray.data?.length === 0 && <p className="py-6 text-center text-muted">{t('receipts.empty')}</p>}
       {(tray.data?.length ?? 0) > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('receipts.link')} rows={tray.data!} rowKey={(x) => x.id} selectedKey={openId} onRowClick={(x) => setOpenId(openId === x.id ? null : x.id)} download="money-received"
             columns={[
               { key: 'date', header: t('cashTable.date'), width: 'w-28', sortValue: (x) => x.receivedAt, render: (x) => new Date(x.receivedAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }), csv: (x) => x.receivedAt.slice(0, 10) },
-              { key: 'left', header: t('rcTable.left'), align: 'right', width: 'w-32', sortValue: (x) => x.left, render: (x) => <b>{formatRupees(x.left)}</b>, csv: (x) => x.left },
+              { key: 'left', narrow: 'keep', header: t('rcTable.left'), align: 'right', width: 'w-32', sortValue: (x) => x.left, render: (x) => <b>{formatRupees(x.left)}</b>, csv: (x) => x.left },
               { key: 'amount', header: t('rcTable.received'), align: 'right', width: 'w-32', sortValue: (x) => x.amount, render: (x) => <span className="text-muted">{formatRupees(x.amount)}</span>, csv: (x) => x.amount },
               { key: 'payer', header: t('rcTable.payer'), sortValue: (x) => x.payerName ?? '', filter: { kind: 'text', value: (x) => `${x.payerName ?? ''} ${x.utr ?? ''}` }, render: (x) => x.payerName ?? '—', csv: (x) => x.payerName ?? '' },
               { key: 'utr', header: 'UTR', width: 'w-40', render: (x) => <span className="font-mono text-xs">{x.utr ?? '—'}</span>, csv: (x) => x.utr ?? '' },
@@ -131,7 +132,7 @@ export function ReceiptsScreen({ shopId, isOwner }: { shopId: string; isOwner: b
           {!openId && <p className="mt-2 px-1 text-xs text-muted">{t('rcTable.pick')}</p>}
         </div>
       )}
-      {tray.data?.map((r) => <div key={r.id} className={openId === r.id ? '' : 'lg:hidden'}><ReceiptCard shopId={shopId} receipt={r} isOwner={isOwner} run={run} /></div>)}
+      {tray.data?.filter((r) => r.id === openId).map((r) => <div key={r.id} ref={bringUp}><ReceiptCard shopId={shopId} receipt={r} isOwner={isOwner} run={run} /></div>)}
     </div>
   )
 }

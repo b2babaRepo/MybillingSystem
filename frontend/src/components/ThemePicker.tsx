@@ -4,7 +4,8 @@ import { getLook, looks, setLook, type Look } from '../lib/look'
 
 // Swatches: header colour, page colour, accent. Shown so the owner sees each look before picking it.
 const swatch: Record<Look, [string, string, string]> = {
-  now: ['#0f766e', '#f1f5f4', '#ffffff'],
+  collection: ['#4a1236', '#f7eaec', '#7a1c50'],
+  teal: ['#0f766e', '#f1f5f4', '#ffffff'],
   pro: ['#047857', '#f0f7f3', '#f97316'],
   unslop: ['#8a1f24', '#f7f1e5', '#d4a017'],
   midnight: ['#0c1513', '#16221f', '#5eead4'],
@@ -12,14 +13,16 @@ const swatch: Record<Look, [string, string, string]> = {
 
 export function ThemePicker() {
   const { t } = useTranslation()
-  const [look, pick] = useState<Look>(getLook)
+  const [picked, pick] = useState<Look | null>(getLook)
+  // Nothing picked yet: a jewellery shop is in Collection by itself, the others in teal (App.tsx).
+  const look = picked ?? (document.documentElement.hasAttribute('data-gold') ? 'collection' : 'teal')
   return (
     <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
       <div>
         <h2 className="text-lg font-bold">{t('appLook.Title')}</h2>
         <p className="text-sm text-muted">{t('appLook.Hint')}</p>
       </div>
-      <div role="radiogroup" aria-label={t('appLook.Title')} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      <div role="radiogroup" aria-label={t('appLook.Title')} className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {looks.map((l) => (
           <button
             key={l}

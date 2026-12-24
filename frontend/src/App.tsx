@@ -16,11 +16,10 @@ import { requestPersistentStorage } from './lib/db'
 import { flush } from './lib/outbox'
 import { getSession, setSession } from './lib/session'
 import { navigate, usePath } from './router'
-// Only on bill screens, so it loads with them rather than with the app.
-const BillTabs = lazy(() => import('./components/BillTabs').then((module) => ({ default: module.BillTabs })))
-// Only bill screens show it (with the GST state list): fetched with them, not on first load.
-const PartyHeader = lazy(() => import('./components/PartyHeader').then((module) => ({ default: module.PartyHeader })))
-const BILL_TAB_PATHS = ['/counter', '/estimates', '/sale-orders', '/challans', '/purchase', '/suppliers', '/returns/customer', '/medical/returns']
+import { getLook, showGold } from './lib/look'
+// The tabs and customer box over the bill screens, and the paths that show them: fetched with those screens, not on first load.
+const BillHead = lazy(() => import('./components/BillHead').then((module) => ({ default: module.BillHead })))
+const BILL_PATHS = ['/counter', '/estimates', '/sale-orders', '/challans', '/purchase', '/suppliers', '/returns/customer', '/medical/returns', '/find-bill', '/exchange-slips']
 import { confirmAsk } from './lib/ask'
 import { useAccountLanguage } from './i18n'
 // Signed-in people (most opens) never need the sign-in screen, so it loads on demand.
@@ -49,7 +48,7 @@ const CashLedgerScreen = lazy(() => import('./screens/CashLedgerScreen').then((m
 const BankBookScreen = lazy(() => import('./screens/BankBookScreen').then((module) => ({ default: module.BankBookScreen })))
 const CashBookScreen = lazy(() => import('./screens/CashBookScreen').then((module) => ({ default: module.CashBookScreen })))
 const ImportScreen = lazy(() => import('./screens/ImportScreen').then((module) => ({ default: module.ImportScreen })))
-const PrintScreen = lazy(() => import('./screens/PrintScreen').then((module) => ({ default: module.PrintScreen })))
+const PrintPages = lazy(() => import('./screens/PrintPages').then((module) => ({ default: module.PrintPages })))
 const OrderScreen = lazy(() => import('./screens/OrderScreen').then((module) => ({ default: module.OrderScreen })))
 const ProductScreen = lazy(() => import('./screens/ProductScreen').then((module) => ({ default: module.ProductScreen })))
 const GoodsToComeScreen = lazy(() => import('./screens/GoodsToComeScreen').then((module) => ({ default: module.GoodsToComeScreen })))
@@ -143,7 +142,6 @@ const SaleOrdersScreen = lazy(() => import('./screens/SaleOrdersScreen').then((m
 const ExchangeSlipsScreen = lazy(() => import('./screens/ExchangeSlipsScreen').then((module) => ({ default: module.ExchangeSlipsScreen })))
 const FindBillScreen = lazy(() => import('./screens/FindBillScreen').then((module) => ({ default: module.FindBillScreen })))
 const EstimatesScreen = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatesScreen })))
-const EstimatePrint = lazy(() => import('./screens/EstimatesScreen').then((module) => ({ default: module.EstimatePrint })))
 const OffersScreen = lazy(() => import('./screens/OffersScreen').then((module) => ({ default: module.OffersScreen })))
 const PurchaseUploadsScreen = lazy(() => import('./screens/PurchaseUploadsScreen').then((module) => ({ default: module.PurchaseUploadsScreen })))
 const PostersScreen = lazy(() => import('./screens/PostersScreen').then((module) => ({ default: module.PostersScreen })))
@@ -155,7 +153,6 @@ const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((modul
 const MyStoreScreen = lazy(() => import('./screens/MyStoreScreen').then((module) => ({ default: module.MyStoreScreen })))
 const StoreApp = lazy(() => import('./screens/store/StoreApp').then((module) => ({ default: module.StoreApp })))
 const AgentScreen = lazy(() => import('./screens/AgentScreen').then((module) => ({ default: module.AgentScreen })))
-const KharchaPrint = lazy(() => import('./screens/KharchaMonth').then((module) => ({ default: module.KharchaPrint })))
 const TeamScreen = lazy(() => import('./screens/TeamScreen').then((module) => ({ default: module.TeamScreen })))
 const PlatformScreen = lazy(() => import('./screens/PlatformScreen').then((module) => ({ default: module.PlatformScreen })))
 const PlannerApp = lazy(() => import('./screens/planner/PlannerApp').then((module) => ({ default: module.PlannerApp })))
@@ -282,7 +279,6 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   const productMatch = path.match(/^\/p\/([0-9a-f-]+)$/)
   const tagsMatch = path.match(/^\/tags(?:\/([0-9a-f,-]+))?$/)
   const jwlTagsMatch = path.match(/^\/jewellery\/tags(?:\/([0-9a-f,-]+))?$/)
-  const printMatch = path.match(/^\/print\/(statement|bill|supplier|slip)\/([0-9a-f-]+)(?:\/(\d{4}-\d{2}))?$/)
   const isItemsPage = !!productMatch || path === '/items/pick' || path === '/stocktake' || path === '/stock-statement' || path === '/stock-health' || path === '/categories' || path === '/import' || path === '/items/common'
   const tabs: { path: string; label: string; icon: ReactNode; badge?: number }[] = [
     { path: '/', label: t('home'), icon: <HomeIcon size={22} /> },
@@ -297,13 +293,18 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
   // The shop's trades decide the trade-only pages: batches and the H1 register for a medical shop, empty bags for grocery.
   const trades = shopTypes(useShopSettings(shopId).data)
   const sells = trades.some((x) => x !== 'jewellery')
+  // A shop that sells only jewellery starts in the Collection look; one picked in Shop settings wins.
+  useEffect(() => {
+    if (!getLook()) showGold(!sells && trades.length > 0)
+    return () => { if (!getLook()) showGold(false) }
+  }, [sells, trades.length])
   const on = path === (sells ? '/counter' : '/jewellery') ? '/bill' : path
   const medical = trades.includes('medical')
   const sideGroups: { key: string; title: string; add?: { path: string; label: string }; links: { path: string; label: string }[] }[] = [
     { key: 'sell', title: t('menu.sell'), add: { path: '/bill', label: t('menu.addBill') }, links: [
       ...(trades.includes('jewellery') ? [{ path: '/jewellery', label: t('jwl.title') }] : []),
       // Every trade but jewellery (its own counter weighs and rates each piece): keyboard billing.
-      ...(trades.some((x) => x !== 'jewellery') ? [{ path: '/counter', label: t('billCounter.title') }, { path: '/returns/customer', label: t('custReturn.title') }] : []),
+      ...(sells ? [{ path: '/counter', label: t('billCounter.title') }, { path: '/returns/customer', label: t('custReturn.title') }] : []),
       { path: '/find-bill', label: t('billList.title') },
       { path: '/exchange-slips', label: t('slip.register') },
       { path: '/vouchers', label: t('gift.link') },
@@ -313,8 +314,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/shifts', label: t('shift.link') },
       ...(isOwner ? [{ path: '/tills', label: t('tills.link') }, { path: '/mall-feeds', label: t('mall.link') }] : []),
       { path: '/reports/day', label: t('menu.dayBook') },
-      ...(isOwner ? [{ path: '/offers', label: t('offers.link') }] : []),
-      ...(isOwner ? [{ path: '/posters', label: t('posters.link') }] : []),
+      ...(isOwner ? [{ path: '/offers', label: t('offers.link') }, { path: '/posters', label: t('posters.link') }] : []),
     ] },
     { key: 'people', title: t('menu.people'), add: { path: '/khata', label: t('menu.addCustomer') }, links: [
       { path: '/dues', label: t('side.dues') },
@@ -335,14 +335,12 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       { path: '/godowns', label: t('godown.title') },
       ...(trades.includes('kirana') ? [{ path: '/bardana', label: t('bardana.title') }] : []),
       { path: '/festivals', label: t('fest.title') },
-      ...(isOwner ? [{ path: '/lots', label: t('landed.compareTitle') }] : []),
+      { path: '/lots', label: t('landed.compareTitle') },
       { path: '/received-by-supplier', label: t('rs.link') },
     ] }] : []),
     { key: 'money', title: t('menu.money'), add: { path: '/expenses', label: t('menu.addExpense') }, links: [
       { path: '/cashbook', label: t('side.cashbook') },
-      ...(isOwner ? [{ path: '/cashledger', label: t('cashLedger.title') }] : []),
-      ...(isOwner ? [{ path: '/bankbook', label: t('bankBook.title') }] : []),
-      ...(isOwner ? [{ path: '/loans', label: t('loans.link') }] : []),
+      ...(isOwner ? [{ path: '/cashledger', label: t('cashLedger.title') }, { path: '/bankbook', label: t('bankBook.title') }, { path: '/loans', label: t('loans.link') }] : []),
       { path: '/cheques', label: t('cheques.link') },
       { path: '/expenses', label: t('side.expenses') },
       ...(isOwner ? [{ path: '/charges-ledger', label: t('chargesLedger.title') }, { path: '/registers', label: t('reg.title') }] : []),
@@ -366,37 +364,14 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
     { key: 'more', title: t('menu.more'), links: [
       ...(isOwner ? [{ path: '/store', label: t('menu.store') }] : []),
       { path: '/sync', label: t('menu.sync') },
-      ...(isOwner ? [{ path: '/backup', label: t('backup.title') }] : []),
-      ...(isOwner ? [{ path: '/settings', label: t('side.settings') }] : []),
+      ...(isOwner ? [{ path: '/backup', label: t('backup.title') }, { path: '/settings', label: t('side.settings') }] : []),
     ] },
   ]
   const sideLink = sideGroups.flatMap((g) => g.links).filter((l) => path === l.path || path.startsWith(l.path + '/')).sort((a, b) => b.path.length - a.path.length)[0]
   const pageTitle = tabs.find((tab) => tab.path === path)?.label ?? sideLink?.label
   const unsynced = pending + failed
 
-  const estimatePrint = path.match(/^\/print\/estimate\/([0-9a-f-]+)$/)
-  if (estimatePrint) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <EstimatePrint shopId={shopId} shopName={shopName} id={estimatePrint[1]} />
-      </Suspense>
-    )
-  }
-  const kharchaPrint = path.match(/^\/print\/kharcha\/(\d{4}-\d{2})$/)
-  if (kharchaPrint) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <KharchaPrint shopId={shopId} shopName={shopName} month={kharchaPrint[1]} />
-      </Suspense>
-    )
-  }
-  if (printMatch) {
-    return (
-      <Suspense fallback={<Loading />}>
-        <PrintScreen shopId={shopId} shopName={shopName} kind={printMatch[1] as 'statement' | 'bill' | 'supplier' | 'slip'} id={printMatch[2]} month={printMatch[3]} />
-      </Suspense>
-    )
-  }
+  if (path.startsWith('/print/')) return <Suspense fallback={<Loading />}><PrintPages shopId={shopId} shopName={shopName} path={path} /></Suspense>
 
   return (
     <div className={`mx-auto min-h-dvh pb-20 lg:max-w-none lg:pb-6 ${path === '/bill' ? 'max-w-none' : 'max-w-xl'}`}>
@@ -412,6 +387,8 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           <span className="truncate text-sm opacity-85">{path === '/' ? `${t('greeting', { name: userName.split(' ')[0] })} · ` : ''}🏪 {t('mode.shop')}</span>
           <h1 className="truncate text-xl font-bold">{shopName}{pageTitle && <span className="hidden font-semibold opacity-85 lg:inline"> · {pageTitle}</span>}</h1>
         </div>
+        {/* A screen's own switch, on a computer (the jewellery counter's Menu | Counter). */}
+        <span id="head-slot" className="max-lg:hidden" />
         <button
           onClick={() => navigate('/sync')}
           className={`flex h-11 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold ${
@@ -428,8 +405,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           unsynced={unsynced}
           onSignOut={signOut}
           actions={[
-            ...(isOwner ? [{ label: t('settings.link'), onClick: () => navigate('/settings') }] : []),
-            ...(isOwner ? [{ label: t('suppliers.title'), onClick: () => navigate('/suppliers') }] : []),
+            ...(isOwner ? [{ label: t('settings.link'), onClick: () => navigate('/settings') }, { label: t('suppliers.title'), onClick: () => navigate('/suppliers') }] : []),
             { label: t('profile.title'), onClick: () => navigate('/profile') },
             { label: `🔑 ${t('forgot.change')}`, onClick: () => { navigate('/profile'); setTimeout(() => document.getElementById('password')?.scrollIntoView({ block: 'center' }), 400) } },
             ...(isOwner ? [{ label: t('plan2.myPlan'), onClick: () => navigate('/plan') }] : []),
@@ -444,7 +420,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <main className={`${menuOpen ? 'lg:ml-60' : 'lg:ml-16'} lg:max-w-none`}>
         {isOwner && !readOnly && <Suspense fallback={null}><AdminNotices /></Suspense>}
         {readOnly && <p role="status" className="sticky top-14 z-20 mx-4 mt-3 rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 ring-1 ring-blue-200">🔒 {t('caAccess.banner', { shop: shopName })}</p>}
-        {BILL_TAB_PATHS.includes(path) && trades.some((x) => x !== 'jewellery') && <Suspense fallback={null}><BillTabs path={path} isOwner={isOwner} medical={medical} challans={trades.some((x) => x !== 'kirana')} /><PartyHeader shopId={shopId} path={path} isOwner={isOwner} /></Suspense>}
+        {BILL_PATHS.includes(path) && (sells || path === '/purchase') && <Suspense fallback={null}><BillHead shopId={shopId} path={path} isOwner={isOwner} medical={medical} trades={trades} /></Suspense>}
         {/* Keyed by screen: a page change shows the loading state at once, never the previous screen lingering. */}
         <Suspense key={customerMatch ? '/khata' : orderMatch ? '/inbox' : path} fallback={<Loading />}>
         {customerMatch ? (
@@ -620,9 +596,9 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
         ) : path === '/jewellery' ? (
           <JewelleryScreen shopId={shopId} shopName={shopName} isOwner={isOwner} />
         ) : jwlTagsMatch ? (
-          <JewelleryTagsScreen shopId={shopId} shopName={shopName} ids={jwlTagsMatch[1] ? jwlTagsMatch[1].split(',') : []} />
+          <JewelleryTagsScreen shopId={shopId} shopName={shopName} isOwner={isOwner} ids={jwlTagsMatch[1]?.split(',') ?? []} />
         ) : tagsMatch && isOwner ? (
-          <TagsScreen shopId={shopId} shopName={shopName} ids={tagsMatch[1]?.split(',') ?? []} />
+          <TagsScreen shopId={shopId} shopName={shopName} jeweller={trades.includes('jewellery')} ids={tagsMatch[1]?.split(',') ?? []} />
         ) : productMatch ? (
           <ProductScreen shopId={shopId} productId={productMatch[1]} isOwner={isOwner} />
         ) : path === '/stocktake' ? (

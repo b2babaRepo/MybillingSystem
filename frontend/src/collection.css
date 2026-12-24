@@ -1,0 +1,75 @@
+/*
+ * The Collection look: rose paper, wine ink and velvet, headings in a jeweller's serif. Any shop can pick it in Shop
+ * settings; a shop that sells only jewellery starts in it. lib/look.ts sets data-gold and loads this file, so nobody else
+ * downloads it. Like looks.css it only resets the shared tokens.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Marcellus&display=swap");
+
+html[data-gold]:not([data-look]) {
+  --font-head: "Marcellus", "Mukta", "Noto Sans Devanagari", "Noto Sans Gujarati", serif;
+  --color-ground: #f7eaec; --color-ink: #3b0f2c; --color-muted: #6c4058; --color-line: #ebd3d9;
+  --color-teal-50: #fbeef3; --color-teal-100: #f6dde7; --color-teal-200: #ebc2d2; --color-teal-300: #d795b0;
+  --color-teal-500: #a63a72; --color-teal-600: #8f2a60; --color-teal-700: #7a1c50; --color-teal-800: #5f1440; --color-teal-900: #4a1236;
+  --radius-card: 10px;
+}
+html[data-gold]:not([data-look]) :is(h1, h2, h3) { font-family: var(--font-head); font-weight: 400; letter-spacing: 0; }
+html[data-gold]:not([data-look]) :is(button, a, input, select):focus-visible { outline: 3px solid #c9a227; outline-offset: 2px; }
+/* The bar across the top is velvet, darker than the buttons. */
+html[data-gold]:not([data-look]) header.bg-brand { background-color: #4a1236; }
+/* The bill tabs' chosen one is green in the other shops. */
+html[data-gold]:not([data-look]) .border-emerald-600.bg-emerald-50 { border-color: var(--color-brand); background-color: var(--color-brand-soft); color: var(--color-brand-strong); }
+
+/* The greenish greys a few screens name themselves. */
+@media not screen, not (prefers-color-scheme: dark) {
+  html[data-gold]:not([data-look]) .bg-\[\#edf2f1\] { background-color: #f3e4e9; }
+  html[data-gold]:not([data-look]) .bg-\[\#f1f5f4\] { background-color: #f6e9ed; }
+  html[data-gold]:not([data-look]) .bg-\[\#f6faf9\] { background-color: #fbf3f5; }
+  html[data-gold]:not([data-look]) .bg-\[\#e3f2ee\] { background-color: #f7e1ea; }
+  html[data-gold]:not([data-look]) .bg-\[\#eef7f4\] { background-color: #fbeef3; }
+  html[data-gold]:not([data-look]) .bg-\[\#eef6f4\] { background-color: #fbeef3; }
+  html[data-gold]:not([data-look]) .bg-\[\#f0faf7\] { background-color: #fbeef3; }
+  html[data-gold]:not([data-look]) .bg-\[\#e6f2f0\] { background-color: #f7e1ea; }
+  html[data-gold]:not([data-look]) .bg-\[\#e3ebe9\] { background-color: #efdce3; }
+  html[data-gold]:not([data-look]) .bg-\[\#f4f8f7\] { background-color: #fbf3f5; }
+  html[data-gold]:not([data-look]) :is(.hover\:bg-\[\#f1f5f4\], .hover\:bg-\[\#f6faf9\]):hover { background-color: #f6e4ea; }
+}
+
+@media screen and (prefers-color-scheme: dark) {
+  html[data-gold]:not([data-look]) {
+    --color-ground: #170a12; --color-ink: #f7e9ee; --color-muted: #cbaab9; --color-line: #4a2b3d;
+    --color-brand-soft: rgb(226 110 158 / 0.13); --color-teal-600: #b0487e; --color-teal-700: #8f2a60; --color-teal-800: #7a1c50;
+    --link-ink: #f4b4cd; --card: #24121d;
+  }
+  /* A printed paper on the screen stays light. */
+  html[data-gold]:not([data-look]) [data-light] { --color-ink: #3b0f2c; --color-muted: #6c4058; --color-line: #ebd3d9; --color-teal-700: #7a1c50; --link-ink: initial; --card: initial; }
+  html[data-gold]:not([data-look]) .border-emerald-600.bg-emerald-50 { border-color: #d795b0; background-color: rgb(226 110 158 / 0.2); color: #f4b4cd; }
+  html[data-gold]:not([data-look]) .text-brand:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .text-brand-strong:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .text-brand-deep:not([data-light], [data-light] *) { color: #f4b4cd; }
+  html[data-gold]:not([data-look]) .hover\:bg-brand-soft:hover:not([data-light], [data-light] *) { background-color: rgb(226 110 158 / 0.24); }
+  html[data-gold]:not([data-look]) .bg-white:not([data-light], [data-light] *) { background-color: #24121d; }
+  html[data-gold]:not([data-look]) .bg-\[\#f6faf9\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#f4f8f7\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#fafbfb\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#fffdf6\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#f3efe4\]:not([data-light], [data-light] *) { background-color: #2e1926; }
+  html[data-gold]:not([data-look]) .hover\:bg-\[\#f6faf9\]:hover:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .hover\:bg-white:hover:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .active\:bg-\[\#edf2f1\]:active:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .lg\:hover\:bg-\[\#f6faf9\]:hover:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .active\:bg-slate-50:active:not([data-light], [data-light] *) { background-color: #3a2030; }
+  html[data-gold]:not([data-look]) .bg-teal-50:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-teal-50\/60:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-teal-50\/40:not([data-light], [data-light] *) { background-color: rgb(226 110 158 / 0.13); }
+  html[data-gold]:not([data-look]) .bg-teal-100:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-teal-200:not([data-light], [data-light] *) { background-color: rgb(226 110 158 / 0.2); }
+  html[data-gold]:not([data-look]) .hover\:bg-teal-50:hover:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .hover\:bg-teal-100:hover:not([data-light], [data-light] *) { background-color: rgb(226 110 158 / 0.24); }
+  html[data-gold]:not([data-look]) .text-teal-700:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .text-teal-800:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .text-teal-900:not([data-light], [data-light] *) { color: #f4b4cd; }
+  html[data-gold]:not([data-look]) .bg-\[\#edf2f1\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#f1f5f4\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#f3f6f5\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#e0efec\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-slate-100:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-slate-50:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-slate-200:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#cfd8d6\]:not([data-light], [data-light] *) { background-color: #351c2b; }
+  html[data-gold]:not([data-look]) .bg-ink:not([data-light], [data-light] *) { background-color: #5f1440; }
+  html[data-gold]:not([data-look]) .bg-\[\#e3f2ee\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#eef7f4\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#e6f2f0\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#f0faf7\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#e3ebe9\]:not([data-light], [data-light] *) { background-color: rgb(226 110 158 / 0.13); }
+  html[data-gold]:not([data-look]) .hover\:bg-\[\#d2ebe4\]:not([data-light], [data-light] *):hover, html[data-gold]:not([data-look]) .hover\:bg-\[\#d3f2e0\]:not([data-light], [data-light] *):hover { background-color: rgb(226 110 158 / 0.24); }
+  html[data-gold]:not([data-look]) .bg-\[\#f6f8f7\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-gray-100:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .bg-\[\#ffffff\]:not([data-light], [data-light] *) { background-color: #2e1926; }
+  html[data-gold]:not([data-look]) .hover\:bg-\[\#f1f5f4\]:not([data-light], [data-light] *):hover, html[data-gold]:not([data-look]) .lg\:hover\:bg-\[\#f1f5f4\]:not([data-light], [data-light] *):hover, html[data-gold]:not([data-look]) .hover\:bg-\[\#edf2f1\]:not([data-light], [data-light] *):hover, html[data-gold]:not([data-look]) .hover\:bg-\[\#e1e8e5\]:not([data-light], [data-light] *):hover, html[data-gold]:not([data-look]) .hover\:bg-\[\#e2eae8\]:not([data-light], [data-light] *):hover, html[data-gold]:not([data-look]) .enabled\:hover\:bg-\[\#f6faf9\]:not([data-light], [data-light] *):hover { background-color: #3a2030; }
+  html[data-gold]:not([data-look]) .text-\[\#0b5e4f\]:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .text-\[\#085041\]:not([data-light], [data-light] *) { color: #f4b4cd; }
+  html[data-gold]:not([data-look]) .bg-\[\#eef6f4\]:not([data-light], [data-light] *) { background-color: rgb(226 110 158 / 0.13); }
+  html[data-gold]:not([data-look]) .bg-gray-50:not([data-light], [data-light] *) { background-color: #2e1926; }
+  html[data-gold]:not([data-look]) .even\:bg-\[\#fafcfb\]:nth-child(even):not([data-light], [data-light] *) { background-color: #2e1926; }
+  html[data-gold]:not([data-look]) .disabled\:bg-\[\#f6faf9\]:disabled:not([data-light], [data-light] *) { background-color: #2e1926; }
+  html[data-gold]:not([data-look]) .hover\:bg-gray-50:hover:not([data-light], [data-light] *) { background-color: #3a2030; }
+  html[data-gold]:not([data-look]) .focus\:bg-white:focus:not([data-light], [data-light] *), html[data-gold]:not([data-look]) .focus\:bg-gray-100:focus:not([data-light], [data-light] *) { background-color: #3a2030; }
+  html[data-gold]:not([data-look]) .max-lg\:bg-white:not([data-light], [data-light] *) { background-color: #24121d; }
+  html[data-gold]:not([data-look]) .lg\:bg-white:not([data-light], [data-light] *) { background-color: #24121d; }
+  html[data-gold]:not([data-look]) .lg\:bg-gray-50:not([data-light], [data-light] *) { background-color: #2e1926; }
+  html[data-gold]:not([data-look]) .xl\:bg-white:not([data-light], [data-light] *) { background-color: #24121d; }
+  html[data-gold]:not([data-look]) .pin-first:not([data-light] *) :is(thead, tbody, tfoot) { background-color: #24121d; }
+  html[data-gold]:not([data-look]) .bg-\[\#ffffff\].text-\[\#0f3d38\]:not([data-light], [data-light] *) { color: #f4b4cd; }
+  html[data-gold]:not([data-look]) .bill-look[data-look='daylight']:not([data-light] *) { --bl-bg: var(--color-ground); --bl-line: var(--color-line); --bl-ink: var(--color-ink); --bl-muted: var(--color-muted); --bl-card: #24121d; --bl-card2: #1b2b27; --bl-soft: #12302b; --bl-accent: #2dd4bf; --bl-on-accent: #04221d; --bl-due: #f87171; --bl-warn: #fbbf24; --bl-warn-bg: #2a1f0c; --bl-total-bg: #0f766e; --bl-total-ink: #ffffff; color-scheme: dark; }
+}

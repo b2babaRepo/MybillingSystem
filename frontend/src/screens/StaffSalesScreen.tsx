@@ -52,18 +52,6 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
             { key: 'commission', header: t('sales.colCommission'), align: 'right', render: (r) => <span className="font-semibold text-brand-strong">{formatRupees(r.commission)}</span>, sortValue: (r) => r.commission },
           ]}
           footer={[t('sales.colTotal'), rows.reduce((n, r) => n + r.bills, 0), rows.reduce((n, r) => n + r.lines, 0), formatRupees(rows.reduce((n, r) => n + r.sales, 0)), '', formatRupees(totalCommission)]}
-          renderCard={(r) => (
-            <div className="flex items-center gap-3 border-b border-[#edf2f1] bg-white px-3 py-3 first:rounded-t-[18px] last:rounded-b-[18px] last:border-0">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-bold">{r.name}</span>
-                <span className="text-[13px] text-muted">{t('sales.line', { bills: r.bills, lines: r.lines })}</span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end">
-                <span className="font-extrabold">{formatRupees(r.sales)}</span>
-                <span className="text-[13px] font-semibold text-brand-strong">{r.commissionPercent ? t('sales.earned', { amount: formatRupees(r.commission), percent: r.commissionPercent }) : t('sales.noCommission')}</span>
-              </span>
-            </div>
-          )}
         />
       )}
       {totalCommission > 0 && <p className="text-right font-bold lg:hidden">{t('sales.total', { amount: formatRupees(totalCommission) })}</p>}
@@ -81,18 +69,6 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
             { key: 'dues', header: t('route.dues'), align: 'right', render: (r) => <span className="font-semibold text-due">{formatRupees(r.dues)}</span>, sortValue: (r) => r.dues },
           ]}
           footer={[t('sales.colTotal'), routes.reduce((n, r) => n + r.customers, 0), routes.reduce((n, r) => n + r.bills, 0), formatRupees(routes.reduce((n, r) => n + r.sales, 0)), formatRupees(routes.reduce((n, r) => n + r.dues, 0))]}
-          renderCard={(r) => (
-            <div className="flex items-center gap-3 border-b border-[#edf2f1] bg-white px-3 py-3 first:rounded-t-[18px] last:rounded-b-[18px] last:border-0">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-bold">{r.route ?? t('route.none')}</span>
-                <span className="text-[13px] text-muted">{t('route.line', { customers: r.customers, bills: r.bills })}</span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end">
-                <span className="font-extrabold">{formatRupees(r.sales)}</span>
-                <span className="text-[13px] font-semibold text-due">{t('route.owe', { amount: formatRupees(r.dues) })}</span>
-              </span>
-            </div>
-          )}
         />
       )}
       {/* Brand-wise: what each brand sold this month, its stock at cost, and its dead stock (in stock, no sale in 90 days). Shown once any item has a brand. */}
@@ -109,18 +85,6 @@ export function StaffSalesScreen({ shopId }: { shopId: string }) {
             { key: 'dead', header: t('brand.dead'), align: 'right', render: (b) => b.deadItems > 0 ? <span className="font-semibold text-due">{t('brand.deadLine', { count: b.deadItems, amount: formatRupees(b.deadValue) })}</span> : '—', sortValue: (b) => b.deadValue },
           ]}
           footer={[t('sales.colTotal'), brands.reduce((n, b) => n + b.items, 0), formatRupees(brands.reduce((n, b) => n + b.sales, 0)), formatRupees(brands.reduce((n, b) => n + b.stockValue, 0)), formatRupees(brands.reduce((n, b) => n + b.deadValue, 0))]}
-          renderCard={(b) => (
-            <div className="flex items-center gap-3 border-b border-[#edf2f1] bg-white px-3 py-3 first:rounded-t-[18px] last:rounded-b-[18px] last:border-0">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-bold">{b.brand ?? t('brand.none')}</span>
-                <span className="text-[13px] text-muted">{t('brand.line', { items: b.items, stock: formatRupees(b.stockValue) })}</span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end">
-                <span className="font-extrabold">{formatRupees(b.sales)}</span>
-                {b.deadItems > 0 && <span className="text-[13px] font-semibold text-due">{t('brand.deadLine', { count: b.deadItems, amount: formatRupees(b.deadValue) })}</span>}
-              </span>
-            </div>
-          )}
         />
       )}
       <button onClick={() => navigate('/settings/staff')} className="min-h-11 self-start text-sm font-semibold text-brand underline">{t('sales.setRates')}</button>

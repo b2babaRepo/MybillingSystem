@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { listName } from '../lib/listName'
 import { LIST_TRADES, type ShopType } from '../lib/reports'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -158,8 +159,8 @@ export function MasterItemsPanel() {
       <label className="flex flex-col gap-1 text-xs text-muted">{t('masterItems.creditLabel')}
         <input value={photoCredit} onChange={(e) => setPhotoCredit(e.target.value)} maxLength={120} placeholder="Unsplash: name" className="h-10 rounded-xl border border-line bg-white px-3 text-sm text-ink" />
       </label>
-      <div className="hidden max-h-[40rem] overflow-auto rounded-xl border border-line lg:block">
-        <table className="w-full min-w-[860px] border-collapse text-sm">
+      <div className="max-h-[40rem] overflow-auto rounded-xl border border-line">
+        <FoldTable className="w-full min-w-[860px] border-collapse text-sm">
           <thead className="sticky top-0 bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
             <tr><th className="w-16 px-3 py-2.5">{t('plat5.photo')}</th><th className="px-2 py-2.5">{t('plat5.item')}</th><th className="px-2 py-2.5">{t('masterItems.category')}</th><th className="px-2 py-2.5">{t('masterItems.unit')}</th><th className="px-2 py-2.5">{t('plat5.gstHsn')}</th><th className="px-2 py-2.5">{t('plat5.sizes')}</th><th className="px-3 py-2.5 text-right" /></tr>
           </thead>
@@ -182,19 +183,8 @@ export function MasterItemsPanel() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </FoldTable>
       </div>
-      <ul className="flex max-h-[32rem] flex-col overflow-y-auto lg:hidden">
-        {view.map((r) => (
-          <li key={r.id} className={`flex items-center gap-2 border-t border-line py-1 text-sm ${r.isActive ? '' : 'opacity-50'}`}>
-            <MasterPhoto row={r} run={run} credit={photoCredit} />
-            <span className="min-w-0 flex-1 truncate">{r.name}{r.nameHi ? ` · ${r.nameHi}` : ''}<span className="block text-xs text-muted">{r.category} · {t(`units.${r.unit}`)}{r.gstRate != null ? ` · ${r.gstRate}%` : ''}{r.hsnCode ? ` · ${r.hsnCode}` : ''}{r.packSizes.length ? ` · ${r.packSizes.join(' / ')}` : ''}</span></span>
-            <button onClick={() => edit(r)} className="min-h-11 px-2 font-semibold text-brand">{t('masterItems.edit')}</button>
-            <button onClick={() => void run(() => api(`/v1/platform/master-items/${r.id}`, 'PUT', { ...body({ name: r.name, nameHi: r.nameHi ?? '', category: r.category, unit: r.unit, gst: r.gstRate == null ? '' : String(r.gstRate), hsn: r.hsnCode ?? '', packs: r.packSizes.join(', ') }), isActive: !r.isActive }))}
-              className="min-h-11 px-2 font-semibold">{r.isActive ? t('masterItems.off') : t('masterItems.on')}</button>
-          </li>
-        ))}
-      </ul>
     </section>
   )
 }
