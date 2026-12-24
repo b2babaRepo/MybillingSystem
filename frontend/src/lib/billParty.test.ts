@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backDate, backDatedAt, firstBackDate, newMobile, newNamed, todayIso } from './billParty'
+import { backDate, backDatedAt, firstBackDate, newMobile, newNamed, nextParty, todayIso } from './billParty'
 
 describe('the counter bill date', () => {
   // 8 Dec 2026, 11:30 pm in India (6 pm UTC): already the 8th in India.
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-08T18:00:00Z')) })
   afterEach(() => vi.useRealTimers())
 
-  const party = (billDate: string) => ({ customerId: '', supplierId: '', billDate })
+  const party = (billDate: string) => ({ customerId: '', supplierId: '', billDate, pos: '' })
 
   it('goes back only within this month, and never ahead', () => {
     expect(todayIso()).toBe('2026-12-08')
@@ -47,5 +47,15 @@ describe('newNamed', () => {
     expect(newNamed('9876543210', [])).toBeNull()
     expect(newNamed('a', [])).toBeNull()
     expect(newNamed('Ramesh 9876543210', ['+91 98765 43210'])).toBeNull()
+  })
+})
+
+describe('the state picked for the goods', () => {
+  it('stays while the bill changes and starts afresh with another customer', () => {
+    const now = { customerId: 'a', supplierId: '', billDate: '', pos: '24' }
+    expect(nextParty(now, { billDate: '2026-12-05' }).pos).toBe('24')
+    expect(nextParty(now, { customerId: 'a' }).pos).toBe('24')
+    expect(nextParty(now, { customerId: 'b' }).pos).toBe('')
+    expect(nextParty(now, { customerId: 'b', pos: '27' }).pos).toBe('27')
   })
 })

@@ -1,7 +1,7 @@
 import { garmentRate, billTax } from './gst'
 import { isOutToday } from './local'
 import { describe, expect, it } from 'vitest'
-import { gstSummary, gstUnsetAmount } from './gst'
+import { GST_RATES, gstSummary, gstUnsetAmount } from './gst'
 
 describe('isOutToday', () => {
   // 7 Nov 19:00 UTC is already 8 Nov in India.
@@ -77,5 +77,15 @@ describe('billTax', () => {
     const bill = billTax([{ amount: 200, gstRate: null }, { amount: 100, gstRate: 0 }], false)
     expect(bill).toMatchObject({ tax: 0, unset: 200 })
     expect(bill.rows).toEqual([{ rate: 0, taxable: 100, cgst: 0, sgst: 0, igst: 0 }])
+  })
+})
+
+describe('GST_RATES', () => {
+  it('offers 3% for gold and silver, lowest rate first', () => {
+    expect(GST_RATES).toEqual(['0', '3', '5', '18', '40'])
+  })
+
+  it('takes 3% out of a gold item sold at a price with GST in it', () => {
+    expect(billTax([{ amount: 11450, gstRate: 3 }], false)).toMatchObject({ rows: [{ rate: 3, taxable: 11116.5, cgst: 166.75, sgst: 166.75 }], tax: 333.5, unset: 0 })
   })
 })

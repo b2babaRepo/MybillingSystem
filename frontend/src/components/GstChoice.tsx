@@ -1,19 +1,16 @@
 import { useTranslation } from 'react-i18next'
+import { setBillParty } from '../lib/billParty'
 import { btn } from '../lib/buttonStyles'
 import type { GstWay } from '../lib/jewellery'
-import { GST_STATES } from '../lib/states'
+import { GST_STATES, stateOfGstin } from '../lib/states'
 import { navigate } from '../router'
-import { useBillDetails } from './CustomerFinder'
-
-const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
 
 /** How GST goes on this jewellery bill, above its pieces. A shop that can't charge GST is told so, and how to change it. */
-export function GstChoice({ shopId, registered, shopGstin, customerId, way, onWay, isOwner, place = true }: {
-  shopId: string; registered: boolean; shopGstin: string | null | undefined; customerId: string | null; way: GstWay; onWay: (way: GstWay) => void; isOwner: boolean
-  /** Say whether it is local GST or IGST for this customer. */ place?: boolean
+export function GstChoice({ registered, shopGstin, supply, way, onWay, isOwner, place = true }: {
+  registered: boolean; shopGstin: string | null | undefined; /** The state the goods go to: the shop's own is local GST, another is IGST. */ supply: string | null; way: GstWay; onWay: (way: GstWay) => void; isOwner: boolean
+  /** Pick local GST or IGST. An estimate has neither yet. */ place?: boolean
 }) {
   const { t } = useTranslation()
-  const details = useBillDetails(shopId, customerId ?? '')
   if (!registered) {
     return (
       <p className="flex min-h-11 flex-wrap items-center justify-end gap-x-2 text-sm text-muted">{t('gstLine.plain')}
@@ -21,7 +18,6 @@ export function GstChoice({ shopId, registered, shopGstin, customerId, way, onWa
     )
   }
   const shopState = stateOfGstin(shopGstin)
-  const supply = stateOfGstin(details?.gstin) ?? (details?.state && GST_STATES[details.state] ? details.state : null) ?? shopState
   const away = !!shopState && !!supply && supply !== shopState
   return (
     <div className="flex flex-col gap-1.5">
@@ -34,7 +30,13 @@ export function GstChoice({ shopId, registered, shopGstin, customerId, way, onWa
             <option value="none">{t('counterGst.toggle')}</option>
           </select></label>
         {place && way !== 'none' && shopState && (
-          <span className={`rounded-xl px-3 py-2 text-sm font-bold ${away ? 'bg-warn-soft text-warn-ink' : 'bg-brand-soft text-brand-deep'}`}>{away ? t('billLook.igst', { state: GST_STATES[supply!] ?? supply }) : t('billLook.local')}</span>
+          <select aria-label={t('billLook.supplyTo')} title={t('billLook.supplyTo')} value={supply ?? shopState} onChange={(e) => setBillParty({ pos: e.target.value })}
+            className={`h-11 min-w-0 max-w-44 flex-1 basis-28 rounded-xl border border-line px-2 text-sm font-bold ${away ? 'bg-warn-soft text-warn-ink' : 'bg-brand-soft text-brand-deep'}`}>
+            <option value={shopState}>{t('billLook.local')}</option>
+            <optgroup label={t('billLook.supplyTo')}>
+              {Object.entries(GST_STATES).filter(([code]) => code !== shopState).sort((a, b) => a[1].localeCompare(b[1])).map(([code, state]) => <option key={code} value={code}>{t('billLook.igst', { state })}</option>)}
+            </optgroup>
+          </select>
         )}
       </div>
       {way === 'none' && <p className="rounded-xl bg-warn-soft p-2 text-xs text-warn-ink">{t('gstLine.noGstHint')}</p>}

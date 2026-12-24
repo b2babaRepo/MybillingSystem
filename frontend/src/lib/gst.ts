@@ -1,7 +1,7 @@
 import type { BillLineView } from './types'
 
-/** Rates offered for an item. 12% and 28% went in the Sep 2025 rate change; an older item keeps its rate until changed. */
-export const GST_RATES = ['0', '5', '18', '40']
+/** Rates offered for an item; 3% is gold, silver and jewellery. 12% and 28% went in the Sep 2025 rate change; an older item keeps its rate until changed. */
+export const GST_RATES = ['0', '3', '5', '18', '40']
 
 /**
  * Clothes and footwear (HSN 61 to 64): 5% when a piece sells at up to ₹2,500 before GST, 18% above (from Sep 2025).

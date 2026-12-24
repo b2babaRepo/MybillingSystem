@@ -263,7 +263,9 @@ public sealed record JewelleryBillRequest(
     // A bill the owner dates back, within this month: that day's rate, cash limit and old-metal entry. Null: now.
     DateTimeOffset? OccurredAt = null,
     // As on the quote: the 3% is inside the prices.
-    bool GstIncluded = false);
+    bool GstIncluded = false,
+    // The state the goods go to, as the counter shows it: another state is IGST. Null: the buyer's GSTIN state, else the shop's.
+    string? PlaceOfSupply = null);
 
 /// <summary>The moment a back-dated bill belongs to, for everything worked out "today".</summary>
 internal sealed class BillClock(DateTimeOffset at) : TimeProvider
@@ -1011,6 +1013,10 @@ public static class JewelleryEndpoints
         if (request.MoneyPaid < 0 || request.MoneyPaid > Money.MaxAmount || decimal.Round(request.MoneyPaid, 2) != request.MoneyPaid) return Invalid("MoneyPaid", "Enter the money received.");
         var cashPaid = parts.Count > 0 ? parts.Where(p => p.Mode == PaymentMode.Cash).Sum(p => p.Amount) : mode == PaymentMode.Cash ? request.MoneyPaid : 0;
 
+        // Not guessed: a wrong state would put the tax under the wrong head in the return.
+        var supply = string.IsNullOrWhiteSpace(request.PlaceOfSupply) ? null : request.PlaceOfSupply.Trim();
+        if (supply is not null && !GstExport.States.ContainsKey(supply)) return Invalid("PlaceOfSupply", "Choose the state the goods go to from the list.");
+
         JewelleryEstimate? estimate = null;
         if (request.EstimateId is { } estimateId)
         {
@@ -1059,7 +1065,7 @@ public static class JewelleryEndpoints
             var main = parts.FindIndex(p => p.Mode == mode);
             billParts = parts.Select((p, i) => i == main ? p with { Amount = p.Amount + (covered - request.MoneyPaid) } : p).ToList();
         }
-        var result = await ledger.CreateBillAsync(new BillRequest(request.BillId, request.CustomerId, billLines, covered, mode, request.OccurredAt, Payments: billParts, DueOn: covered < q.Total ? request.DueOn : null, WithoutGst: !q.GstCharged), user.UserId()!.Value, ct,
+        var result = await ledger.CreateBillAsync(new BillRequest(request.BillId, request.CustomerId, billLines, covered, mode, request.OccurredAt, Payments: billParts, DueOn: covered < q.Total ? request.DueOn : null, WithoutGst: !q.GstCharged, PlaceOfSupply: supply), user.UserId()!.Value, ct,
             isOwner: LedgerEndpoints.IsOwner(user), taxSnapshot: taxSnapshot);
         if (result.Value is not { } bill) return result.ToHttp("");
 

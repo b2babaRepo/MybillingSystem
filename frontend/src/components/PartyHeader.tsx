@@ -10,12 +10,11 @@ import { NewCustomerSheet } from './CustomerForm'
 import { NewSupplierSheet } from './SupplierForm'
 import { shownLocale } from '../i18n'
 import { useShopSettings } from '../lib/reports'
-import { GST_STATES, stateLabel } from '../lib/states'
+import { stateLabel, stateOfGstin, supplyState } from '../lib/states'
 
 interface Supplier { id: string; name: string; phone: string | null; due: number; gstin?: string | null; paymentDays?: number | null; isActive?: boolean; drugLicenceExpiry?: string | null }
 interface Pick { id: string; name: string; sub: string; due: number; also?: string }
 
-const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
 
 /** The party box under the bill tabs: one customer for sale and sale return, one supplier for purchase and purchase return. */
 export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string; path: string; isOwner?: boolean }) {
@@ -64,7 +63,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
   const choose = (pid: string) => { setBillParty(buying ? { supplierId: pid } : { customerId: pid }); setText(null) }
 
   const gstin = buying ? supplier?.gstin ?? null : details?.gstin ?? null
-  const supply = stateOfGstin(gstin) ?? (!buying && details?.state && GST_STATES[details.state] ? details.state : null) ?? shopState
+  const supply = supplyState(path === '/counter' ? party.pos : '', { gstin, state: buying ? null : details?.state }, shopState)
   const interState = !!shopState && !!supply && supply !== shopState
   const balance = buying ? supplier?.due ?? 0 : customer?.balance ?? 0
   const date = (d: string) => new Date(d).toLocaleDateString(i18n.language, { month: 'short', year: 'numeric' })

@@ -9,6 +9,13 @@ export const GST_STATES: Record<string, string> = {
   '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
 }
 
+/** The state a GSTIN belongs to; null when it is not a whole GSTIN. */
+export const stateOfGstin = (g?: string | null) => (g && g.length === 15 && GST_STATES[g.slice(0, 2)] ? g.slice(0, 2) : null)
+
+/** Where a sale's goods go: the state picked on the bill, else the buyer's GSTIN state, else their own state, else the shop's. */
+export const supplyState = (picked: string, buyer: { gstin?: string | null; state?: string | null } | null | undefined, shopState: string | null) =>
+  picked || (stateOfGstin(buyer?.gstin) ?? (buyer?.state && GST_STATES[buyer.state] ? buyer.state : null) ?? shopState)
+
 export const stateLabel = (code: string | null | undefined) => (code && GST_STATES[code] ? `${GST_STATES[code]} (${code})` : null)
 
 /** A GSTIN carries its holder's PAN in letters 3 to 12 (27AAACS1234F1Z5 → AAACS1234F). */

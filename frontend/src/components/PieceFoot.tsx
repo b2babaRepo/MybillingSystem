@@ -6,8 +6,8 @@ import { priceBeforeTax, type JewelleryQuote } from '../lib/jewellery'
 import { Fold, TotalCard } from './EntryFoot'
 
 /** The band under the jewellery grid: old gold and tax, then how the total is made up. The figures are the server's own. */
-export function PieceFoot({ quote, count, old, taxNote, action, onAction }: {
-  quote: JewelleryQuote | null; count: number; old: ReactNode; taxNote: string
+export function PieceFoot({ away, quote, count, old, taxNote, action, onAction }: {
+  /** The goods go to another state: IGST. */ away: boolean; quote: JewelleryQuote | null; count: number; old: ReactNode; taxNote: string
   action: string; onAction: () => void
 }) {
   const { t } = useTranslation()
@@ -32,7 +32,7 @@ export function PieceFoot({ quote, count, old, taxNote, action, onAction }: {
           ...row(t('jwl.colMetal'), sum((l) => l.metalValue)), ...row(t('jwl.colWastage'), sum((l) => l.wastageValue)), ...row(t('jwl.colMaking'), sum((l) => l.makingAmount)),
           ...row(t('jwl.colStones'), sum((l) => l.stoneValue)), ...row(t('jwl.otherCharges'), sum((l) => l.hallmarkCharge)), ...row(t('discount.total'), -sum((l) => l.discount ?? 0)),
           [t('pieceShow.count', { count }), exact(quote ? priceBeforeTax(quote) : 0)],
-          ...(quote?.gstCharged ? row(t(quote.gstIncluded ? 'jwl.gstInside' : 'jwl.gst3'), quote.gst) : []), ...row(t('jwl.roundOff'), quote?.roundOff ?? 0), ...row(t('jwl.lessOld'), -(quote?.oldMetalValue ?? 0)),
+          ...(quote?.gstCharged ? row(t(quote.gstIncluded ? 'jwl.gstInside' : away ? 'jwl.igst3' : 'jwl.gst3'), quote.gst) : []), ...row(t('jwl.roundOff'), quote?.roundOff ?? 0), ...row(t('jwl.lessOld'), -(quote?.oldMetalValue ?? 0)),
         ]} />
       </div>
     </div>

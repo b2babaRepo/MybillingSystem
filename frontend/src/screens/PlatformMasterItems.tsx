@@ -8,6 +8,7 @@ import { Button } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api, request } from '../lib/api'
 import { shrinkPhoto } from '../lib/images'
+import { GST_RATES } from '../lib/gst'
 import { shownError } from '../lib/notify'
 
 interface MasterRow { id: number; trade: string; category: string; name: string; nameHi: string | null; unit: string; gstRate: number | null; hsnCode: string | null; isActive: boolean; packSizes: string[]; imageAt?: string | null; imageCredit?: string | null }
@@ -129,7 +130,7 @@ export function MasterItemsPanel() {
           </select></label>
         <label className="flex flex-col gap-1 text-[11px] font-bold tracking-wide text-muted uppercase">GST
           <select value={gstFilter} onChange={(e) => setGstFilter(e.target.value)} className="h-10 rounded-xl border border-line bg-white px-2 text-sm font-medium normal-case text-ink">
-            <option value="">{t('plat6.all')}</option><option value="none">{t('plat5.gstNotSet')}</option>{['0', '5', '18', '40'].map((g) => <option key={g} value={g}>{g}%</option>)}
+            <option value="">{t('plat6.all')}</option><option value="none">{t('plat5.gstNotSet')}</option>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}
           </select></label>
         <label className="flex min-h-10 items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={noPhotoOnly} onChange={(e) => setNoPhotoOnly(e.target.checked)} className="h-5 w-5" />{t('plat6.noPhotoOnly')}</label>
         {(unitFilter || gstFilter || noPhotoOnly) && <span className="text-sm text-muted">{t('plat6.showing', { shown: view.length, total: rows.length })}</span>}
@@ -142,7 +143,7 @@ export function MasterItemsPanel() {
           {['piece', 'kg', 'g', 'litre', 'ml', 'packet', 'pair', 'dozen', 'box', 'jar', 'bag', 'tonne', 'brass', 'cft', 'metre', 'sq_ft', 'running_ft', 'quintal', 'carton', 'bottle', 'set', 'strip', 'coil'].map((u) => <option key={u} value={u}>{t(`units.${u}`)}</option>)}
         </select>
         <select aria-label={t('masterItems.gst')} value={draft.gst} onChange={(e) => setDraft({ ...draft, gst: e.target.value })} className={input}>
-          <option value="">{t('masterItems.gst')}: –</option>{['0', '5', '18', '40'].map((r) => <option key={r} value={r}>{r}%</option>)}
+          <option value="">{t('masterItems.gst')}: –</option>{GST_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
         </select>
         <input aria-label={t('masterItems.hsn')} placeholder={t('masterItems.hsn')} value={draft.hsn} onChange={(e) => setDraft({ ...draft, hsn: e.target.value })} inputMode="numeric" maxLength={8} className={input} />
         <input aria-label={t('masterItems.packs')} placeholder={t('masterItems.packs')} value={draft.packs} onChange={(e) => setDraft({ ...draft, packs: e.target.value })} className={`${input} col-span-2`} />

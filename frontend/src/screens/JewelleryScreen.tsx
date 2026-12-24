@@ -28,8 +28,10 @@ import { formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
 import { GOLD_PURITIES, SILVER_PURITIES, grams, gstBody, karat, priceBeforeTax, type GstWay, rateMessage, type JewelleryBill, type JewelleryEstimate, type JewelleryPiece, type JewelleryQuote, type MakingType, type Metal, type MetalRates } from '../lib/jewellery'
 import { nameIn } from '../lib/categoryTree'
+import { stateOfGstin, supplyState } from '../lib/states'
+import { useBillDetails } from '../components/CustomerFinder'
 import { useCounterTree } from '../lib/pieceMenu'
-import { backDate, backDatedAt, useBillParty, useSyncedParty } from '../lib/billParty'
+import { backDate, backDatedAt, setBillParty, useBillParty, useSyncedParty } from '../lib/billParty'
 import { navigate } from '../router'
 import { ApprovalsPanel, GirviPanel, OrdersPanel, SchemesPanel, type Member } from './JewelleryBookPanels'
 import { JewelleryReportsPanel } from './JewelleryReportsPanel'
@@ -494,6 +496,25 @@ function makingLabel(t: (k: string, o?: any) => string, type: MakingType, value:
 /* ---------------- bill ---------------- */
 
 interface Line { pieceId: string | null; label: string; rate: string; making: string; wastage: string; discount: string; locked?: boolean }
+/** Two bills sent for pricing that have the same pieces and as many old-metal rows, in the same places. */
+function sameRows(a: string, b: string) {
+  const rows = (text: string) => { const x = JSON.parse(text) as { lines: { pieceId: string | null }[]; oldMetal: unknown[] }; return JSON.stringify([x.lines.map((l) => l.pieceId), x.oldMetal.length]) }
+  return rows(a) === rows(b)
+}
+/**
+ * One number of a bill line. It opens with what the bill is using now, not an empty box; typing over it changes this bill only.
+ * Emptied and left, it shows the piece's own number again, because that is what the bill goes back to.
+ */
+function LineBox({ label, value, own, onSet, ...rest }: { label: string; /** What was typed on this bill, '' for none. */ value: string; own: number; onSet: (value: string) => void; autoFocus?: boolean; disabled?: boolean }) {
+  const [empty, setEmpty] = useState(false)
+  // Its number is picked out as you come in, to type over. Coming back from another window is not coming in: half a number may stand there.
+  const away = useRef(true)
+  return (
+    <label className="flex flex-col gap-1 font-semibold text-muted">{label}
+      <input {...rest} value={value || (empty ? '' : String(own))} onFocus={(e) => { if (away.current) e.target.select(); away.current = false }} onBlur={(e) => { if (document.activeElement !== e.target) { away.current = true; setEmpty(false) } }} inputMode="decimal" className={`${box} h-10 text-sm text-ink`}
+        onChange={(e) => { const typed = num(e.target.value); setEmpty(typed === ''); onSet(typed) }} /></label>
+  )
+}
 const PAY_WAYS = ['cash', 'upi', 'card', 'bank', 'cheque'] as const
 /** One way the bill is paid, with the number it leaves behind: a UTR, a card slip, a cheque number. */
 interface Pay { mode: (typeof PAY_WAYS)[number]; amount: string; ref?: PayRef }
@@ -566,7 +587,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   function newBill() {
     setCredit(false)
     setSavedBill(null); setLines([]); setOlds([]); setEditing(null); setEstimate(null); setCustomerId(null)
-    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setGstWay('plus'); setDepositFine('')
+    setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setGstWay('plus'); setBillParty({ pos: '' }); setDepositFine('')
   }
   const openEstimates = useQuery({ queryKey: [shopId, 'jewellery', 'estimates', 'open'], queryFn: () => api<JewelleryEstimate[]>('/v1/jewellery/estimates?status=open'), enabled: pickEstimate || estimating })
   // Paid one way or several (₹1 lakh cash + the rest by UPI): one row per part.
@@ -580,6 +601,13 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   const [gstWay, setGstWay] = useState<GstWay>('plus')
   const shopTax = useShopSettings(shopId).data
   const registered = !!shopTax?.gstin?.trim() && !shopTax.gstComposition
+  // Where the goods go: the shop's own state is local GST, another is IGST. Filled in from the customer, changed beside the GST choice.
+  const buyer = useBillDetails(shopId, customerId ?? '')
+  const shopState = stateOfGstin(shopTax?.gstin)
+  const supply = supplyState(party.pos, buyer, shopState)
+  const away = !!shopState && supply !== shopState
+  // The state is this bill's own: it must not follow the shop to another screen's bill.
+  useEffect(() => () => setBillParty({ pos: '' }), [])
   const customer = customers.find((c) => c.id === customerId) ?? null
   // A finished savings scheme for this customer: its bonus comes off the making charges.
   const members = useQuery({ queryKey: [shopId, 'jewellery', 'members'], queryFn: () => api<Member[]>('/v1/jewellery/schemes/members'), enabled: customerId != null }).data ?? []
@@ -610,11 +638,16 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
       ? { metal: 'gold', gross: 0, reading: 0, buybackTag: Number(o.buyback), deductionPercent: o.deduction === '' ? null : Number(o.deduction) || 0, ratePerGram: Number(o.rate) || null }
       : { description: o.description || null, metal: o.metal, gross: Number(o.gross), lessWeight: Number(o.less) || null, reading: Number(o.reading), deductionPercent: Number(o.deduction) || 0, testedBy: o.testedBy || null, ratePerGram: Number(o.rate) || null })),
   }
+  const asked = JSON.stringify(body)
   const quote = useQuery({
-    queryKey: [shopId, 'jewellery', 'quote', JSON.stringify(body), dated], enabled: lines.length > 0, retry: false,
+    queryKey: [shopId, 'jewellery', 'quote', asked, dated], enabled: lines.length > 0, retry: false,
+    // While a changed number is priced the last answer stays, so the box being typed in is not taken away. Only for the same pieces: its lines go by place.
+    placeholderData: (last: JewelleryQuote | undefined, was) => (last && sameRows(String(was?.queryKey[3]), asked) ? last : undefined),
     queryFn: () => api<JewelleryQuote>('/v1/jewellery/quote', 'POST', { ...body, billDate: dated }),
   })
   const qd = quote.data
+  /** The prices shown are the last ones; nothing may be saved on them. */
+  const pricing = quote.isPlaceholderData
   /** A piece's price as quoted at the counter: with GST inside, when that is the choice. */
   const priceOf = (l: { taxable: number; gst: number }) => round2(l.taxable + (qd?.gstIncluded ? l.gst : 0))
   const toPay = qd ? Math.max(0, qd.toPay) : 0
@@ -651,7 +684,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   // Two presses in one moment (F10 twice) are one bill: the button is not greyed out yet at the second.
   const saving = useRef(false)
   async function save() {
-    if (saving.current) return
+    if (saving.current || pricing) return
     if (chequePay && !customer) { setError(t('payRef.chequeCustomer')); return }
     const refWrong = pays.map((p) => (Number(p.amount) > 0 && isRefWay(p.mode) ? refProblem(p.mode, p.ref ?? emptyRef(), true) : null)).find(Boolean)
     if (refWrong) { setError(t(`payRef.${refWrong}`)); return }
@@ -662,7 +695,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
       const billId = crypto.randomUUID()
       const parts = pays.filter((p) => Number(p.amount) > 0 && p.mode !== 'cheque').map((p) => ({ mode: p.mode, amount: Number(p.amount), reference: refText(p.mode, p.ref ?? emptyRef()) }))
       const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', {
-        ...body, billId, estimateId: estimate?.id ?? null, moneyPaid: round2(paid - chequePart), mode: parts[0]?.mode ?? 'cash', payments: parts.length > 1 || parts.some((p) => p.reference) ? parts : null,
+        ...body, billId, placeOfSupply: customerId && !buyer ? party.pos || null : supply, estimateId: estimate?.id ?? null, moneyPaid: round2(paid - chequePart), mode: parts[0]?.mode ?? 'cash', payments: parts.length > 1 || parts.some((p) => p.reference) ? parts : null,
         dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null, occurredAt: dated ? backDatedAt(dated) : null,
         ...(depositParty && depositGrams > 0 ? { depositPartyId: depositParty.id, depositFine: depositGrams, depositMetal: useMetal } : {}),
       })
@@ -724,7 +757,21 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
     if (v === 'grid') setForCustomer(false)
     if (v === 'whole') window.setTimeout(() => document.querySelector('.pt')?.scrollIntoView({ block: 'start' }), 60)
   }
-  const tools = <PieceTools faces={faces} view={view} wide={wide} onView={pickView} />
+  // Something to throw away: pieces, old gold, or a customer already picked. Never shown while the customer is looking.
+  const started = lines.length > 0 || olds.length > 0 || customerId !== null
+  /** Starts over. Nothing was saved, so the pieces are simply back in stock; an estimate it was made from stays open. */
+  async function discard() {
+    if (saving.current || !(await confirmAsk(t('jwl.discardAsk'))) || saving.current) return
+    newBill()
+    setBillParty({ billDate: '' })
+    window.setTimeout(() => document.getElementById('jwl-tag')?.focus(), 60)
+  }
+  const tools = <>
+    <PieceTools faces={faces} view={view} wide={wide} onView={pickView} />
+    {started && !forCustomer && <button type="button" className="pt-cv pt-discard" disabled={busy} onClick={() => void discard()}>{t('jwl.discardBill')}</button>}
+  </>
+  /** How GST goes on the bill, beside the search on the pictures and on the grid. Beside the bill, the bill has it. */
+  const gstPick = <div className="pt-gst"><GstChoice registered={registered} shopGstin={shopTax?.gstin} supply={supply} way={gstWay} onWay={setGstWay} isOwner={isOwner} place={!quoting} /></div>
   const openList = (
     <div className="flex flex-col gap-1 rounded-xl bg-[#f6faf9] p-2 text-sm">
       {openEstimates.isLoading && <p className="text-muted">…</p>}
@@ -747,13 +794,13 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   const lineEditor = (i: number) => {
     const l = qd?.lines[i]
     if (!l) return null
-    const upd = (k: 'rate' | 'wastage' | 'making' | 'discount', v: string) => setLines(lines.map((x, n) => (n === i ? { ...x, [k]: num(v) } : x)))
+    const upd = (k: 'rate' | 'wastage' | 'making' | 'discount', v: string) => setLines(lines.map((x, n) => (n === i ? { ...x, [k]: v } : x)))
     return (
       <div className="grid grid-cols-2 items-end gap-2 text-xs sm:grid-cols-4 [[data-over]_&]:grid-cols-2">
-        <label className="flex flex-col gap-1 font-semibold text-muted">{t('jwl.ratePerG')}<input autoFocus disabled={!!(estimate && lines[i]?.locked)} value={lines[i]?.rate ?? ''} onChange={(e) => upd('rate', e.target.value)} inputMode="decimal" placeholder={String(l.ratePerGram)} className={`${box} h-10 text-sm`} /></label>
-        <label className="flex flex-col gap-1 font-semibold text-muted">{t('jwl.wastagePct')}<input value={lines[i]?.wastage ?? ''} onChange={(e) => upd('wastage', e.target.value)} inputMode="decimal" placeholder={String(l.wastagePercent)} className={`${box} h-10 text-sm`} /></label>
-        <label className="flex flex-col gap-1 font-semibold text-muted">{t(`jwl.makingKind.${l.makingType}`)}<input value={lines[i]?.making ?? ''} onChange={(e) => upd('making', e.target.value)} inputMode="decimal" placeholder={String(l.makingValue)} className={`${box} h-10 text-sm`} /></label>
-        <label className="flex flex-col gap-1 font-semibold text-muted">{t('discount.total')}<input value={lines[i]?.discount ?? ''} onChange={(e) => upd('discount', e.target.value)} inputMode="decimal" placeholder="0" className={`${box} h-10 text-sm`} /></label>
+        <LineBox autoFocus disabled={!!(estimate && lines[i]?.locked)} label={t('jwl.ratePerG')} value={lines[i]?.rate ?? ''} own={l.ratePerGram} onSet={(v) => upd('rate', v)} />
+        <LineBox label={t('jwl.wastagePct')} value={lines[i]?.wastage ?? ''} own={l.wastagePercent} onSet={(v) => upd('wastage', v)} />
+        <LineBox label={t(`jwl.makingKind.${l.makingType}`)} value={lines[i]?.making ?? ''} own={l.makingValue} onSet={(v) => upd('making', v)} />
+        <LineBox label={t('discount.total')} value={lines[i]?.discount ?? ''} own={l.discount ?? 0} onSet={(v) => upd('discount', v)} />
         <button onClick={() => setEditing(null)} className={`min-h-10 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl.doneEdit')}</button>
       </div>
     )
@@ -813,10 +860,10 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
           <div className={`pt pt-over ${view === 'grid' ? 'from-right' : 'from-left'}`}>
             <PieceHead tools={tools} note={note} forCustomer={false} onCustomer={showCustomer} error={error}>
               <PieceFinder bar shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} onError={setError} onPick={addPiece} />
+              {view === 'grid' && gstPick}
             </PieceHead>
           </div>
         )}
-        {view === 'grid' && <GstChoice shopId={shopId} registered={registered} shopGstin={shopTax?.gstin} customerId={customerId} way={gstWay} onWay={setGstWay} isOwner={isOwner} place={!quoting} />}
         {view === 'grid' && (
           <PieceGrid shopId={shopId} rows={lines} priced={qd?.lines.map((l) => (qd.gstIncluded ? { ...l, taxable: priceOf(l) } : l))} total={qd ? priceBeforeTax(qd) : null} onPick={addPiece} onError={setError}
             onRemove={(i) => { setLines((now) => now.filter((_, n) => n !== i)); setEditing(null) }} onSet={(i, k, v) => setLines((now) => now.map((x, n) => (n === i ? { ...x, [k]: v } : x)))}
@@ -824,9 +871,9 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
         )}
         {tiles && (
           <div className="from-left">
-            <PieceTiles shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} gstWay={gstWay} onStock={onStock}
+            <PieceTiles away={away && !quoting} shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} gstWay={gstWay} onStock={onStock}
               onAdd={(p) => { setError(''); addPiece(p) }} onRemove={(id) => { setLines(lines.filter((l) => l.pieceId !== id)); setEditing(null) }}
-              error={error} onError={setError} tools={tools} note={note} forCustomer={!!forCustomer} onCustomer={showCustomer} focus={wide} foot={view === 'whole' && lines.length > 0 && (
+              error={error} onError={setError} gst={view === 'whole' && !forCustomer && gstPick} tools={tools} note={note} forCustomer={!!forCustomer} onCustomer={showCustomer} focus={wide} foot={view === 'whole' && lines.length > 0 && (
                 <div className="pt-bar">
                   {/* Nothing on the bill, no bar: the room is for the pictures. The newest tag comes first. */}
                   <p aria-live="polite">{t('pieceShow.barCount', { count: lines.length })}<small>{forCustomer ? t('pieceShow.last', { name: lines[lines.length - 1]!.label.replace(/^J-\d+ · /, '') }) : lines.map((l) => l.label.split(' · ')[0]).reverse().join(', ')}</small></p>
@@ -883,7 +930,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
       </div>
 
       {band && (
-        <PieceFoot quote={qd ?? null} count={lines.length} old={oldMetal} taxNote={t(qd?.gstRegistered ? 'gstLine.withoutGst' : 'gstLine.plain')}
+        <PieceFoot away={away && !quoting} quote={qd ?? null} count={lines.length} old={oldMetal} taxNote={t(qd?.gstRegistered ? 'gstLine.withoutGst' : 'gstLine.plain')}
           action={t(quoting ? 'jwl.saveEstimate' : 'pieceShow.takePayment')} onAction={() => showBill(true)} />
       )}
       {over && paying && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setPaying(false)} className="fixed inset-0 z-[29] bg-black/40" />}
@@ -920,7 +967,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
             {view === 'whole' && oldMetal}
             <div className="flex flex-col gap-1 text-sm">
               {qd.schemeDiscount > 0 && <p className="flex justify-between font-semibold text-[#6d28d9]"><span>{t('jwl2.schemeBonus')}</span><span>−{formatRupees(qd.schemeDiscount)}</span></p>}
-              <GstChoice shopId={shopId} registered={qd.gstRegistered} shopGstin={shopTax?.gstin} customerId={customerId} way={gstWay} onWay={setGstWay} isOwner={isOwner} place={!quoting} />
+              <GstChoice registered={qd.gstRegistered} shopGstin={shopTax?.gstin} supply={supply} way={gstWay} onWay={setGstWay} isOwner={isOwner} place={!quoting} />
               <p className="text-xs font-bold uppercase tracking-wide text-muted">{t('jwl.billBreakup')}</p>
               {qd.lines.reduce((a, l) => a + l.metalValue, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.colMetal')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.metalValue, 0))}</span></p>}
               {qd.lines.reduce((a, l) => a + l.wastageValue, 0) > 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.colWastage')}</span><span>{formatRupees(qd.lines.reduce((a, l) => a + l.wastageValue, 0))}</span></p>}
@@ -930,7 +977,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
               {qd.lines.some((l) => l.discount) && <p className="flex justify-between"><span className="text-muted">{t('discount.total')}</span><span>−{formatRupees(qd.lines.reduce((a, l) => a + (l.discount ?? 0), 0))}</span></p>}
               {qd.gstIncluded && <p className="flex justify-between"><span className="text-muted">{t('jwl.gstInside')}</span><span>−{formatRupees(qd.gst)}</span></p>}
               <p className="flex justify-between border-t border-line pt-1 font-semibold"><span className="text-muted">{t('jwl.taxable')}</span><span>{formatRupees(qd.taxable)}</span></p>
-              {qd.gstCharged && <p className="flex justify-between"><span className="text-muted">{t('jwl.gst3')}</span><span>{formatRupees(qd.gst)}</span></p>}
+              {qd.gstCharged && <p className="flex justify-between"><span className="text-muted">{t(away && !quoting ? 'jwl.igst3' : 'jwl.gst3')}</span><span>{formatRupees(qd.gst)}</span></p>}
               {qd.roundOff !== 0 && <p className="flex justify-between"><span className="text-muted">{t('jwl.roundOff')}</span><span>{qd.roundOff > 0 ? '+' : ''}{qd.roundOff.toFixed(2)}</span></p>}
               <p className="flex justify-between border-t border-line pt-1 text-lg font-extrabold"><span>{t('jwl.total')}</span><span>{formatRupees(qd.total)}</span></p>
               {qd.oldMetalValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t('jwl.lessOld')}</span><span>−{formatRupees(qd.oldMetalValue)}</span></p>}
@@ -1009,9 +1056,10 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
             {quoting && <Button id="jwl-save" busy={busy} onClick={() => void saveEstimate()} className="h-14 text-lg">{t('jwl.saveEstimate')} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span></Button>}
             {!estimate && !quoting && <button disabled={busy} onClick={() => void saveEstimate()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.saveEstimate')}</button>}
             {error && <p role="alert" className="rounded-xl bg-due-soft p-3 text-sm font-semibold text-due">{error}</p>}
-            {!quoting && <Button id="jwl-save" busy={busy} disabled={cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
+            {!quoting && <Button id="jwl-save" busy={busy} disabled={pricing || cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
               {t('jwl.saveBill', { amount: formatRupees(qd.total) })} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span>
             </Button>}
+            {!forCustomer && <button type="button" disabled={busy} onClick={() => void discard()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.dangerOutline}`}>{t('jwl.discardBill')}</button>}
             <p className="text-center text-xs text-muted max-lg:hidden">{t('jwl.keysHint')}</p>
           </>
         )}
