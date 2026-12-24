@@ -1,3 +1,4 @@
+import { bringUp } from '../lib/bringUp'
 import { btn } from '../lib/buttonStyles'
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -74,7 +75,7 @@ export function SaleOrdersScreen() {
       {message && <p className="text-sm text-due">{message}</p>}
       {orders.data && data.length === 0 && <p className="py-6 text-center text-muted">{t('saleOrder.none')}</p>}
       {data.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('saleOrder.title')} rows={data} rowKey={(o) => o.id} download="sale-orders" selectedKey={openId}
             onRowClick={(o) => setOpenId(openId === o.id ? null : o.id)}
             columns={[
@@ -96,8 +97,8 @@ export function SaleOrdersScreen() {
           {!openId && <p className="mt-2 px-1 text-xs text-muted">{t('soTable.pick')}</p>}
         </div>
       )}
-      {data.map((o) => (
-        <section key={o.id} className={`flex-col gap-2 rounded-card bg-white p-4 shadow-sm ${openId === o.id ? 'flex' : 'flex lg:hidden'}`}>
+      {data.filter((o) => o.id === openId).map((o) => (
+        <section key={o.id} ref={bringUp} className={`flex-col gap-2 rounded-card bg-white p-4 shadow-sm flex`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <span className="flex flex-col">
               <b>{t('saleOrder.number', { number: o.number })} · {o.party ?? '—'}</b>

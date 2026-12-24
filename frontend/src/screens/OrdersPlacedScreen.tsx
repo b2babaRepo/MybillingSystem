@@ -88,7 +88,7 @@ export function OrdersPlacedScreen({ shopId }: { shopId: string }) {
       {orders.isError && <p className="text-sm text-due">{t('error')}</p>}
       {orders.data && shown.length === 0 && <p className="py-6 text-center text-muted">{t('po.none')}</p>}
       {shown.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('po.title')} rows={shown} rowKey={(o) => o.id} download="orders-placed" onRowClick={(o) => openSupplier(o.supplierId)}
             columns={[
               { key: 'date', header: t('cashTable.date'), width: 'w-24', sortValue: (o) => o.createdAt, render: (o) => new Date(o.createdAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }), csv: (o) => o.createdAt.slice(0, 10) },
@@ -108,33 +108,6 @@ export function OrdersPlacedScreen({ shopId }: { shopId: string }) {
             ]} />
         </div>
       )}
-      {shown.map((o) => {
-        const ordered = o.lines.reduce((s, l) => s + l.quantity, 0)
-        const came = o.lines.reduce((s, l) => s + Math.min(l.received, l.quantity), 0)
-        const s = state(o)
-        return (
-          <button key={o.id} onClick={() => openSupplier(o.supplierId)} className="flex flex-col gap-2 rounded-card bg-white p-4 text-left shadow-sm hover:bg-[#f6faf9] lg:hidden">
-            <span className="flex w-full items-start justify-between gap-2">
-              <span className="flex flex-col">
-                <b>{o.supplierName} · {t('supplier2.orderNo', { number: o.number })}</b>
-                <span className={`text-xs ${isLate(o) ? 'font-semibold text-due' : 'text-muted'}`}>
-                  {new Date(o.createdAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' })}
-                  {o.expectedOn && ` · ${t(isLate(o) ? 'po.late' : 'po.expected', { date: new Date(o.expectedOn).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }) })}`}
-                  {` · ${t('po.types', { count: o.lines.length })}`}{value(o) > 0 && ` · ${formatRupees(value(o))}`}
-                </span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end gap-1">
-                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE[s]}`}>{t(`po.state.${s}`)}</span>
-                {stageLabel(o) && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800">{t(`gtc.stage.${stageLabel(o)}`)}</span>}
-              </span>
-            </span>
-            <span className="h-2 w-full overflow-hidden rounded-full bg-[#edf2f1]"><span className="block h-full rounded-full bg-teal-600" style={{ width: `${ordered > 0 ? (came / ordered) * 100 : 0}%` }} /></span>
-            <span className="text-xs text-muted">{t('po.progress', { came, ordered })}{o.pending > 0 && o.status === 'open' ? ` · ${t('supplier2.stillToCome', { qty: o.pending })}` : ''}</span>
-            {q && <span className="text-xs">{o.lines.filter((l) => l.name.toLowerCase().includes(q)).map((l) => `${l.name}: ${t('supplier2.cameOf', { came: l.received, ordered: l.quantity })}`).join(' · ')}</span>}
-            {o.note && <span className="text-xs text-muted">{o.note}</span>}
-          </button>
-        )
-      })}
     </div>
   )
 }

@@ -116,7 +116,7 @@ export function DesignedInvoice({ design, shopName, bill, customerName, phone, t
           <td className={`${td} text-right ${struck(gone)}`}>{j.gross.toFixed(3)}<br /><b>{j.net.toFixed(3)}</b></td>
           <td className={`${td} text-right ${struck(gone)}`}>{j.fixedPrice ? '—' : money(j.ratePerGram)}</td>
           <td className={`${td} text-right ${struck(gone)}`}>{j.fixedPrice ? '—' : money(j.metalValue)}</td>
-          <td className={`${td} text-right ${struck(gone)}`}>{j.makingAmount ? money(j.makingAmount + j.wastageValue) : '—'}{j.wastagePercent ? <span className="block text-xs text-gray-600">{j.wastagePercent}%</span> : null}</td>
+          <td className={`${td} text-right ${struck(gone)}`}>{j.makingAmount ? money(j.makingAmount + j.wastageValue) : '—'}{j.wastagePercent ? <span className="block text-xs text-gray-600">{j.wastagePercent}%</span> : null}{j.discount ? <span className="block text-xs text-gray-600">{t('discount.total')} −{money(j.discount)}</span> : null}</td>
         </> : <>
           <td className={`${td} text-right whitespace-nowrap`}>{l.quantity} {t(`units.${l.unit}`, { count: l.quantity })}</td>
           <td className={`${td} text-right`}>{money(l.unitPrice)}</td>

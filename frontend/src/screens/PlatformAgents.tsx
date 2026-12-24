@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { AiRegistrationCheck } from './AiHelper'
 import { btn } from '../lib/buttonStyles'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -298,8 +299,8 @@ export function PerformancePanel({ can }: { can: Can }) {
         <p className="text-sm text-muted">{t('performance.hint')}</p>
         {rows.data?.length === 0 && <p className="text-sm text-muted">{t('agentsAdmin.none')}</p>}
         {(rows.data?.length ?? 0) > 0 && (
-          <div className="hidden overflow-x-auto rounded-xl border border-line lg:block">
-            <table className="w-full min-w-[860px] border-collapse text-sm">
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <FoldTable className="w-full min-w-[860px] border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('plat4.agent')}</th><th className="px-2 py-2.5">{t('plat4.market')}</th><th className="px-2 py-2.5 text-right">{t('plat4.signed')}</th><th className="px-2 py-2.5 text-right">{t('plat4.approved')}</th><th className="px-2 py-2.5 text-right">{t('plat4.paid')}</th><th className="px-2 py-2.5 text-right">{t('plat4.allTime')}</th><th className="px-2 py-2.5 text-right">{t('plat4.commission')}</th><th className="px-3 py-2.5 text-right" /></tr>
               </thead>
@@ -317,27 +318,9 @@ export function PerformancePanel({ can }: { can: Can }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FoldTable>
           </div>
         )}
-        <ul className="flex flex-col gap-2 lg:hidden">
-          {rows.data?.map((r) => (
-            <li key={r.agentId} className="flex flex-col gap-1 rounded-xl border border-line p-3 text-sm">
-              <span className="flex items-baseline justify-between gap-2">
-                <b>{r.rankOverall > 0 ? `#${r.rankOverall} ` : ''}{r.name} {BADGE_ICON[r.thisMonth.badge]}</b>
-                <span className="font-mono text-xs">{r.code}</span>
-              </span>
-              <span className="text-muted">{r.market} · {formatPhone(r.phone)}</span>
-              <span>{t('performance.month', { submitted: r.thisMonth.submitted, approved: r.thisMonth.approved, rejected: r.thisMonth.rejected, paid: r.thisMonth.paid })}</span>
-              <span className="text-muted">{t('agentHome.allTime', { shops: r.shopsAllTime, paid: r.paidShopsAllTime })}</span>
-              {r.cashToDeposit > 0 && <span className="font-semibold text-warn">{t('performance.cash', { amount: formatRupees(r.cashToDeposit) })}</span>}
-              <span>{t('performance.money', { due: formatRupees(r.commissionDue), waiting: formatRupees(r.commissionWaiting), paid: formatRupees(r.commissionPaid) })}</span>
-              {pays && r.commissionDue > 0 && (
-                <button onClick={() => void pay(r)} className={`mt-1 min-h-11 rounded-xl ${btn.solid}`}>{t('performance.pay', { amount: formatRupees(r.commissionDue) })}</button>
-              )}
-            </li>
-          ))}
-        </ul>
         {message && <p className="rounded-xl bg-brand-soft p-3 text-sm font-semibold text-brand-deep">{message}</p>}
       </>}
     </section>

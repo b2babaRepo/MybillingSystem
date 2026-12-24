@@ -59,7 +59,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
   const hits = text === null ? [] : all.filter((p) => !q || p.name.toLowerCase().includes(q) || p.sub.includes(q) || (!!p.also && p.also.includes(q))).slice(0, 6)
   // Nobody by that name or number: Enter opens the form for them.
   const typed = (text ?? '').trim()
-  const canAdd = typed.length >= 2 && (buying ? hits.length === 0 : !!(fresh || newNamed(typed, customers.map((c) => c.phone))))
+  const canAdd = typed.length >= 2 && (buying ? !suppliers.some((s) => s.name.trim().toLowerCase() === typed.toLowerCase()) : !!(fresh || newNamed(typed, customers.map((c) => c.phone))))
   const startAdding = (what: string) => { setAdding(what); setText(null) }
   const choose = (pid: string) => { setBillParty(buying ? { supplierId: pid } : { customerId: pid }); setText(null) }
 
@@ -101,9 +101,9 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
           </div>
-          {!id && text === null && (counter || path === '/estimates') && (
+          {!id && text === null && (counter || buying || path === '/estimates') && (
             <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button type="button" onClick={() => startAdding('')} className="min-h-11 rounded-xl border-[1.5px] border-brand bg-white px-3.5 text-sm font-bold text-brand-strong hover:bg-brand-soft">+ {t('partyForm.newCustomer')}</button>
+              <button type="button" onClick={() => startAdding('')} className="min-h-11 rounded-xl border-[1.5px] border-brand bg-white px-3.5 text-sm font-bold text-brand-strong hover:bg-brand-soft">+ {t(buying ? 'supForm.title' : 'partyForm.newCustomer')}</button>
               {counter && <span className="text-xs text-muted max-sm:hidden">{t('partyForm.walkIn')}</span>}
             </span>
           )}

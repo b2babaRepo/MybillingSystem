@@ -31,6 +31,34 @@ public sealed class MenuNodesTests(ApiFactory api)
         return client;
     }
 
+    /// <summary>The jewellery counter reads its own menu (frontend lib/pieceMenu.ts): a picture on a built-in kind, and a new category.</summary>
+    [Fact]
+    public async Task The_admin_pictures_the_jewellery_counters_categories()
+    {
+        const string menu = "/api/v1/platform/menu/jewellery_counter";
+        var admin = await AdminAsync();
+        var (shop, _) = await api.SignUpAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await shop.PutAsJsonAsync($"{menu}/ring/picture", new { dataUrl = Png, kind = "cat" }, ApiFactory.Json)).StatusCode);
+
+        // A picture alone leaves the built-in name and place as they are.
+        (await admin.PutAsJsonAsync($"{menu}/ring/picture", new { dataUrl = Png, kind = "cat" }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"{menu}/bridal-sets", new { kind = "cat", parentKey = "counter", nameEn = "Bridal sets", words = "bridal, dulhan" }, ApiFactory.Json)).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"{menu}/bridal-sets/picture", new { dataUrl = Png, kind = "cat" }, ApiFactory.Json)).EnsureSuccessStatusCode();
+
+        var read = await shop.GetJsonAsync<List<MenuNodeDto>>("/api/v1/menu/jewellery_counter");
+        var ring = read.Single(n => n.Key == "ring");
+        Assert.NotNull(ring.PictureAt);
+        Assert.Null(ring.NameEn);
+        Assert.Equal(("counter", "bridal, dulhan"), (read.Single(n => n.Key == "bridal-sets").ParentKey, read.Single(n => n.Key == "bridal-sets").Words));
+        foreach (var key in new[] { "ring", "bridal-sets" })
+        {
+            (await api.CreateClient().GetAsync($"/api/v1/menu-pictures/jewellery_counter/{key}")).EnsureSuccessStatusCode();
+        }
+
+        (await admin.DeleteAsync($"{menu}/ring/picture")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await api.CreateClient().GetAsync("/api/v1/menu-pictures/jewellery_counter/ring")).StatusCode);
+    }
+
     [Fact]
     public async Task The_admin_renames_hides_adds_and_pictures_menu_nodes_and_every_shop_reads_them()
     {

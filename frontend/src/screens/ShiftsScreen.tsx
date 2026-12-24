@@ -1,3 +1,4 @@
+import { DataTable } from '../components/DataTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -109,16 +110,15 @@ export function ShiftsScreen({ shopId, isOwner }: { shopId: string; isOwner: boo
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">{isOwner ? t('shift.todayAll') : t('shift.todayMine')}</h2>
         {today.data?.length === 0 && <p className="text-sm text-muted">{t('shift.none')}</p>}
-        <ul className="flex flex-col gap-2">
-          {today.data?.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-xl bg-white p-3 text-sm">
-              <span><b>{s.counter}</b> · {s.cashier ?? ''} · {time(s.openedAt)}–{s.closedAt ? time(s.closedAt) : t('shift.stillOpen')}</span>
-              <span className="text-muted">{t('shift.billsSales', { count: s.bills, sales: formatRupees(s.sales) })}</span>
-              {s.difference != null && <Difference amount={s.difference} />}
-              {s.difference == null && s.expected != null && <span className="text-muted">{t('shift.expectedNow', { amount: formatRupees(s.expected) })}</span>}
-            </li>
-          ))}
-        </ul>
+        {(today.data?.length ?? 0) > 0 && <DataTable label={isOwner ? t('shift.todayAll') : t('shift.todayMine')} rows={today.data!} rowKey={(s) => s.id}
+          columns={[
+            { key: 'counter', narrow: 'lead', header: t('shiftTable.counter'), sortValue: (s) => s.counter, render: (s) => <b>{s.counter}</b> },
+            { key: 'cashier', header: t('shiftTable.cashier'), sortValue: (s) => s.cashier ?? '', render: (s) => s.cashier || '—' },
+            { key: 'time', header: t('shiftTable.time'), sortValue: (s) => s.openedAt, render: (s) => `${time(s.openedAt)}–${s.closedAt ? time(s.closedAt) : t('shift.stillOpen')}` },
+            { key: 'bills', header: t('sales.colBills'), align: 'right', sortValue: (s) => s.bills, render: (s) => s.bills },
+            { key: 'sales', header: t('sales.colSales'), align: 'right', sortValue: (s) => s.sales, render: (s) => <b>{formatRupees(s.sales)}</b> },
+            { key: 'cash', header: t('chequeTable.status'), render: (s) => (s.difference != null ? <Difference amount={s.difference} /> : s.expected != null ? t('shift.expectedNow', { amount: formatRupees(s.expected) }) : '—') },
+          ]} />}
       </section>
     </div>
   )

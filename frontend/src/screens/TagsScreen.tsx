@@ -1,17 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Label, modulesOf, Sheets, type LabelDates, type LabelExtra, type LabelFields, type LabelLook } from '../components/LabelView'
-import { OwnLabelSize } from '../components/OwnLabelSize'
+import { PaperStep, Step, TagKinds } from '../components/TagSteps'
 import { api } from '../lib/api'
-import { confirmAsk } from '../lib/ask'
 import { btn } from '../lib/buttonStyles'
+import { choice } from '../lib/choice'
 import { itemForBarcode } from '../lib/barcode'
 import { useProducts } from '../lib/products'
 import { formatRupees } from '../lib/format'
 import { uuidv7 } from '../lib/ids'
-import { barWidth, expiryText, getSheet, heightNeeded, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, ownSheet, pages, rollWidth, setSheet, THIN_BAR, type LabelDesign, type LabelSheet, type OwnSize } from '../lib/labels'
+import { barWidth, expiryText, getSheet, heightNeeded, LABEL_DESIGNS, LABEL_SHEETS, labelPageRule, netText, pages, rollWidth, setSheet, THIN_BAR, type LabelDesign, type LabelSheet } from '../lib/labels'
 import { shownDone, shownError } from '../lib/notify'
 import { useShopSettings } from '../lib/reports'
 import { shownLocale } from '../i18n'
@@ -44,19 +44,6 @@ const SAMPLE_SHEET: LabelSheet = { id: 'sample', w: 50, h: 30, cols: 1, rows: 1,
 /** A label's size on the screen: 96 pixels to the inch, as the browser draws a millimetre. */
 const PX = 96 / 25.4
 
-/** One numbered step of the page. */
-function Step({ n, title, hint, children, className = '' }: { n: number; title: string; hint?: string; children: ReactNode; className?: string }) {
-  return (
-    <section className={`flex min-w-0 flex-col gap-3 rounded-card bg-white p-4 shadow-sm ${className}`}>
-      <div className="flex items-center gap-3">
-        <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand font-bold text-white">{n}</span>
-        <div className="min-w-0"><h2 className="text-lg leading-tight font-bold">{title}</h2>{hint && <p className="text-sm text-muted">{hint}</p>}</div>
-      </div>
-      {children}
-    </section>
-  )
-}
-
 /** A label drawn `width` pixels wide, whatever its real size. */
 function Scaled({ p, look, width }: { p: Product; look: LabelLook; width: number }) {
   const k = Math.min(width / (look.sheet.w * PX), 3)
@@ -67,37 +54,23 @@ function Scaled({ p, look, width }: { p: Product; look: LabelLook; width: number
   )
 }
 
-/** What a paper looks like: a roll, a sheet with its stickers, or a ruler for another size. */
-function PaperPicture({ sheet }: { sheet: LabelSheet | null }) {
-  if (!sheet) return <svg aria-hidden="true" width="64" height="50" fill="none" stroke="currentColor" strokeWidth="2"><rect x="10" y="6" width="44" height="26" rx="3" /><path d="M10 42h44M10 38v8M54 38v8" /></svg>
-  if (sheet.roll) return <svg aria-hidden="true" width="70" height="66" fill="none" stroke="currentColor" strokeWidth="2"><path d="M43 24v38H20V43" /><circle cx="24" cy="24" r="19" /><circle cx="24" cy="24" r="7" /><path d="M24 52h15" /></svg>
-  const w = 42 / sheet.cols, h = 62 / sheet.rows
-  return (
-    <svg aria-hidden="true" width="50" height="70" fill="none" stroke="currentColor"><rect x="1" y="1" width="48" height="68" rx="2" strokeWidth="2" />
-      {Array.from({ length: sheet.cols * sheet.rows }, (_, i) => <rect key={i} x={4 + (i % sheet.cols) * w} y={4 + Math.floor(i / sheet.cols) * h} width={w - 1.5} height={h - 1.5} strokeWidth="0.8" />)}
-    </svg>
-  )
-}
-
 /**
  * Tags to print and stick on, in four steps: the items and how many (one per piece in stock to start with), one of the
  * ready designs, the sticker paper (A4 sheets, a label roll or the shop's own size), then check the big tag and print.
  * Items without a barcode get a shop barcode as they print, so the counter scans every tag into the bill. Past prints can
  * be printed again.
  */
-export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName: string; ids: string[] }) {
+export function TagsScreen({ shopId, shopName, ids, jeweller }: { shopId: string; shopName: string; ids: string[]; jeweller: boolean }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { products } = useProducts(shopId)
   const settings = useShopSettings(shopId).data
-  const own = useQuery({ queryKey: [shopId, 'label-sizes'], queryFn: () => api<OwnSize[]>('/v1/label-sizes'), retry: false }).data ?? []
   const past = useQuery({ queryKey: [shopId, 'label-prints'], queryFn: () => api<PastPrint[]>('/v1/label-prints'), retry: false }).data ?? []
   const [picked, setPicked] = useState<string[]>(ids)
   const [search, setSearch] = useState('')
   const [counts, setCounts] = useState<Record<string, string>>({})
   const [same, setSame] = useState('')
   const [sheet, setPaper] = useState<LabelSheet>(getSheet)
-  const [editing, setEditing] = useState<OwnSize | 'new' | null>(null)
   const [design, setDesign] = useState<LabelDesign>(() => LABEL_DESIGNS.find((d) => d === kept(DESIGN_KEY)) ?? 'simple')
   const [skip, setSkip] = useState('0')
   const [fields, setFields] = useState<LabelFields>({ shop: true, name: true, mrp: true, price: true, code: true })
@@ -137,12 +110,9 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
   const paperName = (s: LabelSheet) => s.name ?? t(`labels.sheets.${s.id}`)
   const setExtra = (id: string, patch: LabelExtra) => setExtras((x) => ({ ...x, [id]: { ...shownExtras[id], ...patch } }))
   const need = heightNeeded(design, sheet, dates.packer)
-  const mine = own.find((s) => s.id === sheet.id)
   // The big tag: the item tapped, or the first; a made-up one before any is chosen.
   const shown = items.find((p) => p.id === viewed) ?? items[0] ?? ({ id: 'sample', unit: 'piece', stock: 1, barcode: '8901234567894', ...SAMPLE[design] } as Product)
-  const papers = [...LABEL_SHEETS, ...own.map(ownSheet), ...(sheet.name && !mine ? [sheet] : [])]
   const paperTitle = (s: LabelSheet) => s.name ?? t(s.roll ? 'labels.make.rollName' : 'labels.make.a4Name')
-  const paperSize = (s: LabelSheet) => (s.roll ? t('labels.make.rollSize', { w: s.w, h: s.h }) : t('labels.make.onSheet', { count: s.cols * s.rows, w: Math.round(s.w), h: Math.round(s.h) }))
   const step = (id: string, stock: number, by: number) => { setSame(''); setCounts({ ...counts, [id]: String(Math.max(0, Math.min(500, countOf(id, stock) + by))) }) }
   function add(p: Product) { setPicked([...picked, p.id]); if (same) setCounts({ ...counts, [p.id]: same }); setViewed(p.id); setSearch('') }
 
@@ -175,17 +145,6 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
     if (!ready) return
     setPrinting(what)
     setPrintNow(what)
-  }
-
-  async function deleteSize(size: OwnSize) {
-    if (!(await confirmAsk(t('labels.deleteAsk', { name: size.name })))) return
-    try {
-      await api(`/v1/label-sizes/${size.id}`, 'DELETE')
-      choosePaper(LABEL_SHEETS[0])
-    } catch (e) {
-      setMessage(shownError(e))
-    }
-    await queryClient.invalidateQueries({ queryKey: [shopId, 'label-sizes'] })
   }
 
   function print(what: 'all' | 'test') {
@@ -228,13 +187,13 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
     <button key={key} type="button" aria-pressed={fields[key]} onClick={() => setFields({ ...fields, [key]: !fields[key] })}
       className={`min-h-11 rounded-xl border-[1.5px] px-3 text-sm font-semibold ${fields[key] ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line text-muted'}`}>{fields[key] && '✓ '}{t(`labels.field.${key}`)}</button>
   )
-  const choice = (on: boolean) => `flex min-w-0 flex-col items-center gap-1 rounded-xl border-2 px-1.5 py-2 text-center text-sm font-semibold ${on ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line hover:bg-ground'}`
   const box = 'h-11 min-w-0 rounded-xl border border-line px-2'
 
   return (
     <div className="mx-auto w-full max-w-6xl p-4 max-lg:pb-28">
       <style>{`${labelPageRule(sheet)} @media print { html, body { margin: 0 !important; padding: 0 !important; } body > *:not(.gk-labels) { display: none !important; } .label-page { break-after: page; break-inside: avoid; } .label-page:last-child { break-after: auto; } }`}</style>
       <h1 className="mb-3 text-xl font-bold print:hidden">{t('tags.title')}</h1>
+      {jeweller && <TagKinds on="items" />}
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_380px] print:hidden">
         <div className="flex min-w-0 flex-col gap-3">
           {past.length > 0 && items.length === 0 && (
@@ -332,38 +291,7 @@ export function TagsScreen({ shopId, shopName, ids }: { shopId: string; shopName
             )}
           </Step>
 
-          <Step n={3} title={t('labels.make.step3')} hint={t('labels.make.step3Hint')}>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-2" role="radiogroup" aria-label={t('labels.sheet')}>
-              {papers.map((s) => (
-                <button key={s.id} type="button" role="radio" aria-checked={sheet.id === s.id} onClick={() => { choosePaper(s); setSkip('0'); setEditing(null) }} className={choice(sheet.id === s.id)}>
-                  <span className="grid h-[74px] place-items-center text-brand"><PaperPicture sheet={s} /></span>
-                  <span className="max-w-full break-words">{paperTitle(s)}</span>
-                  <span className="text-xs font-normal text-muted">{paperSize(s)}</span>
-                </button>
-              ))}
-              <button type="button" aria-expanded={editing === 'new'} onClick={() => setEditing('new')} className={`${choice(false)} border-dashed`}>
-                <span className="grid h-[74px] place-items-center text-brand"><PaperPicture sheet={null} /></span>
-                + {t('labels.make.ownNew')}
-                <span className="text-xs font-normal text-muted">{t('labels.make.ownNote')}</span>
-              </button>
-            </div>
-            {editing === null ? mine && (
-              <div className="flex flex-wrap gap-3">
-                <button type="button" onClick={() => setEditing(mine)} className={`min-h-11 ${btn.link}`}>{t('labels.editSize')}</button>
-                <button type="button" onClick={() => void deleteSize(mine)} className={`min-h-11 ${btn.danger}`}>{t('labels.deleteSize')}</button>
-              </div>
-            ) : (
-              <OwnLabelSize size={editing === 'new' ? null : editing} onCancel={() => setEditing(null)} onSaved={async (saved) => {
-                choosePaper(ownSheet(saved))
-                setEditing(null)
-                await queryClient.invalidateQueries({ queryKey: [shopId, 'label-sizes'] })
-              }} />
-            )}
-            {sheet.cols * sheet.rows > 1 && (
-              <label className="flex items-center justify-between gap-2 text-sm font-semibold">{t(sheet.roll ? 'labels.skipRow' : 'labels.skip')}
-                <input value={skip} onChange={(e) => setSkip(e.target.value.replace(/\D/g, '').slice(0, 3))} onFocus={(e) => e.target.select()} inputMode="numeric" className="h-11 w-20 rounded-xl border border-line text-center" /></label>
-            )}
-          </Step>
+          <PaperStep n={3} shopId={shopId} common={LABEL_SHEETS} sheet={sheet} onSheet={choosePaper} skip={skip} onSkip={setSkip} onError={setMessage} />
         </div>
 
         <Step n={4} title={t('labels.make.step4')} hint={t('labels.make.bigger', { paper: `${paperTitle(sheet)}, ${Math.round(sheet.w)} × ${Math.round(sheet.h)} mm` })} className="lg:sticky lg:top-4">

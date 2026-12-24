@@ -39,7 +39,7 @@ public sealed class JewelleryEstimate : Entity, ITenantOwned
 }
 
 public sealed record JewelleryEstimateRequest(
-    Guid Id, Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal, int? ValidDays = null, bool WithoutGst = false);
+    Guid Id, Guid? CustomerId, IReadOnlyList<JewelleryLineRequest>? Lines, IReadOnlyList<OldMetalRequest>? OldMetal, int? ValidDays = null, bool WithoutGst = false, bool GstIncluded = false);
 
 public sealed record JewelleryEstimateDto(
     Guid Id, int Number, Guid? CustomerId, JewelleryQuoteRequest Request, JewelleryQuoteDto Quote, decimal Total, DateOnly ValidUntil,
@@ -98,12 +98,12 @@ public static class JewelleryEstimateEndpoints
         if (await db.JewelleryEstimates.AsNoTracking().AnyAsync(e => e.Id == request.Id, ct)) return await GetAsync(request.Id, db, clock, ct);
         var days = request.ValidDays ?? 7;
         if (days is < 1 or > 30) return Invalid("ValidDays", "An estimate holds its rate for 1 to 30 days.");
-        var (worked, problem) = await JewelleryEndpoints.WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, null, request.WithoutGst);
+        var (worked, problem) = await JewelleryEndpoints.WorkAsync(request.CustomerId, request.Lines, request.OldMetal, db, clock, ct, null, request.WithoutGst, request.GstIncluded);
         if (worked is null) return Invalid("Lines", problem!);
         var q = worked.Quote;
         // Lock each line at the rate it was worked at (the order's booked rate included).
         var lines = request.Lines!.Select((l, i) => l.FixedPrice is null && q.Lines[i].FixedPrice is false ? l with { RatePerGram = q.Lines[i].RatePerGram } : l).ToList();
-        var locked = new JewelleryQuoteRequest(request.CustomerId, lines, request.OldMetal, null, request.WithoutGst);
+        var locked = new JewelleryQuoteRequest(request.CustomerId, lines, request.OldMetal, null, request.WithoutGst, GstIncluded: request.GstIncluded);
         var today = IndiaTime.Today(clock);
         var e = new JewelleryEstimate
         {

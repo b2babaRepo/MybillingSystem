@@ -1,3 +1,4 @@
+import { DataTable } from '../components/DataTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -63,7 +64,7 @@ export function OldGoldPanel({ shopId }: { shopId: string }) {
   }
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
         <p className="text-sm text-muted">{t('jwl5.hint')}</p>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -101,15 +102,14 @@ export function OldGoldPanel({ shopId }: { shopId: string }) {
       <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
         <h2 className="font-extrabold">{t('jwl5.recent')}</h2>
         {vouchers.length === 0 && <p className="text-sm text-muted">{t('jwl5.none')}</p>}
-        {vouchers.map((v) => (
-          <div key={v.id} className="flex items-start justify-between gap-2 border-b border-line py-2 text-sm last:border-0">
-            <div className="min-w-0">
-              <b>{t('jwl5.voucher', { number: v.number })} · {v.sellerName}</b>
-              <p className="text-muted">{v.oldMetal.map((o) => `${o.description ?? o.metal} ${o.gross.toFixed(3)} g @ ${o.reading}%`).join(', ')}</p>
-            </div>
-            <span className="shrink-0 text-right font-bold">{formatRupees(v.total)}<span className="block text-xs font-normal uppercase text-muted">{v.mode}</span></span>
-          </div>
-        ))}
+        {vouchers.length > 0 && <DataTable label={t('jwl5.recent')} rows={vouchers} rowKey={(v) => v.id}
+          columns={[
+            { key: 'no', header: '#', sortValue: (v) => v.number, render: (v) => <span className="whitespace-nowrap">{t('jwl5.voucher', { number: v.number })}</span> },
+            { key: 'seller', narrow: 'lead', header: t('jwl5.sellerName'), sortValue: (v) => v.sellerName, render: (v) => <b>{v.sellerName}</b> },
+            { key: 'metal', header: t('jwl.metal'), render: (v) => v.oldMetal.map((o) => `${o.description ?? o.metal} ${o.gross.toFixed(3)} g @ ${o.reading}%`).join(', ') },
+            { key: 'mode', header: t('jwl5.payBy'), render: (v) => t(`jwl5.${v.mode}`, { defaultValue: v.mode }) },
+            { key: 'total', header: t('expense.amount'), align: 'right', sortValue: (v) => v.total, render: (v) => <b>{formatRupees(v.total)}</b> },
+          ]} />}
       </section>
     </div>
   )

@@ -156,37 +156,6 @@ export function DuesScreen({ shopId, shopName }: { shopId: string; shopName: str
               </span>) },
           ]}
           footer={[t('dues.colTotal'), '', formatRupees(shown.reduce((n, d) => n + d.days0To7, 0)), formatRupees(shown.reduce((n, d) => n + d.days8To30, 0)), formatRupees(shown.reduce((n, d) => n + d.over30, 0)), formatRupees(shown.reduce((n, d) => n + d.balance, 0)), '']}
-          renderCard={(d) => (
-          <div className="mb-2 flex flex-col gap-2 rounded-card bg-white p-4">
-            <button onClick={() => navigate(`/c/${d.customerId}`)} className="flex items-start justify-between gap-2 text-left">
-              <span className="flex flex-col">
-                <span className="text-[17px] font-bold">{d.name}</span>
-                <span className="text-[13px] text-muted">
-                  {t('dues.oldest', { days: d.oldestDays })}
-                  {d.lastRemindedAt && ` · ${t('dues.remindedAgo', { when: ago(d.lastRemindedAt, t) })}`}
-                </span>
-                {d.moneyWaiting && <span className="text-[13px] font-semibold text-udhaar">{t('receipts.moneyWaiting')}</span>}
-                {dueLine(d, t) && <span className={`text-[13px] font-semibold ${dueLine(d, t)!.late ? 'text-due' : 'text-muted'}`}>{dueLine(d, t)!.text}</span>}
-              </span>
-              <span className="flex flex-col items-end">
-                <span className="text-lg font-bold text-due">{formatRupees(d.balance)}</span>
-                {d.over30 > 0 && <span className="text-xs font-semibold text-red-800">{t('dues.bucket30')}: {formatRupees(d.over30)}</span>}
-              </span>
-            </button>
-            <div className="grid grid-cols-3 gap-2">
-              {d.phone ? (
-                <>
-                  <a href={whatsAppLink(d.phone, reminderFor(d))} target="_blank" rel="noreferrer" onClick={() => markReminded(d)}
-                    className="flex min-h-11 items-center justify-center rounded-xl bg-[#15803d] font-semibold text-white">{t('dues.remind')}</a>
-                  <a href={`tel:${d.phone}`} className="flex min-h-11 items-center justify-center rounded-xl border border-line font-semibold">{t('dues.call')}</a>
-                </>
-              ) : (
-                <span className="col-span-2 flex min-h-11 items-center text-sm text-muted">{t('dues.noPhone')}</span>
-              )}
-              <button onClick={() => setScript(d)} className="min-h-11 rounded-xl border border-line font-semibold">{t('dues.script')}</button>
-            </div>
-          </div>
-          )}
         />
       )}
 

@@ -1,4 +1,4 @@
-import { StackTable } from '../components/StackTable'
+import { FoldTable } from '../components/FoldTable'
 import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +16,7 @@ import { useNow } from '../lib/useNow'
 
 interface StockLine { metal: Metal; purity: number; pieces: number; onApproval: number; gross: number; net: number; fine: number; ratePerGram: number | null; value: number | null }
 interface MetalTotals { metal: Metal; pieces: number; gross: number; net: number; fine: number; value: number; loose: number; withParties: number; owedToParties: number }
-interface StockReport { lines: StockLine[]; totals: MetalTotals[]; ratesMissing: boolean }
+interface StockReport { lines: StockLine[]; totals: MetalTotals[]; ratesMissing: boolean; waiting?: { metal: Metal; purity: number; pieces: number; gross: number }[] }
 interface SalesReport { fy: number; from: string; to: string; lines: { metal: Metal; purity: number; pieces: number; gross: number; net: number; fine: number; taxable: number; gst: number }[]; oldMetalBought: number; oldMetalFine: number }
 interface CashCustomer { customerId: string | null; name: string; phone: string | null; pan: string | null; bills: number; billsCash: number; khataCash: number; girviCash: number; total: number; months: number[]; pmlaMonth: boolean; pmlaYear: boolean; sft: boolean }
 interface CashReport { fy: number; from: string; to: string; pmlaLimit: number; sftLimit: number; customers: CashCustomer[]; walkInCash: number }
@@ -77,7 +77,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
           </div>
           {stock.ratesMissing && <p className="rounded-xl bg-warn-soft p-3 text-xs font-semibold text-warn-ink">{t('jwl4.ratesMissing')}</p>}
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <StackTable className="w-full min-w-[700px] border-collapse text-sm">
+            <FoldTable className="w-full border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('jwl.purity')}</th><th className={`${th} text-right`}>{t('jwl.pieces')}</th><th className={`${th} text-right`}>{t('jwl4.gross')}</th><th className={`${th} text-right`}>{t('jwl4.net')}</th>
                   <th className={`${th} text-right`}>{t('jwl.fine')}</th><th className={`${th} text-right`}>{t('jwl4.rate')}</th><th className="px-3 py-2.5 text-right">{t('jwl4.value')}</th></tr>
@@ -95,8 +95,9 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
                   </tr>
                 ))}
               </tbody>
-            </StackTable>
+            </FoldTable>
           </div>
+          {(stock.waiting ?? []).map((w) => <p key={`${w.metal}${w.purity}`} className="rounded-xl bg-warn-soft p-3 text-sm text-warn-ink">{t('jwl8.waitReport', { metal: purityLabel(w.metal, w.purity, t('jwl.silver')), n: w.pieces, g: w.gross.toFixed(3) })}</p>)}
           {[gold, silver].filter((x) => x && (x.loose !== 0 || x.withParties > 0 || x.owedToParties > 0)).map((x) => (
             <p key={x!.metal} className="rounded-xl bg-white p-3 text-sm shadow-sm">{t('jwl4.metalLine', { metal: t(`jwl.${x!.metal}`), loose: grams(x!.loose), out: grams(x!.withParties), owed: grams(x!.owedToParties) })}</p>
           ))}
@@ -106,7 +107,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
       {view === 'sales' && sales && (
         <>
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <StackTable className="w-full min-w-[700px] border-collapse text-sm">
+            <FoldTable className="w-full border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('jwl.purity')}</th><th className={`${th} text-right`}>{t('jwl4.piecesSold')}</th><th className={`${th} text-right`}>{t('jwl4.net')}</th><th className={`${th} text-right`}>{t('jwl.fine')}</th>
                   <th className={`${th} text-right`}>{t('jwl.taxable')}</th><th className="px-3 py-2.5 text-right">GST</th></tr>
@@ -121,7 +122,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
                   </tr>
                 ))}
               </tbody>
-            </StackTable>
+            </FoldTable>
           </div>
           {sales.oldMetalBought > 0 && <p className="rounded-xl bg-white p-3 text-sm shadow-sm">{t('jwl4.oldBought', { amount: formatRupees(sales.oldMetalBought), fine: grams(sales.oldMetalFine) })}</p>}
         </>
@@ -141,7 +142,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
             <button onClick={() => exportCash(true)} disabled={!cash.customers.some((c) => c.sft || c.pmlaYear || c.pmlaMonth)} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('jwl4.downloadFlagged')}</button>
           </div>
           <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <StackTable className="w-full min-w-[860px] border-collapse text-sm">
+            <FoldTable className="w-full border-collapse text-sm">
               <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
                 <tr><th className="px-3 py-2.5">{t('jwl2.customer')}</th><th className={th}>PAN</th><th className={`${th} text-right`}>{t('jwl4.onBills')}</th><th className={`${th} text-right`}>{t('jwl4.onKhata')}</th>
                   <th className={`${th} text-right`}>{t('jwl4.onGirvi')}</th><th className={`${th} text-right`}>{t('jwl4.total')}</th><th className={th}>{t('jwl4.highestMonth')}</th><th className="px-3 py-2.5" /></tr>
@@ -166,7 +167,7 @@ export function JewelleryReportsPanel({ shopId, isOwner }: { shopId: string; isO
                   )
                 })}
               </tbody>
-            </StackTable>
+            </FoldTable>
           </div>
           {cash.walkInCash > 0 && <p className="text-xs text-muted">{t('jwl4.walkIn', { amount: formatRupees(cash.walkInCash) })}</p>}
         </>

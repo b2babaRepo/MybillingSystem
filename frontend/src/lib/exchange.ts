@@ -1,5 +1,5 @@
 /** An exchange in progress: goods taken back on a credit note, whose value pays the next bill. Kept for this tab. */
-export interface Exchange { noteId: string; noteNo: string; total: number; customerId?: string | null }
+export interface Exchange { noteId: string; noteNo: string; total: number; customerId?: string | null; /** A slip used on the bill being made: its items stay. */ keepCart?: boolean }
 
 const KEY = 'exchange'
 

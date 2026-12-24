@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { shownLocale } from '../i18n'
 import { useSyncedParty } from '../lib/billParty'
 import { useShopSettings } from '../lib/reports'
@@ -85,7 +86,7 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
         {expiring.length > 0 && <h4 className="mt-2 text-sm font-semibold">{t('grid.expiringList')}</h4>}
         {expiring.length === 0 && <p className="text-sm text-muted">{t('batches.noneExpiring')}</p>}
         {expiring.length > 0 && (
-          <table className="hidden w-full border-collapse overflow-hidden rounded-xl text-sm lg:table">
+          <div className="overflow-x-auto"><FoldTable className="w-full border-collapse overflow-hidden rounded-xl text-sm">
             <thead className="bg-brand-soft text-left text-xs uppercase tracking-wide">
               <tr><th className="px-2 py-2">{t('batches.medicine')}</th><th className="w-32 px-2 py-2">{t('batches.batchNo')}</th><th className="w-28 px-2 py-2">{t('batches.expiry')}</th>
                 <th className="w-20 px-2 py-2 text-right">{t('batches.quantity')}</th><th className="w-28 px-2 py-2 text-right">{t('stockTable.value')}</th><th className="w-28 px-2 py-2 text-right">{t('returns.qty')}</th></tr>
@@ -104,14 +105,8 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </FoldTable></div>
         )}
-        {expiring.map((e) => (
-          <div key={e.id} className={`lg:hidden grid grid-cols-[1fr_6rem] items-center gap-2 rounded-xl p-2 text-sm ${e.expired ? 'bg-due-soft' : 'bg-warn-soft'}`}>
-            <span><b>{e.productName}</b><span className="block text-xs">{t('batches.batchLine', { batch: e.batchNo, month: month(e.expiry), qty: e.quantity })} · {formatRupees(e.value)}</span></span>
-            <button type="button" onClick={() => addRows([toRow(e, e.quantity)])} className="h-11 rounded-lg border border-line px-2">{t('grid.add')}</button>
-          </div>
-        ))}
         <Button disabled={!supplierId || lines.length === 0} onClick={() => void run(async () => {
           await api('/v1/suppliers/returns', 'POST', { id: crypto.randomUUID(), supplierId, lines })
           setRows([blankLine()])
@@ -137,7 +132,7 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
         })}
         {returns.some((r) => r.settledAt) && <h4 className="mt-2 font-semibold">{t('returns.settledList')}</h4>}
         {returns.some((r) => r.settledAt) && (
-          <div className="hidden lg:block">
+          <div>
             <DataTable label={t('returns.settledList')} rows={returns.filter((r) => r.settledAt)} rowKey={(r) => r.id} download="expiry-returns"
               columns={[
                 { key: 'no', header: t('estTable.no'), width: 'w-20', sortValue: (r) => r.number, render: (r) => <b>#{r.number}</b>, csv: (r) => r.number },
@@ -145,15 +140,11 @@ export function ReturnsScreen({ shopId }: { shopId: string }) {
                 { key: 'cn', header: t('returns.creditNo'), width: 'w-36', filter: { kind: 'text', value: (r) => r.creditNoteNo ?? '' }, render: (r) => r.creditNoteNo ?? '—', csv: (r) => r.creditNoteNo ?? '' },
                 { key: 'settled', header: t('medTable.settled'), width: 'w-28', sortValue: (r) => r.settledAt ?? '', render: (r) => (r.settledAt ? new Date(r.settledAt).toLocaleDateString(shownLocale(), { day: 'numeric', month: 'short' }) : '—'), csv: (r) => r.settledAt?.slice(0, 10) ?? '' },
                 { key: 'sent', header: t('medTable.sent'), align: 'right', width: 'w-28', sortValue: (r) => r.value, render: (r) => formatRupees(r.value), csv: (r) => r.value },
-                { key: 'credit', header: t('returns.creditAmount'), align: 'right', width: 'w-28', sortValue: (r) => r.creditAmount ?? 0, render: (r) => <b>{formatRupees(r.creditAmount ?? 0)}</b>, csv: (r) => r.creditAmount ?? 0 },
+                { key: 'credit', narrow: 'keep', header: t('returns.creditAmount'), align: 'right', width: 'w-28', sortValue: (r) => r.creditAmount ?? 0, render: (r) => <b>{formatRupees(r.creditAmount ?? 0)}</b>, csv: (r) => r.creditAmount ?? 0 },
                 { key: 'loss', header: t('medTable.loss'), align: 'right', width: 'w-24', sortValue: (r) => r.loss, render: (r) => (r.loss > 0 ? <span className="text-due">{formatRupees(r.loss)}</span> : '—'), csv: (r) => r.loss },
               ]} />
           </div>
         )}
-        {returns.filter((r) => r.settledAt).slice(0, 20).map((r) => (
-          <p key={r.id} className="flex justify-between text-sm lg:hidden"><span>#{r.number} · {r.supplierName}{r.creditNoteNo ? ` · ${r.creditNoteNo}` : ''}</span>
-            <span>{formatRupees(r.creditAmount ?? 0)}{r.loss > 0 ? <span className="ml-1 text-due">({t('returns.loss', { value: formatRupees(r.loss) })})</span> : null}</span></p>
-        ))}
       </section>
     </div>
   )

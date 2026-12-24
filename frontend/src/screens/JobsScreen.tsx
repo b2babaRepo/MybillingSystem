@@ -1,3 +1,4 @@
+import { DataTable } from '../components/DataTable'
 import { PickCustomer } from '../components/PickCustomer'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
@@ -73,23 +74,21 @@ export function JobsScreen({ shopId, isOwner }: { shopId: string; isOwner: boole
       {!done && (adding ? <NewJob shopId={shopId} serial={startSerial} onDone={(id) => { setAdding(false); if (id) setOpenId(id) }} /> : <Button onClick={() => setAdding(true)}>{t('jobs.new')}</Button>)}
       {jobs.isLoading && <p className="text-muted">…</p>}
       {jobs.data?.length === 0 && <p className="rounded-card bg-white p-4 text-center text-muted">{t('jobs.empty')}</p>}
-      <ul className="flex flex-col gap-2">
-        {jobs.data?.map((j) => (
-          <li key={j.id}>
-            <button onClick={() => setOpenId(j.id)} className="flex w-full items-center gap-3 rounded-card bg-white p-3 text-left">
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">#{j.number} {j.title}{j.serialNo ? ` · S/N ${j.serialNo}` : ''}</span>
-                <span className="block text-xs text-muted">{t(`jobs.status.${j.status}`)}{j.customerName ? ` · ${j.customerName}` : ''}{j.dueOn ? ` · ${t('jobs.due', { date: j.dueOn })}` : ''}{j.inWarranty ? ` · ${t('jobs.inWarranty')}` : ''}{j.freeServiceNo ? ` · ${t('serials.freeJob', { no: j.freeServiceNo })}` : ''}</span>
-                {j.backAfterNumber ? <span className="block text-xs font-semibold text-due">{t('rewind.backAfter', { count: j.backAfterDays ?? 0, number: j.backAfterNumber })}</span> : null}
-              </span>
-              <span className="text-right">
-                <span className="block font-bold">{formatRupees(j.price)}</span>
-                <span className={`block text-xs font-semibold ${j.profit < 0 ? 'text-due' : 'text-brand'}`}>{t('jobs.profitShort', { amount: formatRupees(j.profit) })}</span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      {(jobs.data?.length ?? 0) > 0 && <DataTable label={t('jobs.title')} rows={jobs.data!} rowKey={(j) => j.id} onRowClick={(j) => setOpenId(j.id)}
+        columns={[
+          { key: 'no', header: '#', sortValue: (j) => j.number, render: (j) => `#${j.number}` },
+          { key: 'title', narrow: 'lead', header: t('jobTable.work'), sortValue: (j) => j.title, filter: { kind: 'text', value: (j) => `${j.title} ${j.customerName ?? ''} ${j.serialNo ?? ''}` }, render: (j) => (
+            <button type="button" onClick={(e) => { e.stopPropagation(); setOpenId(j.id) }} className="flex flex-col text-left">
+              <span className="font-semibold">{j.title}{j.serialNo ? ` · S/N ${j.serialNo}` : ''}</span>
+              <span className="text-xs text-muted empty:hidden">{j.inWarranty ? `${t('jobs.inWarranty')}` : ''}{j.freeServiceNo ? `${t('serials.freeJob', { no: j.freeServiceNo })}` : ''}</span>
+              {j.backAfterNumber ? <span className="text-xs font-semibold text-due">{t('rewind.backAfter', { count: j.backAfterDays ?? 0, number: j.backAfterNumber })}</span> : null}
+            </button>) },
+          { key: 'who', header: t('chequeTable.customer'), sortValue: (j) => j.customerName ?? '', render: (j) => j.customerName || '—' },
+          { key: 'status', header: t('chequeTable.status'), sortValue: (j) => j.status, render: (j) => t(`jobs.status.${j.status}`) },
+          { key: 'due', header: t('jobTable.due'), sortValue: (j) => j.dueOn ?? '', render: (j) => j.dueOn ?? '—' },
+          { key: 'price', narrow: 'keep', header: t('expense.amount'), align: 'right', sortValue: (j) => j.price, render: (j) => <b>{formatRupees(j.price)}</b> },
+          { key: 'profit', header: t('sl.profit'), align: 'right', sortValue: (j) => j.profit, render: (j) => <span className={`font-semibold ${j.profit < 0 ? 'text-due' : 'text-brand'}`}>{formatRupees(j.profit)}</span> },
+        ]} />}
     </div>
   )
 }

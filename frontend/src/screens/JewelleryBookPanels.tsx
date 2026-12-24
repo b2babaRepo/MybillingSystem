@@ -1,4 +1,5 @@
-import { StackTable } from '../components/StackTable'
+import { DataTable } from '../components/DataTable'
+import { FoldTable } from '../components/FoldTable'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -118,7 +119,7 @@ export function GirviPanel({ shopId, shopName, isOwner }: { shopId: string; shop
       {list.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl2.noGirvi')}</p>}
       {list.length > 0 && (
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <StackTable className="w-full min-w-[860px] border-collapse text-sm">
+          <FoldTable className="w-full border-collapse text-sm">
             <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
               <tr><th className="px-3 py-2.5">#</th><th className="px-2 py-2.5">{t('jwl2.customer')}</th><th className="px-2 py-2.5">{t('jwl2.pledged')}</th><th className="px-2 py-2.5 text-right">{t('jwl2.lent')}</th>
                 <th className="px-2 py-2.5">{t('jwl2.interest')}</th><th className="px-2 py-2.5 text-right">{t('jwl2.toClose')}</th><th className="px-2 py-2.5">{t('jwl2.due')}</th><th className="px-3 py-2.5" /></tr>
@@ -143,7 +144,7 @@ export function GirviPanel({ shopId, shopName, isOwner }: { shopId: string; shop
                 </tr>
               ))}
             </tbody>
-          </StackTable>
+          </FoldTable>
         </div>
       )}
 
@@ -249,7 +250,7 @@ export function SchemesPanel({ shopId, isOwner }: { shopId: string; isOwner: boo
       </div>
       {members.length > 0 && (
         <div className="overflow-x-auto rounded-card bg-white shadow-sm">
-          <StackTable className="w-full min-w-[760px] border-collapse text-sm">
+          <FoldTable className="w-full border-collapse text-sm">
             <thead className="bg-[#f6faf9] text-left text-[11px] tracking-wide text-muted uppercase">
               <tr><th className="px-3 py-2.5">#</th><th className="px-2 py-2.5">{t('jwl2.customer')}</th><th className="px-2 py-2.5">{t('jwl2.scheme')}</th><th className="px-2 py-2.5">{t('jwl2.paid')}</th><th className="px-2 py-2.5">{t('jwl2.nextDue')}</th><th className="px-3 py-2.5" /></tr>
             </thead>
@@ -269,7 +270,7 @@ export function SchemesPanel({ shopId, isOwner }: { shopId: string; isOwner: boo
                 </tr>
               ))}
             </tbody>
-          </StackTable>
+          </FoldTable>
         </div>
       )}
       {error && <p className="text-sm font-semibold text-due">{error}</p>}
@@ -344,33 +345,29 @@ export function OrdersPanel({ shopId }: { shopId: string }) {
         <button onClick={() => setForm({ kind: 'order', customerId: null, description: '', metal: 'gold', purity: 916, weight: '', fixedRate: '', dueOn: plusDays(15), advance: '' })} className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>+ {t('jwl2.newOrder')}</button>
       </div>
       {list.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('jwl2.noOrders')}</p>}
-      {list.map((o) => (
-        <section key={o.id} className="flex flex-wrap items-start gap-3 rounded-card bg-white p-4 shadow-sm">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${o.kind === 'order' ? 'bg-[#e3f2ee] text-brand-strong' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>{t(`jwl2.kind.${o.kind}`)} #{o.number}</span>
-          <span className="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
-            <b>{o.description}</b>
-            <span className="text-sm text-muted">{o.customer}{o.phone ? ` · ${o.phone}` : ''}</span>
-            <span className="text-xs text-muted">{[o.metal && o.purity ? (o.metal === 'gold' ? karat(o.metal, o.purity) : `${t('jwl.silver')} ${o.purity}`) : null, o.weight ? `${o.kind === 'repair' ? t('jwl2.weightIn') : t('jwl2.approx')} ${grams(o.weight)}` : null,
-              o.weightOut ? `${t('jwl2.weightOut')} ${grams(o.weightOut)}` : null, o.fixedRate ? t('jwl2.rateFixed', { rate: formatRupees(o.fixedRate) }) : o.kind === 'order' ? t('jwl2.rateOnDelivery') : null].filter(Boolean).join(' · ')}</span>
-          </span>
-          <span className="flex flex-col items-end gap-1 text-sm">
-            <span className={o.late ? 'rounded-full bg-due-soft px-2.5 py-0.5 text-xs font-bold text-due' : 'text-muted'}>{t('jwl2.dueOn', { date: date(o.dueOn) })}</span>
-            {o.advance > 0 && <span>{t('jwl2.advancePaid', { amount: formatRupees(o.advance) })}</span>}
-            <span className="rounded-full bg-[#edf2f1] px-2.5 py-0.5 text-xs font-semibold">{t(`jwl2.state.${o.status}`)}</span>
-          </span>
-          {(o.status === 'booked' || o.status === 'ready') && (
-            <div className="flex w-full flex-wrap gap-2 border-t border-line pt-3">
-              <button onClick={() => { setAct({ order: o, what: 'advance' }); setAmount('') }} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl2.takeAdvance')}</button>
-              {o.status === 'booked' && <button disabled={busy} onClick={() => void run(() => api(`/v1/jewellery/orders/${o.id}/status`, 'POST', { status: 'ready' })).then(() => refresh())} className="min-h-9 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl2.markReady')}</button>}
+      {list.length > 0 && <DataTable label={t('jwl2.tabOrders')} rows={list} rowKey={(o) => o.id}
+        columns={[
+          { key: 'no', header: '#', sortValue: (o) => o.number, render: (o) => <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${o.kind === 'order' ? 'bg-[#e3f2ee] text-brand-strong' : 'bg-[#e8effd] text-[#1d4ed8]'}`}>{t(`jwl2.kind.${o.kind}`)} #{o.number}</span> },
+          { key: 'what', narrow: 'lead', header: t('jobTable.work'), sortValue: (o) => o.description, filter: { kind: 'text', value: (o) => `${o.description} ${o.customer} ${o.phone ?? ''}` }, render: (o) => (
+            <span className="flex flex-col"><b>{o.description}</b>
+              <span className="text-xs text-muted">{[o.metal && o.purity ? (o.metal === 'gold' ? karat(o.metal, o.purity) : `${t('jwl.silver')} ${o.purity}`) : null, o.weight ? `${o.kind === 'repair' ? t('jwl2.weightIn') : t('jwl2.approx')} ${grams(o.weight)}` : null,
+                o.weightOut ? `${t('jwl2.weightOut')} ${grams(o.weightOut)}` : null, o.fixedRate ? t('jwl2.rateFixed', { rate: formatRupees(o.fixedRate) }) : o.kind === 'order' ? t('jwl2.rateOnDelivery') : null].filter(Boolean).join(' · ')}</span>
+            </span>) },
+          { key: 'who', header: t('chequeTable.customer'), sortValue: (o) => o.customer, render: (o) => <span className="flex flex-col"><span>{o.customer}</span>{o.phone && <span className="text-xs text-muted">{o.phone}</span>}</span> },
+          { key: 'due', header: t('jobTable.due'), sortValue: (o) => o.dueOn, render: (o) => <span className={o.late ? 'rounded-full bg-due-soft px-2.5 py-0.5 text-xs font-bold whitespace-nowrap text-due' : 'whitespace-nowrap'}>{date(o.dueOn)}</span> },
+          { key: 'state', header: t('chequeTable.status'), sortValue: (o) => o.status, render: (o) => t(`jwl2.state.${o.status}`) },
+          { key: 'advance', header: t('jwl2.advances'), align: 'right', sortValue: (o) => o.advance, render: (o) => (o.advance > 0 ? <b>{formatRupees(o.advance)}</b> : '—') },
+          { key: 'act', header: '', render: (o) => (o.status !== 'booked' && o.status !== 'ready' ? null : (
+            <div className="flex flex-wrap justify-end gap-2">
               {o.kind === 'repair'
-                ? <button onClick={() => { setAct({ order: o, what: 'deliver' }); setAmount(o.charge ? String(o.charge) : ''); setWeightOut(o.weight ? String(o.weight) : '') }} className={`min-h-9 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl2.deliverRepair')}</button>
-                : <button onClick={() => navigate('/jewellery')} className={`min-h-9 rounded-xl px-3 text-sm ${btn.solid}`} title={t('jwl2.billOrderHint')}>{t('jwl2.billOrder')}</button>}
-              {o.kind === 'order' && <button disabled={busy} onClick={() => void run(() => api(`/v1/jewellery/orders/${o.id}/status`, 'POST', { status: 'delivered' })).then(() => refresh())} className="min-h-9 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl2.markDelivered')}</button>}
-              <button disabled={busy} onClick={() => void run(() => api(`/v1/jewellery/orders/${o.id}/status`, 'POST', { status: 'cancelled' })).then(() => refresh())} className={`ml-auto min-h-9 text-sm ${btn.dangerOutline}`}>{t('cancel')}</button>
-            </div>
-          )}
-        </section>
-      ))}
+                ? <button onClick={() => { setAct({ order: o, what: 'deliver' }); setAmount(o.charge ? String(o.charge) : ''); setWeightOut(o.weight ? String(o.weight) : '') }} className={`min-h-11 rounded-xl px-3 text-sm ${btn.solid}`}>{t('jwl2.deliverRepair')}</button>
+                : <button onClick={() => navigate('/jewellery')} className={`min-h-11 rounded-xl px-3 text-sm ${btn.solid}`} title={t('jwl2.billOrderHint')}>{t('jwl2.billOrder')}</button>}
+              <button onClick={() => { setAct({ order: o, what: 'advance' }); setAmount('') }} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl2.takeAdvance')}</button>
+              {o.status === 'booked' && <button disabled={busy} onClick={() => void run(() => api(`/v1/jewellery/orders/${o.id}/status`, 'POST', { status: 'ready' })).then(() => refresh())} className="min-h-11 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl2.markReady')}</button>}
+              {o.kind === 'order' && <button disabled={busy} onClick={() => void run(() => api(`/v1/jewellery/orders/${o.id}/status`, 'POST', { status: 'delivered' })).then(() => refresh())} className="min-h-11 rounded-xl border border-line px-3 text-sm font-semibold">{t('jwl2.markDelivered')}</button>}
+              <button disabled={busy} onClick={() => void run(() => api(`/v1/jewellery/orders/${o.id}/status`, 'POST', { status: 'cancelled' })).then(() => refresh())} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('cancel')}</button>
+            </div>)) },
+        ]} />}
       {error && <p className="text-sm font-semibold text-due">{error}</p>}
 
       {form && (
@@ -442,14 +439,15 @@ export function ApprovalsPanel({ shopId }: { shopId: string }) {
             <b>{t('jwl2.memo')} #{m.number} · {m.party}</b>
             <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-bold ${m.closedOn ? 'bg-[#edf2f1] text-muted' : m.late ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-brand-strong'}`}>{m.closedOn ? t('jwl2.memoClosed') : t('jwl2.backBy', { date: date(m.dueBack) })}</span>
           </div>
-          {m.items.map((i) => (
-            <div key={i.pieceId} className="flex flex-wrap items-center gap-2 border-t border-line pt-2 text-sm">
-              <span className="font-mono font-bold">J-{i.tagNo}</span><span className="flex-1">{i.name} · {grams(i.grossOut)}</span>
-              {i.sold && <span className="rounded-full bg-[#f1eafd] px-2.5 py-0.5 text-xs font-bold text-[#6d28d9]">{t('jwl2.sold')}</span>}
-              {i.returned && <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${i.weightDiffers ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-brand-strong'}`}>{i.weightDiffers ? t('jwl2.backDifferent', { weight: grams(i.grossBack ?? 0) }) : t('jwl2.back')}</span>}
-              {!i.sold && !i.returned && <button onClick={() => setReturning({ memo: m, pieceId: i.pieceId, weight: '' })} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl2.cameBack')}</button>}
-            </div>
-          ))}
+          <DataTable label={`${t('jwl2.memo')} #${m.number}`} rows={m.items} rowKey={(i) => i.pieceId}
+            columns={[
+              { key: 'tag', header: t('jwl.tag'), sortValue: (i) => i.tagNo, render: (i) => <b className="whitespace-nowrap">J-{i.tagNo}</b> },
+              { key: 'name', narrow: 'lead', header: t('jwl.item'), sortValue: (i) => i.name, render: (i) => i.name },
+              { key: 'gross', header: t('jwl.gross'), align: 'right', sortValue: (i) => i.grossOut, render: (i) => grams(i.grossOut) },
+              { key: 'state', header: t('chequeTable.status'), align: 'right', render: (i) => (i.sold ? <span className="rounded-full bg-[#f1eafd] px-2.5 py-0.5 text-xs font-bold text-[#6d28d9]">{t('jwl2.sold')}</span>
+                : i.returned ? <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${i.weightDiffers ? 'bg-due-soft text-due' : 'bg-[#e3f2ee] text-brand-strong'}`}>{i.weightDiffers ? t('jwl2.backDifferent', { weight: grams(i.grossBack ?? 0) }) : t('jwl2.back')}</span>
+                  : <button onClick={() => setReturning({ memo: m, pieceId: i.pieceId, weight: '' })} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>{t('jwl2.cameBack')}</button>) },
+            ]} />
         </section>
       ))}
       {error && <p className="text-sm font-semibold text-due">{error}</p>}

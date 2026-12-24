@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { shownLocale } from '../i18n'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
@@ -112,10 +113,10 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
         </div>
         {loadError && <p role="alert" className="mt-3 rounded-xl bg-due-soft p-3 text-sm text-due">{loadError.message}</p>}
         {data && shown.length === 0 && <p className="py-6 text-center text-muted">{t(cheques.length === 0 ? 'cheques.noneEver' : 'cheques.noneHere')}</p>}
-        {/* A table where there is room for its columns; stacked rows on a phone. */}
+        {/* On a phone what does not fit folds under the name. */}
         {shown.length > 0 && (
-          <div className="mt-3 hidden overflow-x-auto rounded-xl border border-line @min-[820px]:block">
-            <table className="w-full border-collapse text-sm tabular-nums">
+          <div className="mt-3 overflow-x-auto rounded-xl border border-line">
+            <FoldTable className="w-full border-collapse text-sm tabular-nums">
               <caption className="sr-only">{t('cheques.heading')}: {t(`cheques.group.${group}`)}</caption>
               <thead className="bg-ground text-left text-xs uppercase tracking-wide text-muted">
                 <tr>
@@ -144,37 +145,9 @@ export function ChequesScreen({ isOwner }: { isOwner: boolean }) {
                   )
                 })}
               </tbody>
-            </table>
+            </FoldTable>
           </div>
         )}
-        <ul className="mt-1 divide-y divide-line @min-[820px]:hidden">
-          {shown.map((c) => {
-            const now = state(c)
-            const account = accountName(c.account)
-            const steps = actions(c)
-            return (
-              <li key={c.id} className="flex flex-col gap-2 py-3">
-                <div className="flex items-start gap-3">
-                  <div className="min-w-0 flex-1">
-                    <button type="button" onClick={() => navigate(`/c/${c.customerId}`)} className="text-left font-bold underline-offset-2 hover:underline">{c.customer}</button>
-                    <p className="text-sm text-muted">
-                      {t('cheques.number', { no: c.chequeNo ?? '—' })}{c.bank && ` · ${c.bank}`}
-                      {c.bills?.map((b) => <span key={b.id}> · <button type="button" onClick={() => navigate(`/print/bill/${b.id}`)} className="underline underline-offset-2">{t('cheques.bill', { no: b.billNo })}</button></span>)}
-                    </p>
-                    <p className="text-sm text-muted">
-                      {t('cheques.received', { date: day(c.receivedAt) })}
-                      {c.chequeDate && ` · ${t('cheques.dated', { date: day(c.chequeDate) })}`}
-                      {c.depositedOn && ` · ${account ? t('cheques.depositedIn', { date: day(c.depositedOn), account }) : t('cheques.depositedOn', { date: day(c.depositedOn) })}`}
-                    </p>
-                    <span className={`mt-1.5 inline-block rounded-lg px-2 py-0.5 text-sm font-semibold ${now.tone}`}>{now.text}</span>
-                  </div>
-                  <b className="shrink-0 text-lg tabular-nums">{formatRupees(c.amount)}</b>
-                </div>
-                {steps && <div className="flex flex-wrap gap-2">{steps}</div>}
-              </li>
-            )
-          })}
-        </ul>
       </section>
       {open && <ChequeStep {...open} today={today} accounts={data?.accounts ?? []} usual={data?.account ?? null} onClose={() => setOpen(null)}
         onDone={async (to) => { await client.invalidateQueries(); setGroup(to); setOpen(null) }} />}

@@ -25,11 +25,22 @@ export function allowedFaces(features: readonly string[] | undefined): SaleFace[
 /** Gold is sold by weight at the day's rate: a jewellery shop's counter is its own, not the keyboard one. */
 export const counterPath = (gold: boolean) => (gold ? '/jewellery' : '/counter')
 
+/** The jewellery counter has both faces on one screen: Menu shows the pictures, Counter the grid. This device keeps the last one. */
+export type JwlView = 'whole' | 'bill' | 'grid'
+const JWL = 'gk-jwl-view'
+export const faceOfView = (view: JwlView): SaleFace => (view === 'grid' ? 'counter' : 'menu')
+export function savedJwlView(): JwlView | null {
+  try { const v = localStorage.getItem(JWL); return v === 'whole' || v === 'bill' || v === 'grid' ? v : null } catch { return null }
+}
+export function saveJwlView(view: JwlView) { try { localStorage.setItem(JWL, view) } catch { /* storage off */ } }
+
 export function salePath(trades: string[], features?: readonly string[]): '/bill' | '/counter' | '/jewellery' {
   const fine = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: fine)').matches
   const allowed = allowedFaces(features)
+  const gold = trades.length > 0 && trades.every((t) => t === 'jewellery')
+  if (gold && allowed.length === 2) return '/jewellery'
   const want = allowed.length === 1 ? allowed[0] : savedFace() ?? defaultFace(trades, fine)
-  return want === 'counter' ? counterPath(trades.length > 0 && trades.every((t) => t === 'jewellery')) : '/bill'
+  return want === 'counter' ? counterPath(gold) : '/bill'
 }
 
 /**

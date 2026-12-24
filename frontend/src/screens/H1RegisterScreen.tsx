@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { shownLocale } from '../i18n'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -34,7 +35,7 @@ export function H1RegisterScreen({ shopId, shopName }: { shopId: string; shopNam
       {rows.length === 0 && <p className="text-sm text-muted">{t('rx.noneRegister')}</p>}
       {/* The register as the drug inspector expects it: one numbered line per sale, on a computer and on paper. */}
       {rows.length > 0 && (
-        <table className="hidden w-full border-collapse overflow-hidden rounded-card bg-white text-sm shadow-sm lg:table print:table print:text-[11px] print:shadow-none">
+        <div className="overflow-x-auto"><FoldTable className="w-full border-collapse overflow-hidden rounded-card bg-white text-sm shadow-sm print:text-[11px] print:shadow-none">
           <thead className="bg-brand-soft text-left text-xs uppercase tracking-wide print:bg-white">
             <tr className="print:border-b-2 print:border-black">
               <th className="w-10 px-2 py-2">{t('h1Table.sr')}</th><th className="w-24 px-2 py-2">{t('cashTable.date')}</th><th className="w-32 px-2 py-2">{t('h1Table.bill')}</th>
@@ -56,17 +57,8 @@ export function H1RegisterScreen({ shopId, shopName }: { shopId: string; shopNam
               </tr>
             ))}
           </tbody>
-        </table>
+        </FoldTable></div>
       )}
-      {rows.map((r, i) => (
-        <div key={i} className={`rounded-xl p-2 text-sm lg:hidden print:hidden ${r.cancelled ? 'bg-due-soft line-through' : 'bg-white'}`}>
-          <p className="flex justify-between gap-2"><b>{r.medicine} × {r.quantity}</b><span>{new Date(r.soldAt).toLocaleDateString(shownLocale())}{r.billNo ? ` · ${r.billNo}` : ''}</span></p>
-          <p>{t('rx.patient')}: {r.patientName}{r.patientAddress ? `, ${r.patientAddress}` : ''}</p>
-          <p>{t('rx.doctor')}: {r.doctorName}{r.doctorRegNo ? ` (${r.doctorRegNo})` : ''}{r.doctorAddress ? `, ${r.doctorAddress}` : ''}</p>
-          {r.batch && <p className="text-xs text-muted">{r.batch}</p>}
-          {r.cancelled && <p className="text-xs font-semibold text-due no-underline">{t('rx.cancelled')}</p>}
-        </div>
-      ))}
     </div>
   )
 }

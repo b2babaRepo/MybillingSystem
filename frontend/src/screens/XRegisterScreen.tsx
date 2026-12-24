@@ -1,3 +1,4 @@
+import { FoldTable } from '../components/FoldTable'
 import { shownLocale } from '../i18n'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -32,26 +33,7 @@ export function XRegisterScreen({ shopId, shopName, ndps = false }: { shopId: st
           <h3 className="font-bold">{p.medicine} <span className="text-sm font-normal text-muted">· {t('xRegister.inStock', { qty: p.stock })}</span></h3>
           {p.rows.length === 0 ? <p className="text-sm text-muted">{t('xRegister.noMoves')}</p> : (
             <>
-            {/* On a phone each entry is a card: in the table, what went in and out and the balance were off the screen. */}
-            <ul className="mt-2 divide-y divide-line lg:hidden print:hidden">
-              {p.rows.map((r, i) => (
-                <li key={i} className="flex justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0">
-                    <b>{day(r.at)}</b> · {r.ref ?? t(`xRegister.kind.${r.kind}`, { defaultValue: r.kind })}
-                    {(r.supplier || r.patient) && <span className="block">{r.supplier ?? r.patient}<span className="text-xs text-muted">{r.supplier ? r.supplierLicence && ` · DL ${r.supplierLicence}` : r.patientAddress && ` · ${r.patientAddress}`}</span></span>}
-                    {r.doctor && <span className="block">{t('xRegister.doctor')}: {r.doctor}{r.doctorRegNo && ` (${r.doctorRegNo})`}<span className="block text-xs text-muted">{[r.doctorAddress, r.prescribedOn && t('xRegister.rxDate', { date: day(r.prescribedOn) })].filter(Boolean).join(' · ')}</span></span>}
-                    {r.note && !r.supplier && !r.patient && <span className="block text-muted">{r.note}</span>}
-                    {r.batch && <span className="block font-mono text-xs text-muted">{t('batches.batchNo')} {r.batch}</span>}
-                  </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    {r.in > 0 && <span className="block font-semibold text-brand-deep">{t('xRegister.in')} {r.in}</span>}
-                    {r.out > 0 && <span className="block font-semibold text-due">{t('xRegister.out')} {r.out}</span>}
-                    <span className="block">{t('xRegister.balance')} <b>{r.balance}</b></span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <table className="mt-2 hidden w-full min-w-[900px] lg:table print:table print:min-w-0 border-collapse text-sm print:text-[10px]">
+            <div className="overflow-x-auto"><FoldTable className="mt-2 w-full border-collapse text-sm print:text-[10px]">
               <thead className="bg-brand-soft text-left text-xs uppercase print:bg-white">
                 <tr>
                   <th className="px-2 py-1">{t('cashTable.date')}</th><th className="px-2 py-1">{t('xRegister.ref')}</th><th className="px-2 py-1">{t('xRegister.party')}</th>
@@ -77,7 +59,7 @@ export function XRegisterScreen({ shopId, shopName, ndps = false }: { shopId: st
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </FoldTable></div>
             </>
           )}
         </section>

@@ -1,13 +1,56 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { shownLocale } from '../i18n'
-import { Card } from '../components/ui'
-import { api } from '../lib/api'
+import { Button, Card, Input } from '../components/ui'
+import { ApiError, api } from '../lib/api'
+import { startExchange } from '../lib/exchange'
 import { formatRupees } from '../lib/format'
+import { shownError } from '../lib/notify'
 import { navigate } from '../router'
 import { DataTable } from '../components/DataTable'
 
 interface Slip { id: string; noteNo: string; amount: number; balance: number; issuedAt: string; validTill: string; status: 'open' | 'used' | 'expired' | 'cancelled'; billNo: string; customerName: string | null; customerPhone: string | null; usedOnBillNo: string | null }
+
+/** A customer's slip, by its QR or its number and code: its credit goes onto the bill being made, whose items stay. */
+function UseSlip() {
+  const { t } = useTranslation()
+  const [no, setNo] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const scanned = no.trim().toUpperCase().startsWith('GKSLIP:')
+  async function apply() {
+    setBusy(true)
+    setError('')
+    try {
+      const s = await api<{ id: string; noteNo: string; balance: number; status: string; validTill: string; customerId: string | null; usedOnBillNo: string | null }>(`/v1/exchange-slips/find?no=${encodeURIComponent(no.trim())}&code=${encodeURIComponent(code.trim())}`)
+      if (s.status === 'used') setError(shownError(t('slip.used', { bill: s.usedOnBillNo ?? '' })))
+      else if (s.status === 'cancelled') setError(shownError(t('slip.cancelled')))
+      else if (s.status === 'expired') setError(t('slip.expired', { date: new Date(`${s.validTill}T00:00`).toLocaleDateString(shownLocale()) }))
+      else {
+        startExchange({ noteId: s.id, noteNo: s.noteNo, total: s.balance, customerId: s.customerId, keepCart: true })
+        navigate('/bill')
+      }
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 404 ? t('slip.notFound') : shownError(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void apply() }} className="flex flex-col gap-2 rounded-card bg-brand-soft p-4">
+      <h2 className="font-bold">{t('slip.use')}</h2>
+      <p className="text-sm text-muted">{t('slip.useHint')}</p>
+      <div className="flex flex-wrap gap-2 lg:max-w-2xl">
+        <Input value={no} onChange={(e) => setNo(e.target.value)} placeholder="CN/2026-27/0003" aria-label={t('slip.number')} className="min-w-0 flex-1 basis-48" />
+        {!scanned && <Input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" placeholder={t('slip.code')} aria-label={t('slip.code')} className="w-24" />}
+        <Button type="submit" busy={busy} disabled={!no.trim() || (!scanned && code.length !== 4)}>{t('slip.apply')}</Button>
+      </div>
+      {error && <p role="alert" className="text-sm text-due">{error}</p>}
+    </form>
+  )
+}
 
 /** Every exchange slip: open ones (credit still owed to customers) first, then used and expired. */
 export function ExchangeSlipsScreen({ shopId }: { shopId: string }) {
@@ -24,9 +67,10 @@ export function ExchangeSlipsScreen({ shopId }: { shopId: string }) {
         <p className="mt-1 text-sm text-muted">{t('slip.registerHint')}</p>
         <p className="mt-2 font-bold">{t('slip.openTotal', { amount: formatRupees(openTotal) })}</p>
       </Card>
+      <UseSlip />
       {slips.isError && <p className="text-sm text-due">{slips.error.message}</p>}
       {list.length > 0 && (
-        <div className="hidden lg:block">
+        <div>
           <DataTable label={t('slip.register')} rows={list} rowKey={(x) => x.id} download="exchange-slips" onRowClick={(x) => navigate(`/print/slip/${x.id}`)}
             columns={[
               { key: 'no', header: t('slipTable.no'), width: 'w-40', sortValue: (x) => x.noteNo, filter: { kind: 'text', value: (x) => x.noteNo }, render: (x) => <b>{x.noteNo}</b>, csv: (x) => x.noteNo },
@@ -42,22 +86,6 @@ export function ExchangeSlipsScreen({ shopId }: { shopId: string }) {
                 render: (x) => <span className={`rounded-full px-2 text-xs font-bold ${tag[x.status]}`}>{t(x.status === 'open' ? 'slip.open' : x.status === 'used' ? 'slip.usedTag' : x.status === 'cancelled' ? 'slip.cancelledTag' : 'slip.expiredTag')}</span>, csv: (x) => x.status },
             ]}
             footer={[t('yearRep.total'), '', '', '', formatRupees(list.reduce((n, x) => n + x.amount, 0)), formatRupees(openTotal), '', '']} />
-        </div>
-      )}
-      {list.length > 0 && (
-        <div className="divide-y divide-line rounded-card bg-white shadow-sm lg:hidden">
-          {list.map((s) => (
-            <button key={s.id} onClick={() => navigate(`/print/slip/${s.id}`)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex flex-wrap items-center gap-2"><b>{s.noteNo}</b>
-                  <span className={`rounded-full px-2 text-xs font-bold ${tag[s.status]}`}>{t(s.status === 'open' ? 'slip.open' : s.status === 'used' ? 'slip.usedTag' : s.status === 'cancelled' ? 'slip.cancelledTag' : 'slip.expiredTag')}</span></span>
-                <span className="truncate text-sm">{s.customerName ?? '—'}{s.customerPhone ? ` · ${s.customerPhone}` : ''}</span>
-                <span className="text-xs text-muted">{day(s.issuedAt)} · {s.billNo} · {s.status === 'used' ? t('slip.usedOn', { bill: s.usedOnBillNo ?? '' }) : `${t('slip.validTill')} ${day(s.validTill)}`}</span>
-              </span>
-              <span className="flex flex-col items-end"><b className={s.status === 'open' ? '' : 'text-muted'}>{formatRupees(s.status === 'open' ? s.balance : s.amount)}</b>
-                {s.status === 'open' && s.balance < s.amount && <span className="text-xs text-muted">{t('slip.ofAmount', { amount: formatRupees(s.amount) })}</span>}</span>
-            </button>
-          ))}
         </div>
       )}
     </div>

@@ -5,19 +5,28 @@ import { Button } from '../components/ui'
 import { api, request } from '../lib/api'
 import { ICONS, nameIn, type Category, type Department } from '../lib/categoryTree'
 import { shrinkPhoto } from '../lib/images'
-import { applyMenu, baseTree, menuNodesQuery, menuPicture, menuTradeOf, useMenuNodes, type MenuNode } from '../lib/menuConfig'
+import { applyMenu, baseTree, menuNodesQuery, menuPicture, menuTradeOf, type MenuNode } from '../lib/menuConfig'
+import { kindArt, pieceKinds } from '../lib/pieceArt'
+import { COUNTER_MENU, COUNTER_NAMES, COUNTER_TREE } from '../lib/pieceMenu'
 import { KINDS_MENU, kindPicture, lookOf, SHOP_KINDS } from '../lib/tradeLook'
 import { LIST_TRADES, type ShopType } from '../lib/reports'
 import { TRADE_MENUS } from '../lib/tradeMenus'
 import { shownError } from '../lib/notify'
 
-interface Row { key: string; kind: 'dept' | 'cat'; hi: string; en: string; gu: string; icon: string; tint: string; ink: string; parent: string | null; hidden: boolean; builtIn: boolean; node?: MenuNode; picture?: string }
+interface Row { key: string; kind: 'dept' | 'cat'; hi: string; en: string; gu: string; icon: string; tint: string; ink: string; parent: string | null; hidden: boolean; builtIn: boolean; node?: MenuNode; picture?: string; /** Shown until there is a picture, in place of the icon. */ art?: string }
 
 const Glyph = ({ name, stroke = 'currentColor' }: { name: string; stroke?: string }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name as keyof typeof ICONS] ?? ICONS.box} /></svg>
 )
 
 const slug = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30)
+
+/** The menus edited here: each trade's own, and the jewellery counter's ornaments. */
+type MenuKey = ShopType | typeof COUNTER_MENU
+const treeOf = (menu: MenuKey) => (menu === COUNTER_MENU ? COUNTER_TREE : baseTree(menu))
+const namesOf = (menu: MenuKey) => (menu === COUNTER_MENU ? COUNTER_NAMES : TRADE_MENUS[menu]!.names)
+/** The counter's own drawing of an ornament, so the admin sees what shops see now. */
+const artOf = (menu: MenuKey, key: string) => { const kind = menu === COUNTER_MENU ? pieceKinds.find((k) => k === key) : undefined; return kind && kindArt(kind, kind === 'payal' ? 'silver' : 'gold') }
 
 /**
  * The platform admin's category menu for kirana shops: every department on the rail and every category tile under it,
@@ -27,11 +36,11 @@ const slug = (text: string) => text.toLowerCase().normalize('NFKD').replace(/[^a
 export function PlatformMenuPanel() {
   const { t, i18n } = useTranslation()
   // Every trade with a menu; trades sharing a tree (hardware, building material) show once.
-  const tradeList = useMemo(() => LIST_TRADES.filter((x) => TRADE_MENUS[x] && menuTradeOf(x) === x), [])
-  const [trade, setTrade] = useState<ShopType>('kirana')
-  const base = baseTree(trade)
+  const tradeList = useMemo(() => LIST_TRADES.filter((x) => TRADE_MENUS[x] && menuTradeOf(x) === x).flatMap((x): MenuKey[] => (x === 'jewellery' ? [x, COUNTER_MENU] : [x])), [])
+  const [trade, setTrade] = useState<MenuKey>('kirana')
+  const base = treeOf(trade)
   const queryClient = useQueryClient()
-  const data = useMenuNodes(trade).data
+  const data = useQuery(menuNodesQuery(trade)).data
   const nodes = useMemo(() => data ?? [], [data])
   const byKey = useMemo(() => new Map(nodes.map((n) => [n.key, n])), [nodes])
   // Placement as if nothing were hidden, so hidden nodes still show here (greyed) and can be shown again.
@@ -39,7 +48,7 @@ export function PlatformMenuPanel() {
   const builtIn = useMemo(() => new Set(base.flatMap((d) => [d.key, ...d.categories.map((c) => c.key)])), [base])
   const row = (x: Department | Category, kind: 'dept' | 'cat', parent: string | null): Row => {
     const n = byKey.get(x.key)
-    return { key: x.key, kind, hi: x.hi, en: x.en, gu: x.gu, icon: x.icon, tint: 'tint' in x ? x.tint : '#eef4f3', ink: 'ink' in x ? x.ink : '#2f5f58', parent, hidden: !!n?.isHidden, builtIn: builtIn.has(x.key), node: n, picture: n ? menuPicture(trade, n) : undefined }
+    return { key: x.key, kind, hi: x.hi, en: x.en, gu: x.gu, icon: x.icon, tint: 'tint' in x ? x.tint : '#eef4f3', ink: 'ink' in x ? x.ink : '#2f5f58', parent, hidden: !!n?.isHidden, builtIn: builtIn.has(x.key), art: artOf(trade, x.key), node: n, picture: n ? menuPicture(trade, n) : undefined }
   }
   const [selected, setSelected] = useState<string>(base[0]?.key ?? '')
   const [creating, setCreating] = useState<'dept' | 'cat' | null>(null)
@@ -63,10 +72,11 @@ export function PlatformMenuPanel() {
       </header>
       <div role="tablist" aria-label={t('menuAdmin.trade')} className="flex flex-wrap gap-2">
         {tradeList.map((x) => (
-          <button key={x} role="tab" aria-selected={x === trade} onClick={() => { setTrade(x); setSelected(baseTree(x)[0]?.key ?? ''); setCreating(null) }}
-            className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${x === trade ? 'border-brand bg-brand text-white' : 'border-line bg-white'}`}>{nameIn(TRADE_MENUS[x]!.names, i18n.language)}</button>
+          <button key={x} role="tab" aria-selected={x === trade} onClick={() => { setTrade(x); setSelected(treeOf(x)[0]?.key ?? ''); setCreating(null) }}
+            className={`min-h-10 rounded-full border px-3 text-sm font-semibold ${x === trade ? 'border-brand bg-brand text-white' : 'border-line bg-white'}`}>{nameIn(namesOf(x), i18n.language)}</button>
         ))}
       </div>
+      {trade === COUNTER_MENU && <p className="rounded-xl bg-brand-soft p-3 text-sm text-brand-strong">{t('menuAdmin.counterHint')}</p>}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex flex-col gap-2">
           {tree.map((d) => {
@@ -165,7 +175,7 @@ function ShopKindPictures() {
 function Thumb({ r, size }: { r: Row; size: string }) {
   return (
     <span className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-xl`} style={{ background: r.tint }}>
-      {r.picture ? <img src={r.picture} alt="" className="h-full w-full object-cover" /> : <Glyph name={r.icon} stroke={r.ink} />}
+      {r.picture ? <img src={r.picture} alt="" className="h-full w-full object-cover" /> : r.art ? <img src={r.art} alt="" className="h-5/6 w-5/6 object-contain" /> : <Glyph name={r.icon} stroke={r.ink} />}
     </span>
   )
 }
@@ -220,7 +230,7 @@ function Editor({ trade, row, kind, departments, onSaved, onCancel }: { trade: s
       <h3 className="text-lg font-bold">{row ? `${row.hi} · ${row.en}` : t(kind === 'dept' ? 'menuAdmin.newDept' : 'menuAdmin.newCat')}</h3>
       <div className="flex items-center gap-3">
         <span className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line" style={{ background: row?.tint ?? '#eef4f3' }}>
-          {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Glyph name={form.icon} stroke={row?.ink} />}
+          {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : row?.art ? <img src={row.art} alt="" className="h-5/6 w-5/6 object-contain" /> : <Glyph name={form.icon} stroke={row?.ink} />}
         </span>
         <div className="flex flex-col gap-2">
           <label className={`flex min-h-11 cursor-pointer items-center rounded-xl border border-brand px-3 font-semibold text-brand-strong ${!key ? 'pointer-events-none opacity-50' : ''}`}>

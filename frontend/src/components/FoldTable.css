@@ -1,0 +1,37 @@
+/* Paper has room for every column, so nothing here is for print. */
+@media screen {
+  .fold-table[data-cut~="1"] > * > tr:not([data-spans]) > :nth-child(1),
+  .fold-table[data-cut~="2"] > * > tr:not([data-spans]) > :nth-child(2),
+  .fold-table[data-cut~="3"] > * > tr:not([data-spans]) > :nth-child(3),
+  .fold-table[data-cut~="4"] > * > tr:not([data-spans]) > :nth-child(4),
+  .fold-table[data-cut~="5"] > * > tr:not([data-spans]) > :nth-child(5),
+  .fold-table[data-cut~="6"] > * > tr:not([data-spans]) > :nth-child(6),
+  .fold-table[data-cut~="7"] > * > tr:not([data-spans]) > :nth-child(7),
+  .fold-table[data-cut~="8"] > * > tr:not([data-spans]) > :nth-child(8),
+  .fold-table[data-cut~="9"] > * > tr:not([data-spans]) > :nth-child(9),
+  .fold-table[data-cut~="10"] > * > tr:not([data-spans]) > :nth-child(10),
+  .fold-table[data-cut~="11"] > * > tr:not([data-spans]) > :nth-child(11),
+  .fold-table[data-cut~="12"] > * > tr:not([data-spans]) > :nth-child(12),
+  .fold-table[data-cut~="13"] > * > tr:not([data-spans]) > :nth-child(13),
+  .fold-table[data-cut~="14"] > * > tr:not([data-spans]) > :nth-child(14),
+  .fold-table[data-cut~="15"] > * > tr:not([data-spans]) > :nth-child(15),
+  .fold-table[data-cut~="16"] > * > tr:not([data-spans]) > :nth-child(16) { display: none; }
+  .fold-table [data-gone] { display: none; }
+  .fold-table th, .fold-table .text-right { white-space: nowrap; }
+  .fold-table [data-fold] { min-width: 9rem; }
+  .fold-table [data-fold]::after { content: attr(data-fold); display: block; margin-top: 1px; font-size: 13px; line-height: 1.35; font-weight: 400; white-space: normal; text-align: left; color: var(--color-muted); }
+  .fold-table[data-tight] [data-fold] { min-width: 6rem; }
+  /* The buttons' cell leaves the columns and lies along the row's foot; the row keeps that much room for it (lib/foldTable). */
+  .fold-table[data-acts] > thead > tr > th:last-child { display: none; }
+  .fold-table[data-acts] > tbody > tr:not([data-spans]) { position: relative; }
+  .fold-table[data-acts] > tbody > tr:not([data-spans]) > td:last-child { position: absolute; left: 0; bottom: 0; width: 100%; padding-block: 0 8px; }
+  .fold-table[data-acts] > tbody > tr:not([data-spans]) > td:not(:last-child) { padding-bottom: calc(var(--acts, 0px) + 6px); }
+  .fold-table[data-acts] > tbody > tr > td:last-child > :is(span, div) { flex-direction: row; justify-content: flex-start; align-items: center; }
+  .fold-table[data-tight] td:has(button, a) > :is(span, div) { flex-direction: column; align-items: stretch; white-space: normal; }
+}
+/* A phone has no room for a filter under each heading. */
+@media screen and (max-width: 639px) {
+  .fold-table thead :is(select, input:not([type='checkbox'])) { display: none; }
+  .fold-table :is(th, td) { padding-inline: 8px; }
+  .fold-table:not([data-tight]) th[data-lead] { min-width: 9rem; }
+}

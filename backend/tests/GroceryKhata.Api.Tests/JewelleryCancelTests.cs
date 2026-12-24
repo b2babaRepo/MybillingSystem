@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using GroceryKhata.Api.Common;
 using GroceryKhata.Api.Ledger;
@@ -56,6 +57,56 @@ public sealed class JewelleryCancelTests(ApiFactory api)
         Assert.Equal((quote.Total, 10_000m, quote.ToPay - 10_000m, 46_800m), (today.Sales, today.Cash, today.Upi, today.OldGold));
         var cash = await shop.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/jewellery/reports/cash");
         Assert.Equal(10_000m, cash.GetProperty("customers")[0].GetProperty("billsCash").GetDecimal());
+    }
+
+    [Fact]
+    public async Task A_discount_comes_off_before_gst_and_a_bank_transfer_keeps_its_number()
+    {
+        var (shop, customer, piece, full) = await CounterAsync(api);
+        object Lines(decimal off) => new[] { new { pieceId = piece.Id, discount = off } };
+        var quote = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { customerId = customer, lines = Lines(1_000m) })).ReadAsync<JewelleryQuoteDto>();
+        Assert.Equal((full.Taxable - 1_000m, 1_000m), (quote.Taxable, quote.Lines[0].Discount));
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { customerId = customer, lines = Lines(full.Taxable) })).StatusCode);
+
+        var billId = Guid.CreateVersion7();
+        object Bill(string mode, string reference) => new
+        {
+            billId, customerId = customer, lines = Lines(1_000m), moneyPaid = quote.ToPay, mode, payments = new[] { new { mode, amount = quote.ToPay, reference } },
+        };
+        // A cheque is not money received yet.
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/bills", Bill("cheque", "004471"))).StatusCode);
+        var sold = await shop.PostJsonAsync("/api/v1/jewellery/bills", Bill("bank", "RTGS SBINR5202612"));
+        Assert.True(sold.IsSuccessStatusCode, await sold.Content.ReadAsStringAsync());
+        Assert.Equal(1_000m, (await shop.GetJsonAsync<JewelleryBillDto>($"/api/v1/jewellery/bills/{billId}")).Lines[0].Discount);
+        var paid = Assert.Single((await shop.GetJsonAsync<BillView>($"/api/v1/bills/{billId}")).Bill.Payments!);
+        Assert.Equal((PaymentMode.Bank, quote.ToPay, "RTGS SBINR5202612"), (paid.Mode, paid.Amount, paid.Reference));
+    }
+
+    [Fact]
+    public async Task Gst_inside_the_price_leaves_what_the_customer_pays_as_quoted()
+    {
+        var (shop, customer, piece, full) = await CounterAsync(api);
+        var lines = new[] { new { pieceId = piece.Id } };
+        var quote = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { customerId = customer, lines, gstIncluded = true })).ReadAsync<JewelleryQuoteDto>();
+        Assert.True(quote.GstIncluded);
+        Assert.Equal(full.Taxable, quote.Taxable + quote.Gst);
+        Assert.Equal(decimal.Round(full.Taxable / 1.03m, 2), quote.Taxable);
+        Assert.Equal(decimal.Round(full.Taxable, 0, MidpointRounding.AwayFromZero), quote.Total);
+
+        // Without GST wins if both are sent.
+        var none = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { customerId = customer, lines, gstIncluded = true, withoutGst = true })).ReadAsync<JewelleryQuoteDto>();
+        Assert.Equal((false, 0m, full.Taxable), (none.GstIncluded, none.Gst, none.Taxable));
+
+        // An estimate keeps the choice, and the bill's own tax adds up to the same.
+        var estimate = await shop.PostJsonAsync("/api/v1/jewellery/estimates", new { id = Guid.CreateVersion7(), customerId = customer, lines, gstIncluded = true });
+        Assert.Contains("\"gstIncluded\":true", await estimate.Content.ReadAsStringAsync());
+        var billId = Guid.CreateVersion7();
+        var sold = await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId, customerId = customer, lines, moneyPaid = quote.ToPay, mode = "upi", gstIncluded = true });
+        Assert.True(sold.IsSuccessStatusCode, await sold.Content.ReadAsStringAsync());
+        var bill = (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{billId}")).Bill;
+        Assert.Equal(quote.Total, bill.Total);
+        var kept = (await shop.GetJsonAsync<JewelleryBillDto>($"/api/v1/jewellery/bills/{billId}")).Lines[0];
+        Assert.Equal((quote.Taxable, quote.Gst), (kept.Taxable, kept.Gst));
     }
 
     [Fact]

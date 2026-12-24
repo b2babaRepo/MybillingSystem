@@ -165,15 +165,7 @@ export function SubsidyFarmersScreen({ shopId, isOwner }: { shopId: string; isOw
 
           <DataTable columns={columns} rows={rows} rowKey={(x) => x.id} onRowClick={(x) => setOpenId(x.id)} selectedKey={openId} label={t('sf.title')} download={total <= PAGE ? 'subsidy-farmers' : undefined}
             empty={list.isSuccess ? <p className="rounded-card bg-white p-4 text-center text-muted">{t('sf.noMatch')}</p> : <p className="p-4 text-center text-muted">…</p>}
-            renderCard={(x) => (
-              <button type="button" onClick={() => setOpenId(x.id)} className="mb-2 flex w-full flex-col gap-1 rounded-card bg-white p-3 text-left text-sm shadow-sm">
-                <span className="flex w-full items-start justify-between gap-2"><b className="text-base">{x.name}</b><span className={`shrink-0 ${pill} ${TONE[x.stage]}`}>{t(`sf.s_${x.stage}`)}</span></span>
-                <span>{x.implement}</span>
-                <span className="text-muted">{place(x)}</span>
-                <span className={x.phone ? 'font-semibold' : 'text-muted'}>{x.phone ?? t(x.doNotContact ? 'sf.dncShort' : 'sf.noNumber')}</span>
-                <span className="flex w-full items-end justify-between gap-2"><SchemePill farmer={x} /><span className="text-right"><NextText farmer={x} /></span></span>
-              </button>
-            )} />
+/>
           {total > PAGE && (
             <div className="flex items-center justify-center gap-3 text-sm">
               <Button tone="plain" disabled={page === 0} onClick={() => setPage(page - 1)}>{t('sf.prev')}</Button>

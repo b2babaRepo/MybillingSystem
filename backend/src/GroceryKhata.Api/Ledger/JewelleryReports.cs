@@ -12,7 +12,10 @@ namespace GroceryKhata.Api.Ledger;
 
 public sealed record StockByKaratDto(string Metal, int Purity, int Pieces, int OnApproval, decimal Gross, decimal Net, decimal Fine, decimal? RatePerGram, decimal? Value);
 public sealed record MetalTotalsDto(string Metal, int Pieces, decimal Gross, decimal Net, decimal Fine, decimal Value, decimal Loose, decimal WithParties, decimal OwedToParties);
-public sealed record StockReportDto(IReadOnlyList<StockByKaratDto> Lines, IReadOnlyList<MetalTotalsDto> Totals, bool RatesMissing);
+public sealed record StockReportDto(IReadOnlyList<StockByKaratDto> Lines, IReadOnlyList<MetalTotalsDto> Totals, bool RatesMissing, IReadOnlyList<WaitingMetalDto>? Waiting = null);
+
+/// <summary>Supplier lots' pieces not weighed and tagged yet: not in the lines or totals.</summary>
+public sealed record WaitingMetalDto(string Metal, int Purity, int Pieces, decimal Gross);
 public sealed record SalesByKaratDto(string Metal, int Purity, int Pieces, decimal Gross, decimal Net, decimal Fine, decimal Taxable, decimal Gst);
 public sealed record SalesReportDto(int Fy, DateOnly From, DateOnly To, IReadOnlyList<SalesByKaratDto> Lines, decimal OldMetalBought, decimal OldMetalFine);
 public sealed record CashCustomerDto(
@@ -85,7 +88,11 @@ public static class JewelleryReportEndpoints
             return new MetalTotalsDto(metal, ls.Sum(l => l.Pieces), ls.Sum(l => l.Gross), ls.Sum(l => l.Net), ls.Sum(l => l.Fine), ls.Sum(l => l.Value ?? 0), loose.GetValueOrDefault(metal),
                 JewelleryMath.Grams(balances.Where(b => b.Metal == metal && b.Fine > 0).Sum(b => b.Fine)), JewelleryMath.Grams(-balances.Where(b => b.Metal == metal && b.Fine < 0).Sum(b => b.Fine)));
         }).ToList();
-        return TypedResults.Ok(new StockReportDto(lines, totals, lines.Any(l => l.RatePerGram is null)));
+        var waiting = (await db.JewelleryLots.AsNoTracking().Where(l => l.TagsDoneAt == null)
+                .Select(l => new { l.Metal, l.Purity, Pieces = (l.BilledPieces ?? 0) - db.JewelleryPieces.Count(p => p.LotId == l.Id), Gross = l.Gross - (l.TaggedGross ?? 0) }).ToListAsync(ct))
+            .GroupBy(l => (l.Metal, l.Purity)).OrderBy(x => x.Key.Metal).ThenByDescending(x => x.Key.Purity)
+            .Select(x => new WaitingMetalDto(x.Key.Metal, x.Key.Purity, x.Sum(l => l.Pieces), x.Sum(l => l.Gross))).ToList();
+        return TypedResults.Ok(new StockReportDto(lines, totals, lines.Any(l => l.RatePerGram is null), waiting));
     }
 
     /// <summary>Jewellery sold in a financial year by metal and purity (cancelled bills and pieces taken back left out), and the old metal bought in.</summary>

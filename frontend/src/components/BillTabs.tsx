@@ -1,12 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { savedFace } from '../lib/saleFace'
 import { navigate } from '../router'
 
-/** One bill form: sale, purchase, sale return and purchase return as tabs (Alt+Shift+1 to 4). */
-export function BillTabs({ path, isOwner, medical, challans = false }: { path: string; isOwner: boolean; medical: boolean; challans?: boolean }) {
+/** A counter that types its bills in the bill screen's grid goes back there from the other tabs. */
+const saleTab = (path: string) => {
+  try { return path !== '/counter' && savedFace() === 'menu' && localStorage.getItem('gk-bill-entry') === 'grid' ? '/bill' : '/counter' } catch { return '/counter' }
+}
+
+/** One bill form: sale, purchase, sale return and purchase return as tabs (Alt+Shift+1 to 9), then old bills and exchange slips. */
+export function BillTabs({ path, isOwner, medical, challans = false, sale = saleTab(path), onPick = navigate }: { path: string; isOwner: boolean; medical: boolean; challans?: boolean; /** The sale screen these tabs stand on. */ sale?: string; onPick?: (path: string) => void }) {
   const { t } = useTranslation()
   const tabs = [
-    { path: '/counter', label: t('billKinds.sale') },
+    { path: sale, label: t('billKinds.sale') },
     // BUSY's one row: estimate, order and challan sit beside the bill (case S1).
     { path: '/estimates', label: t('billKinds.estimate') },
     { path: '/sale-orders', label: t('billKinds.order') },
@@ -14,12 +20,15 @@ export function BillTabs({ path, isOwner, medical, challans = false }: { path: s
     ...(isOwner ? [{ path: '/purchase', label: t('billKinds.purchase') }] : []),
     { path: '/returns/customer', label: t('billKinds.saleReturn') },
     ...(isOwner && medical ? [{ path: '/medical/returns', label: t('billKinds.purchaseReturn') }] : []),
+    // Last, so the keys of the tabs before them stay as shopkeepers know them.
+    { path: '/find-bill', label: t('findBill.short') },
+    { path: '/exchange-slips', label: t('slip.title') },
   ]
-  return <TabRow tabs={tabs} on={path === '/suppliers' ? '/purchase' : path} onPick={navigate} />
+  return <TabRow tabs={tabs} on={path === '/suppliers' ? '/purchase' : path} onPick={onPick} />
 }
 
 /** The row itself: the jewellery counter shows its own panels under the same tabs and keys. */
-export function TabRow({ tabs, on: current, onPick }: { tabs: { path: string; label: string }[]; on: string; onPick: (path: string) => void }) {
+export function TabRow({ tabs, on: current, onPick, joined = false }: { /** Stands inside another bar: no boxes of its own, the open tab is filled. */ joined?: boolean; tabs: { path: string; label: string }[]; on: string; onPick: (path: string) => void }) {
   const { t } = useTranslation()
   const paths = tabs.map((x) => x.path).join('|')
 
@@ -35,14 +44,21 @@ export function TabRow({ tabs, on: current, onPick }: { tabs: { path: string; la
     return () => window.removeEventListener('keydown', onKey)
   }, [paths, onPick])
 
+  // A phone's row scrolls sideways: keep the open tab in sight.
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = row.current, tab = box?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (box && tab) box.scrollLeft = tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2
+  }, [current, paths])
+
   return (
-    <div role="tablist" aria-label={t('billKinds.title')} className="mx-4 mt-3 flex flex-wrap gap-2 max-lg:mx-2 max-lg:mt-2 max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:[scrollbar-width:none] print:hidden">
+    <div ref={row} role="tablist" aria-label={t('billKinds.title')} className={`relative flex flex-wrap max-lg:flex-nowrap max-lg:overflow-x-auto max-lg:[scrollbar-width:none] print:hidden ${joined ? 'gap-0.5' : 'mx-4 mt-3 gap-2 max-lg:mx-2 max-lg:mt-2'}`}>
       {tabs.map((x, i) => {
         const on = x.path === current
         return (
-          <button key={x.path} role="tab" aria-selected={on} onClick={() => onPick(x.path)}
-            className={`rounded-lg border px-3 py-1.5 text-sm max-lg:min-h-11 max-lg:shrink-0 ${on ? 'border-emerald-600 bg-emerald-50 font-medium text-emerald-800' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
-            {x.label} <span className="text-xs text-gray-400 max-lg:hidden">Alt+Shift+{i + 1}</span>
+          <button key={x.path} role="tab" aria-selected={on} onClick={() => onPick(x.path)} title={`Alt+Shift+${i + 1}`} aria-keyshortcuts={`Alt+Shift+${i + 1}`}
+            className={joined ? `min-h-11 rounded-xl px-3 text-[15px] whitespace-nowrap max-lg:shrink-0 ${on ? 'bg-brand font-bold text-white' : 'font-semibold text-ink hover:bg-[#f1f5f4]'}` : `rounded-lg border px-3 py-1.5 text-sm max-lg:min-h-11 max-lg:shrink-0 ${on ? 'border-emerald-600 bg-emerald-50 font-medium text-emerald-800' : 'border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
+            {x.label}
           </button>
         )
       })}
