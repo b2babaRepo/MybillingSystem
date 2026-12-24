@@ -3,9 +3,11 @@ import { RateCardImage } from '../components/RateCardImage'
 import { shopTypes, useShopSettings } from '../lib/reports'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CustomerFinder } from '../components/CustomerFinder'
+import { TabRow } from '../components/BillTabs'
+import { PartyHeader } from '../components/PartyHeader'
+import { PieceFinder } from '../components/PieceFinder'
 import { Button, Drawer } from '../components/ui'
 import { btn } from '../lib/buttonStyles'
 import { api } from '../lib/api'
@@ -13,6 +15,7 @@ import { useCustomers } from '../lib/data'
 import { formatRupees, whatsAppLink } from '../lib/format'
 import { confirmAsk } from '../lib/ask'
 import { GOLD_PURITIES, SILVER_PURITIES, grams, karat, rateMessage, type JewelleryBill, type JewelleryEstimate, type JewelleryPiece, type JewelleryQuote, type MakingType, type Metal, type MetalRates } from '../lib/jewellery'
+import { backDate, backDatedAt, useBillParty, useSyncedParty } from '../lib/billParty'
 import { navigate } from '../router'
 import { ApprovalsPanel, GirviPanel, OrdersPanel, SchemesPanel, type Member } from './JewelleryBookPanels'
 import { JewelleryReportsPanel } from './JewelleryReportsPanel'
@@ -29,7 +32,7 @@ import { DueByPicker } from '../components/DueByPicker'
 import { indiaToday } from '../lib/format'
 import { shownError, shownDone } from '../lib/notify'
 
-type Tab = 'bill' | 'today' | 'buyOld' | 'takeBack' | 'lots' | 'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
+type Tab = 'bill' | 'estimate' | 'today' | 'buyOld' | 'takeBack' | 'lots' | 'stock' | 'rates' | 'girvi' | 'schemes' | 'orders' | 'approvals' | 'workshop' | 'trays' | 'reports'
 const icon = (d: string, size = 18) => <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
 const box = 'h-11 min-w-0 rounded-xl border border-line bg-white px-3 outline-none focus:border-brand-line'
 const num = (v: string) => v.replace(/[^\d.]/g, '')
@@ -76,9 +79,19 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
     { title: t('jwlNav.back'), tone: 'bg-[#f1eafd] text-[#6d28d9]', items: of('workshop', 'lots', 'trays') },
     { title: t('jwlNav.owner'), tone: 'bg-[#edf2f1] text-[#33423d]', items: of('rates', 'reports') },
   ]
-  const elsewhere = daily.some((x) => x.key === shown) ? null : tabs.find((x) => x.key === shown)
+  const elsewhere = shown === 'estimate' || daily.some((x) => x.key === shown) ? null : tabs.find((x) => x.key === shown)
   const overdue = due.some((d) => d.overdue)
-  const open = (key: Tab) => { setTab(key); setMore(false) }
+  const open = useCallback((key: Tab) => { setTab(key); setMore(false) }, [])
+  // The same row as the other shops' bill: each kind of paper opens its jewellery panel.
+  const papers: { path: Tab; label: string }[] = [
+    { path: 'bill', label: t('billKinds.sale') },
+    { path: 'estimate', label: t('billKinds.estimate') },
+    { path: 'orders', label: t('billKinds.order') },
+    { path: 'approvals', label: t('jwl.challanTab') },
+    ...(isOwner ? [{ path: 'lots' as const, label: t('billKinds.purchase') }] : []),
+    { path: 'takeBack', label: t('billKinds.saleReturn') },
+  ]
+  const billing = shown === 'bill' || shown === 'estimate'
   const gold22 = rates.data?.current.find((r) => r.metal === 'gold' && r.purity === 916)
   const stampDue = useScales(shopId).filter((s) => s.isActive && s.stampedUntil && s.daysLeft <= 30)
   const silver = rates.data?.current.find((r) => r.metal === 'silver' && r.purity === 999)
@@ -99,8 +112,8 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
       <nav aria-label={t('jwl.title')} className="flex flex-col gap-3">
         <div className="grid grid-cols-4 gap-1 rounded-2xl bg-white p-1 shadow-sm">
           {daily.map((x) => (
-            <button key={x.key} aria-current={shown === x.key ? 'page' : undefined} onClick={() => open(x.key)}
-              className={`relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-[13px] leading-tight font-bold lg:min-h-12 lg:flex-row lg:gap-2 lg:text-sm ${shown === x.key ? 'bg-brand text-white' : 'text-ink hover:bg-[#f1f5f4]'}`}>
+            <button key={x.key} aria-current={shown === x.key || (billing && x.key === 'bill') ? 'page' : undefined} onClick={() => open(x.key)}
+              className={`relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl px-1 text-center text-[13px] leading-tight font-bold lg:min-h-12 lg:flex-row lg:gap-2 lg:text-sm ${shown === x.key || (billing && x.key === 'bill') ? 'bg-brand text-white' : 'text-ink hover:bg-[#f1f5f4]'}`}>
               {icon(x.d, 22)}{x.label}
               {x.key === 'today' && overdue && <span aria-hidden className="absolute top-2 right-3 h-2.5 w-2.5 rounded-full bg-due" />}
             </button>
@@ -129,9 +142,16 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
           </div>
         )}
       </nav>
+      {papers.some((x) => x.path === shown) && (
+        <div className="flex flex-col gap-2 *:!mx-0 *:!mt-0">
+          <TabRow tabs={papers} on={shown} onPick={open as (path: string) => void} />
+          {billing && <PartyHeader shopId={shopId} path={shown === 'bill' ? '/counter' : '/estimates'} isOwner={isOwner} />}
+        </div>
+      )}
       {shown === 'rates' && <RatesPanel shopId={shopId} shopName={shopName} isOwner={isOwner} rates={rates.data} />}
       {shown === 'stock' && <StockPanel shopId={shopId} isOwner={isOwner} />}
-      {shown === 'bill' && <BillPanel shopId={shopId} isOwner={isOwner} />}
+      {/* Kept behind the other tabs, so a look at an order or a rate does not lose the bill being made. */}
+      <div hidden={!billing}><BillPanel shopId={shopId} isOwner={isOwner} estimating={shown === 'estimate'} onBill={() => open('bill')} /></div>
       {shown === 'girvi' && <GirviPanel shopId={shopId} shopName={shopName} isOwner={isOwner} />}
       {shown === 'schemes' && <SchemesPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'orders' && <OrdersPanel shopId={shopId} />}
@@ -185,7 +205,7 @@ function RatesPanel({ shopId, shopName, isOwner, rates }: { shopId: string; shop
     setMessage('')
     try {
       await api('/v1/jewellery/rates', 'POST', { rates: list })
-      await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery', 'rates'] })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery'] })
       setDraft({})
       setMessage(shownDone(t('jwl.ratesSaved')))
     } catch (e) {
@@ -272,7 +292,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
         ...(isOwner && !d.fromLot && d.cost !== '' ? { cost: Number(d.cost) } : {}) }
       if (editing.id) await api(`/v1/jewellery/pieces/${editing.id}`, 'PUT', body)
       else await api('/v1/jewellery/pieces', 'POST', body)
-      await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery', 'pieces'] })
+      await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery'] })
       // A new piece: keep the form for the next one, same metal, purity and making.
       setEditing(editing.id ? null : { id: null, draft: { ...d, name: '', gross: '', stone: '', huid: '', stoneValue: '', stones: [], cost: '' } })
     } catch (e) {
@@ -376,7 +396,7 @@ function StockPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
           <Button busy={busy} disabled={d.name.trim().length < 1 || !(Number(d.gross) > 0)} onClick={() => void save()}>{editing.id ? t('save') : t('jwl.savePiece')}</Button>
           {editing.id && isOwner && (
-            <button className={`min-h-11 ${btn.dangerOutline}`} onClick={async () => { await api(`/v1/jewellery/pieces/${editing.id}`, 'DELETE'); await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery', 'pieces'] }); setEditing(null) }}>{t('jwl.removePiece')}</button>
+            <button className={`min-h-11 ${btn.dangerOutline}`} onClick={async () => { await api(`/v1/jewellery/pieces/${editing.id}`, 'DELETE'); await queryClient.invalidateQueries({ queryKey: [shopId, 'jewellery'] }); setEditing(null) }}>{t('jwl.removePiece')}</button>
           )}
         </Drawer>
       )}
@@ -398,16 +418,19 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 interface OldDraft { description: string; metal: Metal; gross: string; less: string; reading: string; deduction: string; testedBy: string; rate: string; buyback?: string }
 
-function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
+function BillPanel({ shopId, isOwner, estimating, onBill }: { shopId: string; isOwner: boolean; /** The Estimate tab: the same pieces and prices, saved as an estimate. */ estimating: boolean; onBill: () => void }) {
   // The shop's usual old-metal deductions, filled in on new lines.
   const jwlSettings = useQuery({ queryKey: [shopId, 'jewellery', 'settings'], queryFn: () => api<{ buybackGold: number; buybackSilver: number; outsideOld: number }>('/v1/jewellery/settings') }).data
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const { customers } = useCustomers(shopId)
+  // The customer and the bill's date are picked in the header above, as on the other shops' counter.
   const [customerId, setCustomerId] = useState<string | null>(null)
+  useSyncedParty('customerId', customerId ?? '', (id) => setCustomerId(id || null))
+  const party = useBillParty()
+  const dated = isOwner && !estimating ? backDate(party) : null
   const [lines, setLines] = useState<Line[]>([])
   const [olds, setOlds] = useState<OldDraft[]>([])
-  const [tagText, setTagText] = useState('')
   const [editing, setEditing] = useState<number | null>(null)
   // Made from an estimate: its pieces keep the estimate's rate (the server holds it too).
   const [estimate, setEstimate] = useState<JewelleryEstimate | null>(null)
@@ -417,10 +440,12 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const id = e.key === 'F2' ? 'jwl-tag' : e.key === 'F8' ? 'jwl-pay0' : e.key === 'F10' ? 'jwl-save' : null
-      if (!id) return
+      const el = id && document.getElementById(id) as HTMLInputElement | HTMLButtonElement | null
+      // Behind another tab the keys do nothing: F10 must not save a bill nobody sees.
+      if (!el || el.offsetParent === null) return
+      // Nor under an open form (a new customer being typed), nor again and again while the key is held.
+      if (e.repeat || document.querySelector('[role=dialog], dialog[open]')) { e.preventDefault(); return }
       e.preventDefault()
-      const el = document.getElementById(id) as HTMLInputElement | HTMLButtonElement | null
-      if (!el) return
       if (id === 'jwl-save') { if (!(el as HTMLButtonElement).disabled) el.click() } else { el.focus(); (el as HTMLInputElement).select?.() }
     }
     window.addEventListener('keydown', onKey)
@@ -430,7 +455,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     setSavedBill(null); setLines([]); setOlds([]); setEditing(null); setEstimate(null); setCustomerId(null)
     setPays([{ mode: 'cash', amount: '' }]); setDueOn(''); setPan(''); setError(''); setWithoutGst(false); setDepositFine('')
   }
-  const openEstimates = useQuery({ queryKey: [shopId, 'jewellery', 'estimates', 'open'], queryFn: () => api<JewelleryEstimate[]>('/v1/jewellery/estimates?status=open'), enabled: pickEstimate })
+  const openEstimates = useQuery({ queryKey: [shopId, 'jewellery', 'estimates', 'open'], queryFn: () => api<JewelleryEstimate[]>('/v1/jewellery/estimates?status=open'), enabled: pickEstimate || estimating })
   // Paid one way or several (₹1 lakh cash + the rest by UPI): one row per part.
   const [pays, setPays] = useState<Pay[]>([{ mode: 'cash', amount: '' }])
   const [dueOn, setDueOn] = useState('')
@@ -455,7 +480,8 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   const held = { gold: account ? Math.max(0, -account.gold) : 0, silver: account ? Math.max(0, -account.silver) : 0 }
   const depositMetals = (['gold', 'silver'] as const).filter((m) => held[m] > 0.0005)
   const useMetal: Metal = depositMetals.includes(depositMetal) ? depositMetal : depositMetals[0] ?? 'gold'
-  const depositParty = depositMetals.length > 0 ? account : null
+  // (Not on a back-dated bill: the deposit is valued at today's rate.)
+  const depositParty = depositMetals.length > 0 && !dated ? account : null
   const pureRate = useQuery({ queryKey: [shopId, 'jewellery', 'rates'], queryFn: () => api<MetalRates>('/v1/jewellery/rates') }).data?.current.find((r) => r.metal === useMetal && r.purity === 999)?.sellPerGram ?? 0
   const depositGrams = depositParty ? Math.min(Number(depositFine) || 0, held[useMetal]) : 0
   const depositValue = round2(depositGrams * pureRate)
@@ -470,11 +496,13 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       : { description: o.description || null, metal: o.metal, gross: Number(o.gross), lessWeight: Number(o.less) || null, reading: Number(o.reading), deductionPercent: Number(o.deduction) || 0, testedBy: o.testedBy || null, ratePerGram: Number(o.rate) || null })),
   }
   const quote = useQuery({
-    queryKey: [shopId, 'jewellery', 'quote', JSON.stringify(body)], enabled: lines.length > 0, retry: false,
-    queryFn: () => api<JewelleryQuote>('/v1/jewellery/quote', 'POST', body),
+    queryKey: [shopId, 'jewellery', 'quote', JSON.stringify(body), dated], enabled: lines.length > 0, retry: false,
+    queryFn: () => api<JewelleryQuote>('/v1/jewellery/quote', 'POST', { ...body, billDate: dated }),
   })
   const qd = quote.data
   const toPay = qd ? Math.max(0, qd.toPay) : 0
+  // An estimate already loaded is being billed, on whichever tab.
+  const quoting = estimating && !estimate
   // Money received defaults to what is left to pay; in cash, never more than the day's limit allows.
   const paidFor = qd ? `${qd.toPay}|${qd.khataAdvance ?? 0}|${depositValue}` : null
   const [paidSetFor, setPaidSetFor] = useState<string | null | undefined>(undefined)
@@ -500,28 +528,11 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     setPays([...pays, { mode: free, amount: String(Math.max(0, round2(owed - paid))) }])
   }
 
-  async function addTag() {
-    const text = tagText.trim()
-    if (!text) return
-    setError('')
-    try {
-      const found = await api<JewelleryPiece[]>(`/v1/jewellery/pieces?status=all&q=${encodeURIComponent(text)}`)
-      const p = found.find((x) => !x.sold && !lines.some((l) => l.pieceId === x.id))
-      if (!p) {
-        // Say why: on this bill already, sold before, or no such tag.
-        const onBill = found.find((x) => lines.some((l) => l.pieceId === x.id))
-        const sold = found.find((x) => x.sold)
-        setError(onBill ? t('jwl.tagOnBill', { tag: `J-${onBill.tagNo}` }) : sold ? t('jwl.tagSold', { tag: `J-${sold.tagNo}` }) : t('jwl.tagNotFound', { tag: text }))
-        return
-      }
-      setLines([...lines, { pieceId: p.id, label: `J-${p.tagNo} · ${p.name}`, rate: '', making: '', wastage: '' }])
-      setTagText('')
-    } catch (e) {
-      setError(shownError(e))
-    }
-  }
-
+  // Two presses in one moment (F10 twice) are one bill: the button is not greyed out yet at the second.
+  const saving = useRef(false)
   async function save() {
+    if (saving.current) return
+    saving.current = true
     setBusy(true)
     setError('')
     try {
@@ -529,7 +540,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       const parts = pays.filter((p) => Number(p.amount) > 0).map((p) => ({ mode: p.mode, amount: Number(p.amount) }))
       const saved = await api<JewelleryBill>('/v1/jewellery/bills', 'POST', {
         ...body, billId, estimateId: estimate?.id ?? null, moneyPaid: paid, mode: parts[0]?.mode ?? pays[0].mode, payments: parts.length > 1 ? parts : null,
-        dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null,
+        dueOn: leftOnKhata > 0 && dueOn ? dueOn : null, pan: pan.trim() || null, occurredAt: dated ? backDatedAt(dated) : null,
         ...(depositParty && depositGrams > 0 ? { depositPartyId: depositParty.id, depositFine: depositGrams, depositMetal: useMetal } : {}),
       })
       const done = { billId: saved.billId, total: qd?.total ?? 0, paid, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null }
@@ -540,6 +551,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
     } catch (e) {
       setError(shownError(e))
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
@@ -562,6 +574,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
   function loadEstimate(e: JewelleryEstimate) {
     setEstimate(e)
     setPickEstimate(false)
+    onBill()
     setWithoutGst(!!e.request.withoutGst)
     setCustomerId(e.customerId)
     setEditing(null)
@@ -576,38 +589,38 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
         testedBy: o.testedBy ?? '', rate: o.ratePerGram != null ? String(o.ratePerGram) : '' })))
   }
 
+  const openList = (
+    <div className="flex flex-col gap-1 rounded-xl bg-[#f6faf9] p-2 text-sm">
+      {openEstimates.isLoading && <p className="text-muted">…</p>}
+      {openEstimates.data?.length === 0 && <p className="text-muted">{t('jwl.noOpenEstimates')}</p>}
+      {openEstimates.data?.map((e) => (
+        <button key={e.id} onClick={() => loadEstimate(e)} className="flex justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-white">
+          <span><b>EST-{e.number}</b> · {customers.find((c) => c.id === e.customerId)?.name ?? t('jwl.walkIn')} · {e.quote.lines.map((l) => l.name).join(', ')}</span>
+          <span className="whitespace-nowrap"><b>{formatRupees(e.total)}</b> <span className="text-xs text-muted">{t('jwl.validTill', { date: e.validUntil })}</span></span>
+        </button>
+      ))}
+    </div>
+  )
+
   return (
     <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start">
       <div className="flex flex-col gap-3">
         <section className="flex flex-col gap-2 rounded-card bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2"><b>{t('jwl.addByTag')}</b>
-            <button onClick={() => setPickEstimate(!pickEstimate)} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.fromEstimate')}</button></div>
-          {pickEstimate && (
-            <div className="flex flex-col gap-1 rounded-xl bg-[#f6faf9] p-2 text-sm">
-              {openEstimates.isLoading && <p className="text-muted">…</p>}
-              {openEstimates.data?.length === 0 && <p className="text-muted">{t('jwl.noOpenEstimates')}</p>}
-              {openEstimates.data?.map((e) => (
-                <button key={e.id} onClick={() => loadEstimate(e)} className="flex justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-white">
-                  <span><b>EST-{e.number}</b> · {customers.find((c) => c.id === e.customerId)?.name ?? t('jwl.walkIn')} · {e.quote.lines.map((l) => l.name).join(', ')}</span>
-                  <span className="whitespace-nowrap"><b>{formatRupees(e.total)}</b> <span className="text-xs text-muted">{t('jwl.validTill', { date: e.validUntil })}</span></span>
-                </button>
-              ))}
-            </div>
-          )}
+            {!estimating && <button onClick={() => setPickEstimate(!pickEstimate)} className={`min-h-9 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.fromEstimate')}</button>}</div>
+          {pickEstimate && !estimating && openList}
           {estimate && (
             <p className="flex items-center gap-2 rounded-xl bg-brand-soft px-3 py-2 text-sm font-semibold text-brand-deep">🔒 {t('jwl.estimateLocked', { number: estimate.number, date: estimate.validUntil })}
               <button onClick={() => { setEstimate(null); setLines(lines.map((l) => (l.locked ? { ...l, rate: '', locked: false } : l))) }} aria-label={t('jwl.dropEstimate')} title={t('jwl.dropEstimate')} className="ml-auto h-8 w-8 rounded-full hover:bg-white">×</button></p>
           )}
-          <form onSubmit={(e) => { e.preventDefault(); void addTag() }} className="flex gap-2">
-            <input id="jwl-tag" autoFocus value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder={t('jwl.tagPlaceholder')} aria-label={t('jwl.addByTag')} className={`${box} flex-1 bg-[#f6faf9] font-mono`} />
-            <button className={`min-h-11 rounded-xl px-4 ${btn.solid}`}>{t('jwl.add')}</button>
-          </form>
+          <PieceFinder shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} onError={setError}
+            onPick={(p) => setLines([...lines, { pieceId: p.id, label: `J-${p.tagNo} · ${p.name}`, rate: '', making: '', wastage: '' }])} />
           {error && <p className="text-sm font-semibold text-due">{error}</p>}
         </section>
 
         {qd && qd.lines.length > 0 && (
           <section className="overflow-x-auto rounded-card bg-white shadow-sm">
-            <StackTable className="w-full min-w-[680px] text-sm">
+            <StackTable className="w-full min-w-[600px] text-sm lg:[&_td]:px-1.5 lg:[&_th]:px-1.5">
               <thead className="bg-[#f6faf9] text-left text-xs font-bold text-muted">
                 <tr><th className="px-3 py-2.5">{t('jwl.colItem')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colNet')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colRate')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colMetal')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colWastage')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colMaking')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colStones')}</th><th className="px-2 py-2.5 text-right">{t('jwl.colTotal')}</th><th className="w-20" /></tr>
               </thead>
@@ -620,7 +633,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
                       <tr className="border-t border-line align-top">
                         <td className="min-w-[10rem] px-3 py-2"><b>{l.name}</b>{l.tagNo ? <span className="ml-1.5 font-mono text-xs text-muted">J-{l.tagNo}</span> : null}
                           <div className="text-xs text-muted">{l.metal === 'gold' ? karat(l.metal, l.purity) : `${t('jwl.silver')} ${l.purity}`} · {t('jwl.gross')} {grams(l.gross)}{l.stone ? ` · ${t('jwl.stoneWt')} ${grams(l.stone)}` : ''}{l.huid ? ` · HUID ${l.huid}` : ''}</div></td>
-                        <td className="px-2 py-2 text-right font-semibold">{grams(l.net)}</td>
+                        <td className="px-2 py-2 text-right font-semibold whitespace-nowrap">{grams(l.net)}</td>
                         <td className={`px-2 py-2 text-right ${changed ? 'font-bold text-brand-deep' : ''}`}>{l.fixedPrice ? '—' : <>{estimate && lines[i]?.locked ? '🔒 ' : ''}{formatRupees(l.ratePerGram)}</>}</td>
                         <td className="px-2 py-2 text-right">{l.fixedPrice ? '—' : formatRupees(l.metalValue)}</td>
                         <td className="px-2 py-2 text-right">{l.wastageValue > 0 ? <>{formatRupees(l.wastageValue)}<div className="text-xs text-muted">{l.wastagePercent}%</div></> : '—'}</td>
@@ -695,7 +708,6 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
       </div>
 
       <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm lg:sticky lg:top-20">
-        <CustomerFinder customers={customers} selected={customer} onKhata={0} onPick={setCustomerId} shopId={shopId} canAdd forBill />
         {ready.length > 0 && (
           <label className="flex flex-col gap-1 rounded-xl bg-[#f1eafd] p-3 text-sm font-semibold text-[#6d28d9]">{t('jwl2.useScheme')}
             <select value={schemeMemberId ?? ''} onChange={(e) => setSchemeMemberId(e.target.value || null)} className={`${box} text-ink`}>
@@ -703,7 +715,8 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
               {ready.map((m) => <option key={m.id} value={m.id}>{t('jwl2.schemeOption', { plan: m.plan, number: m.number, paid: formatRupees(m.paidTotal), bonus: formatRupees(m.bonus) })}</option>)}
             </select></label>
         )}
-        {!qd && <p className="py-6 text-center text-muted">{t('jwl.emptyBill')}</p>}
+        {estimating && !qd && <><b>{t('jwl.openEstimates')}</b>{openList}</>}
+        {!qd && !estimating && <p className="py-6 text-center text-muted">{t('jwl.emptyBill')}</p>}
         {qd && (
           <>
             <div className="flex flex-col gap-1 text-sm">
@@ -734,7 +747,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
               <p className={`flex justify-between rounded-xl px-3 py-2 text-lg font-extrabold ${qd.toPay < 0 ? 'bg-due-soft text-due' : 'bg-brand-soft text-brand-deep'}`}><span>{qd.toPay < 0 ? t('jwl.shopPays') : t('jwl.toPay')}</span><span>{formatRupees(Math.abs(qd.toPay))}</span></p>
               {qd.khataAdvance > 0 && qd.toPay > 0 && <p className="text-xs text-muted">{t('jwl2.advanceUsed', { amount: formatRupees(Math.min(qd.khataAdvance, qd.toPay)) })}</p>}
             </div>
-            {depositParty && qd.toPay > 0 && (
+            {!quoting && depositParty && qd.toPay > 0 && (
               <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-bold text-[#a1460a]">{t(useMetal === 'gold' ? 'jwl8.depositTitle' : 'jwl8.depositTitleSilver', { grams: grams(held[useMetal]) })}</p>
@@ -757,7 +770,7 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
               </div>
             )}
             {qd.problems.map((p) => <p key={p} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{p}</p>)}
-            {qd.toPay > 0 && <>
+            {!quoting && qd.toPay > 0 && <>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('jwl.payAllBy')}>
                 {(['cash', 'upi', 'card'] as const).map((m) => (
                   <button key={m} type="button" onClick={() => setPays([{ mode: m, amount: String(owed) }])}
@@ -787,15 +800,16 @@ function BillPanel({ shopId, isOwner }: { shopId: string; isOwner: boolean }) {
                 </div>
               )}
             </>}
-            {qd.panNeeded && (
+            {!quoting && qd.panNeeded && (
               <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.pan')}
                 <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase().slice(0, 10))} placeholder="ABCDE1234F" className={`${box} font-mono`} />
                 <span className="text-xs font-normal text-muted">{t('jwl.panHint')}</span></label>
             )}
-            {!estimate && <button disabled={busy} onClick={() => void saveEstimate()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.saveEstimate')}</button>}
-            <Button id="jwl-save" busy={busy} disabled={cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
+            {quoting && <Button id="jwl-save" busy={busy} onClick={() => void saveEstimate()} className="h-14 text-lg">{t('jwl.saveEstimate')} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span></Button>}
+            {!estimate && !quoting && <button disabled={busy} onClick={() => void saveEstimate()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.saveEstimate')}</button>}
+            {!quoting && <Button id="jwl-save" busy={busy} disabled={cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
               {t('jwl.saveBill', { amount: formatRupees(qd.total) })} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span>
-            </Button>
+            </Button>}
             <p className="text-center text-xs text-muted max-lg:hidden">{t('jwl.keysHint')}</p>
           </>
         )}

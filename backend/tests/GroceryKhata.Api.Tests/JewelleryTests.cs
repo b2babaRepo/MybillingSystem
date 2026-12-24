@@ -117,6 +117,59 @@ public sealed class JewelleryTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Two_counters_cannot_sell_the_same_piece_at_the_same_moment()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Twin Jewellers");
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m } } });
+        var piece = await (await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name = "Ring", metal = "gold", purity = 916, gross = 2m, makingType = "per_piece", makingValue = 500m, fixedPrice = 5_000m })).ReadAsync<JewelleryPieceDto>();
+
+        var tries = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines = new[] { new { pieceId = piece.Id } }, moneyPaid = 5_150m, mode = "upi" })));
+        Assert.Equal(1, tries.Count(r => r.IsSuccessStatusCode));
+        Assert.All(tries.Where(r => !r.IsSuccessStatusCode), r => Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode));
+    }
+
+    [Fact]
+    public async Task A_piece_is_found_by_every_word_of_its_name_in_any_order()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Name Jewellers");
+        foreach (var name in new[] { "Gents ring", "Ladies ring", "Jhumka" })
+            await shop.PostJsonAsync("/api/v1/jewellery/pieces", new { name, metal = "gold", purity = 916, gross = 2m, makingType = "per_piece", makingValue = 500m });
+
+        async Task<string> Find(string q) => string.Join(", ", (await shop.GetJsonAsync<List<JewelleryPieceDto>>($"/api/v1/jewellery/pieces?q={Uri.EscapeDataString(q)}")).Select(p => p.Name).Order());
+        Assert.Equal("Gents ring, Ladies ring", await Find("ring"));
+        Assert.Equal("Gents ring", await Find("RING gents"));
+        Assert.Equal("Jhumka", await Find("jhum"));
+        Assert.Equal("Ladies ring", await Find("J-2"));
+        Assert.Equal("", await Find("ring silver"));
+    }
+
+    [Fact]
+    public async Task The_owner_dates_a_bill_back_within_this_month_only()
+    {
+        var (shop, _) = await api.SignUpGstAsync("Late Jewellers");
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = 10_000m, buyPerGram = 10_000m } } });
+        object Body(DateTimeOffset at, Guid id) => new
+        {
+            billId = id, moneyPaid = 545m, mode = "cash", occurredAt = at,
+            lines = new[] { new { name = "Coin", metal = "gold", purity = 999, gross = 1m, fixedPrice = 1_500m } }, oldMetal = new[] { new { metal = "gold", gross = 0.1m, reading = 100m } },
+        };
+
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(5.5)).DateTime);
+        var monthStart = new DateTimeOffset(today.Year, today.Month, 1, 0, 0, 0, TimeSpan.FromHours(5.5));
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/bills", Body(monthStart.AddMinutes(-1), Guid.CreateVersion7()))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/jewellery/bills", Body(now.AddDays(1), Guid.CreateVersion7()))).StatusCode);
+
+        // The bill and the old gold it took both belong to that day.
+        var id = Guid.CreateVersion7();
+        var saved = await shop.PostJsonAsync("/api/v1/jewellery/bills", Body(monthStart, id));
+        Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        Assert.Equal(monthStart, (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{id}")).Bill.OccurredAt);
+        Assert.Equal(1_000m, (await shop.GetJsonAsync<ExpensePageDto>($"/api/v1/expenses?date={monthStart:yyyy-MM-dd}")).Total);
+    }
+
+    [Fact]
     public async Task A_tagged_piece_sells_once_and_old_gold_pays_part_of_the_bill()
     {
         var (shop, _) = await api.SignUpGstAsync("Soni Jewellers");

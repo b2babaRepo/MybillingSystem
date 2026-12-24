@@ -73,7 +73,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
     : path === '/counter' ? (customer?.creditLimit ? t('partyHead.limit', { amount: formatRupees(customer.creditLimit) }) : null)
     : path === '/returns/customer' ? t('partyHead.refundKhata')
     : path === '/suppliers' || path === '/purchase' ? (supplier?.paymentDays ? t('partyHead.payDays', { days: supplier.paymentDays }) : null)
-    : t('partyHead.expiring', { count: expiring })
+    : path === '/medical/returns' ? t('partyHead.expiring', { count: expiring }) : null
 
   return (
     <section aria-label={t('partyHead.title')} className="mx-4 mt-2 rounded-xl bg-white p-3 max-lg:mx-2 max-sm:p-2 shadow-sm ring-1 ring-gray-200 print:hidden">
@@ -101,10 +101,10 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
           </div>
-          {!id && text === null && counter && (
+          {!id && text === null && (counter || path === '/estimates') && (
             <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
               <button type="button" onClick={() => startAdding('')} className="min-h-11 rounded-xl border-[1.5px] border-brand bg-white px-3.5 text-sm font-bold text-brand-strong hover:bg-brand-soft">+ {t('partyForm.newCustomer')}</button>
-              <span className="text-xs text-muted max-sm:hidden">{t('partyForm.walkIn')}</span>
+              {counter && <span className="text-xs text-muted max-sm:hidden">{t('partyForm.walkIn')}</span>}
             </span>
           )}
           {!buying && customer && made?.id === id && <p role="status" className="mt-1 text-sm font-semibold text-green-800">{t('partyForm.savedToBill')}</p>}
