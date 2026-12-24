@@ -18,6 +18,8 @@
   .fold-table[data-cut~="16"] > * > tr:not([data-spans]) > :nth-child(16) { display: none; }
   .fold-table [data-gone] { display: none; }
   .fold-table th, .fold-table .text-right { white-space: nowrap; }
+  /* The heading keeps to one line; its filter stands on the next, within the column. In the same line it ran over the next heading. */
+  .fold-table th > :is(select, input:not([type='checkbox'])) { display: block; min-width: 4.5rem; }
   .fold-table [data-fold] { min-width: 9rem; }
   .fold-table [data-fold]::after { content: attr(data-fold); display: block; margin-top: 1px; font-size: 13px; line-height: 1.35; font-weight: 400; white-space: normal; text-align: left; color: var(--color-muted); }
   .fold-table[data-tight] [data-fold] { min-width: 6rem; }
