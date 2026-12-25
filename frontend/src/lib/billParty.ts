@@ -4,8 +4,9 @@ import { getSession } from './session'
 /**
  * The party chosen in the bill header: a customer for the sale tabs, a supplier for the buying tabs. Kept for this browser tab.
  * billDate: the sale counter's bill date when the owner dates bills back (yyyy-mm-dd); empty for today.
+ * pos: the state picked on the jewellery bill for its goods to go to; empty to go by the customer. Another customer starts it afresh.
  */
-export interface BillParty { customerId: string; supplierId: string; billDate: string }
+export interface BillParty { customerId: string; supplierId: string; billDate: string; pos: string }
 
 const KEY = 'gk-bill-party'
 const EVENT = 'gk-bill-party'
@@ -18,14 +19,18 @@ function read(): BillParty {
   const shop = shopNow()
   if (cache && cacheShop === shop) return cache
   cacheShop = shop
-  try { const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Partial<BillParty> & { shop?: string }; cache = { customerId: '', supplierId: '', billDate: '', ...(saved.shop === shop ? { customerId: saved.customerId ?? '', supplierId: saved.supplierId ?? '', billDate: saved.billDate ?? '' } : {}) } } catch { cache = { customerId: '', supplierId: '', billDate: '' } }
+  try { const saved = JSON.parse(sessionStorage.getItem(KEY) ?? '{}') as Partial<BillParty> & { shop?: string }; cache = { customerId: '', supplierId: '', billDate: '', pos: '', ...(saved.shop === shop ? { customerId: saved.customerId ?? '', supplierId: saved.supplierId ?? '', billDate: saved.billDate ?? '' } : {}) } } catch { cache = { customerId: '', supplierId: '', billDate: '', pos: '' } }
   return cache!
 }
+
+/** The choices after a change. Another customer drops the state picked for the last one's goods. */
+export const nextParty = (now: BillParty, patch: Partial<BillParty>): BillParty =>
+  ({ ...now, ...(patch.customerId !== undefined && patch.customerId !== now.customerId ? { pos: '' } : null), ...patch })
 
 export function setBillParty(patch: Partial<BillParty>) {
   const now = read()
   if (Object.entries(patch).every(([k, v]) => now[k as keyof BillParty] === v)) return
-  cache = { ...now, ...patch }
+  cache = nextParty(now, patch)
   try { sessionStorage.setItem(KEY, JSON.stringify({ ...cache, shop: cacheShop })) } catch { /* private mode: keep it in memory */ }
   window.dispatchEvent(new Event(EVENT))
 }

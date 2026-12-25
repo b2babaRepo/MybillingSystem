@@ -450,6 +450,42 @@ public sealed class JewelleryTests(ApiFactory api)
         Assert.Equal(without.Total, bill.Total);
     }
 
+    [Theory]
+    [InlineData(null, null, "27", false)]   // a walk-in: the shop's own state (27)
+    [InlineData(null, "24", "24", true)]    // sent to another state, though the buyer has no GSTIN
+    [InlineData("24", null, "24", true)]    // the buyer's GSTIN decides when the counter says nothing
+    [InlineData("24", "27", "27", false)]   // that buyer collecting at the shop: local
+    public async Task The_state_chosen_at_the_counter_decides_IGST_or_CGST_and_SGST(string? buyerState, string? chosen, string expected, bool igst)
+    {
+        var (shop, auth) = await api.SignUpGstAsync("Supply Jewellers");
+        await shop.PostJsonAsync("/api/v1/jewellery/rates", new { rates = new[] { new { metal = "gold", purity = 999, sellPerGram = Pure } } });
+        Guid? customerId = null;
+        if (buyerState is not null)
+        {
+            customerId = Guid.CreateVersion7();
+            Assert.True((await shop.PostJsonAsync("/api/v1/customers", new { id = customerId, name = "Buyer", phone = (string?)null })).IsSuccessStatusCode);
+            using var scope = api.Services.CreateScope();
+            scope.ServiceProvider.GetRequiredService<TenantContext>().SetShop(auth.ShopId!.Value);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Customers.SingleAsync(c => c.Id == customerId)).Gstin = $"{buyerState}AAACS1234F1Z5";
+            await db.SaveChangesAsync();
+        }
+        var lines = new[] { new { name = "Ring", metal = "gold", purity = 916, gross = 5m, makingType = "per_gram", makingValue = 400m, huid = "AB12CD" } };
+        var quote = await (await shop.PostJsonAsync("/api/v1/jewellery/quote", new { customerId, lines })).ReadAsync<JewelleryQuoteDto>();
+        var saved = await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), customerId, lines, moneyPaid = quote.Total, mode = "upi", placeOfSupply = chosen });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var bill = (await (await shop.GetAsync($"/api/v1/bills/{(await saved.ReadAsync<JewelleryBillDto>()).BillId}")).ReadAsync<BillView>()).Bill;
+        Assert.Equal(expected, bill.PlaceOfSupply);
+        Assert.Equal(quote.Total, bill.Total);
+        var line = Assert.Single(bill.Lines);
+        Assert.Equal(igst, line.Igst > 0);
+        Assert.Equal(!igst, line.Cgst > 0 && line.Sgst > 0);
+        Assert.Equal(line.Amount, line.TaxableValue + (line.Cgst ?? 0) + (line.Sgst ?? 0) + (line.Igst ?? 0));
+
+        var wrong = await shop.PostJsonAsync("/api/v1/jewellery/bills", new { billId = Guid.CreateVersion7(), lines, moneyPaid = quote.Total, mode = "upi", placeOfSupply = "99" });
+        Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+    }
+
     [Fact]
     public async Task Gold_without_a_rate_or_HUID_is_flagged_and_helpers_cannot_set_rates_for_other_shops()
     {

@@ -26,11 +26,12 @@ const PAGE = 48
  * opens the piece with how its price is made; from there it goes on the bill. The one search box also takes a scanned
  * tag, which goes straight on the bill. The bill and the money are taken in the bill panel.
  */
-export function PieceTiles({ shopId, onBill, gstWay, onAdd, onRemove, onStock, error, onError, focus, foot, tools, note, forCustomer, onCustomer }: {
-  shopId: string; onBill: string[]; gstWay: GstWay; onAdd: (piece: JewelleryPiece) => void; onRemove: (pieceId: string) => void; onStock: () => void
+export function PieceTiles({ away, shopId, onBill, gstWay, onAdd, onRemove, onStock, error, onError, focus, foot, gst: gstPick, tools, note, forCustomer, onCustomer }: {
+  /** The bill's goods go to another state: IGST. */ away: boolean; shopId: string; onBill: string[]; gstWay: GstWay; onAdd: (piece: JewelleryPiece) => void; onRemove: (pieceId: string) => void; onStock: () => void
   /** Why the last tag was not added; shown in the window's head, which stays in view. */ error: string; onError: (text: string) => void
   /** Start in the search box, ready for the scanner (not on a phone, where it would open the keyboard). */ focus: boolean
   /** The bill so far, along the bottom. */ foot?: ReactNode
+  /** How GST goes on the bill, beside the search. */ gst?: ReactNode
   /** The bar's other buttons, and what opens under it. */ tools: ReactNode; note?: ReactNode
   /** A customer is looking: tag numbers are hidden. */ forCustomer: boolean; onCustomer: () => void
 }) {
@@ -133,6 +134,7 @@ export function PieceTiles({ shopId, onBill, gstWay, onAdd, onRemove, onStock, e
           <input id="jwl-tag" type="search" autoFocus={focus} autoComplete="off" value={text} placeholder={t('pieceShow.scan')} aria-label={t('pieceShow.scan')} title="F2"
             onChange={(e) => { setText(e.target.value); setShown(PAGE); onError('') }} />
         </form>
+        {gstPick}
       </PieceHead>
       {sizing && <PieceSizer sizes={sizes} onChange={(s) => { setSizes(s); saveSizes(s) }} onClose={() => setSizing(false)} />}
       <div className="pt-body">
@@ -188,15 +190,15 @@ export function PieceTiles({ shopId, onBill, gstWay, onAdd, onRemove, onStock, e
       {foot}
       </div>
     </section>
-    {piece && <PieceSheet shopId={shopId} piece={piece} picture={categoryOfPiece(piece, tree).picture} gstWay={gstWay} forCustomer={forCustomer} on={onBill.includes(piece.id)} onClose={() => setOpen(null)}
+    {piece && <PieceSheet away={away} shopId={shopId} piece={piece} picture={categoryOfPiece(piece, tree).picture} gstWay={gstWay} forCustomer={forCustomer} on={onBill.includes(piece.id)} onClose={() => setOpen(null)}
         onAdd={() => { onAdd(piece); setOpen(null) }} onRemove={() => { onRemove(piece.id); setOpen(null) }} />}
     </>
   )
 }
 
 /** One piece close up: its picture and how today's price is made, as the server works it out for the bill. */
-function PieceSheet({ shopId, piece, picture, gstWay, forCustomer, on, onClose, onAdd, onRemove }: {
-  shopId: string; piece: JewelleryPiece; /** The platform's picture of its category. */ picture?: string; gstWay: GstWay; forCustomer: boolean; on: boolean; onClose: () => void; onAdd: () => void; onRemove: () => void
+function PieceSheet({ away, shopId, piece, picture, gstWay, forCustomer, on, onClose, onAdd, onRemove }: {
+  away: boolean; shopId: string; piece: JewelleryPiece; /** The platform's picture of its category. */ picture?: string; gstWay: GstWay; forCustomer: boolean; on: boolean; onClose: () => void; onAdd: () => void; onRemove: () => void
 }) {
   const { t } = useTranslation()
   const quote = useQuery({
@@ -222,7 +224,7 @@ function PieceSheet({ shopId, piece, picture, gstWay, forCustomer, on, onClose, 
           {line.makingAmount > 0 && row(t('jwl.colMaking'), formatRupees(line.makingAmount))}
           {!line.fixedPrice && line.stoneValue > 0 && row(t('jwl.colStones'), formatRupees(line.stoneValue))}
           {!line.fixedPrice && line.hallmarkCharge > 0 && row(t('jwl.otherCharges'), formatRupees(line.hallmarkCharge))}
-          {quote.data.gstCharged && row(t(quote.data.gstIncluded ? 'jwl.gstInside' : 'jwl.gst3'), formatRupees(quote.data.gst))}
+          {quote.data.gstCharged && row(t(quote.data.gstIncluded ? 'jwl.gstInside' : away ? 'jwl.igst3' : 'jwl.gst3'), formatRupees(quote.data.gst))}
           {row(t('pieceShow.priceToday'), formatRupees(quote.data.total), true)}
         </div>
       )}
