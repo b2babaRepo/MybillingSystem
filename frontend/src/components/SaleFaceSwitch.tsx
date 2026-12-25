@@ -1,8 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useSubscription } from '../lib/billing'
 import { allowedFaces, counterPath, saveFace, savedFace, saveJwlView, type SaleFace } from '../lib/saleFace'
 import { currentExchange } from '../lib/exchange'
+import { useWide } from '../lib/useWide'
 import { navigate } from '../router'
 
 const LOOSE = 'gk-loose-bill'
@@ -13,9 +15,9 @@ export function openLooseBill() { try { sessionStorage.setItem(LOOSE, '1') } cat
 export function endLooseBill() { try { sessionStorage.removeItem(LOOSE) } catch { /* no storage */ } }
 
 /** मेन्यू | काउंटर at the top of the sale screen; the choice is kept on this device. */
-/** corner: sits in the top-right corner of the page, on the same row as the page's own buttons.
+/** corner: in the app's top bar on a computer, as the jewellery counter has it; in the page's top right corner on a phone.
  *  The shop's plan (platform admin) may open only one screen: then no switch shows, and the other screen sends you here. */
-export function SaleFaceSwitch({ shopId, face, corner = false, inRow = false, gold = false, onFace }: { shopId: string; face: SaleFace; corner?: boolean; /** Among a row of buttons, which spaces it. */ inRow?: boolean; /** A jewellery-only shop: its counter is the jewellery counter. */ gold?: boolean; /** Both faces are on this very screen: it changes itself. */ onFace?: (face: SaleFace) => void }) {
+export function SaleFaceSwitch({ shopId, face, corner = false, gold = false, onFace }: { shopId: string; face: SaleFace; corner?: boolean; /** A jewellery-only shop: its counter is the jewellery counter. */ gold?: boolean; /** Both faces are on this very screen: it changes itself. */ onFace?: (face: SaleFace) => void }) {
   const { t } = useTranslation()
   const features = useSubscription(shopId).data?.features
   const faces = allowedFaces(features)
@@ -38,6 +40,9 @@ export function SaleFaceSwitch({ shopId, face, corner = false, inRow = false, go
   useEffect(() => {
     if (features && !stays && !onSlip() && !faces.includes(face)) navigate(face === 'menu' ? counter : '/bill')
   }, [features, face]) // eslint-disable-line react-hooks/exhaustive-deps
+  const wide = useWide()
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => setSlot(document.getElementById('head-slot')), [])
   if (faces.length < 2) return null
   const pick = (to: SaleFace) => {
     saveFace(to)
@@ -51,8 +56,9 @@ export function SaleFaceSwitch({ shopId, face, corner = false, inRow = false, go
   ]
   // The bill for things without a tag is neither face.
   const here = gold && !onFace ? null : face
-  return (
-    <div role="group" aria-label={t('saleFace.title')} className={`${corner ? 'absolute right-4 top-4 z-[1] lg:static lg:mt-3 lg:ml-auto lg:mr-4' : stays || inRow ? '' : 'mt-3 ml-auto mr-4'} relative grid w-fit grid-cols-2 rounded-full bg-ground p-1 print:hidden`}>
+  const inHead = corner && wide
+  const group = (
+    <div role="group" aria-label={t('saleFace.title')} className={`${corner && !wide ? 'absolute right-4 top-4 z-[1]' : corner || stays ? 'relative' : 'relative mt-3 ml-auto mr-4'} grid w-fit grid-cols-2 rounded-full bg-ground p-1 print:hidden`}>
       {here && <span aria-hidden className={`absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-brand transition-transform duration-200 ease-out motion-reduce:transition-none ${here === 'counter' ? 'translate-x-full' : ''}`} />}
       {opts.map((o) => (
         <button key={o.face} aria-pressed={here === o.face} onClick={() => pick(o.face)}
@@ -60,4 +66,5 @@ export function SaleFaceSwitch({ shopId, face, corner = false, inRow = false, go
       ))}
     </div>
   )
+  return inHead ? slot && createPortal(group, slot) : group
 }

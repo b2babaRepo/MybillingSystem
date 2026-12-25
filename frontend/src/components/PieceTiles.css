@@ -30,6 +30,13 @@
 .pt-over .pt-top { position: static; }
 .pt-over .pt-head { min-height: 0; border-radius: 8px; }
 .pt-over .pt-find { position: relative; }
+/* The typing grid's own search box stands in the bar like the others. */
+.pt-head > #eg-search-box { order: 3; flex: 1 0 100%; height: 46px; border-radius: 14px; color: var(--color-ink); }
+.pt-head #eg-search-hint { display: none; }
+.pt-scan { order: 4; }
+/* The counter's own looks colour its boxes; in the bar they stand on white. */
+.bill-look .pt-head .pt-find input { color: var(--pt-dark); }
+:is(.bill-look, .bill-over) .pt-gst .text-warn-ink:is(p) { display: none; }
 /* How GST goes on the bill: under the search on a phone, beside it where there is room. It stands on the deep colour. */
 .pt-gst { order: 4; flex: 1 1 200px; min-width: 0; }
 .pt-discard { order: 5; }
@@ -50,6 +57,15 @@
 .pt-group:hover { border-color: var(--link-ink, var(--color-brand)); }
 .pt-group[aria-pressed='true'] { border-color: var(--pt-mid); background: var(--pt-mid); color: #fff; font-weight: 700; }
 @media (pointer: fine) { .pt-rail { scrollbar-width: thin; } }
+/* The other shops' items (CategoryMenu.tsx): a drawn icon where a category or an item has no picture. */
+.pt-group .pt-icon { flex: 1 1 0; display: grid; place-items: center; min-height: 0; width: 42px; max-width: 100%; border-radius: 8px; }
+.pt-icon svg { max-height: 100%; }
+.pt-dept { display: none; }
+.pt-dept img { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; }
+.pt-item .pt-photo { object-fit: contain; }
+.pt-count .pt-qty button { height: 40px; min-height: 0; width: 100%; background: none; color: inherit; font-size: 17px; }
+.pt-count .pt-qty input { width: 100%; height: 38px; font-size: 17px; }
+.pt-bag { min-height: 44px; margin: 0 7px 7px; border: 1.5px solid var(--color-brand); border-radius: 8px; font-weight: 700; color: var(--link-ink, var(--color-brand)); }
 .pt-rail-title, .pt-sizes { display: none; }
 .pt-size { display: grid; flex: 1 1 340px; gap: 4px; min-width: 0; }
 .pt-size legend { padding: 0 0 2px; font-weight: 700; }
@@ -101,7 +117,19 @@
 
 /* A phone needs one search box, the one in the bar. */
 @media (max-width: 639px) { .pt { margin-inline: -16px; } .pt-frame { border-radius: 0; border-inline: 0; } }
+@media (min-width: 1024px) {
+  /* Save bill: the bill's own payment steps, over the window's right side. */
+  .eg-drawer { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(500px, 92vw); overflow-y: auto; overscroll-behavior: contain; background: var(--card, #fff); box-shadow: -18px 0 44px rgb(0 0 0 / .25); }
+}
 @media (min-width: 1024px) { .pt { --pt-foot: 12px; } .pt-top { position: sticky; top: var(--pt-top); } .pt-bar { bottom: 12px; } }
+/* The camera button shares the search's line on a phone, so GST and Discard share the next. */
+@container (max-width: 559.98px) {
+  .pt-head:has(.pt-scan) > :is(.pt-find, #eg-search-box) { flex: 1 0 calc(100% - 60px); }
+  .pt-scan { order: 3; }
+  .pt-head:has(.pt-scan) > .pt-gst { flex-basis: 150px; }
+  /* Beside the bill there is no GST choice here: all of it on one line. */
+  .pt-head:has(.pt-scan):not(:has(.pt-gst)) > :is(.pt-find, #eg-search-box) { flex: 1 1 150px; }
+}
 /* Three to a row on every usual phone. */
 @container (min-width: 340px) { .pt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (min-width: 560px) {
@@ -111,6 +139,8 @@
   .pt-head { flex-wrap: nowrap; gap: 10px; min-height: 70px; padding: 9px 14px; }
   .pt-find { order: 0; flex: 1; height: 48px; }
   .pt-find:has(+ .pt-gst) { flex: 0 1 50%; }
+  .pt-head > #eg-search-box { order: 0; flex: 0 1 50%; height: 48px; }
+  .pt-scan { order: 0; }
   .pt-gst { order: 0; flex: 1; }
   .pt-discard { order: 0; }
   .pt-view { flex: none; }
@@ -137,6 +167,8 @@
   .pt-rail-title button { min-height: 32px; padding: 0 8px; border-radius: 8px; font-size: 14px; color: var(--link-ink, var(--color-brand)); text-decoration: underline; text-underline-offset: 3px; }
   .pt-group { height: var(--cat-h, 92px); padding: 7px 8px 6px; font-size: 16px; }
   .pt-group img { width: auto; max-width: 100%; aspect-ratio: 6 / 5; }
+  .pt-group .pt-icon { width: 60px; }
+  .pt-dept { display: flex; align-items: center; gap: 6px; margin: 6px 2px 0; font-size: 14px; font-weight: 700; color: var(--color-muted); }
   .pt-group img.pt-own { width: auto; aspect-ratio: 1; }
   .pt-list { padding: 14px 18px 18px 8px; }
   .pt-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }

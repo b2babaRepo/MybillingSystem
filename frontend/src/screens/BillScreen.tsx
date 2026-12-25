@@ -3,6 +3,8 @@ import { emptyRef, isRefWay, refProblem, refText, type PayRef } from '../lib/pay
 import { PaymentRefBox } from '../components/PaymentRefBox'
 import { inPacks } from '../lib/packs'
 import { SaleFaceSwitch } from '../components/SaleFaceSwitch'
+import { GstChoice } from '../components/GstChoice'
+import { FindIcon, PieceHead } from '../components/PieceHead'
 import { cartAmount, lineAmount } from '../lib/stripQty'
 import { ShelfCountFix } from '../components/ShelfCountFix'
 import { ownerCreditReason } from '../lib/creditReason'
@@ -41,8 +43,8 @@ import { barcodeIndex, cameraPossible, normBarcode, readScaleLabel, sameItemCode
 const UnknownBarcode = lazy(() => import('../components/UnknownBarcode').then((module) => ({ default: module.UnknownBarcode })))
 const CategoryMenu = lazy(() => import('../components/CategoryMenu').then((module) => ({ default: module.CategoryMenu })))
 // The bill typed as a grid, with the bill tabs and the customer box above it: only for a counter that chose it.
-const EntryFoot = lazy(() => import('../components/EntryFoot').then((module) => ({ default: module.EntryFoot })))
 const TotalCard = lazy(() => import('../components/EntryFoot').then((module) => ({ default: module.TotalCard })))
+const ItemInfoPanel = lazy(() => import('../components/ItemInfoPanel').then((module) => ({ default: module.ItemInfoPanel })))
 const EntryFind = lazy(() => import('../components/EntryFind').then((module) => ({ default: module.EntryFind })))
 const EntryGrid = lazy(() => import('../components/EntryGrid').then((module) => ({ default: module.EntryGrid })))
 const BillTabs = lazy(() => import('../components/BillTabs').then((module) => ({ default: module.BillTabs })))
@@ -52,8 +54,6 @@ const ScanSheet = lazy(() => import('../components/ScanSheet').then((module) => 
 const BillPreview = lazy(() => import('./PrintScreen').then((module) => ({ default: module.BillPreview })))
 import { enqueue } from '../lib/outbox'
 import { useTranslation } from 'react-i18next'
-import { ItemCard } from '../components/ItemCard'
-import { imageUrl } from '../lib/images'
 import { Button, Field, Sheet } from '../components/ui'
 import { SizeSheet } from '../components/SizeSheet'
 import { measure, sizedQuantity, sizedUnits, sizeFits } from '../lib/format'
@@ -79,13 +79,14 @@ import { ItemDetails } from '../components/ItemDetails'
 import { autoDetails } from '../lib/itemDetails'
 import { noNote, noteFields, rememberComment, type BillNote } from '../lib/billComment'
 import { peekCarried, useCarryOnLeave } from '../lib/saleCarry'
-import { PartySync, backDate, backDatedAt, useBillParty } from '../lib/billParty'
+import { PartySync, backDate, backDatedAt, setBillParty, useBillParty } from '../lib/billParty'
 
 // Cement, paint and hardware extras load only for those shops, keeping the kirana counter's first load small.
 const TradeBillPanel = lazy(() => import('./TradeBill').then((module) => ({ default: module.TradeBillPanel })))
 const TradeDelivery = lazy(() => import('./TradeBill').then((module) => ({ default: module.TradeDelivery })))
 
 /** What a bill's delivery section holds, kept with a held bill. */
+type BillEntry = 'pictures' | 'beside' | 'grid'
 interface Delivery { deliveredTo: string; site: string; vehicleNumber: string }
 
 /** Item billing: tap tiles, adjust quantities, choose who pays and how much now. The rest goes on khata. */
@@ -117,11 +118,16 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: price })
   }
   // How items go on the bill: from the pictures, or typed in the grid. Kept on this device.
-  const [grid, setGridState] = useState(() => { try { return localStorage.getItem('gk-bill-entry') === 'grid' } catch { return false } })
-  const setGrid = (on: boolean) => { setGridState(on); setSearch(''); try { localStorage.setItem('gk-bill-entry', on ? 'grid' : 'pictures') } catch { /* storage off */ } if (on) setTimeout(() => document.getElementById('eg-search')?.focus(), 300) }
+  // Pictures take the whole window with the bill opening over them, or stand beside the bill; the grid is for typing.
+  const [entry, setEntryState] = useState<BillEntry>(() => { try { const v = localStorage.getItem('gk-bill-entry'); return v === 'grid' || v === 'beside' ? v : 'pictures' } catch { return 'pictures' } })
+  const setEntry = (to: BillEntry) => { setEntryState(to); setSearch(''); setSheet(false); try { localStorage.setItem('gk-bill-entry', to) } catch { /* storage off */ } if (to === 'grid') setTimeout(() => document.getElementById('eg-search')?.focus(), 300) }
+  const grid = entry === 'grid'
+  const whole = entry === 'pictures'
+  /** The bill panel opens over the items instead of standing beside them. */
+  const over = grid || whole
   const party = useBillParty()
-  /** The bill date in the grid's header: the owner's bills go dated back to it, as on the counter. */
-  const dated = grid && isOwner ? backDate(party) : null
+  /** The bill date in the header above the items: the owner's bills go dated back to it, as on the counter. */
+  const dated = over && isOwner ? backDate(party) : null
   const rank = usePopularOrder(shopId)
   const [search, setSearch] = useState('')
   // "2*aata" or "2*" then a scan: add two. The rest is matched in either script ("aata" finds "आटा").
@@ -341,6 +347,19 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     parkCurrent()
     setCart([]); setCustomerId(''); setPaid(null); setSaved(null)
   }
+  // Something to throw away: items, or a customer already picked.
+  const started = cart.length > 0 || customerId !== ''
+  /** Starts over. Nothing was saved, so stock and khata are untouched; an estimate or order it was made from stays open. */
+  async function discard() {
+    if (!(await confirmAsk(t('itemShow.discardAsk')))) return
+    setCart([]); setCustomerId(''); setPaid(null); setSaved(null); setSearch('')
+    setNote(noNote); setCharges([]); setFieldValues({}); setDueOn(''); setLoanRef(''); setReceived(''); setCreditAsked(false)
+    setRx({ doctorName: '', doctorAddress: '', doctorRegNo: '', patientName: '', patientAddress: '', prescribedOn: '' })
+    setPicked({}); setUnitDetails({}); setMode('cash'); setUpiPart(null); setPayRef(emptyRef()); setBillOff(null); setOffForm(null); setWithoutGst(false); setDelivery()
+    setSpend(null); setApproval(null); setVoucherPay(null); setFromEstimates([]); setFromOrder(null); setOpenLine(null); setMoreLine(null)
+    setBillParty({ billDate: '' })
+    if (keyboardDesk) setTimeout(() => (document.getElementById('eg-search') ?? searchRef.current)?.focus(), 60)
+  }
   async function resumeBill(bill: (typeof held)[number]) {
     let pick: Awaited<ReturnType<typeof take>>
     try {
@@ -398,6 +417,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     setDeliveredTo(next?.deliveredTo ?? '')
     setExtras((current) => ({ ...current, site: next?.site ?? '', vehicleNumber: next?.vehicleNumber ?? '' }))
   }
+  // The header above the items names the same place of supply as the bill.
+  useEffect(() => { setBillParty({ pos: deliveredTo }); return () => setBillParty({ pos: '' }) }, [deliveredTo, customerId])
   // The customer whose place of supply was last offered (once per customer, when their details arrive).
   const stateOffered = useRef('')
   // A saved, held or emptied bill takes its delivery with it.
@@ -484,6 +505,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   // The bill's own panel follows the newest item. On a phone only while its sheet is open: the menu page stays where it is.
   useFollowLine(cart, (line) => (sheet || !window.matchMedia('(max-width: 1023.98px)').matches ? billRef.current?.querySelector(`[data-line="${line}"]`) : null), sheet)
   const [keysHelp, setKeysHelp] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   // A counter PC with a keyboard (no touch): the search box stays ready for the next item or scan.
   const keyboardDesk = typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px) and (pointer: fine)').matches
   const [billBelow, setBillBelow] = useState(true)
@@ -883,9 +905,9 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     else document.getElementById('bill-customer')?.focus()
   }
   // F9: a discount on the whole bill. F8: take off the item added last. F7: keep this bill in its tab and start another.
-  function billDiscount() { if (cart.length > 0 && !billOff) setOffForm((f) => f ?? { value: '', percent: false }) }
-  // The grid is the whole window on a computer: its Save bill opens the payment steps over it, ready for the money.
-  const payInDrawer = grid && !!window.matchMedia?.('(min-width: 1024px)').matches
+  function billDiscount() { if (cart.length > 0 && !billOff) { setOffForm((f) => f ?? { value: '', percent: false }); if (over) setSheet(true) } }
+  // The grid and the pictures are the whole window on a computer: their Save bill opens the payment steps over it, ready for the money.
+  const payInDrawer = over && !!window.matchMedia?.('(min-width: 1024px)').matches
   async function openPay() {
     if (cart.length === 0) return
     if (offForm && Number(offForm.value) > 0) await applyBillOff()
@@ -899,7 +921,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
   }
   const drawerWas = useRef(false)
   useEffect(() => {
-    if (drawerWas.current && !sheet && payInDrawer) document.getElementById('eg-search')?.focus()
+    if (drawerWas.current && !sheet && payInDrawer) (document.getElementById('eg-search') ?? searchRef.current)?.focus()
     drawerWas.current = sheet
   }, [sheet, payInDrawer])
   function removeLast() { setCart((current) => current.slice(0, -1)) }
@@ -960,53 +982,45 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         </div>
       )}
   </>)
-  // With no items the panel is only worth its room for the bill just saved: send it, print it.
-  const justSaved = cart.length === 0 && !!(saved || estimateSaved)
-
-  return (<>
-    {/* The bill tabs on top, as on the counter; typed in a grid, the bill number, date and customer too. */}
-    <Suspense fallback={null}>
-        {/* On a phone the Menu / Counter switch floats in the corner: its own strip, so it never covers what is under it. */}
-        {switchGap && <div className="h-14 lg:hidden" />}
-        {types.some((x) => x !== 'jewellery') && <BillTabs path={estimating ? '/estimates' : '/bill'} sale="/bill" isOwner={isOwner} medical={types.includes('medical')} challans={types.some((x) => x !== 'kirana')}
-          // An estimate is made on this same page, so its Sale tab turns it back into a bill (the items stay).
-          onPick={(to) => { if (to !== '/bill' || !estimating) navigate(to); else if (cart.length === 0) setEstimating(false); else void confirmAsk(t('estimate.leaveAsk')).then((yes) => { if (yes) setEstimating(false) }) }} />}
-        {grid && <PartyHeader shopId={shopId} path={estimating ? '/estimates' : '/counter'} isOwner={isOwner} />}
-        {grid && <PartySync kind="customerId" local={customerId} setLocal={pickCustomer} />}
-      </Suspense>
-    <div className={`flex flex-col gap-3 p-4 ${grid ? 'lg:pt-3' : 'lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(560px,45%)]'}`}>
-      {/* Desktop: items on the left, the bill on the right (always in view). A phone shows them one under the other. */}
-      <div className={`flex flex-col gap-3 lg:col-start-1 ${grid ? 'eg-top' : ''}`}>
-      {grid && held.length > 0 && <div>{heldBar}</div>}
-      {exchange && (
-        <div className="flex items-center gap-2 rounded-[14px] bg-warn-soft p-3 text-sm text-amber-950">
-          <span className="flex-1">{t('exchange.banner', { note: exchange.noteNo, amount: formatRupees(exchange.total) })}</span>
-          <button onClick={() => { endExchange(); setExchangeState(null) }} className={`min-h-9 px-2 text-xs ${btn.link}`}>{t('exchange.cancel')}</button>
-        </div>
-      )}
-      {!exchange && openShift && (
-        <div className="eg-bar flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => navigate('/shifts')} className="flex min-h-10 items-center rounded-full bg-brand-soft px-3.5 text-sm font-bold text-brand-deep">{t('shift.chipOpen', { counter: openShift.counter })}</button>
-        </div>
-      )}
-      <div className="eg-bar eg-tools flex flex-wrap items-center gap-2">
-        {grid && (
-          <Suspense fallback={<span className="h-14 flex-1 basis-full lg:basis-64" />}>
-            <EntryFind products={products} customers={customers} onCustomer={pickCustomer} onLoose={(name) => setLoose({ name, unit: 'piece' })}
+  // What the jewellery counter keeps under More, here too: how the items are shown, the preview and the keys.
+  const icon = (d: string) => <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={d} /></svg>
+  const choices: { key: string; label: string; d: string; on: boolean; pick: () => void; only?: string }[] = [
+    { key: 'pictures', label: t('pieceShow.pictures'), d: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', on: entry === 'pictures', pick: () => setEntry('pictures') },
+    { key: 'beside', label: t('pieceShow.beside'), d: 'M4 5h16v14H4zM14 5v14', on: entry === 'beside', pick: () => setEntry('beside'), only: 'max-lg:hidden' },
+    { key: 'grid', label: t('entryGrid.grid'), d: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14', on: grid, pick: () => setEntry('grid') },
+    { key: 'preview', label: t('billPreview.toggle'), d: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5', on: preview, pick: togglePreview, only: 'max-xl:hidden' },
+    { key: 'keys', label: t('keys.title'), d: 'M3 6h18v12H3zM7 10h.01M12 10h.01M17 10h.01M8 14h8', on: keysHelp, pick: () => setKeysHelp((v) => !v), only: 'max-lg:hidden' },
+  ]
+  const moreButton = (
+    <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-[15px] font-semibold whitespace-nowrap ${menuOpen ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-[#f1f5f4]'}`}>
+      {icon(choices[0]!.d)}{t('jwlNav.more')} <span aria-hidden>{menuOpen ? '▴' : '▾'}</span></button>
+  )
+  const morePanel = menuOpen && (
+    <div className="mx-4 mt-2 grid gap-x-3 rounded-2xl bg-white p-3 shadow-sm max-lg:mx-2 max-lg:grid-cols-2 lg:grid-cols-5">
+      {choices.map((x) => (
+        <button key={x.key} type="button" aria-pressed={x.on} onClick={() => { x.pick(); setMenuOpen(false) }} className={`flex min-h-14 items-center gap-2.5 rounded-xl p-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4] ${x.on ? 'bg-brand-soft text-brand-strong' : ''} ${x.only ?? ''}`}>
+          <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-strong">{icon(x.d)}</span>{x.label}</button>
+      ))}
+    </div>
+  )
+  const gstChoice = <GstChoice registered={picksState} shopGstin={settings?.gstin} supply={taxState ?? null} way={withoutGst ? 'none' : 'in'} ways={['in', 'none']} onWay={(w) => setWithoutGst(w === 'none')}
+        isOwner={isOwner} place={!estimating} fixed={!!buyerState} onPlace={(state) => { const away = state !== shopState; setDeliveredTo(away ? state : ''); if (away) setDeliveryOpen(true) }} />
+  /** The one bar over the pictures and the grid: the search, how GST goes on the bill, and starting over. */
+  const bar = (
+    <PieceHead forCustomer={false} onCustomer={() => {}} error="" tools={<>
+      {/* Typing in the grid, it is on the bill that opens. */}
+      {started && !grid && <button type="button" className="pt-cv pt-discard" onClick={() => void discard()}>{t('jwl.discardBill')}</button>}
+    </>}>
+      {grid ? (
+        <Suspense fallback={<span id="eg-search-box" />}>
+          <EntryFind products={products} customers={customers} onCustomer={pickCustomer} onLoose={(name) => setLoose({ name, unit: 'piece' })}
               onAdd={(p, n) => { setScanMiss(null); add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: p.sellingPrice }, false, n) }}
               onCode={async (code, n) => { if (addByBarcode(code, n) || (products.some((x) => x.tracksSerials) && await addBySerial(code))) return true; if (/^\d{8,14}$/.test(code)) setScanMiss(code); return false }} />
-          </Suspense>
-        )}
-        <span role="group" aria-label={t('entryGrid.face')} className="flex h-12 shrink-0 items-center gap-1 rounded-[14px] bg-[#edf2f1] p-1">
-          {([false, true] as const).map((on) => (
-            <button key={String(on)} type="button" aria-pressed={grid === on} onClick={() => { if (grid !== on) setGrid(on) }}
-              className={`h-10 rounded-[10px] px-3 text-sm font-bold ${grid === on ? 'bg-brand text-white' : 'text-muted'}`}>{t(on ? 'entryGrid.grid' : 'entryGrid.pictures')}</button>
-          ))}
-        </span>
-        {grid && switchGap && <span className="hidden lg:block"><SaleFaceSwitch shopId={shopId} face="menu" inRow /></span>}
-        <span className={`relative min-w-0 flex-1 basis-56 ${grid ? 'hidden' : ''}`}>
-        <span aria-hidden className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-muted"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-3.5-3.5" /></svg></span>
-        <input
+        </Suspense>
+      ) : (
+        <div className="pt-find" role="search">
+          <FindIcon />
+          <input
           ref={searchRef}
           autoFocus={keyboardDesk}
           value={search}
@@ -1038,15 +1052,47 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           }}
           placeholder={t('barcodeBill.search')}
           aria-label={t('search')}
-          className="h-12 w-full rounded-2xl border border-line bg-white pl-11 pr-4 text-[17px] shadow-sm outline-none transition focus:border-brand-line focus:ring-4 focus:ring-brand-line/10"
+          type="search" autoComplete="off" title="F2"
         />
-        </span>
-        <button onClick={togglePreview} aria-pressed={preview} title={t('billPreview.toggle')}
-          className={`hidden h-12 shrink-0 items-center gap-1.5 rounded-[14px] border px-3 font-semibold xl:flex ${preview ? 'border-[#1d4ed8] bg-[#1d4ed8] text-white shadow-md shadow-[#1d4ed8]/30' : 'border-transparent bg-[#e8effd] text-[#1d4ed8] hover:bg-[#dbe5fc]'}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6" /></svg>{t('billPreview.toggle')}</button>
-        <button onClick={() => setKeysHelp((v) => !v)} aria-pressed={keysHelp} title={`${t('keys.title')} (?)`}
-          className={`hidden h-12 shrink-0 items-center gap-1.5 rounded-[14px] border px-3 font-semibold lg:flex ${keysHelp ? 'border-ink bg-ink text-white shadow-md' : 'border-transparent bg-[#edf2f1] text-ink hover:bg-[#e1e8e5]'}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10" /></svg>{t('keys.button')}</button>
-        {canScan && <button onClick={() => setScanning(true)} aria-label={t('barcodeBill.scan')} className={`flex h-12 shrink-0 items-center gap-1.5 rounded-2xl px-4 ${btn.solid}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M4 7h3l2-3h6l2 3h3v13H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7" /></svg>{t('barcodeBill.scan')}</button>}
-      </div>
+        </div>
+      )}
+      {canScan && <button type="button" onClick={() => setScanning(true)} aria-label={t('barcodeBill.scan')} title={t('barcodeBill.scan')} className="pt-cv pt-scan"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d="M4 7h3l2-3h6l2 3h3v13H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7" /></svg></button>}
+      {/* Over the pictures only: beside the bill, and from the grid, the bill itself has the choice. */}
+      {whole && <div className="pt-gst">{gstChoice}</div>}
+    </PieceHead>
+  )
+
+  // With no items the panel is only worth its room for the bill just saved: send it, print it.
+  const justSaved = cart.length === 0 && !!(saved || estimateSaved)
+
+  return (<>
+    {/* The bill tabs on top, as on the counter; typed in a grid, the bill number, date and customer too. */}
+    <Suspense fallback={null}>
+        {/* On a phone the Menu / Counter switch floats in the corner: its own strip, so it never covers what is under it. */}
+        {switchGap && <div className="h-16 lg:hidden" />}
+        {types.some((x) => x !== 'jewellery') && <BillTabs extra={moreButton} path={estimating ? '/estimates' : '/bill'} sale="/bill" isOwner={isOwner} medical={types.includes('medical')} challans={types.some((x) => x !== 'kirana')}
+          // An estimate is made on this same page, so its Sale tab turns it back into a bill (the items stay).
+          onPick={(to) => { if (to !== '/bill' || !estimating) navigate(to); else if (cart.length === 0) setEstimating(false); else void confirmAsk(t('estimate.leaveAsk')).then((yes) => { if (yes) setEstimating(false) }) }} />}
+        {morePanel}
+        {/* On a phone the pictures come first: the customer is picked on the bill that opens over them. */}
+        {over && <div className={whole ? 'max-lg:hidden' : ''}><PartyHeader shopId={shopId} path={estimating ? '/estimates' : '/counter'} isOwner={isOwner} /></div>}
+        {over && <PartySync kind="customerId" local={customerId} setLocal={pickCustomer} />}
+      </Suspense>
+    <div className={`flex flex-col gap-3 p-4 ${over ? 'bill-over lg:pt-3' : 'lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(560px,45%)]'}`}>
+      {/* Desktop: items on the left, the bill on the right (always in view). A phone shows them one under the other. */}
+      <div className={`flex flex-col gap-3 lg:col-start-1 ${grid ? 'eg-top' : ''}`}>
+      {over && held.length > 0 && <div>{heldBar}</div>}
+      {exchange && (
+        <div className="flex items-center gap-2 rounded-[14px] bg-warn-soft p-3 text-sm text-amber-950">
+          <span className="flex-1">{t('exchange.banner', { note: exchange.noteNo, amount: formatRupees(exchange.total) })}</span>
+          <button onClick={() => { endExchange(); setExchangeState(null) }} className={`min-h-9 px-2 text-xs ${btn.link}`}>{t('exchange.cancel')}</button>
+        </div>
+      )}
+      {!exchange && openShift && (
+        <div className="eg-bar flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => navigate('/shifts')} className="flex min-h-10 items-center rounded-full bg-brand-soft px-3.5 text-sm font-bold text-brand-deep">{t('shift.chipOpen', { counter: openShift.counter })}</button>
+        </div>
+      )}
       {keysHelp && (
         <div className="hidden rounded-[14px] bg-white p-3 text-sm lg:block">
           <p className="mb-1 font-bold">{t('keys.title')}</p>
@@ -1080,8 +1126,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           )}
         </div>
       )}
-      {/* One layout at every size (layout A): department rail, its category tiles and best sellers, and typed matches, all in
-          this one frame; the bill sits beside it on a wide screen and below it on a phone. */}
+      {(grid || preview) && <div className={`pt pt-over ${grid ? 'from-right' : 'max-xl:hidden'}`}>{bar}</div>}
+      {/* The jewellery counter's window for every shop: categories as pictures, their items, the search in the bar on top. */}
       {grid ? (
         <div className={preview ? 'xl:hidden' : ''}>
           <Suspense fallback={null}>
@@ -1094,63 +1140,26 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         </div>
       ) : (
         <div className={preview ? 'xl:hidden' : ''}>
-          <Suspense fallback={null}>
-            <CategoryMenu embedded search={searchText} products={products} rank={rank} billItems={cart.length} onClose={() => {}}
+          <Suspense fallback={<div className="pt pt-over">{bar}</div>}>
+            <CategoryMenu embedded head={bar} onSearch={setSearch} search={searchText} products={products} rank={rank} billItems={cart.length} onClose={() => {}}
               offerOf={(p) => { const o = p.sellingPrice > 0 ? bestOffer(offers, p) : null; return o ? { price: offerPrice(o, p.sellingPrice), name: o.name } : null }}
               quantities={new Map(cart.filter((l) => l.productId && !l.bags).map((l) => [l.productId!, l.quantity]))}
               bagCounts={new Map(cart.filter((l) => l.productId && l.bags).map((l) => [l.productId!, l.bags!]))}
               onAddBag={addBag}
               onAdd={(p) => void addFromMenu(p)}
-              onLess={(p) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, round2(cart[i].quantity - 1)) }}
-              onSet={(p, n) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, n) }} />
+              onLess={(p) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) { if (cart[i].quantity > 1) setQuantity(i, round2(cart[i].quantity - 1)); else setCart((c) => c.filter((_, k) => k !== i)) } }}
+              onSet={(p, n) => { const i = cart.findIndex((l) => l.productId === p.id && !l.bags); if (i >= 0) setQuantity(i, n) }}
+              foot={whole && cart.length > 0 && (
+                <div className="pt-bar">
+                  <p aria-live="polite">{t('pieceShow.barCount', { count: cart.length })}<small>{cart.map((l) => l.name).reverse().join(', ')}</small></p>
+                  <b>{formatRupees(due)}</b>
+                  <button type="button" onClick={() => setSheet(true)}>{t('pieceShow.seeBill')}</button>
+                  <button type="button" className="pt-pay" onClick={() => void openPay()}>{t(estimating ? 'estimate.save' : 'pieceShow.takePayment')}</button>
+                </div>
+              )} />
           </Suspense>
         </div>
       )}
-      <div className={`grid grid-cols-3 gap-2 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 ${preview ? 'xl:hidden' : ''} hidden`}>
-        {groups.map((entry) => entry.kind === 'style' ? (
-          <ItemCard
-            key={`style-${entry.name}`}
-            compact
-            item={entry.items[0]}
-            imageUrl={imageUrl(shopId, entry.items[0].id, entry.items[0].imageAt, 'thumb')}
-            title={entry.name}
-            subtitle={(() => {
-              const offer = entry.items.map((p) => bestOffer(offers, p)).find(Boolean)
-              return offer
-                ? <span><span className="mr-1 rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-warn-ink">🏷 {offer.kind === 'percent' ? `${offer.value}%` : formatRupees(offer.value)} {t('offers.off')}</span>{t('styles.count', { count: entry.items.length })}</span>
-                : t('styles.count', { count: entry.items.length })
-            })()}
-            badge={cart.filter((l) => entry.items.some((p) => p.id === l.productId)).reduce((n, l) => n + l.quantity, 0) || undefined}
-            onClick={() => setStylePick(entry.name)}
-          />
-        ) : ((p) => (
-          <ItemCard
-            key={p.id}
-            compact
-            item={p}
-            imageUrl={imageUrl(shopId, p.id, p.imageAt, 'thumb')}
-            title={p.name}
-            subtitle={p.sellingPrice > 0
-              ? ((offer) => offer
-                ? <span><s className="text-muted">{formatRupees(p.sellingPrice)}</s> <b className="text-brand-strong">{formatRupees(offerPrice(offer, p.sellingPrice))}</b> <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-warn-ink">🏷 {offer.name}</span></span>
-                : <span><b className="text-ink">{formatRupees(p.sellingPrice)}</b>/{t(`units.${p.unit}`)}</span>)(bestOffer(offers, p))
-              : t('stock.noPrice')}
-            badge={cart.filter((l) => l.productId === p.id).reduce((n, l) => n + l.quantity, 0) || undefined}
-            onClick={() => add({ productId: p.id, name: p.name, quantity: 1, unit: p.unit, unitPrice: p.sellingPrice })}
-          />
-        ))(entry.product))}
-        {/* Building-material bills carry transport and loading as their own lines. */}
-        {types.includes('building_materials') && (['transport', 'loading'] as const).map((charge) => (
-          <button key={charge} onClick={() => setLoose({ name: t(`charge.${charge}`), unit: 'piece' })}
-            className="min-h-20 rounded-xl border-2 border-dashed border-udhaar p-2 font-semibold text-udhaar">
-            + {t(`charge.${charge}`)}
-          </button>
-        ))}
-        <button onClick={() => setLoose({ name: '', unit: 'kg' })} className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-card border-2 border-dashed border-brand/30 bg-brand-soft/40 p-2 font-semibold text-brand-strong hover:bg-brand-soft">
-          + {t('addLooseItem')}
-        </button>
-      </div>
-
       {stylePick && (
         <Sheet title={stylePick} onClose={() => setStylePick(null)}>
           <p className="-mt-1 mb-2 text-sm text-muted">{(() => { const own = products.find((p) => p.styleName?.trim() === stylePick && (p.sizeLabel || p.colourLabel)); const n = typeNames(own, t); return own ? t('styles.pickOf', { names: `${n.size} · ${n.colour}` }) : t('styles.pick') })()}</p>
@@ -1190,31 +1199,30 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
       )}
 
       </div>
-      {/* The rest of the window under the grid: charges, tax, note, price and the grand total. */}
+      {/* Under the grid: the newest item's details, and the total. Charges, a discount and a note are on the bill its button opens. */}
       {grid && !justSaved && (
-        <Suspense fallback={<div className="h-56 max-lg:hidden" />}>
-          <EntryFoot charges={charges} setCharges={setCharges} amountOf={(c) => chargeValue(c, promoTotal)} off={billOff?.amount ?? null} offForm={offForm} setOffForm={setOffForm} onOff={() => void applyBillOff()}
-            onOffRemove={() => { setCart(billOff!.before); setBillOff(null) }} tax={taxInvoice ? tax : null}
-            taxNote={t(picksState && withoutGst ? 'gstLine.withoutGst' : shopState ? 'gstLine.supply' : 'gstLine.plain')} taxOpen={taxOpen} setTaxOpen={setTaxOpen}
-            gst={picksState ? { without: withoutGst, set: setWithoutGst } : null} noteOn={note.text !== ''} note={<BillCommentBox shopId={shopId} value={note} onChange={setNote} />}
-            totals={<TotalCard total={exact(total)} action={t(estimating ? 'estimate.save' : 'saveBill')} disabled={cart.length === 0} onAction={() => void openPay()} rows={[
+        <Suspense fallback={<div className="h-44 max-lg:hidden" />}>
+          <div className="flex items-start gap-3 max-lg:hidden">
+          <div className="min-w-0 flex-1">{cart.length > 0 && <ItemInfoPanel shopId={shopId} product={products.find((p) => p.id === cart[cart.length - 1]!.productId)} rate={cart[cart.length - 1]!.unitPrice} showCost={isOwner} className="bg-white" />}</div>
+          <div className="w-80 shrink-0"><TotalCard total={formatRupees(total)} action={t(estimating ? 'estimate.save' : 'pieceShow.takePayment')} disabled={cart.length === 0} onAction={() => void openPay()} rows={[
               [t('entryGrid.sum', { count: cart.length, qty: round2(cart.reduce((n, l) => n + (l.bags ?? l.quantity), 0)) }), exact(cartTotal)],
               ...(round2(cartTotal - promoTotal + pointsOff) > 0 ? [[t('entryGrid.offers'), exact(-round2(cartTotal - promoTotal + pointsOff))] as [string, string]] : []),
               ...(taxInvoice ? [[t('entryGrid.inside'), exact(tax.tax)] as [string, string]] : []),
-              [t('entryGrid.charges'), exact(chargesTotal)],
+              ...(chargesTotal > 0 ? [[t('entryGrid.charges'), exact(chargesTotal)] as [string, string]] : []),
               ...(settings?.roundBills ? [[t('billFormat.roundOff'), exact(roundOff)] as [string, string]] : []),
-            ]} />} />
+            ]} /></div>
+          </div>
         </Suspense>
       )}
-      {grid && sheet && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setSheet(false)} className="fixed inset-0 z-20 bg-black/40 max-lg:hidden" />}
-      <div className={`flex flex-col gap-3 ${!grid ? 'lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto' : justSaved ? '' : sheet ? 'eg-drawer' : 'lg:hidden'}`}>
-      {!grid && heldBar}
+      {over && sheet && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setSheet(false)} className="fixed inset-0 z-20 bg-black/40 max-lg:hidden" />}
+      <div className={`flex flex-col gap-3 ${!over ? 'lg:sticky lg:top-20 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto' : justSaved ? (whole ? 'order-first' : '') : sheet ? 'eg-drawer' : whole ? 'hidden' : 'lg:hidden'}`}>
+      {!over && heldBar}
       {/* Phones: the bill opens as a sheet over the menu, so the shopkeeper never scrolls away from the items. */}
       {sheet && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setSheet(false)} className="fixed inset-0 z-20 bg-black/40 lg:hidden" />}
       <div ref={billRef} role={sheet ? 'dialog' : undefined} aria-modal={sheet || undefined} aria-label={sheet ? t('billStyle.sheet') : undefined}
         className={`@container rounded-card bg-white p-3 ${estimating ? 'ring-4 ring-[#1e40af]' : ''} ${sheet ? 'max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[10vh] max-lg:z-30 max-lg:overflow-y-auto max-lg:overscroll-contain max-lg:rounded-b-none max-lg:rounded-t-3xl max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))] max-lg:shadow-2xl' : ''}`}>
         {sheet && (
-          <div className={`sticky -top-3 z-[1] -mx-3 -mt-3 mb-2 flex items-center justify-between rounded-t-3xl bg-white px-4 pt-2 pb-1 ${grid ? '' : 'lg:hidden'}`}>
+          <div className={`sticky -top-3 z-[1] -mx-3 -mt-3 mb-2 flex items-center justify-between rounded-t-3xl bg-white px-4 pt-2 pb-1 ${over ? '' : 'lg:hidden'}`}>
             <span aria-hidden="true" className="absolute left-1/2 top-1.5 h-1.5 w-10 -translate-x-1/2 rounded-full bg-line lg:hidden" />
             <span className="pt-2 text-base font-bold">{t('billStyle.sheet')} · {t('billBar', { count: cart.length })}</span>
             <button type="button" onClick={() => setSheet(false)} className={`mt-1 min-h-11 px-3 text-sm ${btn.quiet}`}>{t('billStyle.closeSheet')} ✕</button>
@@ -1686,16 +1694,7 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
           )}
           {settings && (
             <div className="mt-2 text-sm">
-              {picksState && (
-                <label className="mb-1 flex items-center justify-between gap-2">
-                  <span className="font-semibold text-muted">{t('gstLine.kind')}</span>
-                  <select value={withoutGst ? 'none' : 'gst'} onChange={(e) => setWithoutGst(e.target.value === 'none')} className="h-11 min-w-0 rounded-xl border border-line bg-white px-2 font-semibold">
-                    <option value="gst">{t('gstLine.gstBill')}</option>
-                    <option value="none">{t('gstLine.noGstBill')}</option>
-                  </select>
-                </label>
-              )}
-              {picksState && withoutGst && <p className="mb-1 rounded-xl bg-warn-soft p-2 text-xs text-warn-ink">{t('gstLine.noGstHint')}</p>}
+              {picksState && <div className="mb-1">{gstChoice}</div>}
               {look !== 'card' && <GodownPicker shopId={shopId} value={fromGodown} onChange={setFromGodown} label="out" />}
               <p className="font-semibold text-muted">
                 {t(taxInvoice ? 'gstLine.invoice' : picksState && withoutGst ? 'gstLine.withoutGst' : shopState ? 'gstLine.supply' : 'gstLine.plain')}
@@ -1940,10 +1939,11 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
             </Button>
           </div>
         )}
+        {cart.length > 0 && grid && <button type="button" onClick={() => void discard()} className={`mt-2 min-h-11 w-full rounded-xl text-sm ${btn.dangerOutline}`}>{t('jwl.discardBill')}</button>}
       </div>
 
       </div>
-      {cart.length > 0 && !billInView && !sheet && (
+      {cart.length > 0 && !billInView && !sheet && !whole && (
         <button onClick={() => { if (window.matchMedia('(max-width: 1023.98px)').matches) setSheet(true); else billRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
           className={`fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom))] z-10 mx-auto flex h-14 lg:hidden w-[calc(100%-2rem)] max-w-[34rem] items-center justify-between rounded-2xl px-4 shadow-lg ${btn.solid}`}>
           <span>{t('billBar', { count: cart.length })}</span>

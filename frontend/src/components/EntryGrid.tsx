@@ -14,7 +14,7 @@ import { UnderBox } from './UnderBox'
 
 const cell = (row: number, col: string) => `eg-${row}-${col}`
 const COLS = ['qty', 'unit', 'price', 'disc']
-const ROWS = 12
+const ROWS = 16
 
 /**
  * The bill typed as a grid across the whole window, one row an item, the way desktop billing programs do it: name,

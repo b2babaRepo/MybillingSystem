@@ -768,9 +768,9 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   }
   const tools = <>
     <PieceTools faces={faces} view={view} wide={wide} onView={pickView} />
-    {started && !forCustomer && <button type="button" className="pt-cv pt-discard" disabled={busy} onClick={() => void discard()}>{t('jwl.discardBill')}</button>}
+    {started && !forCustomer && view !== 'grid' && <button type="button" className="pt-cv pt-discard" disabled={busy} onClick={() => void discard()}>{t('jwl.discardBill')}</button>}
   </>
-  /** How GST goes on the bill, beside the search on the pictures and on the grid. Beside the bill, the bill has it. */
+  /** How GST goes on the bill, beside the search on the pictures. Beside the bill, and from the grid, the bill has it. */
   const gstPick = <div className="pt-gst"><GstChoice registered={registered} shopGstin={shopTax?.gstin} supply={supply} way={gstWay} onWay={setGstWay} isOwner={isOwner} place={!quoting} /></div>
   const openList = (
     <div className="flex flex-col gap-1 rounded-xl bg-[#f6faf9] p-2 text-sm">
@@ -860,7 +860,6 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
           <div className={`pt pt-over ${view === 'grid' ? 'from-right' : 'from-left'}`}>
             <PieceHead tools={tools} note={note} forCustomer={false} onCustomer={showCustomer} error={error}>
               <PieceFinder bar shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} onError={setError} onPick={addPiece} />
-              {view === 'grid' && gstPick}
             </PieceHead>
           </div>
         )}

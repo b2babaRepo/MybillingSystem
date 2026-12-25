@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { savedFace } from '../lib/saleFace'
 import { navigate } from '../router'
@@ -9,7 +9,7 @@ const saleTab = (path: string) => {
 }
 
 /** One bill form: sale, purchase, sale return and purchase return as tabs (Alt+Shift+1 to 9), then old bills and exchange slips. */
-export function BillTabs({ path, isOwner, medical, challans = false, sale = saleTab(path), onPick = navigate }: { path: string; isOwner: boolean; medical: boolean; challans?: boolean; /** The sale screen these tabs stand on. */ sale?: string; onPick?: (path: string) => void }) {
+export function BillTabs({ path, isOwner, medical, challans = false, sale = saleTab(path), onPick = navigate, extra }: { /** At the row's end: the screen's own More. */ extra?: ReactNode; path: string; isOwner: boolean; medical: boolean; challans?: boolean; /** The sale screen these tabs stand on. */ sale?: string; onPick?: (path: string) => void }) {
   const { t } = useTranslation()
   const tabs = [
     { path: sale, label: t('billKinds.sale') },
@@ -24,7 +24,13 @@ export function BillTabs({ path, isOwner, medical, challans = false, sale = sale
     { path: '/find-bill', label: t('findBill.short') },
     { path: '/exchange-slips', label: t('slip.title') },
   ]
-  return <TabRow tabs={tabs} on={path === '/suppliers' ? '/purchase' : path} onPick={onPick} />
+  // One white strip, as over the jewellery counter.
+  return (
+    <div className="mx-4 mt-3 flex items-center gap-1 rounded-2xl bg-white p-1 shadow-sm max-lg:mx-2 max-lg:mt-2 lg:p-1.5 print:hidden">
+      <div className="min-w-0 max-lg:flex-1"><TabRow joined tabs={tabs} on={path === '/suppliers' ? '/purchase' : path} onPick={onPick} /></div>
+      {extra && <><span aria-hidden className="mx-1.5 h-7 w-px shrink-0 bg-line max-lg:hidden" />{extra}</>}
+    </div>
+  )
 }
 
 /** The row itself: the jewellery counter shows its own panels under the same tabs and keys. */
