@@ -1218,6 +1218,20 @@ public sealed class LedgerFixTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task An_item_without_a_barcode_gets_a_short_number_of_its_own()
+    {
+        var shop = await ShopAsync("hardware");
+        var a = await ItemAsync(shop, "Loose screws", 50m, 5m);
+        var b = await ItemAsync(shop, "Loose nails", 30m, 5m);
+        async Task<string?> NewAsync(Guid id) => (await (await shop.PostAsJsonAsync($"/api/v1/products/{id}/barcode/new", new { }, ApiFactory.Json)).ReadAsync<System.Text.Json.JsonElement>()).GetProperty("barcode").GetString();
+
+        Assert.Equal("10001", await NewAsync(a.Id));
+        Assert.Equal("10002", await NewAsync(b.Id));
+        // Asked again it keeps the one on its label.
+        Assert.Equal("10001", await NewAsync(a.Id));
+    }
+
+    [Fact]
     public async Task Barcodes_have_one_spelling_a_right_check_digit_and_one_item_each()
     {
         var shop = await ShopAsync("hardware");

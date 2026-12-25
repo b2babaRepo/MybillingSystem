@@ -184,3 +184,12 @@
 }
 @keyframes face-left { from { opacity: 0; transform: translateX(-28px); } }
 @keyframes face-right { from { opacity: 0; transform: translateX(28px); } }
+/* A phone's bill screens: the search stands in the app's top bar (lib/phoneHead.ts). What was before it goes, and the
+   sync button too while all is well: it comes back when something waits or failed. */
+@media (max-width: 1023.98px) {
+  [data-phone-head] header:has(> #head-slot) > :is(:has(~ #head-slot), [class~='bg-white/20']) { display: none; }
+  [data-phone-head] #head-slot { display: block; flex: 1; min-width: 0; }
+  #head-slot .pt { margin: 0; }
+  #head-slot .pt-head { flex-wrap: nowrap; padding: 0; background: none; }
+  #head-slot .pt-head > :is(.pt-find, #eg-search-box) { flex: 1 1 0; min-width: 0; }
+}

@@ -35,6 +35,35 @@ public static class Barcodes
     public static Task LockAsync(Persistence.AppDbContext db, CancellationToken ct) =>
         Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlAsync(db.Database, $"SELECT pg_advisory_xact_lock(hashtext('shop_barcodes'))", ct);
 
+    /// <summary>
+    /// The next short shop code: 5 digits from 10001, then 6, then 7. After the highest already used, removed items and extra
+    /// codes included, so a label still on the shelf never becomes another item's. Null when every number is taken.
+    /// </summary>
+    public static string? NextShopCode(IEnumerable<string> used)
+    {
+        var taken = used.Where(c => c.Length is >= 5 and <= 7 && c.All(char.IsAsciiDigit)).Select(int.Parse).ToHashSet();
+        for (var (first, last) = (10_001, 99_999); last <= 9_999_999; (first, last) = (first * 10 - 9, last * 10 + 9))
+        {
+            var next = taken.Where(n => n >= first && n <= last).DefaultIfEmpty(first - 1).Max() + 1;
+            if (next <= last)
+            {
+                return next.ToString();
+            }
+        }
+
+        // The shop typed the highest numbers itself: the first gap.
+        var free = Enumerable.Range(10_001, 9_989_999).FirstOrDefault(n => !taken.Contains(n));
+        return free == 0 ? null : free.ToString();
+    }
+
+    /// <summary>A new short code for the shop, under its barcode lock.</summary>
+    public static async Task<string?> NewShopCodeAsync(Persistence.AppDbContext db, CancellationToken ct)
+    {
+        var codes = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+            db.Products.Where(p => (p.Barcode != null && p.Barcode.Length >= 5 && p.Barcode.Length <= 7) || p.ExtraBarcodes.Length > 0).Select(p => new { p.Barcode, p.ExtraBarcodes }), ct);
+        return NextShopCode(codes.SelectMany(c => c.ExtraBarcodes.Append(c.Barcode ?? "")));
+    }
+
     public static bool CheckDigitOk(string code)
     {
         if (!code.All(char.IsAsciiDigit) || code.Length is not (8 or 13))

@@ -4,14 +4,16 @@ import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { currentShift } from './shift'
 import { thisTill } from './terminal'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { api, NetworkError } from './api'
-import { readCache, writeCache } from './db'
+import { cachedGet } from './cachedGet'
+import { writeCache } from './db'
 import { uuidv7 } from './ids'
 import type { LineSize } from './format'
 import { mergeCustomers, mergeStatement, mergeToday, round2, type LocalCustomer } from './local'
 import { cancelPending, enqueue, getSyncState, listOps, setSyncedHandler, subscribeOutbox, type OutboxOp } from './outbox'
 import { getSession, subscribeSession } from './session'
 import type { Customer, KhataEntryType, PaymentMode, Product, Statement, StockReason, Today, Unit } from './types'
+
+export { cachedGet }
 
 export function useSession() {
   return useSyncExternalStore(subscribeSession, getSession)
@@ -32,23 +34,6 @@ export function useOutbox(shopId: string) {
     }
   }, [shopId])
   return { ops, state, pending: ops.filter((o) => o.status === 'pending').length, failed: ops.filter((o) => o.status === 'failed').length }
-}
-
-/** From the server when online (and saved for later); the saved copy when offline. */
-/** The server's copy, kept on the device; with no connection, the copy kept last time. */
-export async function cachedGet<T>(shopId: string, key: string, path: string): Promise<T> {
-  const cacheKey = `${shopId}:${key}`
-  try {
-    const data = await api<T>(path)
-    await writeCache(cacheKey, data)
-    return data
-  } catch (error) {
-    if (error instanceof NetworkError) {
-      const cached = await readCache<T>(cacheKey)
-      if (cached !== undefined) return cached
-    }
-    throw error
-  }
 }
 
 export function useCustomers(shopId: string) {

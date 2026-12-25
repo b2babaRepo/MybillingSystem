@@ -8,17 +8,20 @@ import { buildShopMenu, hasShopTree } from '../lib/shopTree'
 import { buildMenu, buildTradeMenus, ICONS, inKind, nameIn, subName, type Category, type MenuCategory } from '../lib/categoryTree'
 import { formatRupees } from '../lib/format'
 import { itemName } from '../lib/itemName'
+import { formatStripQty, typedQty } from '../lib/stripQty'
 import { expand, rank as rankBy, score } from '../lib/search'
 import { imageUrl, shrinkPhoto } from '../lib/images'
 import { getSession } from '../lib/session'
 import { applyShopPrefs, useMenuTree, useShopMenuPrefs, useTradeTrees } from '../lib/menuConfig'
 import { shopTypes, useShopSettings } from '../lib/reports'
+import { categoryOfSalt } from '../lib/saltCategory'
 import { compareSizes } from '../lib/styles'
 import { TRADE_MENUS, tradeMenusFor } from '../lib/tradeMenus'
 import { platformLooks } from '../lib/platformLook'
 import type { Product } from '../lib/types'
 import { PhotoCropper } from './PhotoCropper'
 import './PieceTiles.css'
+import './MedicineRows.css'
 import { PieceSizer } from './PieceSizer'
 import { savedSizes, saveSizes, type PieceSizes } from '../lib/pieceSizes'
 import { useBackToClose } from '../lib/backClose'
@@ -57,7 +60,7 @@ const categoryWords = (c: Category) => [c.hi, c.en, c.gu, ...(c.kinds ?? []).fla
  * Search (one engine, lib/search): the item's name and its category's names, so "dal" ranks dal items and offers
  * the Dal tile; inside a tile it searches that tile, with a tap to search everywhere.
  */
-export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet, billItems, billTotal = 0, onClose, mode = 'bill', embedded = false, head, foot, search, onSearch, bagCounts, onAddBag, offerOf }: {
+export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet, billItems, billTotal = 0, onClose, mode = 'bill', embedded = false, head, foot, search, onSearch, bagCounts, onAddBag, onStrip, offerOf, rows = false }: {
   products: Product[]
   rank: Map<string, number>
   quantities: Map<string, number>
@@ -71,6 +74,8 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   mode?: Mode
   /** Part of the bill screen (a computer): no popup, no close and no bill bar, since the bill is beside it. */
   embedded?: boolean
+  /** Embedded: the items as a list, many to a screen (a chemist). */
+  rows?: boolean
   /** Embedded: the bar with the search along the top of the frame, and the bill so far along its bottom. */
   head?: ReactNode; foot?: ReactNode
   /** Embedded: what is typed in the bill's own search box; its matches show here, in the same frame. */
@@ -80,13 +85,14 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   /** Whole bags of each item on the bill, and adding one more (items kept in bags). */
   bagCounts?: Map<string, number>
   onAddBag?: (p: Product) => void
+  /** Medicines: sell tablets of a strip. */
+  onStrip?: (p: Product) => void
   /** On the bill: a running offer's price for the item, so the card shows the price the bill will use. */
   offerOf?: (p: Product) => { price: number; name: string } | null
 }) {
   const { t, i18n } = useTranslation()
   useBackToClose(!embedded, onClose)
   const lang = i18n.language
-  const sellable = useMemo(() => products.filter((p) => (mode === 'order' ? !p.isService : !p.isService || p.sellingPrice > 0)), [products, mode])
   // The shop's own choices (hidden or renamed tiles) go on top of the platform's menu.
   const prefsData = useShopMenuPrefs(getSession()?.shopId ?? '').data
   const prefs = useMemo(() => prefsData ?? [], [prefsData])
@@ -95,6 +101,10 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   // Every trade of the shop with a tree gets its own menu (clothes, medical, beauty, hardware, paint, electrical…).
   const settings = useShopSettings(getSession()?.shopId ?? '').data
   const types = settings ? shopTypes(settings) : null
+  // A medicine typed in, or from a distributor's bill, has no category: its salt says which tile it shows on.
+  const chemist = !!types?.includes('medical')
+  const sellable = useMemo(() => products.filter((p) => (mode === 'order' ? !p.isService : !p.isService || p.sellingPrice > 0))
+    .map((p) => { const category = chemist && !p.category?.trim() ? categoryOfSalt(p) : null; return category ? { ...p, category } : p }), [products, mode, chemist])
   const applied = useTradeTrees(types ?? [])
   const trades = useMemo(() => tradeMenusFor(types ?? [], tree, applied).map((m) => ({ ...m, tree: applyShopPrefs(m.tree, prefs) })), [types?.join(','), tree, applied, prefs]) // eslint-disable-line react-hooks/exhaustive-deps
   // A shop that has built its own groups (Categories screen) sees them; others keep the platform's menu.
@@ -139,9 +149,9 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
     // "soap" must not offer "soup".
     const needed = 2 * expand(typed).length
     const tiles = entries.filter((e) => score(categoryWords(e.category), typed) >= needed)
-    const items = rankBy(sellable, typed, (p) => `${p.name} ${p.nameEn ?? ''} ${p.nameHi ?? ''} ${categoryWords(homeOf.get(p.id) ?? ({ hi: '', en: '', gu: '' } as Category))}`).slice(0, 60)
+    const items = rankBy(sellable, typed, (p) => `${p.name} ${p.nameEn ?? ''} ${p.nameHi ?? ''} ${rows ? `${p.salt ?? ''} ${p.manufacturer ?? ''} ` : ''}${categoryWords(homeOf.get(p.id) ?? ({ hi: '', en: '', gu: '' } as Category))}`).slice(0, 60)
     return { tiles, items }
-  }, [typed, entries, sellable, homeOf])
+  }, [typed, entries, sellable, homeOf, rows])
 
   const usualCategory: MenuCategory | null = usual.length > 0
     ? { category: { key: 'usual', hi: '★ रोज़ के', en: '★ Your usual', gu: '★ રોજના', icon: 'star', tint: '#fff4e5', ink: '#9a5300' }, items: usual }
@@ -296,7 +306,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   const frame = useRef<HTMLElement>(null)
   if (embedded) {
     // The bill screen: the same window as the jewellery counter's (PieceTiles). Categories as pictures, then their items.
-    const cards = { lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, offerOf }
+    const cards = { rows, lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, onStrip, offerOf }
     const everything: MenuCategory = { category: { key: 'all', hi: t('pieceShow.all'), en: t('pieceShow.all'), gu: t('pieceShow.all'), icon: 'box', tint: '#eef1f0', ink: '#4a5654' },
       items: [...new Set(menu.flatMap((d) => d.categories.flatMap((x) => x.items)))].sort((x, y) => (rank.get(x.id) ?? 1e9) - (rank.get(y.id) ?? 1e9)) }
     // By key: the items follow the list as prices and stock change.
@@ -318,7 +328,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
     }
     const px = (n?: number) => (n ? `${n}px` : undefined)
     return (
-      <section ref={frame} aria-label={t('catMenu.title')} className="pt" data-own-width={sizes.picW ? '' : undefined}
+      <section ref={frame} aria-label={t('catMenu.title')} className={rows ? 'pt mr' : 'pt'} data-own-width={sizes.picW ? '' : undefined}
         style={{ '--cat-w': px(sizes.catW), '--cat-h': px(sizes.catH), '--pic-w': px(sizes.picW), '--pic-h': px(sizes.picH) } as CSSProperties}>
         <div className="pt-frame">
           {head}
@@ -350,7 +360,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
                   <button key={e.category.key} type="button" onClick={() => pick(e)} className="min-h-11 rounded-xl border border-brand bg-white px-3 font-semibold text-brand-strong">{t('catMenu.seeCategory', { name: nameIn(e.category, lang) })} ({e.items.length})</button>
                 ))}</div>}
                 {found && found.items.length === 0 && found.tiles.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('catMenu.noMatch', { text: typed })}</p>}
-                {found && <div className="pt-grid">{found.items.map((p) => <TileCard key={p.id} p={p} c={homeOf.get(p.id)} {...cards} />)}</div>}
+                {found && <div className={rows ? 'mr-list' : 'pt-grid'}>{found.items.map((p) => { const Item = rows ? MedicineRow : TileCard; return <Item key={p.id} p={p} c={homeOf.get(p.id)} {...cards} /> })}</div>}
               </> : menu.length === 0 ? <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('catMenu.empty')}</p>
                 : <Listing key={now.category.key} framed entry={now} picture={catPicture(now)} filterKind={filterKind} mode={mode} {...cards} homeOf={homeOf} onBack={() => setOpen(null)} onSearchAll={() => {}}
                     own={owner && now.category.key !== 'usual' && now.category.key !== 'all' ? { has: !!ownPicture(catKey(now.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(now.category)), reset: () => removePicture(catKey(now.category)), error: pictureError, pref: prefs.find((p) => p.key === now.category.key), rename: (name: string | null) => savePref(now.category.key, false, name), hide: async () => { await savePref(now.category.key, true, prefs.find((p) => p.key === now.category.key)?.name ?? null); setOpen(null) } } : undefined} />}
@@ -505,11 +515,13 @@ function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, onSet, bags = 0, o
 const PAGE = 48
 
 /** One item as the counter's tile: a tap puts it on the bill, then − and + count it. */
-function TileCard({ p, c = plain, lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, offerOf }: {
+type ItemProps = {
   p: Product; c?: Pick<Category, 'tint' | 'ink' | 'icon'>; lang: string; quantities: Map<string, number>; onAdd: (p: Product) => void; onLess: (p: Product) => void; onSet?: (p: Product, qty: number) => void
-  bagCounts?: Map<string, number>; onAddBag?: (p: Product) => void; offerOf?: (p: Product) => { price: number; name: string } | null
-}) {
+  bagCounts?: Map<string, number>; onAddBag?: (p: Product) => void; onStrip?: (p: Product) => void; offerOf?: (p: Product) => { price: number; name: string } | null
+}
+function TileCard({ p, c = plain, lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, onStrip, offerOf }: ItemProps) {
   const { t } = useTranslation()
+  const loose = onStrip && p.unitsPerPack && p.sellingPrice > 0 ? () => onStrip(p) : undefined
   const qty = quantities.get(p.id) ?? 0
   const bags = bagCounts?.get(p.id) ?? 0
   const offer = offerOf?.(p) ?? null
@@ -528,7 +540,7 @@ function TileCard({ p, c = plain, lang, quantities, onAdd, onLess, onSet, bagCou
         </span>
         <span className="pt-text">
           <span className="pt-name">{name}</span>
-          <span className={`text-sm ${out ? 'font-semibold text-due' : 'text-muted'}`}>{t(`units.${p.unit}`)}{!p.uncounted && !p.isService && <> · {t('catMenu.stock', { count: p.stock })}</>}</span>
+          <span className={`text-sm ${out ? 'font-semibold text-due' : 'text-muted'}`}>{t(`units.${p.unit}`)}{!p.uncounted && !p.isService && <> · {p.unitsPerPack ? t('billCounter.stock', { n: formatStripQty(p.stock, p.unitsPerPack) }) : t('catMenu.stock', { count: p.stock })}</>}</span>
           <b className="pt-price">{p.sellingPrice > 0 ? formatRupees(onOffer ? onOffer.price : p.sellingPrice) : <span className="text-sm font-semibold text-warn-ink">{t('catMenu.noPrice')}</span>}
             {(onOffer || off > 0) && <s className="ml-1.5 text-sm font-normal text-muted">{formatRupees(onOffer ? p.sellingPrice : p.mrp!)}</s>}</b>
         </span>
@@ -536,18 +548,56 @@ function TileCard({ p, c = plain, lang, quantities, onAdd, onLess, onSet, bagCou
       {qty > 0 ? (
         <div className="pt-count" role="group" aria-label={name}>
           <button type="button" aria-label={t('pieceShow.less1', { name })} onClick={() => onLess(p)}>−</button>
-          <span className="pt-qty"><QtyBox qty={qty} unit={p.unit} onSet={onSet ? (n) => onSet(p, n) : undefined} /></span>
+          <span className="pt-qty">{loose ? <button type="button" onClick={loose} aria-label={`${t('loose.button')}: ${name}`} className="font-bold underline decoration-dotted underline-offset-2">{typedQty(qty, p.unitsPerPack)}</button>
+            : <QtyBox qty={qty} unit={p.unit} onSet={onSet ? (n) => onSet(p, n) : undefined} />}</span>
           <button type="button" aria-label={t('pieceShow.more1', { name })} onClick={() => onAdd(p)}>+</button>
         </div>
       ) : <button type="button" className="pt-add" aria-label={`${t('pieceShow.addShort')}: ${name}`} onClick={() => onAdd(p)}>{p.sellingPrice > 0 ? `+ ${t('pieceShow.addShort')}` : t('catMenu.setPrice')}</button>}
+      {loose && qty === 0 && <button type="button" onClick={loose} aria-label={`${t('loose.button')}: ${name}`} className="pt-bag">{t('loose.button')}</button>}
       {/* Items kept in bags: a whole sealed bag at the bag price. */}
       {onAddBag && p.bagSize ? <button type="button" onClick={() => onAddBag(p)} className="pt-bag">+ {inPacks(1, p.unit, t, p.purchaseUnit)}{p.bagPrice ? ` · ₹${p.bagPrice}` : ''}{bags > 0 ? ` (${bags})` : ''}</button> : null}
     </article>
   )
 }
 
-function Listing({ framed = false, homeOf, onSet, entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag, offerOf }: {
-  /** Inside the bill screen's window: a heading in place of the popup's header, and the counter's tiles. */ framed?: boolean; homeOf?: Map<string, Category>; onSet?: (p: Product, qty: number) => void
+/** One medicine as a line of the list: name, stock, salt and company, price, then Loose and +. Its name opens the loose sheet too. */
+function MedicineRow({ p, lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, onStrip, offerOf }: ItemProps) {
+  const { t } = useTranslation()
+  const loose = onStrip && p.unitsPerPack && p.sellingPrice > 0 ? () => onStrip(p) : undefined
+  const qty = quantities.get(p.id) ?? 0
+  const bags = bagCounts?.get(p.id) ?? 0
+  const offer = offerOf?.(p) ?? null
+  const price = offer && offer.price < p.sellingPrice ? offer.price : p.sellingPrice
+  const was = price < p.sellingPrice ? p.sellingPrice : (p.mrp ?? 0) > price ? p.mrp! : null
+  const counted = !p.uncounted && !p.isService
+  const name = itemName(p, lang)
+  const about = [p.salt?.trim(), p.manufacturer?.trim()].filter(Boolean).join(' · ')
+  return (
+    <article className="mr-row" data-on={qty > 0 || bags > 0 || undefined}>
+      <button type="button" className="mr-name" onClick={loose ?? (() => onAdd(p))}>
+        <b><span>{name}</span>{p.schedule && <i title={t('rx.badge', { schedule: p.schedule.toUpperCase() })}>Rx</i>}</b>
+        <small>{counted && (p.stock <= 0 ? <em className="text-due">{t('pieceShow.out')}</em> : <em>{p.unitsPerPack ? t('billCounter.stock', { n: formatStripQty(p.stock, p.unitsPerPack) }) : t('catMenu.stock', { count: p.stock })}</em>)}{counted && about && ' · '}{about || (!counted && t(`units.${p.unit}`))}</small>
+      </button>
+      {price > 0 && <span className="mr-price">{formatRupees(price)}{was && <s>{formatRupees(was)}</s>}</span>}
+      {qty > 0 ? (
+        <div className="mr-count" role="group" aria-label={name}>
+          <button type="button" aria-label={t('pieceShow.less1', { name })} onClick={() => onLess(p)}>−</button>
+          <span>{loose ? <button type="button" onClick={loose} aria-label={`${t('loose.button')}: ${name}`}>{typedQty(qty, p.unitsPerPack)}</button> : <QtyBox qty={qty} unit={p.unit} onSet={onSet ? (n) => onSet(p, n) : undefined} />}</span>
+          <button type="button" aria-label={t('pieceShow.more1', { name })} onClick={() => onAdd(p)}>+</button>
+        </div>
+      ) : <>
+        {loose && <button type="button" className="mr-loose" onClick={loose} aria-label={`${t('loose.button')}: ${name}`}>{t('pieceShow.loose')}</button>}
+        {price > 0 ? <button type="button" className="mr-add" onClick={() => onAdd(p)} aria-label={`${t('pieceShow.addShort')}: ${name}`}>+</button>
+          : <button type="button" className="mr-loose" onClick={() => onAdd(p)}>{t('catMenu.setPrice')}</button>}
+      </>}
+      {/* Medicines bought in boxes: a whole box at the box price. */}
+      {onAddBag && p.bagSize ? <span className="mr-under"><button type="button" className="mr-box" onClick={() => onAddBag(p)}>+ {inPacks(1, p.unit, t, p.purchaseUnit)}{p.bagPrice ? ` · ${formatRupees(p.bagPrice)}` : ''}{bags > 0 ? ` (${bags})` : ''}</button></span> : null}
+    </article>
+  )
+}
+
+function Listing({ rows = false, framed = false, homeOf, onSet, onStrip, entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag, offerOf }: {
+  /** Inside the bill screen's window: a heading in place of the popup's header, and the counter's tiles. */ framed?: boolean; rows?: boolean; homeOf?: Map<string, Category>; onSet?: (p: Product, qty: number) => void; onStrip?: (p: Product) => void
   entry: MenuCategory; picture?: string; offerOf?: (p: Product) => { price: number; name: string } | null
   /** The owner's photo controls: whether the shop has its own photo, set one, go back to the default. */
   own?: { has: boolean; set: (file: File, crop: Crop) => Promise<void>; reset: () => Promise<void>; error: string
@@ -601,9 +651,10 @@ function Listing({ framed = false, homeOf, onSet, entry, picture, own, filterKin
 
   return <>
     {framed ? (
-      <div className="flex flex-wrap items-center gap-x-3">
+      // A phone has no room for it: the open category's tile is lit above, and Change is at the end of the filters.
+      <div className="flex flex-wrap items-center gap-x-3 max-lg:sr-only">
         <h2 className="m-0 text-xl font-bold">{name}</h2><span className="text-sm text-muted">{t('catMenu.count', { count: shown.length })}</span>
-        {own && <button type="button" aria-expanded={changing} onClick={() => setChanging(!changing)} className="ml-auto min-h-11 px-2 text-sm font-semibold text-brand-strong underline underline-offset-4">{t('itemShow.change')}</button>}
+        {own && <button type="button" aria-expanded={changing} onClick={() => setChanging(!changing)} className="ml-auto min-h-11 px-2 text-sm font-semibold text-brand-strong underline underline-offset-4 max-lg:hidden">{t('itemShow.change')}</button>}
       </div>
     ) : <header className="flex items-center gap-1.5 bg-white pb-2 pl-1.5 pr-3 pt-3">
       <button onClick={onBack} aria-label={t('catMenu.back')} className="flex h-11 w-11 shrink-0 items-center justify-center">
@@ -623,7 +674,7 @@ function Listing({ framed = false, homeOf, onSet, entry, picture, own, filterKin
     </header>}
     {own && (!framed || changing) && (
       // The owner's own photo for this tile; customers and the bill screen see it in place of the default.
-      <div className={`flex flex-wrap items-center gap-2 bg-white px-3 pb-2.5 ${framed ? 'rounded-xl pt-2.5' : ''}`}>
+      <div className={`flex flex-wrap items-center gap-2 bg-white px-3 pb-2.5 ${framed ? 'mr-last rounded-xl pt-2.5' : ''}`}>
         <span data-light className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl" style={{ background: c.tint }}>
           {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Icon name={c.icon} stroke={c.ink} />}
         </span>
@@ -665,25 +716,27 @@ function Listing({ framed = false, homeOf, onSet, entry, picture, own, filterKin
         ))}
       </div>
     )}
-    <div className={`flex gap-2 overflow-x-auto ${framed ? '' : 'border-y border-line bg-ground px-3 py-2.5'}`}>
-      {mode === 'order'
+    {/* On a bill the search and the category tiles find an item: a button for every company would run to a hundred. */}
+    <div className={`flex gap-2 overflow-x-auto ${framed ? `empty:hidden ${packs.length > 1 || sizes.length > 0 ? '' : 'mr-last'}` : 'border-y border-line bg-ground px-3 py-2.5'}`}>
+      {framed ? null : mode === 'order'
         ? <button aria-pressed={low} onClick={() => setLow(!low)} className={filter(low)}>{t('catMenu.lowStock', { count: items.filter((p) => p.isLow).length })}{low && ' ✕'}</button>
         : <>
             <button aria-pressed={inStock} onClick={() => setInStock(!inStock)} className={filter(inStock)}>{t('catMenu.inStock')}{inStock && ' ✕'}</button>
             <button aria-pressed={onOffer} onClick={() => setOnOffer(!onOffer)} className={filter(onOffer)}>{t('catMenu.offer')}{onOffer && ' ✕'}</button>
           </>}
-      {brands.length > 1 && brands.map((x) => <button key={`brand:${x}`} aria-pressed={brand === x} onClick={() => setBrand(brand === x ? null : x)} className={filter(brand === x)}>🏷️ {x}{brand === x && ' ✕'}</button>)}
+      {!framed && brands.length > 1 && brands.map((x) => <button key={`brand:${x}`} aria-pressed={brand === x} onClick={() => setBrand(brand === x ? null : x)} className={filter(brand === x)}>🏷️ {x}{brand === x && ' ✕'}</button>)}
       {packs.length > 1 && packs.map((x) => <button key={`pack:${x}`} aria-pressed={pack === x} onClick={() => setPack(pack === x ? null : x)} className={filter(pack === x)}>📦 {x.split(' ')[0]} {t(`units.${x.split(' ')[1]}`)}{pack === x && ' ✕'}</button>)}
       {sizes.map((x) => <button key={x} aria-pressed={size === x} onClick={() => setSize(size === x ? null : x)} className={filter(size === x)}>{t('catMenu.size', { size: x })}{size === x && ' ✕'}</button>)}
-      {hasRx && <>
+      {!framed && hasRx && <>
         <button aria-pressed={rx === true} onClick={() => setRx(rx === true ? null : true)} className={filter(rx === true)}>{t('catMenu.rx')}{rx === true && ' ✕'}</button>
         <button aria-pressed={rx === false} onClick={() => setRx(rx === false ? null : false)} className={filter(rx === false)}>{t('catMenu.otc')}{rx === false && ' ✕'}</button>
       </>}
       {typed && <button onClick={() => onSearchAll(typed)} className={filter(false)}>{t('catMenu.everywhere')}</button>}
+      {framed && own && <button type="button" aria-expanded={changing} onClick={() => setChanging(!changing)} className={`${filter(changing)} lg:hidden`}>{t('itemShow.change')}</button>}
     </div>
     {framed ? <>
       {shown.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('catMenu.none')}</p>}
-      <div className="pt-grid">{shown.slice(0, most).map((p) => <TileCard key={p.id} p={p} c={homeOf?.get(p.id) ?? c} lang={lang} quantities={quantities} onAdd={onAdd} onLess={onLess} onSet={onSet} bagCounts={bagCounts} onAddBag={onAddBag} offerOf={offerOf} />)}</div>
+      <div className={rows ? 'mr-list' : 'pt-grid'}>{shown.slice(0, most).map((p) => { const Item = rows ? MedicineRow : TileCard; return <Item key={p.id} p={p} c={homeOf?.get(p.id) ?? c} lang={lang} quantities={quantities} onAdd={onAdd} onLess={onLess} onSet={onSet} bagCounts={bagCounts} onAddBag={onAddBag} onStrip={onStrip} offerOf={offerOf} /> })}</div>
       {shown.length > most && <button type="button" onClick={() => setMost(most + PAGE)} className="min-h-11 self-center rounded-xl border border-brand bg-white px-5 font-semibold text-brand-strong">{t('pieceShow.more', { count: shown.length - most })}</button>}
     </> : <main className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto px-3 pb-24 pt-3 [scrollbar-width:thin]">
       {shown.length === 0 && (

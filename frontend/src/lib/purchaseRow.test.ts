@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { costEach, emptyPurchaseRow, isReady, lineTotal, offOf, partScheme, repeatOf, schemeOf } from './purchaseRow'
+import { inUnits, costEach, emptyPurchaseRow, isReady, lineTotal, offOf, partScheme, repeatOf, schemeOf } from './purchaseRow'
 
 const row = (r: Partial<ReturnType<typeof emptyPurchaseRow>>) => ({ ...emptyPurchaseRow(), productId: 'p', ...r })
 
@@ -49,5 +49,14 @@ describe('supplier scheme', () => {
     expect(partScheme(row({ quantity: '11', scheme: '11+1' }))).toBeNull()
     expect(partScheme(row({ quantity: '4', scheme: '11+1', disc2: '5' }))).toBeNull()
     expect(partScheme(row({ quantity: '4' }))).toBeNull()
+  })
+})
+
+describe('a row typed by the box', () => {
+  const row = { ...emptyPurchaseRow(), quantity: '2', free: '1', unitCost: '120' }
+  it('is kept in strips at the strip rate', () => expect(inUnits({ ...row, per: 'pack' }, 10, 120)).toEqual({ quantity: 20, free: 10, rate: 12 }))
+  it('stays as typed in strips, and for an item with no box size', () => {
+    expect(inUnits(row, 10, 120)).toEqual({ quantity: 2, free: 1, rate: 120 })
+    expect(inUnits({ ...row, per: 'pack' }, null, 120)).toEqual({ quantity: 2, free: 1, rate: 120 })
   })
 })

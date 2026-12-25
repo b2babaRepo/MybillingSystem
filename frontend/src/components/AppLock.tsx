@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import { hasAppLock, RELOCK_MS } from '../lib/appLock'
+import { hasAppLock, RELOCK_MS } from '../lib/appLockOn'
 import { getSession, subscribeSession } from '../lib/session'
 
 const AppLockScreen = lazy(() => import('./AppLockScreen').then((m) => ({ default: m.AppLockScreen })))

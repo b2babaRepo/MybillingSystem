@@ -45,14 +45,16 @@ export function salePath(trades: string[], features?: readonly string[]): '/bill
 
 /**
  * A scanner gun types like a keyboard, only much faster, and ends with Enter.
- * Feeds keys in; returns the code when a fast burst of 6+ characters ends with Enter, else null.
+ * Feeds keys in; returns the code when a fast burst of 5+ characters (the shop's own codes have 5 to 7 digits) ends with Enter, else null.
  */
 export class ScanBuffer {
   private chars = ''
   private last = 0
   private gapMs: number
   private min: number
-  constructor(gapMs = 40, min = 6) { this.gapMs = gapMs; this.min = min }
+  constructor(gapMs = 60, min = 5) { this.gapMs = gapMs; this.min = min }
+  /** How many characters of a burst are in: 1 just after its first. */
+  get size() { return this.chars.length }
   key(key: string, at: number): string | null {
     if (key === 'Enter') { const code = this.chars; this.chars = ''; return code.length >= this.min ? code : null }
     if (key.length !== 1) return null
@@ -62,20 +64,35 @@ export class ScanBuffer {
   }
 }
 
-/** Listens for a scanner gun anywhere on the page except while typing in a box (the box handles its own Enter). */
-export function useScannerGun(onCode: (code: string) => void) {
-  const cb = useRef(onCode)
-  useEffect(() => { cb.current = onCode })
+/** Boxes a scan may land in by mistake: a quantity, a rate, the money received. `keep` returns what puts their values back. */
+export interface ScanBoxes { selector: string; keep: () => () => void }
+
+/**
+ * Listens for a scanner gun anywhere on the page. A search box handles its own Enter, so it is left alone. In one of `boxes`
+ * a fast burst that ends with Enter is a scan too: the box gets its value back and the item is added.
+ */
+export function useScannerGun(onCode: (code: string) => void, boxes?: ScanBoxes) {
+  const cb = useRef({ onCode, boxes })
+  useEffect(() => { cb.current = { onCode, boxes } })
   useEffect(() => {
     const buf = new ScanBuffer()
+    let putBack: (() => void) | null = null
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
-      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return
-      if (e.ctrlKey || e.altKey || e.metaKey) return
+      const inBox = !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+      const ours = inBox && !!cb.current.boxes && el!.matches(cb.current.boxes.selector)
+      if ((inBox && !ours) || e.ctrlKey || e.altKey || e.metaKey) return
       const code = buf.key(e.key, e.timeStamp)
-      if (code) { e.preventDefault(); cb.current(code) }
+      // Before the burst's first character reaches the box: remember what it held.
+      if (!code && buf.size === 1) putBack = ours ? cb.current.boxes!.keep() : null
+      if (!code) return
+      e.preventDefault()
+      if (ours) { e.stopPropagation(); el!.blur(); putBack?.() }
+      putBack = null
+      cb.current.onCode(code)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // First in line, so a box's own Enter (save the bill, next box) does not run on a scan.
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 }

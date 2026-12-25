@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace GroceryKhata.Api.Ledger;
 
 /// <summary>
-/// The prescription a bill was sold on: needed for Schedule H, H1 and X medicines. H1 sales make up the H1 register
+/// The prescription a bill was sold on: asked for with Schedule H, H1 and X medicines, but a bill saves without it (empty names: not filled in). H1 sales make up the H1 register
 /// (doctor, patient, drug, quantity), which the drug rules ask to keep for three years: bills are never deleted, only cancelled.
 /// </summary>
 public sealed class BillPrescription : Entity, ITenantOwned
@@ -129,7 +129,7 @@ public static class Prescriptions
     /// </summary>
     public static async Task<string?> AlreadyDispensedAsync(AppDbContext db, BillPrescription rx, IReadOnlyCollection<Guid> scheduleX, CancellationToken ct)
     {
-        if (scheduleX.Count == 0 || rx.PrescribedOn is null) return null;
+        if (scheduleX.Count == 0 || rx.PrescribedOn is null || rx.DoctorName == "" || rx.PatientName == "") return null;
         var doctor = rx.DoctorName.ToUpper();
         var patient = rx.PatientName.ToUpper();
         return await (from old in db.BillPrescriptions.AsNoTracking()
@@ -140,49 +140,48 @@ public static class Prescriptions
                       select l.Name).FirstOrDefaultAsync(ct);
     }
 
+    /// <summary>
+    /// What was filled in about the prescription, to keep with the bill. A reminder, not a stop: a bill with a Schedule H, H1 or X
+    /// medicine saves with whatever there is, and the register shows the rest as not filled.
+    /// </summary>
     public static (BillPrescription? Record, string? Error) Check(PrescriptionRequest? request, IEnumerable<(string Name, DrugSchedule? Schedule)> items, DateOnly today)
     {
-        var scheduled = items.Where(i => i.Schedule is DrugSchedule.H or DrugSchedule.H1 or DrugSchedule.X).ToList();
-        string? Clean(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim()[..Math.Min(max, s.Trim().Length)];
-        var doctor = Clean(request?.DoctorName, 80);
-        var patient = Clean(request?.PatientName, 80);
-        if (scheduled.Count == 0)
+        if (request is null)
         {
-            return doctor is null || patient is null ? (null, null) : (Build(), null);
+            return (null, null);
         }
 
-        var names = string.Join(", ", scheduled.Select(s => s.Name).Distinct().Take(3));
-        if (doctor is null || patient is null)
+        var doctor = Clean(request.DoctorName, 80);
+        var patient = Clean(request.PatientName, 80);
+        var scheduled = items.Any(i => i.Schedule is DrugSchedule.H or DrugSchedule.H1 or DrugSchedule.X);
+        var filled = scheduled ? doctor.Length > 0 || patient.Length > 0 : doctor.Length > 0 && patient.Length > 0;
+        if (!filled)
         {
-            return (null, $"{names}: prescription medicine. Enter the doctor's and patient's names.");
+            return (null, null);
         }
 
-        if (scheduled.Any(s => s.Schedule is DrugSchedule.H1 or DrugSchedule.X) && Clean(request!.DoctorAddress, 200) is null)
-        {
-            return (null, $"{names}: Schedule H1/X. Enter the doctor's address for the register.");
-        }
-
-        // A Schedule X prescription is dispensed once (Rule 65): its date tells one prescription from the next.
-        if (scheduled.Any(s => s.Schedule is DrugSchedule.X) && request!.PrescribedOn is null)
-        {
-            return (null, $"{names}: Schedule X. Enter the date on the prescription.");
-        }
-
-        if (request!.PrescribedOn > today)
+        if (scheduled && request.PrescribedOn > today)
         {
             return (null, "The prescription date can't be in the future.");
         }
 
-        return (Build(), null);
-
-        BillPrescription Build() => new()
+        var record = new BillPrescription
         {
-            DoctorName = doctor!, DoctorAddress = Clean(request!.DoctorAddress, 200), DoctorRegNo = Clean(request.DoctorRegNo, 40), PatientName = patient!,
-            PatientAddress = Clean(request.PatientAddress, 200), PrescribedOn = request.PrescribedOn,
+            DoctorName = doctor, DoctorAddress = OrNull(Clean(request.DoctorAddress, 200)), DoctorRegNo = OrNull(Clean(request.DoctorRegNo, 40)), PatientName = patient,
+            PatientAddress = OrNull(Clean(request.PatientAddress, 200)), PrescribedOn = request.PrescribedOn,
         };
+        return (record, null);
     }
 
-    /// <summary>The H1 register for a period (this month by default): every H1 medicine sold, with its prescription, oldest first.</summary>
+    private static string Clean(string? text, int max)
+    {
+        var kept = (text ?? "").Trim();
+        return kept.Length > max ? kept[..max] : kept;
+    }
+
+    private static string? OrNull(string text) => text.Length == 0 ? null : text;
+
+    /// <summary>The H1 register for a period (this month by default): every H1 medicine sold, with its prescription (empty when it wasn't filled in on the bill), oldest first.</summary>
     private static async Task<IReadOnlyList<H1RegisterRow>> RegisterAsync(DateOnly? from, DateOnly? to, AppDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var today = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime);
@@ -192,12 +191,20 @@ public static class Prescriptions
         var rows = await (from l in db.BillLines.AsNoTracking()
                           join b in db.Bills.AsNoTracking() on l.BillId equals b.Id
                           join p in db.Products.AsNoTracking() on l.ProductId equals (Guid?)p.Id
-                          join rx in db.BillPrescriptions.AsNoTracking() on b.Id equals rx.BillId
                           where p.Schedule == DrugSchedule.H1 && b.OccurredAt >= startAt && b.OccurredAt < endAt
                           orderby b.OccurredAt, l.LineNo
-                          select new { b.OccurredAt, b.Prefix, b.FinancialYear, b.Number, b.CancelledAt, rx, l.Name, l.Quantity, l.Batch }).Take(5000).ToListAsync(ct);
-        return rows.Select(r => new H1RegisterRow(r.OccurredAt, r.Number > 0 ? Bill.No(r.Prefix, r.FinancialYear, r.Number) : null, r.rx.PatientName, r.rx.PatientAddress, r.rx.DoctorName,
-            r.rx.DoctorAddress, r.rx.DoctorRegNo, r.Name, r.Quantity, r.Batch, r.CancelledAt != null)).ToList();
+                          select new { b.Id, b.OccurredAt, b.Prefix, b.FinancialYear, b.Number, b.CancelledAt, l.Name, l.Quantity, l.Batch }).Take(5000).ToListAsync(ct);
+        var billIds = rows.Select(r => r.Id).Distinct().ToList();
+        var rxs = await db.BillPrescriptions.AsNoTracking().Where(r => billIds.Contains(r.BillId)).ToDictionaryAsync(r => r.BillId, ct);
+        var register = new List<H1RegisterRow>(rows.Count);
+        foreach (var r in rows)
+        {
+            var rx = rxs.GetValueOrDefault(r.Id);
+            register.Add(new H1RegisterRow(r.OccurredAt, r.Number > 0 ? Bill.No(r.Prefix, r.FinancialYear, r.Number) : null, rx?.PatientName ?? "", rx?.PatientAddress, rx?.DoctorName ?? "",
+                rx?.DoctorAddress, rx?.DoctorRegNo, r.Name, r.Quantity, r.Batch, r.CancelledAt != null));
+        }
+
+        return register;
     }
 
     /// <summary>

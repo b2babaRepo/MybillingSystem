@@ -2,6 +2,7 @@
 export interface PurchaseRow {
   productId: string; text?: string; quantity: string; unitCost: string; batchNo: string; expiry: string; mrp: string; free: string
   discount: string; disc2?: string; scheme?: string; saleRate?: string; rateB?: string; rateC?: string; barcode?: string; gst: string
+  /** Quantity, free goods and rate are typed for whole boxes; the books keep strips. */ per?: 'pack'
 }
 
 export const emptyPurchaseRow = (): PurchaseRow => ({ productId: '', quantity: '', unitCost: '', batchNo: '', expiry: '', mrp: '', free: '', discount: '', gst: '' })
@@ -55,4 +56,11 @@ export function partScheme(r: Pick<PurchaseRow, 'quantity' | 'scheme' | 'disc2'>
 export function repeatOf<E extends { kind: string; cancelled: boolean; note: string | null }>(entries: E[], billNo: string): E | null {
   const no = billNo.trim().toLowerCase()
   return no ? entries.find((e) => e.kind === 'bill' && !e.cancelled && (e.note ?? '').trim().toLowerCase() === no) ?? null : null
+}
+
+/** What the books keep for a row typed by the box: 2 boxes of 10 at ₹120 are 20 strips at ₹12. */
+export function inUnits(r: PurchaseRow, packSize: number | null | undefined, rate: number): { quantity: number; free: number; rate: number } {
+  const size = r.per === 'pack' && packSize && packSize > 0 ? packSize : 1
+  const r3 = (n: number) => Math.round(n * 1000) / 1000
+  return { quantity: r3(Number(r.quantity) * size), free: r3((Number(r.free) || 0) * size), rate: Math.round((rate / size) * 10000) / 10000 }
 }

@@ -331,7 +331,7 @@ public sealed partial class LedgerService
                 }
 
                 CheckBackdate(request.OccurredAt, isOwner, errors);
-                // Schedule H, H1 and X medicines sell only on a prescription: the doctor and patient go with the bill.
+                // Schedule H, H1 and X medicines: the doctor and patient go with the bill when they were filled in. The screens remind; nothing stops the bill.
                 var (prescription, rxError) = Prescriptions.Check(request.Prescription,
                     lines.Where(l => l.ProductId is not null).Select(l => (l.Name, products[l.ProductId!.Value].Schedule)),
                     DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(IndiaTime.Offset).DateTime));
@@ -970,10 +970,14 @@ public sealed partial class LedgerService
         var partPacks = bill.Lines.Where(l => l.ProductId != null && l.Quantity % 1 != 0).Select(l => l.ProductId!.Value).ToList();
         var packs = partPacks.Count == 0 ? [] : await db.Products.AsNoTracking().Where(p => partPacks.Contains(p.Id) && p.UnitsPerPack != null)
             .ToDictionaryAsync(p => p.Id, p => p.UnitsPerPack, cancellationToken);
+        var bagged = bill.Lines.Where(l => l.ProductId != null && l.Bags != null).Select(l => l.ProductId!.Value).ToList();
+        var packUnits = bagged.Count == 0 ? [] : await db.Products.AsNoTracking().Where(p => bagged.Contains(p.Id) && p.PurchaseUnit != null)
+            .ToDictionaryAsync(p => p.Id, p => p.PurchaseUnit, cancellationToken);
         return new BillDto(
             bill.Id, bill.CustomerId, bill.Total, bill.PaidAmount, bill.Total - bill.PaidAmount - bill.ExchangeCredit, bill.PaymentMode, bill.OccurredAt,
             bill.Lines.OrderBy(l => l.LineNo)
-                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity, l.Size, l.Pieces, l.ProductId is { } pid ? packs.GetValueOrDefault(pid) : null, l.Description)).ToList(),
+                .Select(l => new BillLineDto(l.ProductId, l.Name, l.Quantity, l.Unit, l.UnitPrice, l.Amount, l.GstRate, l.HsnCode, l.TaxableValue, l.Cgst, l.Sgst, l.Igst, l.Batch, l.ListPrice, l.PrintName, l.Bags, l.FreeQuantity, l.Size, l.Pieces, l.ProductId is { } pid ? packs.GetValueOrDefault(pid) : null, l.Description,
+                    l is { Bags: not null, ProductId: { } bid } ? packUnits.GetValueOrDefault(bid) : null)).ToList(),
             balance, bill.Site, bill.VehicleNumber, bill.PainterId, bill.BillNo, bill.Gstin, bill.CancelledAt, bill.CancelReason, bill.BuyerGstin, bill.BillOfSupply,
             await db.BillPrescriptions.AsNoTracking().Where(r => r.BillId == id)
                 .Select(r => new PrescriptionRequest(r.DoctorName, r.DoctorAddress, r.DoctorRegNo, r.PatientName, r.PatientAddress, r.PrescribedOn)).SingleOrDefaultAsync(cancellationToken),

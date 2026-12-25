@@ -49,9 +49,10 @@ export function XRegisterScreen({ shopId, shopName, ndps = false }: { shopId: st
                     <td className="px-2 py-1">
                       {r.supplier && <>{r.supplier}{r.supplierLicence && <span className="block text-xs text-muted">DL {r.supplierLicence}</span>}</>}
                       {r.patient && <>{r.patient}{r.patientAddress && <span className="block text-xs text-muted">{r.patientAddress}</span>}</>}
-                      {!r.supplier && !r.patient && <span className="text-muted">{r.note}</span>}
+                      {r.kind === 'sale' && !r.patient && <span className="font-semibold text-due">{t('rx.notFilled')}</span>}
+                      {r.kind !== 'sale' && !r.supplier && !r.patient && <span className="text-muted">{r.note}</span>}
                     </td>
-                    <td className="px-2 py-1">{r.doctor && <>{r.doctor}{r.doctorRegNo && ` (${r.doctorRegNo})`}<span className="block text-xs text-muted">{[r.doctorAddress, r.prescribedOn && t('xRegister.rxDate', { date: day(r.prescribedOn) })].filter(Boolean).join(' · ')}</span></>}</td>
+                    <td className="px-2 py-1">{r.kind === 'sale' && !r.doctor && <span className="font-semibold text-due">{t('rx.notFilled')}</span>}{r.doctor && <>{r.doctor}{r.doctorRegNo && ` (${r.doctorRegNo})`}<span className="block text-xs text-muted">{[r.doctorAddress, r.prescribedOn && t('xRegister.rxDate', { date: day(r.prescribedOn) })].filter(Boolean).join(' · ')}</span></>}</td>
                     <td className="px-2 py-1 font-mono text-xs">{r.batch}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{r.in || ''}</td>
                     <td className="px-2 py-1 text-right tabular-nums">{r.out || ''}</td>

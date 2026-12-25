@@ -1,0 +1,61 @@
+/* A phone's bill: the Next bar, the one window after it (PhoneBill.tsx) and the bar under a saved bill (PrintPage.tsx). The app's own
+   colours, so a jewellery shop's look and dark mode carry over. */
+.pb-next { position: fixed; z-index: 11; inset: auto 8px calc(76px + env(safe-area-inset-bottom)); max-width: 36rem; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 9px 9px 14px; border-radius: 14px; background: color-mix(in srgb, var(--color-teal-900, #134e4a) 88%, #000); color: #fff; box-shadow: 0 6px 18px rgb(0 0 0 / .28); }
+.pb-next p { font-size: 14px; line-height: 1.25; }
+.pb-next b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.pb-next button { min-height: 48px; min-width: 104px; border-radius: 11px; background: #fff; color: #10201d; font-size: 16px; font-weight: 800; }
+.pb-next button:disabled { opacity: .55; }
+
+.pb { position: fixed; z-index: 28; inset: 0; color: var(--color-ink); }
+.pb-dim { position: absolute; inset: 0; width: 100%; background: rgb(0 0 0 / .45); }
+.pb-sheet { position: absolute; inset: auto 0 0; max-width: 40rem; max-height: 94dvh; margin: auto; display: flex; flex-direction: column; border-radius: 22px 22px 0 0; background: var(--card, #fff); animation: pb-up .2s ease-out; }
+@keyframes pb-up { from { transform: translateY(32px); } }
+@media (prefers-reduced-motion: reduce) { .pb-sheet { animation: none; } }
+.pb-grip { flex: none; width: 44px; height: 5px; margin: 8px auto 0; border-radius: 9px; background: var(--color-line); }
+.pb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pb-head { flex: none; padding: 0 14px; font-size: 17px; }
+.pb-link { min-height: 44px; padding: 0 4px; color: var(--color-brand-strong); font-size: 15px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.pb-body { display: flex; flex-direction: column; gap: 9px; padding: 0 14px 10px; overflow-y: auto; overscroll-behavior: contain; }
+.pb-total { padding-top: 8px; border-top: 1px solid var(--color-line); align-items: baseline; }
+.pb-total b { font-size: 27px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.pb-tax { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: -5px; font-size: 13px; color: var(--color-muted); }
+.pb-tax b { color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.pb-ways { display: flex; gap: 6px; }
+.pb-ways > *, .pb-more button { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 0 3px; border: 1px solid var(--color-line); border-radius: 11px; background: var(--card, #fff); font-size: 14px; font-weight: 700; line-height: 1.15; }
+.pb-ways select { flex-grow: 1.2; padding: 0 2px 0 6px; }
+.pb-ways [aria-pressed='true'], .pb-ways [data-on] { border: 1.5px solid var(--color-brand); background: var(--color-brand-soft); color: var(--color-brand-strong); }
+.pb-got { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pb-got label { display: flex; flex: 1; align-items: center; gap: 10px; font-weight: 600; }
+.pb-got input { width: 100%; min-width: 0; height: 48px; padding: 0 12px; border: 1px solid var(--color-line); border-radius: 11px; background: var(--card, #fff); text-align: right; font-size: 18px; font-weight: 700; }
+.pb-got p { flex: 1 0 100%; padding: 11px 12px; border-radius: 11px; font-size: 15px; font-weight: 700; }
+.pb-got p.pb-beside { flex: 0 1 auto; max-width: 48%; }
+.pb-got [data-tone='ok'] { background: var(--color-brand-soft); color: var(--color-brand-strong); }
+.pb-got [data-tone='wait'] { background: var(--color-warn-soft); color: var(--color-warn-ink); }
+.pb-below summary { display: flex; align-items: center; min-height: 44px; color: var(--color-brand-strong); font-size: 14px; font-weight: 700; cursor: pointer; }
+.pb-sheet footer { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--color-line); }
+.pb-more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+.pb-more button { font-size: 13.5px; }
+.pb-more [data-warn] { color: var(--color-due); }
+.pb-more button:disabled { opacity: .45; }
+.pb-save { display: flex; gap: 8px; }
+.pb-save button { min-height: 54px; border-radius: 13px; font-weight: 800; }
+.pb-save button:first-child { flex: 0 0 58px; border: 1px solid var(--color-line); font-size: 22px; }
+.pb-save button:last-child { flex: 1; background: var(--color-brand); color: #fff; font-size: 17px; }
+.pb-save button:disabled { opacity: .45; }
+
+/* A bill just saved, on its own page: what came in on top, what to do next under the thumb. */
+.pd-top { display: flex; align-items: center; gap: 12px; margin: -24px -24px 14px; padding: 14px 16px; background: var(--color-brand); color: #fff; }
+.pd-top > span { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: #fff; color: var(--color-brand); font-size: 22px; font-weight: 800; }
+.pd-top b { display: block; font-size: 18px; line-height: 1.25; }
+.pd-foot { position: fixed; z-index: 11; inset: auto 0 0; display: flex; flex-direction: column; gap: 8px; max-width: 42rem; margin: auto; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--color-line); background: var(--card, #fff); }
+.pd-foot > div { display: flex; gap: 8px; }
+.pd-foot > div > * { flex: 1 1 0; min-width: 0; min-height: 46px; display: grid; place-items: center; border: 1.5px solid var(--color-brand); border-radius: 11px; color: var(--color-brand-strong); font-size: 14.5px; font-weight: 700; text-align: center; line-height: 1.15; }
+.pd-foot > button { min-height: 54px; border-radius: 13px; background: var(--color-brand); color: #fff; font-size: 17px; font-weight: 800; }
+.pd-foot button:disabled { opacity: .5; }
+.pd-page { padding-bottom: 170px; }
+.pd-more { margin: -4px 0 12px; }
+.pd-more summary { display: flex; align-items: center; min-height: 44px; color: var(--color-brand-strong); font-size: 14px; font-weight: 700; cursor: pointer; }
+.pd-more > div { margin-top: 0; }
+@media print { .pd-page { padding: 0; } }
+/* The paper on a phone's screen only: small enough for every column to be read. What is printed keeps its size. */
+@media screen { .pd-page .print-head h1 { font-size: 19px; line-height: 1.2; } .pd-page .print-head p, .pd-page table { font-size: 12.5px; } .pd-page td, .pd-page th { padding-inline: 2px; } }

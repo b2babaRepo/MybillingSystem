@@ -14,7 +14,10 @@ describe('salePath', () => {
 describe('ScanBuffer', () => {
   const feed = (keys: string, gap: number) => { const b = new ScanBuffer(); let t = 0, out: string | null = null; for (const k of keys) { out = b.key(k, (t += gap)) } return b.key('Enter', t + gap) ?? out }
   it('reads a fast burst as a scan', () => expect(feed('8901234567890', 10)).toBe('8901234567890'))
+  it('reads a slower scanner, 50 ms a character', () => expect(feed('10001', 50)).toBe('10001'))
+  it('leaves a quick hand on the number keys alone', () => expect(feed('12500', 90)).toBeNull())
   it('ignores normal typing', () => expect(feed('8901234567890', 150)).toBeNull())
+  it('reads the shop’s own 5-digit code', () => expect(feed('10001', 10)).toBe('10001'))
   it('ignores short bursts', () => expect(feed('123', 5)).toBeNull())
 })
 describe('allowedFaces', () => {

@@ -4,25 +4,13 @@
  * salted PBKDF2 hash of the digits, never the digits themselves. Wrong tries are counted on the phone (a reload doesn't
  * reset them); after {@link MAX_WRONG} the app signs out, so the khata then needs the password or an SMS code.
  */
-const KEY = 'gk-app-lock'
-/** How long the app may sit in the background before it asks again. */
-export const RELOCK_MS = 2 * 60_000
+import { KEY, read, type Saved } from './appLockOn'
+
+export { hasAppLock } from './appLockOn'
 /** Wrong passcodes in a row before the app signs out. */
 export const MAX_WRONG = 10
 /** PBKDF2 rounds: slow enough that trying every passcode from a copy of the phone's storage takes real time. */
 const ROUNDS = 100_000
-
-/** No `rounds`: a passcode saved as a single SHA-256 by an older version, upgraded the next time it is entered right. */
-interface Saved { salt: string; hash: string; rounds?: number; wrong?: number }
-
-function read(): Saved | null {
-  try {
-    const raw = localStorage.getItem(KEY)
-    return raw ? (JSON.parse(raw) as Saved) : null
-  } catch {
-    return null
-  }
-}
 
 function write(saved: Saved) {
   try { localStorage.setItem(KEY, JSON.stringify(saved)) } catch { /* storage blocked: the lock stays as it was */ }
@@ -36,8 +24,6 @@ async function digest(salt: string, pin: string, rounds?: number): Promise<strin
   const key = await crypto.subtle.importKey('raw', text, 'PBKDF2', false, ['deriveBits'])
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: rounds }, key, 256))
 }
-
-export const hasAppLock = () => read() !== null
 
 export async function setAppLock(pin: string): Promise<void> {
   const salt = hex(crypto.getRandomValues(new Uint8Array(16)))

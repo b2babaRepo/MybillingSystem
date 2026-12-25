@@ -378,7 +378,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
       <header className="sticky top-0 z-10 flex items-center gap-2 bg-brand px-4 py-3 text-white lg:h-16 lg:py-0 print:hidden">
         <img src="/favicon.svg" alt="" className="hidden h-9 w-9 lg:block" />
         {!isTab && (
-          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path === '/settings/staff' || path === '/settings/admin-access' || path === '/settings/requests' || path === '/settings/security' ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
+          <button onClick={() => navigate(customerMatch ? '/khata' : orderMatch ? '/inbox' : isItemsPage ? '/items' : path.startsWith('/settings/') ? '/settings' : '/')} className={`-ml-2 flex h-11 w-11 items-center justify-center ${sideLink || orderMatch ? 'lg:hidden' : ''}`} aria-label={t('a11y.back')}>
             <BackIcon />
           </button>
         )}
@@ -404,15 +404,7 @@ function Shop({ shopId, shopName, shopSlug, userName, isOwner, readOnly = false,
           role={t(isOwner ? 'account.ownerAt' : 'account.helperAt', { shop: shopName })}
           unsynced={unsynced}
           onSignOut={signOut}
-          actions={[
-            ...(isOwner ? [{ label: t('settings.link'), onClick: () => navigate('/settings') }, { label: t('suppliers.title'), onClick: () => navigate('/suppliers') }] : []),
-            { label: t('profile.title'), onClick: () => navigate('/profile') },
-            { label: `🔑 ${t('forgot.change')}`, onClick: () => { navigate('/profile'); setTimeout(() => document.getElementById('password')?.scrollIntoView({ block: 'center' }), 400) } },
-            ...(isOwner ? [{ label: t('plan2.myPlan'), onClick: () => navigate('/plan') }] : []),
-            { label: t('teamLink'), onClick: () => navigate('/team') },
-            { label: t('mode.toCustomer'), onClick: onHousehold },
-            { label: t('account.syncStatus'), onClick: () => navigate('/sync') },
-          ]}
+          shop={{ isOwner, onHousehold }}
         /></Suspense>
       </header>
 

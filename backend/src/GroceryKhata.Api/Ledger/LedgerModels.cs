@@ -148,7 +148,9 @@ public sealed record KhataEntryResponse(LedgerEntryDto Entry, decimal CustomerBa
 
 public sealed record BillLineDto(Guid? ProductId, string Name, decimal Quantity, Unit Unit, decimal UnitPrice, decimal Amount, decimal? GstRate = null, string? HsnCode = null,
     decimal? TaxableValue = null, decimal? Cgst = null, decimal? Sgst = null, decimal? Igst = null, string? Batch = null, decimal? ListPrice = null, string? PrintName = null, decimal? Bags = null, decimal FreeQuantity = 0,
-    string? Size = null, decimal? Pieces = null, int? UnitsPerPack = null, string? Description = null);
+    string? Size = null, decimal? Pieces = null, int? UnitsPerPack = null, string? Description = null,
+    // What a whole pack is called on the bill (a box of strips); none: the usual word for its unit.
+    Unit? PackUnit = null);
 
 public sealed record BillDto(
     Guid Id,

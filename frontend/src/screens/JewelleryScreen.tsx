@@ -1,3 +1,6 @@
+import { usePhoneHead, useProfileSlot } from '../lib/phoneHead'
+import { justSaved } from '../lib/justSaved'
+import { PhoneBill, PhoneNext } from '../components/PhoneBill'
 import { FoldTable } from '../components/FoldTable'
 import { RateCardImage } from '../components/RateCardImage'
 import { shopTypes, useShopSettings } from '../lib/reports'
@@ -135,16 +138,56 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
   const toBar = () => window.setTimeout(() => document.querySelector('.pt')?.scrollIntoView({ block: 'start' }), 60)
   useEffect(endLooseBill, [])
   const faceSwitch = <SaleFaceSwitch shopId={shopId} face={faceOfView(view)} gold onFace={setFace} />
+  // On a phone a bill starts with its pieces: the search is in the top bar, and what stood over it is in the profile.
+  const phone = usePhoneHead(shown === 'bill' && view !== 'bill' && !forCustomer)
+  const profile = useProfileSlot()
+  const go = (what: () => void) => (phone && profile ? profile.run(what) : what())
   const [headSlot, setHeadSlot] = useState<HTMLElement | null>(null)
   useEffect(() => setHeadSlot(document.getElementById('head-slot')), [])
   const job = (on: boolean, open = false) => `flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-xl px-1.5 text-center text-[14px] leading-tight font-semibold lg:px-3 lg:text-[15px] lg:whitespace-nowrap ${on ? 'bg-brand font-bold text-white' : open ? 'bg-brand-soft text-brand-strong' : 'text-ink hover:bg-[#f1f5f4]'}`
 
+  const moreJobs = (
+          <div className={`grid gap-4 bg-white ${phone ? '' : 'rounded-2xl p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4'}`}>
+            {groups.map((g, i) => g.items.length > 0 && (
+              <section key={g.title} aria-label={g.title}>
+                <h2 className="mb-1 text-sm font-bold text-muted">{g.title}</h2>
+                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-1">
+                  {g.items.map((x) => (
+                    <button key={x.key} aria-current={shown === x.key ? 'page' : undefined} onClick={() => go(() => open(x.key))}
+                      className={`flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4] ${shown === x.key ? 'bg-brand-soft text-brand-strong' : ''}`}>
+                      <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon(x.d, 20)}</span>{x.label}
+                    </button>
+                  ))}
+                  {i === 0 && <button onClick={() => go(() => { open('bill'); setPickEstimate(true); toBar() })} className="flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4]">
+                    <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon('M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', 20)}</span>{t('jwl.fromEstimate')}
+                  </button>}
+                  {i === 0 && <button onClick={() => go(() => { open('bill'); if (!forCustomer) showCustomer(); toBar() })} title={t('pieceShow.customerHint')} className="flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4]">
+                    <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5', 20)}</span>{t('pieceShow.customer')}
+                  </button>}
+                  {i === 0 && onlyGold && <button onClick={() => go(openLooseBill)} className="flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4]">
+                    <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon('M6 7h12l1 14H5zM9 7V5a3 3 0 0 1 6 0v2', 20)}</span>{t('jwlNav.loose')}
+                  </button>}
+                </div>
+              </section>
+            ))}
+          </div>
+  )
+  const chip = 'min-h-12 rounded-xl border border-line px-1.5 text-sm leading-tight font-semibold'
   return (
     <div className="flex flex-col gap-3 p-4">
       <h1 className="sr-only">{t('jwl.title')}</h1>
       {headSlot && wide && onlyGold && createPortal(faceSwitch, headSlot)}
+      {phone && profile && createPortal(<>
+        {onlyGold && <SaleFaceSwitch row shopId={shopId} face={faceOfView(view)} gold onFace={(f) => go(() => setFace(f))} />}
+        <button type="button" onClick={() => go(() => open('rates'))} className={`${chip} text-left !px-3`}><span className="block text-xs font-normal text-muted">{t('jwl.rates')}</span>{rateText || t('jwl.edit')}</button>
+        <div role="group" aria-label={t('billKinds.title')} className="grid grid-cols-3 gap-2">
+          {papers.filter((x) => x.path !== 'bill').map((x) => <button key={x.path} type="button" onClick={() => go(() => open(x.path))} className={chip}>{x.label}</button>)}
+          {daily.map((x) => <button key={x.key} type="button" onClick={() => go(() => open(x.key))} className={chip}>{x.label}{x.key === 'today' && due.length > 0 ? ` (${due.length})` : ''}</button>)}
+        </div>
+        {moreJobs}
+      </>, profile.el)}
       {/* One line on a computer: the kinds of bill, the day's other jobs, the rates. A phone gets it as three short rows. */}
-      <nav aria-label={t('jwl.title')} className="flex flex-col gap-2 lg:gap-3">
+      {!phone && <nav aria-label={t('jwl.title')} className="flex flex-col gap-2 lg:gap-3">
         <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-1 lg:rounded-2xl lg:bg-white lg:p-1.5 lg:shadow-sm">
           <div className="min-w-0 max-lg:rounded-2xl max-lg:bg-white max-lg:p-1 max-lg:shadow-sm"><TabRow joined tabs={papers} on={shown} onPick={open as (path: string) => void} /></div>
           <span aria-hidden className="mx-1.5 h-7 w-px bg-line max-lg:hidden" />
@@ -174,38 +217,13 @@ export function JewelleryScreen({ shopId, shopName, isOwner }: { shopId: string;
           </div>
         </div>
         {stampDue.length > 0 && <div className="flex flex-wrap gap-2">{stampDue.map((s) => <button key={s.id} onClick={() => open('trays')} className="rounded-full bg-due-soft px-3 py-1 text-sm font-bold text-due">{s.daysLeft < 0 ? t('jwl3.stampChipExpired', { name: s.name }) : t('jwl3.stampChip', { name: s.name, days: s.daysLeft })}</button>)}</div>}
-        {more && (
-          <div className="grid gap-4 rounded-2xl bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-            {groups.map((g, i) => g.items.length > 0 && (
-              <section key={g.title} aria-label={g.title}>
-                <h2 className="mb-1 text-sm font-bold text-muted">{g.title}</h2>
-                <div className="grid grid-cols-2 gap-x-3 sm:grid-cols-1">
-                  {g.items.map((x) => (
-                    <button key={x.key} aria-current={shown === x.key ? 'page' : undefined} onClick={() => open(x.key)}
-                      className={`flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4] ${shown === x.key ? 'bg-brand-soft text-brand-strong' : ''}`}>
-                      <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon(x.d, 20)}</span>{x.label}
-                    </button>
-                  ))}
-                  {i === 0 && <button onClick={() => { open('bill'); setPickEstimate(true); toBar() }} className="flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4]">
-                    <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon('M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', 20)}</span>{t('jwl.fromEstimate')}
-                  </button>}
-                  {i === 0 && <button onClick={() => { open('bill'); if (!forCustomer) showCustomer(); toBar() }} title={t('pieceShow.customerHint')} className="flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4]">
-                    <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5', 20)}</span>{t('pieceShow.customer')}
-                  </button>}
-                  {i === 0 && onlyGold && <button onClick={openLooseBill} className="flex min-h-14 items-center gap-2.5 rounded-xl py-1 pr-1 text-left text-[15px] leading-tight font-semibold hover:bg-[#f1f5f4]">
-                    <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${g.tone}`}>{icon('M6 7h12l1 14H5zM9 7V5a3 3 0 0 1 6 0v2', 20)}</span>{t('jwlNav.loose')}
-                  </button>}
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
-      </nav>
-      {billing && <div className="*:!mx-0 *:!mt-0"><PartyHeader shopId={shopId} path={shown === 'bill' ? '/counter' : '/estimates'} isOwner={isOwner} /></div>}
+        {more && moreJobs}
+      </nav>}
+      {billing && !phone && <div className="*:!mx-0 *:!mt-0"><PartyHeader shopId={shopId} path={shown === 'bill' ? '/counter' : '/estimates'} isOwner={isOwner} /></div>}
       {shown === 'rates' && <RatesPanel shopId={shopId} shopName={shopName} isOwner={isOwner} rates={rates.data} />}
       {shown === 'stock' && <StockPanel shopId={shopId} isOwner={isOwner} onTagLots={() => open('lots')} />}
       {/* Kept behind the other tabs, so a look at an order or a rate does not lose the bill being made. */}
-      <div hidden={!billing}><BillPanel shopId={shopId} isOwner={isOwner} estimating={shown === 'estimate'} onBill={() => open('bill')} onStock={() => open('stock')} view={view} setView={setView} faces={twoFaces} pickEstimate={pickEstimate} setPickEstimate={setPickEstimate} forCustomer={!!forCustomer} setForCustomer={setForCustomer} showCustomer={showCustomer} /></div>
+      <div hidden={!billing}><BillPanel phone={phone} shopId={shopId} isOwner={isOwner} estimating={shown === 'estimate'} onBill={() => open('bill')} onStock={() => open('stock')} view={view} setView={setView} faces={twoFaces} pickEstimate={pickEstimate} setPickEstimate={setPickEstimate} forCustomer={!!forCustomer} setForCustomer={setForCustomer} showCustomer={showCustomer} /></div>
       {shown === 'girvi' && <GirviPanel shopId={shopId} shopName={shopName} isOwner={isOwner} />}
       {shown === 'schemes' && <SchemesPanel shopId={shopId} isOwner={isOwner} />}
       {shown === 'orders' && <OrdersPanel shopId={shopId} />}
@@ -522,7 +540,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 interface OldDraft { description: string; metal: Metal; gross: string; less: string; reading: string; deduction: string; testedBy: string; rate: string; buyback?: string }
 
-function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView, faces, pickEstimate, setPickEstimate, forCustomer, setForCustomer, showCustomer }: { shopId: string; isOwner: boolean; /** The Estimate tab: the same pieces and prices, saved as an estimate. */ estimating: boolean; onBill: () => void; onStock: () => void; view: JwlView; /** keep: false for a look that this device should not remember. */ setView: (v: JwlView, keep?: boolean) => void; /** Menu | Counter shows above. */ faces: boolean
+function BillPanel({ phone, shopId, isOwner, estimating, onBill, onStock, view, setView, faces, pickEstimate, setPickEstimate, forCustomer, setForCustomer, showCustomer }: { /** A phone's bill: the search goes here, and after the pieces comes the one window every shop has. */ phone: HTMLElement | null; shopId: string; isOwner: boolean; /** The Estimate tab: the same pieces and prices, saved as an estimate. */ estimating: boolean; onBill: () => void; onStock: () => void; view: JwlView; /** keep: false for a look that this device should not remember. */ setView: (v: JwlView, keep?: boolean) => void; /** Menu | Counter shows above. */ faces: boolean
   /** The open estimates, and Customer view: both opened from More. */ pickEstimate: boolean; setPickEstimate: (on: boolean) => void; forCustomer: boolean; setForCustomer: (on: false) => void; showCustomer: () => void }) {
   // The shop's usual old-metal deductions, filled in on new lines.
   const jwlSettings = useQuery({ queryKey: [shopId, 'jewellery', 'settings'], queryFn: () => api<{ buybackGold: number; buybackSilver: number; outsideOld: number }>('/v1/jewellery/settings') }).data
@@ -562,6 +580,10 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   const payRef = useRef<HTMLElement>(null)
   /** To the bill; to pay, straight to the money box. */
   const [paying, setPaying] = useState(false)
+  // The long bill, with a piece's own making and rate, opens from the phone window's More.
+  const [fullBill, setFullBill] = useState(false)
+  if (fullBill && !paying) setFullBill(false)
+  const phoneSheet = !!phone && paying && !fullBill
   const showBill = (pay: boolean) => {
     setPaying(true)
     // The bill may still be being priced: wait for the money box, a second at most.
@@ -706,7 +728,13 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
       const done = { billId: saved.billId, total: qd?.total ?? 0, paid: round2(paid - chequePart), cheque: chequePart, due: leftOnKhata, phone: customer?.phone ?? null, name: customer?.name ?? null }
       // Clear the form at once: behind the "Bill saved" box it would otherwise re-price against the deposit and stock just used.
       newBill()
-      setSavedBill(done)
+      if (phone) {
+        justSaved(saved.billId, '/jewellery')
+        // Left at once: the next bill must not start with this customer.
+        setBillParty({ customerId: '', billDate: '', pos: '' })
+        try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ }
+        navigate(`/print/bill/${saved.billId}`)
+      } else setSavedBill(done)
       await queryClient.invalidateQueries({ queryKey: [shopId] })
     } catch (e) {
       setError(shownError(e))
@@ -790,7 +818,8 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
   const band = view === 'grid' && wide
   const tiles = view === 'whole' || (view === 'bill' && wide)
   // The bill panel opens over the pictures and the grid; elsewhere it stands on the page.
-  const over = band || view === 'whole'
+  const over = band || view === 'whole' || !!phone
+  const gridFinder = <PieceFinder bar shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} onError={setError} onPick={addPiece} />
   const lineEditor = (i: number) => {
     const l = qd?.lines[i]
     if (!l) return null
@@ -849,6 +878,92 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
         </section>
   )
 
+  const depositBox = qd && !quoting && depositParty && qd.toPay > 0 && (
+              <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-bold text-[#a1460a]">{t(useMetal === 'gold' ? 'jwl8.depositTitle' : 'jwl8.depositTitleSilver', { grams: grams(held[useMetal]) })}</p>
+                  {depositMetals.length > 1 && (
+                    <div className="ml-auto flex gap-1" role="group" aria-label={t('jwl8.depositWhich')}>
+                      {depositMetals.map((m) => (
+                        <button key={m} type="button" onClick={() => { setDepositMetal(m); setDepositFine('') }}
+                          className={`min-h-8 rounded-full px-3 text-xs font-semibold ${useMetal === m ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{t(m === 'gold' ? 'jwl.gold' : 'jwl.silver')}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input value={depositFine} onChange={(e) => setDepositFine(num(e.target.value))} inputMode="decimal" placeholder="0.000" aria-label={t('jwl8.depositUse')} className={`${box} w-32 text-right`} />
+                  <span className="text-muted">{t(useMetal === 'gold' ? 'jwl8.depositAt' : 'jwl8.depositAtSilver', { rate: formatRupees(pureRate) })}</span>
+                  <button type="button" onClick={() => setDepositFine(String(Math.min(held[useMetal], pureRate > 0 ? Math.floor((qd.toPay / pureRate) * 1000) / 1000 : 0)))} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl8.depositMax')}</button>
+                </div>
+                {depositValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t(useMetal === 'gold' ? 'jwl8.depositLess' : 'jwl8.depositLessSilver', { grams: grams(depositGrams) })}</span><span>−{formatRupees(depositValue)}</span></p>}
+                {pureRate === 0 && <p className="text-xs font-semibold text-due">{t(useMetal === 'gold' ? 'jwl8.depositNoRate' : 'jwl8.depositNoRateSilver')}</p>}
+              </div>
+            )
+  const panBox = qd && !quoting && qd.panNeeded && (
+              <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.pan')}
+                <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase().slice(0, 10))} placeholder="ABCDE1234F" className={`${box} font-mono`} />
+                <span className="text-xs font-normal text-muted">{t('jwl.panHint')}</span></label>
+            )
+  const schemePick = ready.length > 0 && (
+          <label className="flex flex-col gap-1 rounded-xl bg-[#f1eafd] p-3 text-sm font-semibold text-[#6d28d9]">{t('jwl2.useScheme')}
+            <select value={schemeMemberId ?? ''} onChange={(e) => setSchemeMemberId(e.target.value || null)} className={`${box} text-ink`}>
+              <option value="">{t('jwl2.noScheme')}</option>
+              {ready.map((m) => <option key={m.id} value={m.id}>{t('jwl2.schemeOption', { plan: m.plan, number: m.number, paid: formatRupees(m.paidTotal), bonus: formatRupees(m.bonus) })}</option>)}
+            </select></label>
+        )
+  const payRows = <>
+              {pays.map((p, i) => (
+                <div key={i} className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <select value={p.mode} onChange={(e) => setPay(i, { mode: e.target.value as Pay['mode'], ref: undefined })} aria-label={t('jwl.paidBy')} className={`${box} w-28`}>
+                    {PAY_WAYS.map((m) => <option key={m} value={m} disabled={m !== p.mode && pays.some((x) => x.mode === m)}>{t(m)}</option>)}
+                  </select>
+                  <input id={i === 0 ? 'jwl-pay0' : undefined} value={p.amount} onChange={(e) => setPay(i, { amount: num(e.target.value) })} inputMode="decimal" aria-label={t('jwl.received')}
+                    className={`${box} flex-1 text-right text-lg font-bold`} />
+                  {pays.length > 1 && <button type="button" onClick={() => setPays(pays.filter((_, n) => n !== i))} aria-label={t('jwl.removePay')} className="h-9 w-9 rounded-full text-xl text-muted hover:bg-[#f1f5f4]">×</button>}
+                </div>
+                {isRefWay(p.mode) && Number(p.amount) > 0 && <PaymentRefBox way={p.mode} value={p.ref ?? emptyRef()} onChange={(ref) => setPay(i, { ref })} chequeNeedsNo />}
+                </div>
+              ))}
+              {pays.length < PAY_WAYS.length && paid < owed && <button type="button" onClick={addPay} className={`self-start min-h-9 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addPayment')}</button>}
+  </>
+  const blocked = !qd || pricing || cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)
+  const payWay = pays.length > 1 ? 'split' : credit ? 'udhaar' : pays[0]?.mode ?? 'cash'
+  function payBy(way: string) {
+    setCredit(way === 'udhaar')
+    if (way === 'split') setPays([{ mode: 'cash', amount: '' }, { mode: 'upi', amount: '' }])
+    else setPays([{ mode: way === 'udhaar' ? 'cash' : way as Pay['mode'], amount: String(way === 'udhaar' ? 0 : owed) }])
+  }
+  const half = qd ? round2(qd.gst / 2) : 0
+  const minus = (n: number) => `− ${formatRupees(n)}`
+  /** On a phone: the total and Next, then the one window every shop's bill has, with old gold and the PAN in it. */
+  const phoneBill = phone && lines.length > 0 && (phoneSheet && qd ? (
+    <PhoneBill onClose={() => setPaying(false)} count={qd.lines.length} total={Math.abs(qd.toPay)} party={<PartyHeader shopId={shopId} path="/counter" isOwner={isOwner} inSheet />}
+      above={<>
+        {schemePick}
+        {olds.length > 0 ? oldMetal : <button type="button" onClick={() => setOlds([{ description: '', metal: 'gold', gross: '', less: '', reading: '', deduction: String(jwlSettings?.outsideOld ?? 2), testedBy: 'touchstone', rate: '' }])} className="min-h-12 rounded-xl border border-dashed border-line font-semibold text-brand-strong">+ {t('jwl.oldMetal')}</button>}
+        {depositBox}
+        {qd.problems.map((x) => <p key={x} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{x}</p>)}
+        {panBox}
+        {error && <p role="alert" className="rounded-xl bg-due-soft p-3 text-sm font-semibold text-due">{error}</p>}
+        {qd.toPay < 0 && <p className="font-semibold text-due">{t('jwl.shopPays')}</p>}
+      </>}
+      breakup={[[t('infoPanel.goods'), formatRupees(qd.taxable)], ...(!qd.gstCharged ? [] : away ? [['IGST', formatRupees(qd.gst)] as [string, string]] : [['CGST', formatRupees(half)], ['SGST', formatRupees(round2(qd.gst - half))]] as [string, string][]),
+        ...(qd.schemeDiscount > 0 ? [[t('jwl2.schemeBonus'), minus(qd.schemeDiscount)] as [string, string]] : []), ...(qd.oldMetalValue > 0 ? [[t('jwl.lessOld'), minus(qd.oldMetalValue)] as [string, string]] : []),
+        ...(qd.khataAdvance > 0 && qd.toPay > 0 ? [[t('jwl2.advanceUsed', { amount: formatRupees(Math.min(qd.khataAdvance, qd.toPay)) }), ''] as [string, string]] : []), ...(depositValue > 0 ? [[t('jwl8.depositUse'), minus(depositValue)] as [string, string]] : [])]}
+      gst={<GstChoice registered={qd.gstRegistered} shopGstin={shopTax?.gstin} supply={supply} way={gstWay} onWay={setGstWay} isOwner={isOwner} />}
+      ways={[...(['cash', 'upi', 'card'] as const).map((w) => ({ key: w, label: t(w) })), ...(customer ? [{ key: 'udhaar', label: t('stripSale.udhaar') }] : [])]}
+      others={[{ key: 'bank', label: t('bank') }, { key: 'cheque', label: t('cheque') }, { key: 'split', label: t('payPanel.split') }]} way={payWay} onWay={payBy}
+      got={payWay === 'cash' ? { value: pays[0]?.amount ?? '', onChange: (v) => setPay(0, { amount: v }) } : null}
+      refs={payWay === 'split' ? payRows : <>{isRefWay(payWay) && Number(pays[0]?.amount) > 0 && <PaymentRefBox way={payWay} value={pays[0]?.ref ?? emptyRef()} onChange={(ref) => setPay(0, { ref })} chequeNeedsNo />}{customer != null && leftOnKhata > 0 && <DueByPicker value={dueOn} onChange={setDueOn} />}</>}
+      status={cashOver ? { tone: 'wait', text: t('jwl.cashOver', { amount: formatRupees(qd.cashLimit) }) } : overPaid ? { tone: 'wait', text: t('jwl.overPaid', { amount: formatRupees(round2(paid - owed)) }) }
+        : chequePart > 0 ? { tone: 'wait', text: t(customer ? 'payRef.chequeNote' : 'payRef.chequeCustomer') } : leftOnKhata > 0 ? { tone: 'wait', text: customer ? t('payPanel.toKhata', { amount: formatRupees(leftOnKhata), name: customer.name }) : t('payPanel.pickCustomer', { amount: formatRupees(leftOnKhata) }) }
+          : { tone: 'ok', text: t('payPanel.allPaid') }}
+      more={[{ label: t('jwl.saveEstimate'), onPick: () => { setPaying(false); void saveEstimate() }, disabled: busy || !!estimate }, { label: t('phoneBill.all'), onPick: () => setFullBill(true) }, { label: t('jwl.discardBill'), onPick: () => void discard(), warn: true, disabled: busy }]}
+      save={{ label: t('phoneBill.savePrint'), onSave: () => void save(), disabled: busy || blocked }} />
+  ) : !paying && <PhoneNext count={lines.length} total={qd ? Math.max(0, qd.toPay) : null} onNext={() => setPaying(true)} />)
+
   return (
     <div className={`flex flex-col gap-3 ${band ? '' : view !== 'whole' ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_420px] lg:items-start' : ''}`}>
       <div className="flex min-w-0 flex-col gap-3">
@@ -858,21 +973,20 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
         )}
         {!tiles && (
           <div className={`pt pt-over ${view === 'grid' ? 'from-right' : 'from-left'}`}>
-            <PieceHead tools={tools} note={note} forCustomer={false} onCustomer={showCustomer} error={error}>
-              <PieceFinder bar shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} onError={setError} onPick={addPiece} />
-            </PieceHead>
+            {phone ? <>{createPortal(<div className="pt pt-over"><div className="pt-head">{gridFinder}</div></div>, phone)}{error && <p role="alert" className="rounded-xl bg-due-soft px-4 py-2 font-semibold text-due">{error}</p>}{note}</>
+              : <PieceHead tools={tools} note={note} forCustomer={false} onCustomer={showCustomer} error={error}>{gridFinder}</PieceHead>}
           </div>
         )}
         {view === 'grid' && (
-          <PieceGrid shopId={shopId} rows={lines} priced={qd?.lines.map((l) => (qd.gstIncluded ? { ...l, taxable: priceOf(l) } : l))} total={qd ? priceBeforeTax(qd) : null} onPick={addPiece} onError={setError}
+          <PieceGrid phone={!!phone} shopId={shopId} rows={lines} priced={qd?.lines.map((l) => (qd.gstIncluded ? { ...l, taxable: priceOf(l) } : l))} total={qd ? priceBeforeTax(qd) : null} onPick={addPiece} onError={setError}
             onRemove={(i) => { setLines((now) => now.filter((_, n) => n !== i)); setEditing(null) }} onSet={(i, k, v) => setLines((now) => now.map((x, n) => (n === i ? { ...x, [k]: v } : x)))}
             onDone={() => { if (lines.length > 0) showBill(true) }} />
         )}
         {tiles && (
           <div className="from-left">
-            <PieceTiles away={away && !quoting} shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} gstWay={gstWay} onStock={onStock}
+            <PieceTiles slot={phone} away={away && !quoting} shopId={shopId} onBill={lines.flatMap((l) => l.pieceId ?? [])} gstWay={gstWay} onStock={onStock}
               onAdd={(p) => { setError(''); addPiece(p) }} onRemove={(id) => { setLines(lines.filter((l) => l.pieceId !== id)); setEditing(null) }}
-              error={error} onError={setError} gst={view === 'whole' && !forCustomer && gstPick} tools={tools} note={note} forCustomer={!!forCustomer} onCustomer={showCustomer} focus={wide} foot={view === 'whole' && lines.length > 0 && (
+              error={error} onError={setError} gst={view === 'whole' && !forCustomer && gstPick} tools={tools} note={note} forCustomer={!!forCustomer} onCustomer={showCustomer} focus={wide} foot={view === 'whole' && !phone && lines.length > 0 && (
                 <div className="pt-bar">
                   {/* Nothing on the bill, no bar: the room is for the pictures. The newest tag comes first. */}
                   <p aria-live="polite">{t('pieceShow.barCount', { count: lines.length })}<small>{forCustomer ? t('pieceShow.last', { name: lines[lines.length - 1]!.label.replace(/^J-\d+ · /, '') }) : lines.map((l) => l.label.split(' · ')[0]).reverse().join(', ')}</small></p>
@@ -924,7 +1038,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
         )}
         {lines.length > 0 && !qd && quote.isError && <p className="rounded-card bg-due-soft p-3 text-sm font-semibold text-due">{quote.error.message}</p>}
 
-        {!band && oldMetal}
+        {!band && !phone && oldMetal}
         </div>
       </div>
 
@@ -932,21 +1046,15 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
         <PieceFoot away={away && !quoting} quote={qd ?? null} count={lines.length} old={oldMetal} taxNote={t(qd?.gstRegistered ? 'gstLine.withoutGst' : 'gstLine.plain')}
           action={t(quoting ? 'jwl.saveEstimate' : 'pieceShow.takePayment')} onAction={() => showBill(true)} />
       )}
-      {over && paying && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setPaying(false)} className="fixed inset-0 z-[29] bg-black/40" />}
+      {over && paying && !phoneSheet && <button type="button" aria-label={t('billStyle.closeSheet')} onClick={() => setPaying(false)} className="fixed inset-0 z-[29] bg-black/40" />}
       <section ref={payRef} tabIndex={-1} data-over={over || undefined} role={over && paying ? 'dialog' : undefined} aria-modal={(over && paying) || undefined} aria-label={over && paying ? t('billStyle.sheet') : undefined}
-        className={`scroll-mt-20 flex-col gap-3 bg-white p-4 outline-none ${over ? (paying ? `flex ${band ? 'eg-drawer' : 'pt-sheet'}` : 'hidden') : 'flex rounded-card shadow-sm lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto'}`}>
+        className={`scroll-mt-20 flex-col gap-3 bg-white p-4 outline-none ${over ? (paying && !phoneSheet ? `flex ${band ? 'eg-drawer' : 'pt-sheet'}` : 'hidden') : 'flex rounded-card shadow-sm lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto'}`}>
         {over && paying && (
           <div className="sticky -top-4 z-[1] -mx-4 -mt-4 flex items-center justify-between border-b border-line bg-white px-4 py-1">
             <b>{t('billStyle.sheet')}</b><button type="button" onClick={() => setPaying(false)} className={`min-h-11 px-3 text-sm ${btn.quiet}`}>{t('billStyle.closeSheet')} ✕</button>
           </div>
         )}
-        {ready.length > 0 && (
-          <label className="flex flex-col gap-1 rounded-xl bg-[#f1eafd] p-3 text-sm font-semibold text-[#6d28d9]">{t('jwl2.useScheme')}
-            <select value={schemeMemberId ?? ''} onChange={(e) => setSchemeMemberId(e.target.value || null)} className={`${box} text-ink`}>
-              <option value="">{t('jwl2.noScheme')}</option>
-              {ready.map((m) => <option key={m.id} value={m.id}>{t('jwl2.schemeOption', { plan: m.plan, number: m.number, paid: formatRupees(m.paidTotal), bonus: formatRupees(m.bonus) })}</option>)}
-            </select></label>
-        )}
+        {schemePick}
         {estimating && !qd && <><b>{t('jwl.openEstimates')}</b>{openList}</>}
         {!qd && !estimating && <p className="py-6 text-center text-muted">{t('jwl.emptyBill')}</p>}
         {qd && (
@@ -963,7 +1071,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
                 </li>
               ))}
             </ul>}
-            {view === 'whole' && oldMetal}
+            {(view === 'whole' || phone) && oldMetal}
             <div className="flex flex-col gap-1 text-sm">
               {qd.schemeDiscount > 0 && <p className="flex justify-between font-semibold text-[#6d28d9]"><span>{t('jwl2.schemeBonus')}</span><span>−{formatRupees(qd.schemeDiscount)}</span></p>}
               <GstChoice registered={qd.gstRegistered} shopGstin={shopTax?.gstin} supply={supply} way={gstWay} onWay={setGstWay} isOwner={isOwner} place={!quoting} />
@@ -983,28 +1091,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
               <p className={`flex justify-between rounded-xl px-3 py-2 text-lg font-extrabold ${qd.toPay < 0 ? 'bg-due-soft text-due' : 'bg-brand-soft text-brand-deep'}`}><span>{qd.toPay < 0 ? t('jwl.shopPays') : t('jwl.toPay')}</span><span>{formatRupees(Math.abs(qd.toPay))}</span></p>
               {qd.khataAdvance > 0 && qd.toPay > 0 && <p className="text-xs text-muted">{t('jwl2.advanceUsed', { amount: formatRupees(Math.min(qd.khataAdvance, qd.toPay)) })}</p>}
             </div>
-            {!quoting && depositParty && qd.toPay > 0 && (
-              <div className="flex flex-col gap-2 rounded-xl bg-[#fdf1e3]/70 p-3 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-bold text-[#a1460a]">{t(useMetal === 'gold' ? 'jwl8.depositTitle' : 'jwl8.depositTitleSilver', { grams: grams(held[useMetal]) })}</p>
-                  {depositMetals.length > 1 && (
-                    <div className="ml-auto flex gap-1" role="group" aria-label={t('jwl8.depositWhich')}>
-                      {depositMetals.map((m) => (
-                        <button key={m} type="button" onClick={() => { setDepositMetal(m); setDepositFine('') }}
-                          className={`min-h-8 rounded-full px-3 text-xs font-semibold ${useMetal === m ? 'bg-brand text-white' : 'border border-line bg-white'}`}>{t(m === 'gold' ? 'jwl.gold' : 'jwl.silver')}</button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <input value={depositFine} onChange={(e) => setDepositFine(num(e.target.value))} inputMode="decimal" placeholder="0.000" aria-label={t('jwl8.depositUse')} className={`${box} w-32 text-right`} />
-                  <span className="text-muted">{t(useMetal === 'gold' ? 'jwl8.depositAt' : 'jwl8.depositAtSilver', { rate: formatRupees(pureRate) })}</span>
-                  <button type="button" onClick={() => setDepositFine(String(Math.min(held[useMetal], pureRate > 0 ? Math.floor((qd.toPay / pureRate) * 1000) / 1000 : 0)))} className={`ml-auto min-h-9 text-sm ${btn.link}`}>{t('jwl8.depositMax')}</button>
-                </div>
-                {depositValue > 0 && <p className="flex justify-between font-semibold text-[#a1460a]"><span>{t(useMetal === 'gold' ? 'jwl8.depositLess' : 'jwl8.depositLessSilver', { grams: grams(depositGrams) })}</span><span>−{formatRupees(depositValue)}</span></p>}
-                {pureRate === 0 && <p className="text-xs font-semibold text-due">{t(useMetal === 'gold' ? 'jwl8.depositNoRate' : 'jwl8.depositNoRateSilver')}</p>}
-              </div>
-            )}
+            {depositBox}
             {qd.problems.map((p) => <p key={p} className="rounded-xl bg-warn-soft p-2 text-xs font-semibold text-warn-ink">{p}</p>)}
             {!quoting && qd.toPay > 0 && <>
               {/* The same first choice as on the other shops' bill: paid now, or on the customer's khata. */}
@@ -1021,20 +1108,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
                     {t(m)}</button>
                 ))}
               </div>
-              {pays.map((p, i) => (
-                <div key={i} className="flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <select value={p.mode} onChange={(e) => setPay(i, { mode: e.target.value as Pay['mode'], ref: undefined })} aria-label={t('jwl.paidBy')} className={`${box} w-28`}>
-                    {PAY_WAYS.map((m) => <option key={m} value={m} disabled={m !== p.mode && pays.some((x) => x.mode === m)}>{t(m)}</option>)}
-                  </select>
-                  <input id={i === 0 ? 'jwl-pay0' : undefined} value={p.amount} onChange={(e) => setPay(i, { amount: num(e.target.value) })} inputMode="decimal" aria-label={t('jwl.received')}
-                    className={`${box} flex-1 text-right text-lg font-bold`} />
-                  {pays.length > 1 && <button type="button" onClick={() => setPays(pays.filter((_, n) => n !== i))} aria-label={t('jwl.removePay')} className="h-9 w-9 rounded-full text-xl text-muted hover:bg-[#f1f5f4]">×</button>}
-                </div>
-                {isRefWay(p.mode) && Number(p.amount) > 0 && <PaymentRefBox way={p.mode} value={p.ref ?? emptyRef()} onChange={(ref) => setPay(i, { ref })} chequeNeedsNo />}
-                </div>
-              ))}
-              {pays.length < PAY_WAYS.length && paid < owed && <button type="button" onClick={addPay} className={`self-start min-h-9 rounded-xl px-3 text-sm ${btn.add}`}>+ {t('jwl.addPayment')}</button>}
+              {payRows}
               {cashOver && <p className="rounded-xl bg-due-soft p-2 text-sm font-semibold text-due">{t('jwl.cashOver', { amount: formatRupees(qd.cashLimit) })}</p>}
               {overPaid && <p className="rounded-xl bg-due-soft p-2 text-sm font-semibold text-due">{t('jwl.overPaid', { amount: formatRupees(round2(paid - owed)) })}</p>}
               {chequePart > 0 && <p className="rounded-xl bg-warn-soft p-2 text-sm font-semibold text-warn-ink">{t(customer ? 'payRef.chequeNote' : 'payRef.chequeCustomer')}</p>}
@@ -1047,15 +1121,11 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
                 </div>
               )}
             </>}
-            {!quoting && qd.panNeeded && (
-              <label className="flex flex-col gap-1 text-sm font-semibold">{t('jwl.pan')}
-                <input value={pan} onChange={(e) => setPan(e.target.value.toUpperCase().slice(0, 10))} placeholder="ABCDE1234F" className={`${box} font-mono`} />
-                <span className="text-xs font-normal text-muted">{t('jwl.panHint')}</span></label>
-            )}
+            {panBox}
             {quoting && <Button id="jwl-save" busy={busy} onClick={() => void saveEstimate()} className="h-14 text-lg">{t('jwl.saveEstimate')} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span></Button>}
             {!estimate && !quoting && <button disabled={busy} onClick={() => void saveEstimate()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.outline}`}>📄 {t('jwl.saveEstimate')}</button>}
             {error && <p role="alert" className="rounded-xl bg-due-soft p-3 text-sm font-semibold text-due">{error}</p>}
-            {!quoting && <Button id="jwl-save" busy={busy} disabled={pricing || cashOver || overPaid || (qd.panNeeded && !/^([A-Z]{5}[0-9]{4}[A-Z]|FORM ?60)$/.test(pan.trim())) || (customer == null && paid < toPay)} onClick={() => void save()} className="h-14 text-lg">
+            {!quoting && <Button id="jwl-save" busy={busy} disabled={blocked} onClick={() => void save()} className="h-14 text-lg">
               {t('jwl.saveBill', { amount: formatRupees(qd.total) })} <span className="ml-1 text-xs font-normal opacity-70 max-lg:hidden">F10</span>
             </Button>}
             {!forCustomer && <button type="button" disabled={busy} onClick={() => void discard()} className={`min-h-11 rounded-xl px-3 text-sm ${btn.dangerOutline}`}>{t('jwl.discardBill')}</button>}
@@ -1063,6 +1133,7 @@ function BillPanel({ shopId, isOwner, estimating, onBill, onStock, view, setView
           </>
         )}
       </section>
+      {phoneBill}
       {savedBill && (
         <Drawer title={t('jwl.billSaved')} onClose={newBill}>
           <div className="flex flex-col gap-3">

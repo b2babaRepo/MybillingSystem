@@ -43,7 +43,7 @@ function signal(ok: boolean) {
 
 /**
  * Reads barcodes with the back camera. One code (closes after it), or many in a row for billing: the camera stays
- * open, each new code beeps, and the same code is ignored for two seconds so one pack isn't added twice.
+ * open, each new code beeps, and the same code counts again only after it has left the picture, so one pack isn't added twice.
  * `onCode` says whether the code was known, for the beep and the line under the picture.
  */
 export function ScanSheet({ onCode, onClose, continuous = false }: { onCode: (code: string) => boolean | void; onClose: () => void; continuous?: boolean }) {
@@ -89,8 +89,10 @@ export function ScanSheet({ onCode, onClose, continuous = false }: { onCode: (co
           const found = await detector.detect(video.current).catch(() => [])
           const code = found[0]?.rawValue?.trim()
           const now = Date.now()
-          if (code && !stopped && now - (seen.get(code) ?? 0) > 2000) {
-            seen.set(code, now)
+          const last = code ? seen.get(code) ?? 0 : 0
+          if (code) seen.set(code, now)
+          // Held in front of the camera it is one item; taken away for a second and shown again, it is another.
+          if (code && !stopped && now - last > 1000) {
             const ok = handler.current(code) !== false
             signal(ok)
             setLast({ code, ok })
