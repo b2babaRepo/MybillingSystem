@@ -52,7 +52,7 @@ export function CompanyInvoice({ shopName, bill, customerName, phone, title, cop
     return [
       l.batch && (l.batch.startsWith('S/N') ? l.batch : `Batch ${l.batch}`),
       l.freeQuantity && t('freeQty.shown', { n: l.freeQuantity }),
-      l.bags && `${inPacks(l.bags, l.unit, t)} @ ${formatRupees(round(l.amount / l.bags))}`,
+      l.bags && `${inPacks(l.bags, l.unit, t, l.packUnit)} @ ${formatRupees(round(l.amount / l.bags))}`,
       l.size && l.pieces && t('ply.printed', { pieces: l.pieces, size: l.size }),
       j && [j.metal === 'gold' ? karat(j.metal, j.purity) : `${t('jwl.silver')} ${j.purity}`, `${t('jwl.gross')} ${j.gross.toFixed(3)} g`, `${t('jwl.net')} ${j.net.toFixed(3)} g`].join(' · '),
       j?.tagNo && `J-${j.tagNo}${j.huid ? ` · HUID ${j.huid}` : ''}`,
@@ -99,7 +99,7 @@ export function CompanyInvoice({ shopName, bill, customerName, phone, title, cop
             {phone && <span data-part="buyer">{t('billFormat.contact')}: {phone}</span>}
             {bill.buyerGstin && <span>GSTIN: <b>{bill.buyerGstin}</b></span>}
           </p>
-          {bill.prescription && <p>{t('rx.prescribedBy', { doctor: [bill.prescription.doctorName, bill.prescription.doctorRegNo].filter(Boolean).join(', '), patient: bill.prescription.patientName })}</p>}
+          {bill.prescription && <p>{t('rx.prescribedBy', { doctor: [bill.prescription.doctorName, bill.prescription.doctorRegNo].filter(Boolean).join(', ') || '—', patient: bill.prescription.patientName || '—' })}</p>}
         </div>
         <table className="w-full border-collapse">
           <thead>

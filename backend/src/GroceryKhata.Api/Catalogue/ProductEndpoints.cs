@@ -536,8 +536,8 @@ public static class ProductEndpoints
             return Results.Ok(new { product.Barcode, product.ExtraBarcodes });
         });
 
-        // A shop code for an item with no barcode of its own (loose clothes): EAN-13 in the in-store range (starts with 2),
-        // with its check digit, so any scanner reads the printed tag. Numbered after the shop's highest such code.
+        // A shop code for an item with no barcode of its own: a short number, printed as bars to scan and easy to write by hand
+        // and type. Items that already have a 13-digit shop code (starts with 2) keep it.
         products.MapPost("/{id:guid}/barcode/new", async (Guid id, AppDbContext db, CancellationToken ct) =>
         {
             var product = await db.Products.SingleOrDefaultAsync(p => p.Id == id, ct);
@@ -551,10 +551,7 @@ public static class ProductEndpoints
                 // One shop code at a time, so two items made at once never get the same number.
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);
                 await Barcodes.LockAsync(db, ct);
-                var used = await db.Products.Where(p => p.Barcode != null && p.Barcode.Length == 13 && p.Barcode.StartsWith("2")).Select(p => p.Barcode!).ToListAsync(ct);
-                var next = used.Select(c => long.TryParse(c[1..12], out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1;
-                var body = "2" + next.ToString("D11");
-                product.Barcode = body + Ean13Check(body);
+                product.Barcode = await Barcodes.NewShopCodeAsync(db, ct);
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
             }

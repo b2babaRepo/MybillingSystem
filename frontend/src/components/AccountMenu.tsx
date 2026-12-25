@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { LANGUAGES, setLanguage } from '../i18n'
@@ -7,6 +7,7 @@ import { formatPhone } from '../lib/format'
 import { setSession } from '../lib/session'
 import { navigate } from '../router'
 import { afterSheetClosed, useBackToClose } from '../lib/backClose'
+import { setProfileSlot } from '../lib/phoneHead'
 
 export interface AccountAction {
   label: string
@@ -17,10 +18,12 @@ export interface AccountAction {
  * The round initial at the top right of every home screen. Tapping it opens a bottom sheet with who is signed in,
  * a few account actions, the language switch and a clear red Sign out at the bottom.
  */
-export function AccountMenu({ name, role, actions, unsynced, onSignOut }: {
+export function AccountMenu({ name, role, actions = [], shop, unsynced, onSignOut }: {
   name: string
   role: string
-  actions: AccountAction[]
+  actions?: AccountAction[]
+  /** In the shop app: its own list of links, kept here so the first screen does not have to load it. */
+  shop?: { isOwner: boolean; onHousehold: () => void }
   unsynced: number
   onSignOut: () => void
 }) {
@@ -35,11 +38,23 @@ export function AccountMenu({ name, role, actions, unsynced, onSignOut }: {
     shared.push({ label: t('account.switchShop'), onClick: () => { navigate('/'); setSession({ ...session, shopId: null, role: null }) } })
   }
   if (session?.user.isPlatformAdmin) shared.push({ label: t('account.platform'), onClick: () => navigate('/platform') })
+  const shopActions: AccountAction[] = !shop ? [] : [
+    ...(shop.isOwner ? [{ label: t('settings.link'), onClick: () => navigate('/settings') }, { label: t('suppliers.title'), onClick: () => navigate('/suppliers') }] : []),
+    { label: t('profile.title'), onClick: () => navigate('/profile') },
+    { label: `🔑 ${t('forgot.change')}`, onClick: () => { navigate('/profile'); setTimeout(() => document.getElementById('password')?.scrollIntoView({ block: 'center' }), 400) } },
+    ...(shop.isOwner ? [{ label: t('plan2.myPlan'), onClick: () => navigate('/plan') }] : []),
+    { label: t('teamLink'), onClick: () => navigate('/team') },
+    { label: t('mode.toCustomer'), onClick: shop.onHousehold },
+    { label: t('account.syncStatus'), onClick: () => navigate('/sync') },
+  ]
   const initial = name.trim().charAt(0).toUpperCase() || '?'
   const run = (action: () => void) => () => {
     setOpen(false)
     afterSheetClosed(action)
   }
+
+  // The bill screens put their own choices here on a phone: Menu | Counter, and the other kinds of bill.
+  const slot = useCallback((el: HTMLDivElement | null) => setProfileSlot(el && { el, run: (action) => { setOpen(false); afterSheetClosed(action) } }), [])
 
   return (
     <>
@@ -60,7 +75,8 @@ export function AccountMenu({ name, role, actions, unsynced, onSignOut }: {
                 <span className="truncate text-sm text-muted">{session?.user.phone ? `${formatPhone(session.user.phone)} · ` : ''}{role}</span>
               </span>
             </div>
-            {[...shared, ...actions].map((a) => (
+            <div ref={slot} className="flex shrink-0 flex-col gap-3 pb-1 empty:hidden" />
+            {[...shared, ...shopActions, ...actions].map((a) => (
               <button key={a.label} onClick={run(a.onClick)} className="min-h-12 shrink-0 rounded-2xl border border-line px-4 text-left font-semibold">{a.label}</button>
             ))}
             {(() => {

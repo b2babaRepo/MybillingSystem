@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { exactQty, formatStripQty, lineAmount, parseStripQty } from './stripQty'
+import { typedQty, exactQty, formatStripQty, lineAmount, parseStripQty } from './stripQty'
 
 describe('parseStripQty', () => {
   it('reads whole strips', () => expect(parseStripQty('3', 10)).toBe(3))
@@ -30,5 +30,12 @@ describe('lineAmount', () => {
     expect(lineAmount(0.067, 150, 'litre')).toBe(10.05)
     expect(lineAmount(1.333, 30, 'strip')).toBe(40)
     expect(lineAmount(1.234, 10)).toBe(12.34)
+  })
+})
+
+describe('a quantity as it is typed', () => {
+  it('shows a part strip as strips + tablets, and reads back the same', () => {
+    expect([typedQty(0.267, 15), typedQty(2.4, 10), typedQty(3, 10), typedQty(1.5)]).toEqual(['0+4', '2+4', '3', '1.5'])
+    expect(parseStripQty(typedQty(0.267, 15), 15)).toBe(0.267)
   })
 })

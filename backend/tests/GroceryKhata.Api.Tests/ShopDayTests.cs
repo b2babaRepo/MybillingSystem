@@ -1144,7 +1144,7 @@ public sealed class ShopDayTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Prescription_medicines_need_the_doctor_and_patient_and_H1_sales_fill_the_register()
+    public async Task Prescription_medicines_sell_with_or_without_the_doctor_and_patient_and_every_H1_sale_is_in_the_register()
     {
         var shop = await SignUpAsync("medical");
         (await shop.PostJsonAsync("/api/v1/products/starter", new { })).EnsureSuccessStatusCode();
@@ -1163,11 +1163,11 @@ public sealed class ShopDayTests(ApiFactory api)
 
         // Over the counter: no prescription needed.
         (await shop.PostJsonAsync("/api/v1/bills", Bill(null, ors))).EnsureSuccessStatusCode();
-        var refused = await shop.PostJsonAsync("/api/v1/bills", Bill(null, cefixime, ors));
-        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        Assert.Contains("Cefixime", await refused.Content.ReadAsStringAsync());
-        // H1 also needs the doctor's address.
-        Assert.Equal(HttpStatusCode.BadRequest, (await shop.PostJsonAsync("/api/v1/bills", Bill(new { doctorName = "Dr. Mehta", patientName = "Sunita" }, cefixime))).StatusCode);
+        // Nothing filled in, or only a part: the bill still saves.
+        var bare = await (await shop.PostJsonAsync("/api/v1/bills", Bill(null, cefixime, ors))).ReadAsync<BillDto>();
+        Assert.Null(bare.Prescription);
+        var part = await (await shop.PostJsonAsync("/api/v1/bills", Bill(new { patientName = "Mohan" }, cefixime))).ReadAsync<BillDto>();
+        Assert.Equal(("", "Mohan"), (part.Prescription!.DoctorName, part.Prescription.PatientName));
 
         var bill = await (await shop.PostJsonAsync("/api/v1/bills",
             Bill(new { doctorName = "Dr. Mehta", doctorAddress = "City Clinic, MI Road", doctorRegNo = "RMC 1234", patientName = "Sunita", patientAddress = "Raja Park" }, cefixime, ors))).ReadAsync<BillDto>();
@@ -1175,7 +1175,9 @@ public sealed class ShopDayTests(ApiFactory api)
         Assert.Equal("Sunita", (await shop.GetJsonAsync<BillView>($"/api/v1/bills/{bill.Id}")).Bill.Prescription!.PatientName);
 
         var register = await shop.GetJsonAsync<List<H1RegisterRow>>("/api/v1/pharmacy/h1-register");
-        var row = Assert.Single(register); // ORS isn't H1
+        // ORS isn't H1. The sales with nothing or little filled in are there too, to be seen as such.
+        Assert.Equal("/,Mohan/,Sunita/Dr. Mehta", string.Join(",", register.Select(r => $"{r.PatientName}/{r.DoctorName}")));
+        var row = register[2];
         Assert.Equal(("Sunita", "Dr. Mehta", "City Clinic, MI Road", 1m, false), (row.PatientName, row.DoctorName, row.DoctorAddress, row.Quantity, row.Cancelled));
     }
 

@@ -57,3 +57,7 @@ export function cartAmount(l: { quantity: number; unitPrice: number; unit?: stri
 /** A line's amount to the paisa: weights as the scale says (55 g at ₹240 is ₹13.20), a part of a pack taken exactly. */
 export const lineAmount = (quantity: number, unitPrice: number, unit?: string | null) =>
   Math.round(((unit && MEASURED.includes(unit) ? quantity : exactQty(quantity)) * unitPrice + 1e-9) * 100) / 100
+
+/** A medicine's quantity as it is typed: "2+4" is 2 strips and 4 loose tablets. Anything else: the plain number. */
+export const typedQty = (quantity: number, perPack?: number | null) =>
+  perPack && quantity % 1 !== 0 ? formatStripQty(quantity, perPack).replace(':', '+') : String(quantity)

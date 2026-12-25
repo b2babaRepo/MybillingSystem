@@ -5,6 +5,7 @@ import { sameItemCode } from '../lib/barcode'
 import { rankItems } from '../lib/counterSearch'
 import { readFind } from '../lib/findBox'
 import { formatRupees } from '../lib/format'
+import { formatStripQty } from '../lib/stripQty'
 import type { Customer, Product } from '../lib/types'
 import { UnderBox } from './UnderBox'
 
@@ -34,7 +35,7 @@ export function EntryFind({ products, customers, onAdd, onCode, onCustomer, onLo
       .map((c) => ({ key: c, title: c, under: '', end: '›', pick: () => { setText(`/${c} `); setActive(0) } }))
     : rankItems(products, query, category).map((p) => ({
         key: p.id, title: p.name, low: !p.uncounted && !p.isService && p.stock <= 0,
-        under: p.isService ? '' : p.uncounted ? t('stock.notCounted') : t('entryGrid.stock', { count: p.stock, unit: t(`units.${p.unit}`) }),
+        under: p.isService ? '' : p.uncounted ? t('stock.notCounted') : t('entryGrid.stock', { n: formatStripQty(p.stock, p.unitsPerPack), unit: t(`units.${p.unit}`) }),
         end: p.sellingPrice > 0 ? formatRupees(p.sellingPrice) : t('stock.noPrice'), pick: () => { onAdd(p, quantity); clear() },
       }))
   const at = Math.min(active, Math.max(0, hits.length - 1))

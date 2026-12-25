@@ -12,7 +12,7 @@ import { useProducts } from '../lib/products'
 import { formatRupees } from '../lib/format'
 import { shownError } from '../lib/notify'
 import { enqueue } from '../lib/outbox'
-import { costEach, emptyPurchaseRow, isReady, lineTotal, repeatOf, schemeOf, type PurchaseRow } from '../lib/purchaseRow'
+import { costEach, emptyPurchaseRow, inUnits, isReady, lineTotal, repeatOf, schemeOf, type PurchaseRow } from '../lib/purchaseRow'
 import { shopTypes, useShopSettings } from '../lib/reports'
 import { navigate } from '../router'
 
@@ -100,8 +100,8 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
     const path = '/v1/suppliers/purchases'
     const body = {
       id: crypto.randomUUID(), supplierId, billNo: billNo.trim() || null, paidAmount: Number(paid) || 0, paymentMode: mode === 'cheque' ? 'bank' : mode, paymentReference: Number(paid) > 0 ? refText(mode, payRef) : null, billDate: billDate || null, extra: Number(extra) || 0,
-      lines: ready.map((r) => ({
-        productId: r.productId, quantity: Number(r.quantity), unitCost: Math.round(costEach(r, inclusive) * 10000) / 10000, freeQuantity: Number(r.free) || 0,
+      lines: ready.map((r) => ({ r, got: inUnits(r, products.find((p) => p.id === r.productId)?.bagSize, costEach(r, inclusive)) })).map(({ r, got }) => ({
+        productId: r.productId, quantity: got.quantity, unitCost: got.rate, freeQuantity: got.free,
         discountPercent: Number(r.discount) || 0, discount2Percent: Number(r.disc2) || 0, saleRate: Number(r.saleRate) > 0 ? Number(r.saleRate) : null,
         rateB: Number(r.rateB) > 0 ? Number(r.rateB) : null, rateC: Number(r.rateC) > 0 ? Number(r.rateC) : null, gstRate: r.gst === '' ? null : Number(r.gst),
         ...(r.barcode?.trim() ? { barcode: r.barcode.trim() } : {}),
@@ -212,7 +212,7 @@ export function PurchaseCounterScreen({ shopId }: { shopId: string }) {
         {/* Items wait for the supplier: their GSTIN decides local or IGST, and their last rates fill the lines. */}
         <div className={supplierId ? '' : 'pointer-events-none opacity-40'} aria-disabled={!supplierId}>
           <PurchaseGrid shopId={shopId} supplierGstin={detail.data?.supplier.gstin} rows={rows} products={products} choosable={choosable} nameOf={nameOf} pickItem={pickItem}
-            set={set} lineTotal={(r) => lineTotal(r, inclusive)} notes={() => null} medical={medical}
+            set={set} lineTotal={(r) => lineTotal(r, inclusive)} notes={() => null} medical={medical} byPack
             onRemove={(i) => setRows((now) => withTail(now.length > 1 ? now.filter((_, x) => x !== i) : [emptyPurchaseRow()]))} />
         </div>
         <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">

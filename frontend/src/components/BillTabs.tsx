@@ -1,7 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { savedFace } from '../lib/saleFace'
+import { useProfileSlot } from '../lib/phoneHead'
+import { savedFace, type SaleFace } from '../lib/saleFace'
+import { useWide } from '../lib/useWide'
 import { navigate } from '../router'
+import { SaleFaceSwitch } from './SaleFaceSwitch'
 
 /** A counter that types its bills in the bill screen's grid goes back there from the other tabs. */
 const saleTab = (path: string) => {
@@ -9,8 +13,10 @@ const saleTab = (path: string) => {
 }
 
 /** One bill form: sale, purchase, sale return and purchase return as tabs (Alt+Shift+1 to 9), then old bills and exchange slips. */
-export function BillTabs({ path, isOwner, medical, challans = false, sale = saleTab(path), onPick = navigate, extra }: { /** At the row's end: the screen's own More. */ extra?: ReactNode; path: string; isOwner: boolean; medical: boolean; challans?: boolean; /** The sale screen these tabs stand on. */ sale?: string; onPick?: (path: string) => void }) {
+export function BillTabs({ path, isOwner, medical, challans = false, sale = saleTab(path), onPick = navigate, extra, face, views }: { /** The sale screens: on a phone these tabs and Menu | Counter are in the profile. */ face?: { shopId: string; face: SaleFace }; /** How the items are shown, there too. */ views?: { label: string; on: boolean; pick: () => void }[]; /** At the row's end: the screen's own More. */ extra?: ReactNode; path: string; isOwner: boolean; medical: boolean; challans?: boolean; /** The sale screen these tabs stand on. */ sale?: string; onPick?: (path: string) => void }) {
   const { t } = useTranslation()
+  const wide = useWide()
+  const profile = useProfileSlot()
   const tabs = [
     { path: sale, label: t('billKinds.sale') },
     // BUSY's one row: estimate, order and challan sit beside the bill (case S1).
@@ -24,6 +30,30 @@ export function BillTabs({ path, isOwner, medical, challans = false, sale = sale
     { path: '/find-bill', label: t('findBill.short') },
     { path: '/exchange-slips', label: t('slip.title') },
   ]
+  // A phone: the sale screens keep this in the profile; the others have one list, not a row to swipe through.
+  if (!wide) {
+    const group = (label: string, body: ReactNode) => <div role="group" aria-label={label}><p className="pb-1.5 text-sm font-semibold text-muted">{label}</p>{body}</div>
+    return (<>
+      {face && profile && createPortal(<>
+        {group(t('saleFace.title'), <SaleFaceSwitch row shopId={face.shopId} face={face.face} run={profile.run} />)}
+        {views && group(t('pieceShow.layout'), <div className="grid grid-cols-2 gap-2">{views.map((v) => (
+          <button key={v.label} type="button" aria-pressed={v.on} onClick={() => profile.run(v.pick)} className={`min-h-11 rounded-xl border px-2 font-semibold ${v.on ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line'}`}>{v.label}</button>
+        ))}</div>)}
+        {group(t('billKinds.title'), <div className="grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">{tabs.filter((x) => x.path !== path).map((x) => (
+          <button key={x.path} type="button" onClick={() => profile.run(() => onPick(x.path))} className="min-h-12 rounded-xl border border-line px-1.5 text-sm leading-tight font-semibold">{x.label}</button>
+        ))}</div>)}
+      </>, profile.el)}
+      {/* An estimate is made on the sale screen itself: say so there, and the way back to a bill. */}
+      {(!face || path === '/estimates') && (
+        <div className="mx-2 mt-2 rounded-2xl bg-white p-1 shadow-sm print:hidden">
+          <select aria-label={t('billKinds.title')} value={path === '/suppliers' ? '/purchase' : path} onChange={(e) => onPick(e.target.value)}
+            className="h-12 w-full rounded-xl border border-brand/30 bg-brand-soft px-3 text-base font-bold text-brand-strong">
+            {tabs.map((x) => <option key={x.path} value={x.path}>{x.label}</option>)}
+          </select>
+        </div>
+      )}
+    </>)
+  }
   // One white strip, as over the jewellery counter.
   return (
     <div className="mx-4 mt-3 flex items-center gap-1 rounded-2xl bg-white p-1 shadow-sm max-lg:mx-2 max-lg:mt-2 lg:p-1.5 print:hidden">

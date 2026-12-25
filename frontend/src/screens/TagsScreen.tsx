@@ -296,7 +296,7 @@ export function TagsScreen({ shopId, shopName, ids, jeweller }: { shopId: string
 
         <Step n={4} title={t('labels.make.step4')} hint={t('labels.make.bigger', { paper: `${paperTitle(sheet)}, ${Math.round(sheet.w)} × ${Math.round(sheet.h)} mm` })} className="lg:sticky lg:top-4">
           {/* An item still without a barcode shows sample bars here: its own are made as it prints. */}
-          <div className="grid place-items-center overflow-hidden rounded-xl bg-ground px-2 py-5"><Scaled p={shown.barcode ? shown : { ...shown, barcode: '2000000000008' }} look={items.length > 0 ? look : { ...look, extras: { sample: { batch: 'B123', expiry: '2027-12-31' } } }} width={290} /></div>
+          <div className="grid place-items-center overflow-hidden rounded-xl bg-ground px-2 py-5"><Scaled p={shown.barcode ? shown : { ...shown, barcode: '10001' }} look={items.length > 0 ? look : { ...look, extras: { sample: { batch: 'B123', expiry: '2027-12-31' } } }} width={290} /></div>
           {items.length > 1 && <div className="flex max-h-40 flex-wrap gap-2 overflow-y-auto">
             {items.map((p) => <button key={p.id} type="button" aria-pressed={p.id === shown.id} onClick={() => setViewed(p.id)} className={`min-h-11 shrink-0 rounded-xl border-[1.5px] px-3 text-sm font-semibold ${p.id === shown.id ? 'border-brand bg-brand-soft text-brand-strong' : 'border-line'}`}>{nameOf(p)}</button>)}
           </div>}

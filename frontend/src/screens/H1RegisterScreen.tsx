@@ -49,8 +49,8 @@ export function H1RegisterScreen({ shopId, shopName }: { shopId: string; shopNam
                 <td className="px-2 py-1.5">{i + 1}</td>
                 <td className="whitespace-nowrap px-2 py-1.5">{new Date(r.soldAt).toLocaleDateString(shownLocale())}</td>
                 <td className="px-2 py-1.5">{r.billNo ?? '—'}{r.cancelled && <span className="block text-xs font-semibold text-due no-underline">{t('rx.cancelled')}</span>}</td>
-                <td className="px-2 py-1.5"><span className="font-semibold">{r.patientName}</span>{r.patientAddress && <span className="block text-xs text-muted">{r.patientAddress}</span>}</td>
-                <td className="px-2 py-1.5"><span className="font-semibold">{r.doctorName}</span>{r.doctorRegNo && <span className="block text-xs">{t('h1Table.reg')} {r.doctorRegNo}</span>}{r.doctorAddress && <span className="block text-xs text-muted">{r.doctorAddress}</span>}</td>
+                <td className="px-2 py-1.5">{r.patientName ? <span className="font-semibold">{r.patientName}</span> : <span className="font-semibold text-due">{t('rx.notFilled')}</span>}{r.patientAddress && <span className="block text-xs text-muted">{r.patientAddress}</span>}</td>
+                <td className="px-2 py-1.5">{r.doctorName ? <span className="font-semibold">{r.doctorName}</span> : <span className="font-semibold text-due">{t('rx.notFilled')}</span>}{r.doctorRegNo && <span className="block text-xs">{t('h1Table.reg')} {r.doctorRegNo}</span>}{r.doctorAddress && <span className="block text-xs text-muted">{r.doctorAddress}</span>}</td>
                 <td className="px-2 py-1.5 font-semibold">{r.medicine}</td>
                 <td className="px-2 py-1.5 font-mono text-xs">{r.batch ?? '—'}</td>
                 <td className="px-2 py-1.5 text-right">{r.quantity}</td>

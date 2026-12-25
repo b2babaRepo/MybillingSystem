@@ -7,9 +7,12 @@ import { whatsAppLink } from '../lib/format'
 import { getPaper, pageRule, setPaper, type Paper } from '../lib/paper'
 import type { ReceiptRow } from '../lib/escpos'
 import { shownError, shownDone } from '../lib/notify'
+import './PhoneBill.css'
+
+export interface DoneBill { title: string; line: string; onNew: () => void; /** The ordinary page: returns, delivery, cancelling. */ onMore: () => void }
 
 /** A print page: back, print, WhatsApp and the paper choice (A4, 80 mm, 58 mm roll), then the shop's header and the content. */
-export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer, details }: {
+export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer, details, done }: {
   title: string; subtitle: string; shareText: string; phone: string | null; children: ReactNode; receipt?: () => ReceiptRow[]; pdfName?: string
   /** The shop's logo (a data URL), beside its name. */
   logo?: string | null
@@ -35,6 +38,8 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   customer?: boolean
   /** Under the shop's name: its address, contact, GSTIN. What this paper is then goes to the right. */
   details?: ReactNode
+  /** A bill saved a moment ago on a phone: what came in on top, and what to do next under the thumb. */
+  done?: DoneBill | null
 }) {
   const { t } = useTranslation()
   const [btState, setBtState] = useState<string | null>(null)
@@ -90,24 +95,30 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
     try { auto = sessionStorage.getItem('gk-autoprint') === '1'; sessionStorage.removeItem('gk-autoprint') } catch { /* no storage */ }
     if (auto && !bare) setTimeout(() => window.print(), 300)
   }, [bare])
+  const toolbar = (
+    <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur max-sm:static max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:w-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2 max-sm:[&>*]:text-sm print:hidden">
+      {!customer && <button onClick={() => history.back()} className="h-11 rounded-xl border border-line px-4 font-semibold transition hover:bg-[#f6faf9]" aria-label={t('a11y.back')}>←</button>}
+      <button onClick={() => window.print()} className={`flex h-11 items-center gap-1.5 px-4 rounded-xl ${btn.solid}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z" /></svg>{t('print.printPdf')}</button>
+      {!customer && <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-xl bg-[#15803d] px-4 font-semibold text-white shadow-sm hover:bg-green-800"><span aria-hidden>💬</span>{t('print.share')}</a>}
+      {receipt && <button disabled={pdfState === 'busy'} onClick={() => void pdfShare()} className="flex h-11 items-center gap-1.5 rounded-xl border-2 border-[#15803d] bg-white px-4 font-semibold text-[#15803d] shadow-sm hover:bg-green-50 disabled:opacity-50"><span aria-hidden>📄</span>{t('print.pdfShare')}</button>}
+      {bt && <button onClick={() => void btPrint(false)} className="flex h-11 items-center gap-1.5 rounded-xl bg-slate-800 px-4 font-semibold text-white shadow-sm hover:bg-slate-900"><span aria-hidden>🧾</span>{t('btPrint.button')}</button>}
+      {!customer && <select aria-label={t('paper.label')} value={paper} onChange={(e) => { const next = e.target.value as Paper; setPaper(next); choosePaper(next) }} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
+        <option value="a4">{t('paper.a4')}</option>
+        <option value="a5">{t('paper.a5')}</option>
+        <option value="80">{t('paper.r80')}</option>
+        <option value="58">{t('paper.r58')}</option>
+      </select>}
+      {!customer && tools}
+    </div>
+  )
   return (
-    <div data-light style={accent ? { ['--bill-accent' as string]: accent } : undefined} className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0'}>
+    <div data-light style={accent ? { ['--bill-accent' as string]: accent } : undefined} className={bare ? 'bg-white p-5 text-black' : 'mx-auto min-h-dvh max-w-2xl bg-white p-6 text-black print:m-0 print:min-h-0 print:max-w-none print:p-0' + (done ? ' pd-page' : '')}>
       {rule && !bare && <style>{rule}</style>}
       {!bare && <>
-      <div className="sticky top-0 z-10 -mx-6 -mt-6 mb-4 flex flex-wrap gap-2 border-b border-line bg-white/95 px-6 py-3 backdrop-blur max-sm:static max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:w-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:justify-center max-sm:[&>*]:px-2 max-sm:[&>*]:text-sm print:hidden">
-        {!customer && <button onClick={() => history.back()} className="h-11 rounded-xl border border-line px-4 font-semibold transition hover:bg-[#f6faf9]" aria-label={t('a11y.back')}>←</button>}
-        <button onClick={() => window.print()} className={`flex h-11 items-center gap-1.5 px-4 rounded-xl ${btn.solid}`}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V3h12v6M3 9h18v8H3zM6 14h12v7H6z" /></svg>{t('print.printPdf')}</button>
-        {!customer && <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="flex h-11 items-center gap-1.5 rounded-xl bg-[#15803d] px-4 font-semibold text-white shadow-sm hover:bg-green-800"><span aria-hidden>💬</span>{t('print.share')}</a>}
-        {receipt && <button disabled={pdfState === 'busy'} onClick={() => void pdfShare()} className="flex h-11 items-center gap-1.5 rounded-xl border-2 border-[#15803d] bg-white px-4 font-semibold text-[#15803d] shadow-sm hover:bg-green-50 disabled:opacity-50"><span aria-hidden>📄</span>{t('print.pdfShare')}</button>}
-        {bt && <button onClick={() => void btPrint(false)} className="flex h-11 items-center gap-1.5 rounded-xl bg-slate-800 px-4 font-semibold text-white shadow-sm hover:bg-slate-900"><span aria-hidden>🧾</span>{t('btPrint.button')}</button>}
-        {!customer && <select aria-label={t('paper.label')} value={paper} onChange={(e) => { const next = e.target.value as Paper; setPaper(next); choosePaper(next) }} className="h-11 rounded-xl border border-line bg-white px-2 font-semibold transition hover:bg-[#f6faf9]">
-          <option value="a4">{t('paper.a4')}</option>
-          <option value="a5">{t('paper.a5')}</option>
-          <option value="80">{t('paper.r80')}</option>
-          <option value="58">{t('paper.r58')}</option>
-        </select>}
-        {!customer && tools}
-      </div>
+      {done ? <>
+        <div className="pd-top print:hidden" role="status"><span aria-hidden>✓</span><p><b>{done.title}</b>{done.line}</p></div>
+        <details className="pd-more print:hidden"><summary>{t('phoneBill.printSettings')}</summary>{toolbar}</details>
+      </> : toolbar}
       {pdfState === 'saved' && (
         <p role="status" className="mb-3 flex flex-wrap items-center gap-3 text-sm print:hidden">{t('print.pdfSaved')}
           <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="font-semibold text-[#15803d] underline">{t('print.pdfOpenWa')}</a></p>
@@ -132,7 +143,18 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
         </header>}
         {children}
       </div>}
-      {after}
+      {!done && after}
+      {done && !bare && (
+        <div className="pd-foot print:hidden">
+          <div>
+            <button type="button" onClick={() => window.print()}>{t('phoneBill.printAgain')}</button>
+            <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer">WhatsApp</a>
+            {receipt && <button type="button" disabled={pdfState === 'busy'} onClick={() => void pdfShare()}>PDF</button>}
+            <button type="button" onClick={done.onMore}>{t('phoneBill.more')}</button>
+          </div>
+          <button type="button" id="phone-new-bill" onClick={done.onNew}>+ {t('phoneBill.newBill')}</button>
+        </div>
+      )}
     </div>
   )
 }

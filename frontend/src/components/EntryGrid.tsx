@@ -7,7 +7,7 @@ import { asBags, asLoose, exact, goTo as go, priceAt } from '../lib/entryRow'
 import { formatRupees } from '../lib/format'
 import { garmentRate } from '../lib/gst'
 import { round2 } from '../lib/local'
-import { cartAmount } from '../lib/stripQty'
+import { cartAmount, formatStripQty } from '../lib/stripQty'
 import type { Product } from '../lib/types'
 import { NumberCell } from './NumberCell'
 import { UnderBox } from './UnderBox'
@@ -114,7 +114,7 @@ export function EntryGrid({ products, cart, setCart, onAdd, onCode, onLoose, onD
                 <tr key={`${l.productId ?? l.name}-${i}`} className={now === i ? 'eg-now' : undefined} onFocus={() => setNow(i)}>
                   <td className="eg-no">{i + 1}</td>
                   <td className="eg-left eg-text eg-name break-words">{l.name}</td>
-                  <td data-l={t('entryGrid.qty')}><NumberCell id={cell(i, 'qty')} value={l.bags ?? l.quantity} decimals={3} label={`${t('entryGrid.qty')}: ${l.name}`} onMove={move(i, 'qty')}
+                  <td data-l={t('entryGrid.qty')}><NumberCell id={cell(i, 'qty')} value={l.bags ?? l.quantity} decimals={3} perPack={l.bags ? null : item?.unitsPerPack} label={`${t('entryGrid.qty')}: ${l.name}`} onMove={move(i, 'qty')}
                     onChange={(n) => { if (!(n > 0)) return; if (l.bags && item) setCart((now) => now.map((x, k) => (k === i ? asBags(x, item, n, bagUnitPrice(item)) : x))); else setQuantity(i, n) }} /></td>
                   <td className="eg-left" data-l={t('entryGrid.unit')}>{item && size > 0 ? (
                     <select id={cell(i, 'unit')} value={l.bags ? 'bag' : 'one'} aria-label={`${t('entryGrid.unit')}: ${l.name}`} onKeyDown={move(i, 'unit')}
@@ -152,7 +152,7 @@ export function EntryGrid({ products, cart, setCart, onAdd, onCode, onLoose, onD
                     {hits.map((p, k) => (
                       <li key={p.id} id={`eg-hit-${k}`} role="option" aria-selected={k === at} onMouseDown={(e) => { e.preventDefault(); pick(p) }}>
                         <span className="min-w-0 flex-1"><b className="block break-words">{p.name}</b>
-                          <span className={`block text-sm ${!p.uncounted && !p.isService && p.stock <= 0 ? 'font-semibold text-due' : 'text-muted'}`}>{p.isService ? '' : p.uncounted ? t('stock.notCounted') : t('entryGrid.stock', { count: p.stock, unit: t(`units.${p.unit}`) })}</span></span>
+                          <span className={`block text-sm ${!p.uncounted && !p.isService && p.stock <= 0 ? 'font-semibold text-due' : 'text-muted'}`}>{p.isService ? '' : p.uncounted ? t('stock.notCounted') : t('entryGrid.stock', { n: formatStripQty(p.stock, p.unitsPerPack), unit: t(`units.${p.unit}`) })}</span></span>
                         <b className="shrink-0">{p.sellingPrice > 0 ? formatRupees(p.sellingPrice) : t('stock.noPrice')}</b>
                       </li>
                     ))}
@@ -172,7 +172,7 @@ export function EntryGrid({ products, cart, setCart, onAdd, onCode, onLoose, onD
         </table>
       </div>
       <p className="eg-info">{its ? <>
-        {!its.isService && !its.uncounted && <span className={line.quantity > its.stock ? 'font-semibold text-due' : undefined}>{t('entryGrid.stock', { count: its.stock, unit: t(`units.${its.unit}`) })}{line.quantity > its.stock ? ` · ${t('entryGrid.over')}` : ''}</span>}
+        {!its.isService && !its.uncounted && <span className={line.quantity > its.stock ? 'font-semibold text-due' : undefined}>{t('entryGrid.stock', { n: formatStripQty(its.stock, its.unitsPerPack), unit: t(`units.${its.unit}`) })}{line.quantity > its.stock ? ` · ${t('entryGrid.over')}` : ''}</span>}
         {rate !== null && <span>GST <b>{rate}%</b></span>}
         {(offOf(line)?.amount ?? 0) > 0 && !line.bags && <span>{t('entryGrid.each')} <b>{exact(line.unitPrice)}</b></span>}
       </> : <span className="max-lg:hidden">{t('entryGrid.hint')}</span>}</p>

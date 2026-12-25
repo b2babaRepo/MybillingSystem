@@ -331,6 +331,7 @@ export interface BillLineView {
   printName?: string | null
   /** Whole bags sold on this line. */
   bags?: number | null
+  /** What whole packs of it are called: a box of strips, a carton. */ packUnit?: Unit | null
   /** Sold by size: each piece's size ("8×4") and how many pieces. */
   size?: string | null
   pieces?: number | null

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -26,7 +27,7 @@ const PAGE = 48
  * opens the piece with how its price is made; from there it goes on the bill. The one search box also takes a scanned
  * tag, which goes straight on the bill. The bill and the money are taken in the bill panel.
  */
-export function PieceTiles({ away, shopId, onBill, gstWay, onAdd, onRemove, onStock, error, onError, focus, foot, gst: gstPick, tools, note, forCustomer, onCustomer }: {
+export function PieceTiles({ away, shopId, onBill, gstWay, onAdd, onRemove, onStock, error, onError, focus, foot, gst: gstPick, tools, note, forCustomer, onCustomer, slot = null }: { /** A phone's bill: the search stands in the app's top bar. */ slot?: HTMLElement | null;
   /** The bill's goods go to another state: IGST. */ away: boolean; shopId: string; onBill: string[]; gstWay: GstWay; onAdd: (piece: JewelleryPiece) => void; onRemove: (pieceId: string) => void; onStock: () => void
   /** Why the last tag was not added; shown in the window's head, which stays in view. */ error: string; onError: (text: string) => void
   /** Start in the search box, ready for the scanner (not on a phone, where it would open the keyboard). */ focus: boolean
@@ -122,20 +123,24 @@ export function PieceTiles({ away, shopId, onBill, gstWay, onAdd, onRemove, onSt
     </div>
   )
 
+  const finder = (
+        <form className="pt-find" role="search" onSubmit={(e) => { e.preventDefault(); void enter() }}>
+          <FindIcon />
+          <input id="jwl-tag" type="search" autoFocus={focus} autoComplete="off" value={text} placeholder={t('pieceShow.scan')} aria-label={t('pieceShow.scan')} title="F2"
+            onChange={(e) => { setText(e.target.value); setShown(PAGE); onError('') }} />
+        </form>
+  )
   const px = (n?: number) => (n ? `${n}px` : undefined)
   const ownSizes = { '--cat-w': px(sizes.catW), '--cat-h': px(sizes.catH), '--pic-w': px(sizes.picW), '--pic-h': px(sizes.picH) } as CSSProperties
   return (
     <>
     <section ref={frame} aria-label={t('pieceShow.frame')} className="pt" data-own-width={sizes.picW ? '' : undefined} style={ownSizes}>
       <div className="pt-frame">
+      {slot ? <>{createPortal(<div className="pt pt-over"><div className="pt-head">{finder}</div></div>, slot)}{error && <p role="alert" className="bg-due-soft px-4 py-2 font-semibold text-due">{error}</p>}{note && <div className="pt-note">{note}</div>}</> : (
       <PieceHead tools={tools} note={note} forCustomer={forCustomer} onCustomer={onCustomer} error={error}>
-        <form className="pt-find" role="search" onSubmit={(e) => { e.preventDefault(); void enter() }}>
-          <FindIcon />
-          <input id="jwl-tag" type="search" autoFocus={focus} autoComplete="off" value={text} placeholder={t('pieceShow.scan')} aria-label={t('pieceShow.scan')} title="F2"
-            onChange={(e) => { setText(e.target.value); setShown(PAGE); onError('') }} />
-        </form>
+        {finder}
         {gstPick}
-      </PieceHead>
+      </PieceHead>)}
       {sizing && <PieceSizer sizes={sizes} onChange={(s) => { setSizes(s); saveSizes(s) }} onClose={() => setSizing(false)} />}
       <div className="pt-body">
         <div ref={setLine} className="pt-rail" role="group" aria-label={t('jwl.category')}>

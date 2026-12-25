@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import './EntryGrid.css'
 import { exact, goTo } from '../lib/entryRow'
 import { karat, type JewelleryLine, type JewelleryPiece } from '../lib/jewellery'
+import { formatRupees } from '../lib/format'
 import { NumberCell } from './NumberCell'
+import { PhoneGrid } from './PhoneGrid'
 import { PieceFinder } from './PieceFinder'
 
 export interface PieceRow { pieceId: string | null; label: string; rate: string; making: string; wastage: string; discount: string; locked?: boolean }
@@ -22,7 +24,7 @@ const Money = ({ of }: { of: number }) => { return <><span className="eg-paise">
  * The jewellery bill typed as a grid: scan or type a tag, then its rate, wastage, making and discount in the row, all from the
  * keyboard. The rows are the counter's own bill, so its payment steps (cash or udhaar, old gold, save) are unchanged.
  */
-export function PieceGrid({ shopId, rows, priced, total, onPick, onError, onRemove, onSet, onDone }: {
+export function PieceGrid({ shopId, rows, priced, total, onPick, onError, onRemove, onSet, onDone, phone = false }: { /** The grid that moves left and right; pieces are added from the top bar. */ phone?: boolean;
   shopId: string; rows: PieceRow[]; /** The rows as the server priced them; none while it is working. */ priced?: JewelleryLine[]; total: number | null
   onPick: (piece: JewelleryPiece) => void; onError: (text: string) => void; onRemove: (row: number) => void; onSet: (row: number, col: Col, value: string) => void; onDone: () => void
 }) {
@@ -62,6 +64,24 @@ export function PieceGrid({ shopId, rows, priced, total, onPick, onError, onRemo
   const weight = (priced ?? last ?? []).filter((l) => rows.some((r) => r.pieceId === l.pieceId)).reduce((n, l) => n + l.net, 0)
   const heads: Record<Col, string> = { rate: t('jwl.colRate'), wastage: t('jwl.wastagePct'), making: t('jwl.colMaking'), discount: t('discount.total') }
 
+  const box = (r: PieceRow, i: number, c: Col) => {
+    const l = lineOf(r, i)
+    const fixed = !l || l.fixedPrice
+    return <NumberCell late id={cell(i, c)} disabled={(c === 'discount' ? !l : fixed) || (c === 'rate' && !!r.locked)} label={`${heads[c]}: ${l?.name ?? r.label}`} onMove={move(i, c)}
+      value={r[c] !== '' ? Number(r[c]) : !l ? null : c === 'discount' ? l.discount ?? 0 : l.fixedPrice ? null : c === 'rate' ? l.ratePerGram : c === 'wastage' ? l.wastagePercent : l.makingValue}
+      onChange={(n) => { if (c !== 'rate' || n > 0) onSet(i, c, String(n)) }} onClear={() => onSet(i, c, '')} />
+  }
+  if (phone) {
+    const purity = (l: JewelleryLine) => (l.metal === 'gold' ? karat(l.metal, l.purity) : `${t('jwl.silver')} ${l.purity}`)
+    const text = (i: number, of: (l: JewelleryLine) => string) => { const l = lineOf(rows[i], i); return <span className="pg-text">{l ? of(l) : '…'}</span> }
+    if (rows.length === 0) return <p className="rounded-2xl bg-white p-6 text-center text-muted shadow-sm">{t('jwl.emptyBill')}</p>
+    return <PhoneGrid count={rows.length} onRemove={onRemove} name={(i) => lineOf(rows[i], i)?.name ?? rows[i].label} amount={(i) => { const l = lineOf(rows[i], i); return l ? formatRupees(l.taxable) : '…' }}
+      sub={(i) => { const l = lineOf(rows[i], i); return l ? [l.tagNo ? `J-${l.tagNo}` : '', purity(l)].filter(Boolean).join(' · ') : '' }}
+      cols={[{ key: 'gross', label: t('jwl.gross'), width: 66 }, { key: 'rate', label: heads.rate, width: 84 }, { key: 'making', label: heads.making, width: 78 }, { key: 'wastage', label: heads.wastage, width: 78 }, { key: 'discount', label: heads.discount, width: 80 },
+        { key: 'stone', label: t('jwl.stoneWt'), width: 66 }, { key: 'net', label: t('jwl.colNet'), width: 70 }, { key: 'stoneValue', label: t('jwl.colStones'), width: 78 }, { key: 'huid', label: 'HUID', width: 76, left: true }]}
+      cell={(i, key) => (COLS as readonly string[]).includes(key) ? box(rows[i], i, key as Col) : text(i, (l) => key === 'gross' ? l.gross.toFixed(3) : key === 'net' ? l.net.toFixed(3) : key === 'stone' ? (l.stone ? l.stone.toFixed(3) : '—') : key === 'huid' ? l.huid ?? '—' : l.stoneValue ? formatRupees(l.stoneValue) : '—')} />
+  }
+
   return (
     <section className="eg from-right" aria-label={t('entryGrid.title')}>
       <div className="eg-frame eg-short eg-tab">
@@ -75,7 +95,6 @@ export function PieceGrid({ shopId, rows, priced, total, onPick, onError, onRemo
             {rows.map((r, i) => {
               const l = lineOf(r, i)
               const name = l?.name ?? r.label
-              const fixed = !l || l.fixedPrice
               return (
                 <tr key={r.pieceId ?? i} className={now === i ? 'eg-now' : undefined} onFocus={() => setNow(i)}>
                   <td className="eg-no">{i + 1}</td>
@@ -83,9 +102,7 @@ export function PieceGrid({ shopId, rows, priced, total, onPick, onError, onRemo
                   <td className="eg-text" data-l={t('jwl.colNet')}>{l ? <Weight of={l.net} /> : '…'}</td>
                   {COLS.map((c) => (
                     <td key={c} data-l={c === 'making' && l ? t(`jwl.makingKind.${l.makingType}`) : heads[c]} title={c === 'making' && l ? t(`jwl.makingKind.${l.makingType}`) : undefined}>
-                      <NumberCell late id={cell(i, c)} disabled={(c === 'discount' ? !l : fixed) || (c === 'rate' && !!r.locked)} label={`${heads[c]}: ${name}`} onMove={move(i, c)}
-                        value={r[c] !== '' ? Number(r[c]) : !l ? null : c === 'discount' ? l.discount ?? 0 : l.fixedPrice ? null : c === 'rate' ? l.ratePerGram : c === 'wastage' ? l.wastagePercent : l.makingValue}
-                        onChange={(n) => { if (c !== 'rate' || n > 0) onSet(i, c, String(n)) }} onClear={() => onSet(i, c, '')} />
+                      {box(r, i, c)}
                     </td>
                   ))}
                   <td className="eg-text eg-amount" data-l={t('entryGrid.amount')}>{l ? <Money of={l.taxable} /> : '…'}</td>

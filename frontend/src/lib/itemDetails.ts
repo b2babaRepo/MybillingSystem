@@ -150,3 +150,13 @@ export function keyDetail(lines: { name: string; description?: string | null; ba
   })
   return found.length > 0 ? { ...found[0], more: found.length - 1 } : null
 }
+
+/** What a phone's bill grid asks for in columns of their own, for what the items on it are; the rest is under the item's name. */
+const inGrid: Record<DetailKind, DetailField[]> = {
+  vehicle: ['engineNo', 'chassisNo'], machine: ['engineNo', 'serialNo', 'warranty'], mobile: ['imei', 'warranty'], computer: ['serialNo', 'warranty'], appliance: ['serialNo', 'warranty'],
+  battery: ['serialNo', 'warranty'], tyre: ['size', 'serialNo'], paint: ['shadeCode'], clothes: ['size', 'colour'], footwear: ['size', 'colour'], furniture: ['size', 'colour'], optical: ['rightEye', 'leftEye'], seeds: ['lotNo'], other: [],
+}
+export function gridFields(items: { name: string; hsnCode?: string | null }[], shopTypes: readonly string[]): DetailField[] {
+  const paints = shopTypes.length === 1 && shopTypes[0] === 'paint'
+  return [...new Set(items.flatMap((x) => { const kind = detailKind(x, shopTypes); return inGrid[kind === 'other' && paints ? 'paint' : kind] }))]
+}
