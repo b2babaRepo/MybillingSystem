@@ -65,14 +65,9 @@
   .eg-top { flex-direction: row; flex-wrap: wrap; align-items: center; }
   .eg-top > * { flex: 1 1 100%; min-width: 0; }
   .eg-top > .eg-bar { flex: 0 1 auto; }
-  .eg-top > .eg-tools { flex: 1 1 640px; }
-  .eg-frame { height: clamp(262px, calc(100dvh - 672px), 484px); }
+  .eg-frame { height: max(262px, calc(100dvh - 660px)); }
   /* The jewellery counter has its own tabs and rates above. */
   .eg-frame.eg-short { height: clamp(226px, calc(100dvh - 790px), 484px); }
-  /* The Menu | Counter switch stands among the buttons above the grid, not on a line of its own. */
-  .bill-face:has(.eg-top) > [role='group'] { display: none; }
-  /* Save bill: the bill's own payment steps, over the window's right side. */
-  .eg-drawer { position: fixed; z-index: 30; inset: 0 0 0 auto; width: min(500px, 92vw); overflow-y: auto; overscroll-behavior: contain; background: var(--card, #fff); box-shadow: -18px 0 44px rgb(0 0 0 / .25); }
 }
 @media (pointer: coarse) {
   .eg td, .eg td :is(input, select), .eg-x { height: 44px; }

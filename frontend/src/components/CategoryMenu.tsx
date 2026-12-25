@@ -1,6 +1,6 @@
 import { inPacks } from '../lib/packs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, Fragment, type CSSProperties, type ReactNode } from 'react'
 import { api } from '../lib/api'
 import { useTranslation } from 'react-i18next'
 import { useCategories } from '../lib/categories'
@@ -15,8 +15,12 @@ import { applyShopPrefs, useMenuTree, useShopMenuPrefs, useTradeTrees } from '..
 import { shopTypes, useShopSettings } from '../lib/reports'
 import { compareSizes } from '../lib/styles'
 import { TRADE_MENUS, tradeMenusFor } from '../lib/tradeMenus'
+import { platformLooks } from '../lib/platformLook'
 import type { Product } from '../lib/types'
 import { PhotoCropper } from './PhotoCropper'
+import './PieceTiles.css'
+import { PieceSizer } from './PieceSizer'
+import { savedSizes, saveSizes, type PieceSizes } from '../lib/pieceSizes'
 import { useBackToClose } from '../lib/backClose'
 
 /** The shop's own photo of an item (thumbnail), if it has added one. */
@@ -38,6 +42,9 @@ const SearchIcon = () => (
 
 type Mode = 'bill' | 'order'
 
+/** A department has an icon and a picture, no colours. */
+const pictureOf = (look: ReturnType<ReturnType<typeof platformLooks>>) => (look ? { icon: look.icon, picture: look.picture } : {})
+
 /** A category's names in all three scripts and its kinds', so typing "दाल", "dal" or "toor" finds it. */
 const categoryWords = (c: Category) => [c.hi, c.en, c.gu, ...(c.kinds ?? []).flatMap((k) => [k.hi, k.en, k.gu])].join(' ')
 
@@ -50,7 +57,7 @@ const categoryWords = (c: Category) => [c.hi, c.en, c.gu, ...(c.kinds ?? []).fla
  * Search (one engine, lib/search): the item's name and its category's names, so "dal" ranks dal items and offers
  * the Dal tile; inside a tile it searches that tile, with a tap to search everywhere.
  */
-export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet, billItems, billTotal = 0, onClose, mode = 'bill', embedded = false, search, bagCounts, onAddBag, offerOf }: {
+export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet, billItems, billTotal = 0, onClose, mode = 'bill', embedded = false, head, foot, search, onSearch, bagCounts, onAddBag, offerOf }: {
   products: Product[]
   rank: Map<string, number>
   quantities: Map<string, number>
@@ -64,8 +71,12 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   mode?: Mode
   /** Part of the bill screen (a computer): no popup, no close and no bill bar, since the bill is beside it. */
   embedded?: boolean
+  /** Embedded: the bar with the search along the top of the frame, and the bill so far along its bottom. */
+  head?: ReactNode; foot?: ReactNode
   /** Embedded: what is typed in the bill's own search box; its matches show here, in the same frame. */
   search?: string
+  /** Embedded: a category was picked, so the search starts clean. */
+  onSearch?: (text: string) => void
   /** Whole bags of each item on the bill, and adding one more (items kept in bags). */
   bagCounts?: Map<string, number>
   onAddBag?: (p: Product) => void
@@ -88,8 +99,12 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   const trades = useMemo(() => tradeMenusFor(types ?? [], tree, applied).map((m) => ({ ...m, tree: applyShopPrefs(m.tree, prefs) })), [types?.join(','), tree, applied, prefs]) // eslint-disable-line react-hooks/exhaustive-deps
   // A shop that has built its own groups (Categories screen) sees them; others keep the platform's menu.
   const ownGroups = useCategories(getSession()?.shopId ?? '').data
-  const built = useMemo(() => (hasShopTree(ownGroups) ? [{ trade: 'shop', menu: buildShopMenu(sellable, rank, ownGroups!) }]
-    : trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree, ownGroups])
+  // The shop's own groups take the platform's picture and colours of the category with the same name.
+  const lookOf = useMemo(() => platformLooks([...trades.map((x) => x.tree), tree]), [trades, tree])
+  const built = useMemo(() => (hasShopTree(ownGroups) ? [{ trade: 'shop', menu: buildShopMenu(sellable, rank, ownGroups!).map((d) => ({
+    department: { ...d.department, ...pictureOf(lookOf(d.department.en)) },
+    categories: d.categories.map((e) => ({ ...e, category: { ...e.category, ...lookOf(e.category.en) } })) })) }]
+    : trades.length ? buildTradeMenus(sellable, rank, trades) : [{ trade: 'kirana', menu: buildMenu(sellable, rank, tree) }]), [sellable, rank, trades, tree, ownGroups, lookOf])
   const [tradePicked, setTrade] = useState('')
   const current = built.find((b) => b.trade === tradePicked) ?? built[0]
   const menu = current.menu
@@ -109,7 +124,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || (embedded && !open && query === null)) return
+      if (e.key !== 'Escape' || embedded) return
       if (open) setOpen(null)
       else if (query !== null) setQuery(null)
       else onClose()
@@ -197,7 +212,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
   }
 
   const railNav = (
-    <nav aria-label={t('catMenu.departments')} className={`flex w-[76px] shrink-0 flex-col sm:w-[92px] overflow-y-auto overscroll-contain border-r border-line bg-white [scrollbar-gutter:stable] [scrollbar-width:thin] ${embedded ? 'pb-3' : 'pb-24'}`}>
+    <nav aria-label={t('catMenu.departments')} className={`flex w-[76px] shrink-0 flex-col sm:w-[92px] overflow-y-auto overscroll-contain border-r border-line bg-white pb-24 [scrollbar-gutter:stable] [scrollbar-width:thin]`}>
       {built.length > 1 && (
         <div role="tablist" aria-label={t('catMenu.trades')} className="flex flex-col gap-1 border-b border-line p-1.5">
           {built.map((b) => {
@@ -221,7 +236,7 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
         return (
           <div key={d.key} className="relative">
           <button aria-current={on || undefined}
-            onClick={() => { setActive(d.key); setOpen(null); if (!embedded) sections.current[d.key]?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+            onClick={() => { setActive(d.key); setOpen(null); sections.current[d.key]?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
             className={`flex w-full flex-col items-center gap-[3px] border-l-4 px-1 py-2.5 ${on ? 'border-brand bg-brand-soft text-brand' : 'border-transparent bg-white'}`}>
             <span className={`flex h-11 w-11 items-center justify-center overflow-hidden rounded-xl ${on ? 'bg-white ring-2 ring-brand' : 'bg-ground'}`}>
               {picture ? <img src={picture} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Icon name={d.icon} />}
@@ -276,61 +291,97 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
       )}
     </main>
   )
-  // Layout A (the bill screen): the chosen department's category tiles, then its best sellers to add straight away.
-  const dept = menu.find((d) => d.department.key === active) ?? menu[0]
-  const best = dept ? dept.categories.flatMap((c) => c.items).sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9)).slice(0, 8) : []
-  const deptPane = (
-    <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-4 pt-3 [scrollbar-width:thin]">
-      {!dept && <p className="text-muted">{t('catMenu.empty')}</p>}
-      {dept && <>
-        <h2 className="m-0 flex items-baseline gap-1.5">
-          <span className="text-[17px] font-bold">{nameIn(dept.department, lang)}</span>
-          <span className="text-[12.5px] font-normal text-muted">{subName(dept.department, lang)}</span>
-        </h2>
-        <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(96px,1fr))]">
-          {dept.categories.map((entry) => <Tile key={entry.category.key} c={entry.category} count={entry.items.length} photo={catPicture(entry)} lang={lang} onOpen={() => setOpen(entry)} />)}
-        </div>
-        {hiddenHere.length > 0 && (
-          <details className="rounded-xl border border-line bg-white p-2 text-sm">
-            <summary className="cursor-pointer font-semibold text-muted">{t('catMenu.hiddenTiles', { count: hiddenHere.length })}</summary>
-            <ul className="mt-2 flex flex-col gap-1.5">
-              {hiddenHere.map(({ p, c }) => (
-                <li key={p.key} className="flex items-center justify-between gap-2">
-                  <span>{p.name ?? (c ? nameIn(c, lang) : p.key)}</span>
-                  <button onClick={() => void savePref(p.key, false, p.name)} className="h-9 rounded-lg border border-brand-line px-2.5 font-semibold text-brand-strong">{t('catMenu.showAgain')}</button>
-                </li>
+  const [sizes, setSizes] = useState<PieceSizes>(savedSizes)
+  const [sizing, setSizing] = useState(false)
+  const frame = useRef<HTMLElement>(null)
+  if (embedded) {
+    // The bill screen: the same window as the jewellery counter's (PieceTiles). Categories as pictures, then their items.
+    const cards = { lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, offerOf }
+    const everything: MenuCategory = { category: { key: 'all', hi: t('pieceShow.all'), en: t('pieceShow.all'), gu: t('pieceShow.all'), icon: 'box', tint: '#eef1f0', ink: '#4a5654' },
+      items: [...new Set(menu.flatMap((d) => d.categories.flatMap((x) => x.items)))].sort((x, y) => (rank.get(x.id) ?? 1e9) - (rank.get(y.id) ?? 1e9)) }
+    // By key: the items follow the list as prices and stock change.
+    const now = (open?.category.key === 'usual' ? usualCategory : menu.flatMap((d) => d.categories).find((x) => x.category.key === open?.category.key)) ?? everything
+    const pick = (e: MenuCategory | null) => {
+      setOpen(e)
+      onSearch?.('')
+      // Far down one category, the next one starts from its top.
+      if (frame.current && frame.current.getBoundingClientRect().top < 0) frame.current.scrollIntoView({ block: 'start' })
+    }
+    const group = (e: MenuCategory, value: MenuCategory | null = e) => {
+      const picture = e.category.key === 'all' || e.category.key === 'usual' ? undefined : catPicture(e)
+      return (
+        <button key={e.category.key} type="button" className="pt-group" aria-pressed={!searching && now.category.key === e.category.key} onClick={() => pick(value)}>
+          {picture ? <img src={picture} alt="" loading="lazy" className="pt-own" /> : <span data-light className="pt-icon" style={{ background: e.category.tint }}><Icon name={e.category.icon} size={30} stroke={e.category.ink} width={1.6} /></span>}
+          <span>{nameIn(e.category, lang)}</span>
+        </button>
+      )
+    }
+    const px = (n?: number) => (n ? `${n}px` : undefined)
+    return (
+      <section ref={frame} aria-label={t('catMenu.title')} className="pt" data-own-width={sizes.picW ? '' : undefined}
+        style={{ '--cat-w': px(sizes.catW), '--cat-h': px(sizes.catH), '--pic-w': px(sizes.picW), '--pic-h': px(sizes.picH) } as CSSProperties}>
+        <div className="pt-frame">
+          {head}
+          {sizing && <PieceSizer sizes={sizes} onChange={(x) => { setSizes(x); saveSizes(x) }} onClose={() => setSizing(false)} />}
+          {built.length > 1 && (
+            <div role="group" aria-label={t('catMenu.trades')} className="flex gap-2 overflow-x-auto border-b border-line bg-white px-3 py-2">
+              {built.map((b) => {
+                const names = TRADE_MENUS[b.trade as keyof typeof TRADE_MENUS]?.names
+                return <button key={b.trade} type="button" aria-pressed={b === current} onClick={() => { setTrade(b.trade); setOpen(null) }}
+                  className={`min-h-11 shrink-0 rounded-xl px-4 font-bold ${b === current ? 'bg-brand text-white' : 'bg-line/50 text-ink'}`}>{names ? nameIn(names, lang) : b.trade}</button>
+              })}
+            </div>
+          )}
+          <div className="pt-body">
+            <div className="pt-rail" role="group" aria-label={t('jwl.category')}>
+              <div className="pt-rail-title"><span>{t('jwl.category')}</span><button type="button" aria-expanded={sizing} title={t('pieceShow.sizeHint')} onClick={() => setSizing(!sizing)}>{t('pieceShow.size')}</button></div>
+              {group(everything, null)}
+              {usualCategory && group(usualCategory)}
+              {menu.map(({ department: d, categories }) => (
+                <Fragment key={d.key}>
+                  {menu.length > 1 && <p className="pt-dept">{(ownPicture(d.key) ?? d.picture) && <img src={ownPicture(d.key) ?? d.picture} alt="" loading="lazy" />}{nameIn(d, lang)}</p>}
+                  {categories.map((e) => group(e))}
+                </Fragment>
               ))}
-            </ul>
-          </details>
-        )}
-        {best.length > 0 && <>
-          <h3 className="m-0 mt-1 text-[15px] font-bold">{t('catMenu.bestSellers', { name: nameIn(dept.department, lang) })}</h3>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
-            {best.map((p) => <Card key={p.id} p={p} c={homeOf.get(p.id)} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} onSet={onSet} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} offer={mode === 'bill' ? offerOf?.(p) ?? null : null} />)}
+            </div>
+            <div className="pt-list">
+              {searching ? <>
+                {found && found.tiles.length > 0 && <div className="flex flex-wrap gap-2">{found.tiles.map((e) => (
+                  <button key={e.category.key} type="button" onClick={() => pick(e)} className="min-h-11 rounded-xl border border-brand bg-white px-3 font-semibold text-brand-strong">{t('catMenu.seeCategory', { name: nameIn(e.category, lang) })} ({e.items.length})</button>
+                ))}</div>}
+                {found && found.items.length === 0 && found.tiles.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('catMenu.noMatch', { text: typed })}</p>}
+                {found && <div className="pt-grid">{found.items.map((p) => <TileCard key={p.id} p={p} c={homeOf.get(p.id)} {...cards} />)}</div>}
+              </> : menu.length === 0 ? <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('catMenu.empty')}</p>
+                : <Listing key={now.category.key} framed entry={now} picture={catPicture(now)} filterKind={filterKind} mode={mode} {...cards} homeOf={homeOf} onBack={() => setOpen(null)} onSearchAll={() => {}}
+                    own={owner && now.category.key !== 'usual' && now.category.key !== 'all' ? { has: !!ownPicture(catKey(now.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(now.category)), reset: () => removePicture(catKey(now.category)), error: pictureError, pref: prefs.find((p) => p.key === now.category.key), rename: (name: string | null) => savePref(now.category.key, false, name), hide: async () => { await savePref(now.category.key, true, prefs.find((p) => p.key === now.category.key)?.name ?? null); setOpen(null) } } : undefined} />}
+              {!searching && now.category.key === 'all' && hiddenHere.length > 0 && (
+                <details className="rounded-xl border border-line bg-white p-2 text-sm">
+                  <summary className="cursor-pointer font-semibold text-muted">{t('catMenu.hiddenTiles', { count: hiddenHere.length })}</summary>
+                  <ul className="mt-2 flex flex-col gap-1.5">
+                    {hiddenHere.map(({ p, c }) => (
+                      <li key={p.key} className="flex items-center justify-between gap-2">
+                        <span>{p.name ?? (c ? nameIn(c, lang) : p.key)}</span>
+                        <button onClick={() => void savePref(p.key, false, p.name)} className="min-h-11 rounded-lg border border-brand-line px-2.5 font-semibold text-brand-strong">{t('catMenu.showAgain')}</button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
           </div>
-        </>}
-      </>}
-    </main>
-  )
+          {foot}
+        </div>
+      </section>
+    )
+  }
 
   return (
     <>
     {/* On a wide screen the menu is a panel over a dimmed page; a click outside it closes it. */}
-    {!embedded && <div aria-hidden onClick={onClose} className="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-[2px] lg:block" />}
-    <div role={embedded ? 'region' : 'dialog'} aria-modal={embedded ? undefined : true} aria-label={t('catMenu.title')}
-      className={embedded
-        ? 'flex h-[calc(100dvh-10rem)] min-h-[420px] flex-col overflow-hidden rounded-card border border-line bg-ground text-ink lg:h-[calc(100dvh-9rem)]'
-        : 'fixed inset-0 z-50 flex flex-col bg-ground text-ink lg:inset-x-auto lg:inset-y-6 lg:left-1/2 lg:w-[420px] lg:-translate-x-1/2 lg:overflow-hidden lg:rounded-3xl lg:shadow-2xl'}>
-      {embedded
-        ? <div className="flex min-h-0 flex-1">
-            {railNav}
-            <div className="flex min-w-0 flex-1 flex-col">
-              {open
-                ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} offerOf={offerOf} onBack={() => setOpen(null)} onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
-                : searching ? resultsPane : deptPane}
-            </div>
-          </div>
-        : open
+    <div aria-hidden onClick={onClose} className="fixed inset-0 z-50 hidden bg-black/45 backdrop-blur-[2px] lg:block" />
+    <div role="dialog" aria-modal aria-label={t('catMenu.title')}
+      className="fixed inset-0 z-50 flex flex-col bg-ground text-ink lg:inset-x-auto lg:inset-y-6 lg:left-1/2 lg:w-[420px] lg:-translate-x-1/2 lg:overflow-hidden lg:rounded-3xl lg:shadow-2xl">
+      {open
         ? <Listing entry={open} picture={catPicture(open)} own={owner && open.category.key !== 'usual' ? { has: !!ownPicture(catKey(open.category)), set: (f: File, crop: Crop) => saveTile(f, crop, catKey(open.category)), reset: () => removePicture(catKey(open.category)), error: pictureError, pref: prefs.find((p) => p.key === open.category.key), rename: (name: string | null) => savePref(open.category.key, false, name), hide: async () => { await savePref(open.category.key, true, prefs.find((p) => p.key === open.category.key)?.name ?? null); setOpen(null) } } : undefined} filterKind={filterKind} lang={lang} mode={mode} quantities={quantities} onAdd={onAdd} onLess={onLess} bagCounts={bagCounts} onAddBag={onAddBag} offerOf={offerOf} onBack={() => setOpen(null)}
             onSearchAll={(text) => { setOpen(null); setQuery(text) }} />
         : searching
@@ -351,9 +402,9 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
                   <span className="text-[13px] text-muted">{t('catMenu.count', { count: sellable.length })}</span>
                 </div>
                 <button onClick={() => setQuery('')} aria-label={t('catMenu.searchAll')} className="flex h-11 w-11 items-center justify-center rounded-xl bg-line/50"><SearchIcon /></button>
-                {!embedded && <button onClick={onClose} aria-label={t('catMenu.close')} className="flex h-11 w-11 items-center justify-center rounded-xl bg-line/50">
+                <button onClick={onClose} aria-label={t('catMenu.close')} className="flex h-11 w-11 items-center justify-center rounded-xl bg-line/50">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-                </button>}
+                </button>
               </header>
               <div className="flex min-h-0 flex-1">
                 {railNav}
@@ -373,13 +424,13 @@ export function CategoryMenu({ products, rank, quantities, onAdd, onLess, onSet,
                 </main>
               </div>
             </>}
-      {!embedded && <button onClick={onClose} className="relative mx-3 -mt-[76px] mb-3 flex h-[60px] items-center justify-between rounded-2xl bg-brand px-4 text-white shadow-[0_6px_16px_rgba(15,95,88,0.28)]">
+      <button onClick={onClose} className="relative mx-3 -mt-[76px] mb-3 flex h-[60px] items-center justify-between rounded-2xl bg-brand px-4 text-white shadow-[0_6px_16px_rgba(15,95,88,0.28)]">
         <span className="flex flex-col text-left leading-snug">
           <span className="text-[13px] opacity-90">{t(mode === 'order' ? 'catMenu.order' : 'catMenu.bill', { count: billItems })}</span>
           {mode === 'bill' && <span className="text-[19px] font-bold">{formatRupees(billTotal)}</span>}
         </span>
         <span className="text-base font-bold">{t(mode === 'order' ? 'catMenu.backToOrder' : 'catMenu.viewBill')}</span>
-      </button>}
+      </button>
     </div>
     </>
   )
@@ -451,7 +502,52 @@ function Card({ p, c = plain, lang, mode, qty, onAdd, onLess, onSet, bags = 0, o
   )
 }
 
-function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag, offerOf }: {
+const PAGE = 48
+
+/** One item as the counter's tile: a tap puts it on the bill, then − and + count it. */
+function TileCard({ p, c = plain, lang, quantities, onAdd, onLess, onSet, bagCounts, onAddBag, offerOf }: {
+  p: Product; c?: Pick<Category, 'tint' | 'ink' | 'icon'>; lang: string; quantities: Map<string, number>; onAdd: (p: Product) => void; onLess: (p: Product) => void; onSet?: (p: Product, qty: number) => void
+  bagCounts?: Map<string, number>; onAddBag?: (p: Product) => void; offerOf?: (p: Product) => { price: number; name: string } | null
+}) {
+  const { t } = useTranslation()
+  const qty = quantities.get(p.id) ?? 0
+  const bags = bagCounts?.get(p.id) ?? 0
+  const offer = offerOf?.(p) ?? null
+  const onOffer = offer && offer.price < p.sellingPrice ? offer : null
+  const off = !onOffer && p.sellingPrice > 0 && (p.mrp ?? 0) > p.sellingPrice ? p.mrp! - p.sellingPrice : 0
+  const out = !p.uncounted && !p.isService && p.stock <= 0
+  const name = itemName(p, lang)
+  const photo = photoOf(p)
+  return (
+    <article className="pt-tile" data-on={qty > 0 || bags > 0 || undefined}>
+      <button type="button" className="pt-open" onClick={() => onAdd(p)}>
+        <span data-light className="pt-velvet pt-item" style={{ background: c.tint }}>
+          {photo ? <img src={photo} alt="" loading="lazy" className="pt-photo" /> : <Icon name={c.icon} size={52} stroke={c.ink} width={1.4} />}
+          {(onOffer || off > 0) && <span className={`absolute top-1.5 left-1.5 max-w-[90%] truncate rounded-md px-1.5 text-[13px] font-bold text-white ${onOffer ? 'bg-brand' : 'bg-[#b45309]'}`}>{onOffer ? onOffer.name : t('catMenu.off', { amount: formatRupees(off) })}</span>}
+          {(qty > 0 || bags > 0) && <span className="pt-on">{t('pieceShow.onBill')}</span>}
+        </span>
+        <span className="pt-text">
+          <span className="pt-name">{name}</span>
+          <span className={`text-sm ${out ? 'font-semibold text-due' : 'text-muted'}`}>{t(`units.${p.unit}`)}{!p.uncounted && !p.isService && <> · {t('catMenu.stock', { count: p.stock })}</>}</span>
+          <b className="pt-price">{p.sellingPrice > 0 ? formatRupees(onOffer ? onOffer.price : p.sellingPrice) : <span className="text-sm font-semibold text-warn-ink">{t('catMenu.noPrice')}</span>}
+            {(onOffer || off > 0) && <s className="ml-1.5 text-sm font-normal text-muted">{formatRupees(onOffer ? p.sellingPrice : p.mrp!)}</s>}</b>
+        </span>
+      </button>
+      {qty > 0 ? (
+        <div className="pt-count" role="group" aria-label={name}>
+          <button type="button" aria-label={t('pieceShow.less1', { name })} onClick={() => onLess(p)}>−</button>
+          <span className="pt-qty"><QtyBox qty={qty} unit={p.unit} onSet={onSet ? (n) => onSet(p, n) : undefined} /></span>
+          <button type="button" aria-label={t('pieceShow.more1', { name })} onClick={() => onAdd(p)}>+</button>
+        </div>
+      ) : <button type="button" className="pt-add" aria-label={`${t('pieceShow.addShort')}: ${name}`} onClick={() => onAdd(p)}>{p.sellingPrice > 0 ? `+ ${t('pieceShow.addShort')}` : t('catMenu.setPrice')}</button>}
+      {/* Items kept in bags: a whole sealed bag at the bag price. */}
+      {onAddBag && p.bagSize ? <button type="button" onClick={() => onAddBag(p)} className="pt-bag">+ {inPacks(1, p.unit, t, p.purchaseUnit)}{p.bagPrice ? ` · ₹${p.bagPrice}` : ''}{bags > 0 ? ` (${bags})` : ''}</button> : null}
+    </article>
+  )
+}
+
+function Listing({ framed = false, homeOf, onSet, entry, picture, own, filterKind, lang, mode, quantities, onAdd, onLess, onBack, onSearchAll, bagCounts, onAddBag, offerOf }: {
+  /** Inside the bill screen's window: a heading in place of the popup's header, and the counter's tiles. */ framed?: boolean; homeOf?: Map<string, Category>; onSet?: (p: Product, qty: number) => void
   entry: MenuCategory; picture?: string; offerOf?: (p: Product) => { price: number; name: string } | null
   /** The owner's photo controls: whether the shop has its own photo, set one, go back to the default. */
   own?: { has: boolean; set: (file: File, crop: Crop) => Promise<void>; reset: () => Promise<void>; error: string
@@ -487,6 +583,8 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
   const [cropping, setCropping] = useState<File | null>(null)
   const [saving, setSaving] = useState<{ file: File; crop: Crop; failed: boolean } | null>(null)
   const [naming, setNaming] = useState<string | null>(null)
+  const [changing, setChanging] = useState(false)
+  const [most, setMost] = useState(PAGE)
   async function save(file: File, crop: Crop) {
     setSaving({ file, crop, failed: false })
     try { await own!.set(file, crop); setSaving(null) } catch { setSaving({ file, crop, failed: true }) }
@@ -496,12 +594,18 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
   // Typing ranks by match; ordering puts what runs out first on top.
   const shown = typed ? rankBy(filtered, typed, (p) => `${p.name} ${p.nameEn ?? ''} ${p.nameHi ?? ''}`) : filtered
   if (!typed && mode === 'order') shown.sort((a, b) => Number(b.isLow) - Number(a.isLow) || daysLeft(a) - daysLeft(b))
-  const chip = (on: boolean) => `h-9 shrink-0 rounded-[18px] px-3.5 text-sm font-semibold ${on ? 'bg-brand text-white' : 'bg-line/50 text-ink'}`
-  const filter = (on: boolean) => `h-9 shrink-0 rounded-[18px] border px-3 text-[13px] ${on ? 'border-brand bg-brand-soft font-semibold text-brand-strong' : 'border-line bg-white'}`
+  const tall = framed ? 'h-11' : 'h-9'
+  const chip = (on: boolean) => `${tall} shrink-0 rounded-[18px] px-3.5 text-sm font-semibold ${on ? 'bg-brand text-white' : 'bg-line/50 text-ink'}`
+  const filter = (on: boolean) => `${tall} shrink-0 rounded-[18px] border px-3 text-[13px] ${on ? 'border-brand bg-brand-soft font-semibold text-brand-strong' : 'border-line bg-white'}`
   const name = nameIn(c, lang)
 
   return <>
-    <header className="flex items-center gap-1.5 bg-white pb-2 pl-1.5 pr-3 pt-3">
+    {framed ? (
+      <div className="flex flex-wrap items-center gap-x-3">
+        <h2 className="m-0 text-xl font-bold">{name}</h2><span className="text-sm text-muted">{t('catMenu.count', { count: shown.length })}</span>
+        {own && <button type="button" aria-expanded={changing} onClick={() => setChanging(!changing)} className="ml-auto min-h-11 px-2 text-sm font-semibold text-brand-strong underline underline-offset-4">{t('itemShow.change')}</button>}
+      </div>
+    ) : <header className="flex items-center gap-1.5 bg-white pb-2 pl-1.5 pr-3 pt-3">
       <button onClick={onBack} aria-label={t('catMenu.back')} className="flex h-11 w-11 shrink-0 items-center justify-center">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
       </button>
@@ -516,10 +620,10 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
         : <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={t('catMenu.searchIn', { name })} aria-label={t('catMenu.searchIn', { name })}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setText(null) } }}
             className="h-11 min-w-0 flex-1 rounded-xl border border-line bg-white px-3 text-[16px] outline-none focus:border-brand-line" />}
-    </header>
-    {own && (
+    </header>}
+    {own && (!framed || changing) && (
       // The owner's own photo for this tile; customers and the bill screen see it in place of the default.
-      <div className="flex flex-wrap items-center gap-2 bg-white px-3 pb-2.5">
+      <div className={`flex flex-wrap items-center gap-2 bg-white px-3 pb-2.5 ${framed ? 'rounded-xl pt-2.5' : ''}`}>
         <span data-light className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl" style={{ background: c.tint }}>
           {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : <Icon name={c.icon} stroke={c.ink} />}
         </span>
@@ -552,7 +656,7 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
     )}
     {cropping && <PhotoCropper file={cropping} onCancel={() => setCropping(null)} onDone={(crop) => { const f = cropping; setCropping(null); void save(f, crop) }} />}
     {kinds.length > 0 && (
-      <div role="tablist" aria-label={name} className="flex gap-2 overflow-x-auto bg-white px-3 pb-2.5 pt-1">
+      <div role="tablist" aria-label={name} className={`flex gap-2 overflow-x-auto ${framed ? '' : 'bg-white px-3 pb-2.5 pt-1'}`}>
         <button role="tab" aria-selected={!kind} onClick={() => setKind(null)} className={chip(!kind)}>{t('catMenu.all')} <span className="font-normal opacity-70">{items.length}</span></button>
         {kinds.map(({ kd, count }) => (
           <button key={kd.key} role="tab" aria-selected={kind === kd.key} onClick={() => setKind(kind === kd.key ? null : kd.key)} className={chip(kind === kd.key)}>
@@ -561,7 +665,7 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
         ))}
       </div>
     )}
-    <div className="flex gap-2 overflow-x-auto border-y border-line bg-ground px-3 py-2.5">
+    <div className={`flex gap-2 overflow-x-auto ${framed ? '' : 'border-y border-line bg-ground px-3 py-2.5'}`}>
       {mode === 'order'
         ? <button aria-pressed={low} onClick={() => setLow(!low)} className={filter(low)}>{t('catMenu.lowStock', { count: items.filter((p) => p.isLow).length })}{low && ' ✕'}</button>
         : <>
@@ -577,7 +681,11 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
       </>}
       {typed && <button onClick={() => onSearchAll(typed)} className={filter(false)}>{t('catMenu.everywhere')}</button>}
     </div>
-    <main className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto px-3 pb-24 pt-3 [scrollbar-width:thin]">
+    {framed ? <>
+      {shown.length === 0 && <p className="rounded-card bg-white p-6 text-center text-muted shadow-sm">{t('catMenu.none')}</p>}
+      <div className="pt-grid">{shown.slice(0, most).map((p) => <TileCard key={p.id} p={p} c={homeOf?.get(p.id) ?? c} lang={lang} quantities={quantities} onAdd={onAdd} onLess={onLess} onSet={onSet} bagCounts={bagCounts} onAddBag={onAddBag} offerOf={offerOf} />)}</div>
+      {shown.length > most && <button type="button" onClick={() => setMost(most + PAGE)} className="min-h-11 self-center rounded-xl border border-brand bg-white px-5 font-semibold text-brand-strong">{t('pieceShow.more', { count: shown.length - most })}</button>}
+    </> : <main className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2.5 overflow-y-auto px-3 pb-24 pt-3 [scrollbar-width:thin]">
       {shown.length === 0 && (
         <div className="col-span-full flex flex-col items-start gap-2 text-muted">
           <p>{typed ? t('catMenu.noMatchIn', { text: typed, name }) : t('catMenu.none')}</p>
@@ -585,7 +693,7 @@ function Listing({ entry, picture, own, filterKind, lang, mode, quantities, onAd
         </div>
       )}
       {shown.map((p) => <Card key={p.id} p={p} c={c} lang={lang} mode={mode} qty={quantities.get(p.id) ?? 0} onAdd={onAdd} onLess={onLess} bags={bagCounts?.get(p.id) ?? 0} onAddBag={mode === 'bill' ? onAddBag : undefined} offer={mode === 'bill' ? offerOf?.(p) ?? null : null} />)}
-    </main>
+    </main>}
   </>
 }
 

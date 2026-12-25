@@ -1,0 +1,34 @@
+/* The bill counter's list as a grid on a computer, like the jewellery counter's (EntryGrid.css). It keeps the counter's own
+   colours (--bl-*). It does not scroll in a frame: a batch list opens over the rows below. A phone keeps its cards. */
+@media (min-width: 1024px) {
+  .cg { border-collapse: separate; border-spacing: 0; border: 1px solid var(--bl-line); border-radius: 12px; background: var(--bl-card); font-variant-numeric: tabular-nums; }
+  .cg th { height: 40px; padding: 0 10px; text-align: right; font-size: 15px; font-weight: 700; white-space: nowrap; background: var(--bl-soft); border-bottom: 1px solid var(--bl-line); }
+  .cg tr:first-child > th:first-child { border-top-left-radius: 11px; }
+  .cg tr:first-child > th:last-child { border-top-right-radius: 11px; }
+  .cg tbody > tr > td { height: 42px; padding: 2px 10px; border-top: 0; border-bottom: 1px solid var(--bl-line); }
+  .cg :is(td + td, th + th) { border-left: 1px solid var(--bl-line); }
+  .cg :is(th, td).cg-left { text-align: left; }
+  .cg :is(th, td).cg-no { width: 46px; padding: 0 4px; text-align: center; color: var(--bl-muted); }
+  .cg .cg-now > td { background: var(--bl-card2); }
+  .cg .cg-now > td.cg-no { background: var(--bl-accent); color: var(--bl-on-accent); font-weight: 700; }
+  /* A box to type in fills its cell; the cell draws the focus ring. */
+  .cg tbody > tr > td:has(> div > input, > input) { padding: 0; }
+  .cg td input { height: 42px; border: 0; border-radius: 0; background: transparent; }
+  .cg td input:is(:focus, :focus-visible) { outline: none !important; box-shadow: none; }
+  .cg td:has(> div > input:focus, > input:focus) { box-shadow: inset 0 0 0 2px var(--bl-accent); }
+  .cg .cg-next input { width: 100%; padding: 0 10px; text-align: left; font-size: 16px; }
+  .cg .cg-next input::placeholder { color: var(--bl-muted); }
+  .cg tfoot td { height: 42px; padding: 0 10px; text-align: right; font-size: 17px; font-weight: 700; background: var(--bl-soft); }
+  .cg tfoot td:first-child { border-bottom-left-radius: 11px; }
+  .cg tfoot td:last-child { border-bottom-right-radius: 11px; }
+}
+/* The bill and its payment, over the right side: the same place, width and colours as the jewellery counter's. */
+.cg-pay { --bl-accent: var(--color-brand); --bl-on-accent: #fff; --bl-soft: var(--color-brand-soft); position: fixed; z-index: 30; inset: 0 0 0 auto; display: flex; flex-direction: column; gap: 12px; width: min(500px, 92vw); padding: 16px; overflow-y: auto; overscroll-behavior: contain; background: var(--bl-card); color: var(--bl-ink); box-shadow: -18px 0 44px rgb(0 0 0 / .25); }
+.cg-pay [data-rx] { grid-template-columns: 1fr 1fr; }
+.cg-pay [data-rx] > p { grid-column: 1 / -1; }
+@media (prefers-reduced-motion: no-preference) { .cg-pay { animation: cg-pay-in .2s ease-out; } }
+@keyframes cg-pay-in { from { transform: translateX(40px); opacity: 0; } }
+
+/* The match the arrow keys stand on: told apart from the pale row it opens in. */
+.cg-pick { background: var(--bl-accent); color: var(--bl-on-accent); }
+.cg-pick span { color: inherit; }

@@ -74,6 +74,8 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
     : path === '/suppliers' || path === '/purchase' ? (supplier?.paymentDays ? t('partyHead.payDays', { days: supplier.paymentDays }) : null)
     : path === '/medical/returns' ? t('partyHead.expiring', { count: expiring }) : null
 
+  const newParty = <button type="button" onClick={() => startAdding('')} className="min-h-11 rounded-xl border-[1.5px] border-brand bg-white px-3.5 text-sm font-bold text-brand-strong hover:bg-brand-soft">+ {t(buying ? 'supForm.title' : 'partyForm.newCustomer')}</button>
+
   return (
     <section aria-label={t('partyHead.title')} className="mx-4 mt-2 rounded-xl bg-white p-3 max-lg:mx-2 max-sm:p-2 shadow-sm ring-1 ring-gray-200 print:hidden">
       {counter && (
@@ -88,6 +90,7 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
               : <span>{new Date().toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })}</span>}
           </label>
           {dated && <span role="status" className="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">{t('partyHead.backDated')}</span>}
+          {!id && <span className="ml-auto flex items-center gap-3 max-sm:hidden"><span className="text-sm text-muted max-md:hidden">{t('partyForm.walkIn')}</span>{newParty}</span>}
         </div>
       )}
       <div className="grid gap-3 max-sm:grid-cols-2 max-sm:gap-y-2 sm:grid-cols-[2fr_1.3fr_1fr]">
@@ -100,12 +103,8 @@ export function PartyHeader({ shopId, path, isOwner = false }: { shopId: string;
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             {id && <button onClick={() => choose('')} aria-label={t('partyHead.clear')} className="rounded-lg border border-gray-300 px-2 text-sm text-gray-500">×</button>}
           </div>
-          {!id && text === null && (counter || buying || path === '/estimates') && (
-            <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button type="button" onClick={() => startAdding('')} className="min-h-11 rounded-xl border-[1.5px] border-brand bg-white px-3.5 text-sm font-bold text-brand-strong hover:bg-brand-soft">+ {t(buying ? 'supForm.title' : 'partyForm.newCustomer')}</button>
-              {counter && <span className="text-xs text-muted max-sm:hidden">{t('partyForm.walkIn')}</span>}
-            </span>
-          )}
+          {/* Where the bill number has a line of its own, the button stands at its end; a phone has it under the box. */}
+          {!id && text === null && (counter || buying || path === '/estimates') && <span className={`mt-1.5 flex ${counter ? 'sm:hidden' : ''}`}>{newParty}</span>}
           {!buying && customer && made?.id === id && <p role="status" className="mt-1 text-sm font-semibold text-green-800">{t('partyForm.savedToBill')}</p>}
           {!buying && customer && <p className="mt-1 truncate text-sm text-muted">{[customer.phone ? formatPhone(customer.phone) : t('partyForm.noMobile'), details?.address].filter(Boolean).join(' · ')}</p>}
           {adding !== null && (buying
