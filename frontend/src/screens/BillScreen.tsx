@@ -3,6 +3,7 @@ import { PhoneBill, PhoneNext } from '../components/PhoneBill'
 import { PhoneGrid } from '../components/PhoneGrid'
 import { NumberCell } from '../components/NumberCell'
 import { bySize, phoneCols } from '../lib/phoneCols'
+import { whatsAppNext } from '../lib/autoWhatsApp'
 import { justSaved as openAsSaved } from '../lib/justSaved'
 import { maxDetails, readDetails, writeDetails, type DetailField } from '../lib/itemDetails'
 import { createPortal } from 'react-dom'
@@ -859,12 +860,13 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
     setCustomerId('')
     setSearch('')
     if (keyboardDesk) setTimeout(() => (grid ? document.getElementById('eg-search') : searchRef.current)?.focus(), 0)
-    if (then === 'print') {
+    if (then === 'print' || then === 'whatsapp') {
       openAsSaved(result.id, '/bill', change)
       // This screen is left at once, before it could hand on its now empty bill: the next one must not start with these items or this customer.
       clearCarried()
       setBillParty({ customerId: '', billDate: '', pos: '' })
-      try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ }
+      if (then === 'whatsapp') whatsAppNext(result.id, customer?.whatsApp ?? customer?.phone)
+      else try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ }
       navigate(`/print/bill/${result.id}`)
     }
   }
@@ -1153,8 +1155,8 @@ export function BillScreen({ shopId, shopName, isOwner = true, switchGap = false
         </>}
         below={<BillCommentBox shopId={shopId} value={note} onChange={setNote} />}
         more={[{ label: t('phoneBill.park'), onPick: () => { setSheet(false); holdBill() } }, { label: t('estimate.save'), onPick: () => void saveEstimate(), disabled: !!fromEstimate }, { label: t('saleOrder.save'), onPick: () => void saveOrder(), disabled: !customerId || !!fromOrder },
-          { label: t('phoneBill.saveOnly'), onPick: () => void save(), disabled: !canSave || (gotLess && !customer) }, { label: t('phoneBill.all'), onPick: () => setFullBill(true) }, { label: t('jwl.discardBill'), onPick: () => void discard(), warn: true }]}
-        save={{ label: t('phoneBill.savePrint'), onSave: () => void save('print'), disabled: !canSave || (gotLess && !customer) }} />)
+          { label: t('phoneBill.all'), onPick: () => setFullBill(true) }, { label: t('jwl.discardBill'), onPick: () => void discard(), warn: true }]}
+        whatsApp={() => void save('whatsapp')} saveOnly={() => void save()} save={{ label: t('phoneBill.savePrint'), onSave: () => void save('print'), disabled: !canSave || (gotLess && !customer) }} />)
 
   // ---- A phone's grid (PhoneGrid.tsx): the bill's own lines, every box in one row.
   const itemOf = (l: { productId?: string | null }) => (l.productId ? products.find((p) => p.id === l.productId) : undefined)

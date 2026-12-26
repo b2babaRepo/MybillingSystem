@@ -4,6 +4,7 @@ import { PhoneGrid } from '../components/PhoneGrid'
 import { bySize, phoneCols } from '../lib/phoneCols'
 import { PartyHeader } from '../components/PartyHeader'
 import { autoDetails, maxDetails, readDetails, writeDetails, type DetailField } from '../lib/itemDetails'
+import { whatsAppNext } from '../lib/autoWhatsApp'
 import { justSaved } from '../lib/justSaved'
 import { createPortal } from 'react-dom'
 import { usePhoneHead } from '../lib/phoneHead'
@@ -18,6 +19,7 @@ import { FindIcon } from '../components/PieceHead'
 import { useScannerGun } from '../lib/saleFace'
 import '../components/CounterGrid.css'
 import { useWide } from '../lib/useWide'
+import { useBillsGoThemselves } from '../lib/shopWhatsApp'
 import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { cartAmount, formatStripQty, parseStripQty } from '../lib/stripQty'
 import { addStrips, stripStep, stripText } from '../lib/stripSale'
@@ -238,6 +240,7 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
   // The line the item panel describes: the one last touched, else the newest.
   const [infoAt, setInfoAt] = useState<number | null>(null)
   const wide = useWide()
+  const billsGoThemselves = useBillsGoThemselves()
   const batchProduct = batchFor != null ? tab.cart[batchFor]?.productId ?? null : null
   const batches = useQuery({
     queryKey: [shopId, 'batches', batchProduct],
@@ -540,7 +543,7 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
     setPaying(true)
   }
 
-  async function save(print: boolean) {
+  async function save(then: 'print' | 'whatsapp' | null) {
     if (overStock) return
     if (tab.cart.length === 0 || busy) return
     dismissErrors()
@@ -608,8 +611,12 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
       setPaying(false)
       setPay({})
       closeTab(at)
-      if (!wide && print) justSaved(result.id, '/counter', over)
-      if (print) { try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ } navigate(`/print/bill/${result.id}`) }
+      if (!wide && then) justSaved(result.id, '/counter', over)
+      if (then) {
+        if (then === 'whatsapp') whatsAppNext(result.id, customer?.whatsApp ?? customer?.phone)
+        else try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ }
+        navigate(`/print/bill/${result.id}`)
+      }
       else focusBox()
     } catch (e) {
       notify.error(e)
@@ -619,7 +626,7 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
   }
 
   // The counter's keys work wherever the focus is on this screen.
-  const keys = useRef<{ park: () => Promise<void>; newTab: () => void; openPay: () => void; save: (print: boolean) => Promise<void>; rateChange: () => void; repeat: () => void; removeLast: () => void; batchLast: () => void } | null>(null)
+  const keys = useRef<{ park: () => Promise<void>; newTab: () => void; openPay: () => void; save: (then: 'print' | 'whatsapp' | null) => Promise<void>; rateChange: () => void; repeat: () => void; removeLast: () => void; batchLast: () => void } | null>(null)
   useEffect(() => {
     keys.current = {
       park, newTab, openPay, save, rateChange,
@@ -644,10 +651,10 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
         F8: () => k.batchLast(),
         F9: () => k.removeLast(),
         F10: () => k.openPay(),
-        F12: () => void k.save(true),
+        F12: () => void k.save('print'),
       }
       if (map[e.key]) { e.preventDefault(); map[e.key]() }
-      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void k.save(false) }
+      else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void k.save(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -764,7 +771,7 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
                   <label key={m} className="flex items-center gap-2"><span className="w-14 text-sm font-semibold">{t(m)}</span>
                     <span className="relative flex-1">
                       <input inputMode="decimal" value={pay[m] ?? ''} onChange={(e) => setPay((x) => ({ ...x, [m]: e.target.value.replace(/[^\d.]/g, '') }))} onFocus={(e) => e.target.select()}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className={`${cell} w-full`} />
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save('print') } }} className={`${cell} w-full`} />
                       {!Number(pay[m] || 0) && left > 0 && <button type="button" onClick={() => setPay((x) => ({ ...x, [m]: String(left) }))} className={`absolute left-1.5 top-1/2 h-8 -translate-y-1/2 rounded-lg px-2 text-xs font-semibold ${ghost}`}>{t('payPanel.fill', { amount: formatRupees(left) })}</button>}
                     </span></label>
                 ))}
@@ -776,7 +783,7 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
           {/* A cheque is for the whole bill. Typed while on credit, it is money taken now. */}
           <input id="cg-got" autoFocus inputMode="decimal" disabled={payWay === 'cheque'} aria-label={t('jwl.received')} value={payWay === 'cheque' ? String(total) : payWay === 'udhaar' ? '0' : pay[payWay] ?? ''}
             onChange={(e) => { const typed = e.target.value.replace(/[^\d.]/g, ''); const to = way as PaymentMode; if (payWay === 'udhaar') setPayWay('cash'); setPay({ [to]: payWay === 'udhaar' ? typed.replace(/^0+(?=\d)/, '') : typed }) }} onFocus={(e) => e.target.select()}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(true) } }} className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--bl-line)] bg-transparent px-3 text-right text-lg font-bold tabular-nums disabled:opacity-70" />
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save('print') } }} className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--bl-line)] bg-transparent px-3 text-right text-lg font-bold tabular-nums disabled:opacity-70" />
         </div>
       )}
                 {(payWay === 'split' ? parts.map((p) => p.mode as string) : [payWay as string]).filter(isRefWay).map((m) => <PaymentRefBox key={`ref-${m}`} way={m} value={refOf(m)} onChange={(next) => setRefs((x) => ({ ...x, [m]: next }))} chequeNeedsNo />)}
@@ -817,8 +824,8 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
         : left > 0 ? (customer ? t('payPanel.toKhata', { amount: formatRupees(left), name: customer.name }) : payWay === 'split' ? t('payPanel.left', { amount: formatRupees(left) }) : t('payPanel.pickCustomer', { amount: formatRupees(left) }))
           : left < 0 && cashGiven > 0 ? t('payPanel.change', { amount: formatRupees(-left) }) : t('payPanel.allPaid') }}
       more={[{ label: t('phoneBill.park'), onPick: () => { setPaying(false); void park() }, disabled: busy }, { label: t('estimate.save'), onPick: () => void saveEstimate(), disabled: busy },
-        { label: t('phoneBill.saveOnly'), onPick: () => void save(false), disabled: busy || overStock }, { label: t('jwl.discardBill'), onPick: () => void discard(), warn: true, disabled: busy }]}
-      save={{ label: t('phoneBill.savePrint'), onSave: () => void save(true), disabled: busy || overStock }} />
+        { label: t('jwl.discardBill'), onPick: () => void discard(), warn: true, disabled: busy }]}
+      whatsApp={() => void save('whatsapp')} saveOnly={() => void save(null)} save={{ label: t('phoneBill.savePrint'), onSave: () => void save('print'), disabled: busy || overStock }} />
   ) : <PhoneNext count={items} total={total} onNext={openPay} busy={busy} />)
 
   // What a phone's grid has in columns: the boxes used on every bill first, then what this kind of shop asks for.
@@ -968,10 +975,11 @@ export function CounterScreen({ shopId, isOwner = true, slimHead = false }: { sh
         {rxBox}
         {stockNote}
         {payPanel}
-        <button type="button" onClick={() => void save(true)} disabled={busy || overStock} className={`min-h-14 rounded-2xl text-lg ${solid} disabled:opacity-40`}>{t('billCounter.savePrint')} · {formatRupees(total)} <span className="text-xs font-normal opacity-70">F12</span></button>
+        <button type="button" onClick={() => void save('print')} disabled={busy || overStock} className={`min-h-14 rounded-2xl text-lg ${solid} disabled:opacity-40`}>{t('billCounter.savePrint')} · {formatRupees(total)} <span className="text-xs font-normal opacity-70">F12</span></button>
+        {!billsGoThemselves && <button type="button" onClick={() => void save('whatsapp')} disabled={busy || overStock} className="min-h-12 rounded-2xl bg-[#15803d] font-bold text-white disabled:opacity-40">{t('waFree.payWa')}</button>}
         <div className="grid grid-cols-3 gap-2">
           <button type="button" onClick={() => { setPaying(false); void park() }} disabled={busy} className={`min-h-11 rounded-xl font-semibold ${ghost} disabled:opacity-40`}>{t('billCounter.park')} <span className="text-xs font-normal opacity-70">F3</span></button>
-          <button type="button" onClick={() => void save(false)} disabled={busy || overStock} className={`min-h-11 rounded-xl font-semibold ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
+          <button type="button" onClick={() => void save(null)} disabled={busy || overStock} className={`min-h-11 rounded-xl font-semibold ${ghost} disabled:opacity-40`}>{t('billCounter.saveOnly')}</button>
           <button type="button" onClick={() => void saveEstimate()} disabled={busy} className={`min-h-11 rounded-xl font-semibold ${ghost} disabled:opacity-40`}>{t('estimate.save')}</button>
         </div>
         <button type="button" disabled={busy} onClick={() => void discard()} className="min-h-11 rounded-xl border border-[var(--bl-due)] font-semibold text-[var(--bl-due)] disabled:opacity-40">{t('jwl.discardBill')}</button>

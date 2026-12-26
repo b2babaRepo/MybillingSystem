@@ -379,12 +379,12 @@ function CreditNotesPanel({ billId, customerId, lines }: { billId: string; custo
 }
 
 /** A bill still on this device: the customer gets a receipt now, without a bill number or tax, which only the server gives. */
-function ProvisionalPrint({ shopName, bill, done }: { shopName: string; bill: ProvisionalBill; done: DoneBill | null }) {
+function ProvisionalPrint({ billId, shopName, bill, done }: { billId: string; shopName: string; bill: ProvisionalBill; done: DoneBill | null }) {
   const { t } = useTranslation()
   const { company, logo } = useCompany()
   const when = new Date(bill.occurredAt).toLocaleString(shownLocale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
   return (
-    <Page done={done} title={shopName} subtitle={`${t('print.provisional')} · ${when}${bill.customerName ? ` · ${bill.customerName}` : ''}`} shareText={t('print.billShare', { shop: shopName, total: bill.total, paid: bill.paidAmount, khata: bill.onKhata })} phone={null} logo={logo} details={<CompanyLines company={company} t={t} />}>
+    <Page done={done} waBill={billId} title={shopName} subtitle={`${t('print.provisional')} · ${when}${bill.customerName ? ` · ${bill.customerName}` : ''}`} shareText={t('print.billShare', { shop: shopName, total: bill.total, paid: bill.paidAmount, khata: bill.onKhata })} phone={null} logo={logo} details={<CompanyLines company={company} t={t} />}>
       <p className="mb-3 border-2 border-black p-2 text-center text-sm font-bold">{t('print.provisionalNote')}</p>
       <table className="bill-lines w-full border-collapse text-[15px]">
         <thead>
@@ -486,13 +486,13 @@ function BillPrint({ shopId, shopName, billId }: { shopId: string; shopName: str
       </div>
     )
     if (waiting.isPending || onItsWay) return <p className="p-6">…</p>
-    if (waiting.data) return <ProvisionalPrint done={doneOf(waiting.data)} shopName={shopName} bill={{ ...waiting.data, lines: waiting.data.lines.map((l) => ({ ...l, unitsPerPack: products.find((p) => p.id === l.productId)?.unitsPerPack })) }} />
+    if (waiting.data) return <ProvisionalPrint billId={billId} done={doneOf(waiting.data)} shopName={shopName} bill={{ ...waiting.data, lines: waiting.data.lines.map((l) => ({ ...l, unitsPerPack: products.find((p) => p.id === l.productId)?.unitsPerPack })) }} />
     return query.error instanceof ApiError && query.error.status === 404 ? <NotFound text={t('hwp2.billMissing')} back="/find-bill" /> : <Problem error={query.error} />
   }
   const view = query.data
   if (!view) return <p className="p-6">…</p>
   const done = view.bill.cancelledAt ? null : doneOf(view.bill)
-  const paper = <BillDocument done={done} shopName={shopName} bill={view.bill} customerName={view.customer?.name ?? null} phone={view.customer?.phone ?? null} link={linkOf(link.data)} onCancel={() => void cancel()} />
+  const paper = <BillDocument done={done} shopName={shopName} bill={view.bill} customerName={view.customer?.name ?? null} phone={view.customer?.phone ?? null} link={linkOf(link.data)} waReady={link.isFetched} onCancel={() => void cancel()} />
   const cash = (view.bill.payments?.length ?? 0) > 0 ? view.bill.payments!.filter((p) => p.mode === 'cash').reduce((a, p) => a + p.amount, 0) : view.bill.paymentMode === 'cash' ? view.bill.paidAmount : 0
   async function cancel() {
     // GSTR-1 for this bill's month is filed: cancelling it now needs an amendment in a later return.
@@ -663,7 +663,7 @@ function ShopOnly({ bill }: { bill: BillView['bill'] }) {
 
 const linkOf = (l?: { shopSlug: string; billId: string; token: string }) => (l ? `${window.location.origin}/#/b/${l.shopSlug}/${l.billId}?t=${l.token}` : null)
 
-function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs, customer, done }: { done?: DoneBill | null; customer?: boolean; shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
+function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bare, designs, customer, done, waReady }: { done?: DoneBill | null; waReady?: boolean; customer?: boolean; shopName: string; bill: BillView['bill']; customerName: string | null; phone: string | null; link: string | null; onCancel?: () => void; bare?: boolean; designs?: boolean }) {
   const { t: ui, i18n } = useTranslation()
   // The bill's own language (the customer's), apart from the app's: the shop's default, changeable here for this print.
   const [lang, setLang] = useState<'' | 'en' | 'hi' | 'gu'>(bill.print?.billLanguage ?? '')
@@ -807,7 +807,7 @@ function BillDocument({ shopName, bill, customerName, phone, link, onCancel, bar
   }
 
   return (
-    <Page done={done} customer={customer} title={shopName} subtitle={`${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${againstEstimate ? ` · ${againstEstimate}` : ''}`} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
+    <Page done={done} waBill={bill.id} waReady={waReady} customer={customer} title={shopName} subtitle={`${bill.billOfSupply ? t('print.billOfSupply') : isTaxInvoice ? t('print.taxInvoice') : t('print.bill')}${againstEstimate ? ` · ${againstEstimate}` : ''}`} shareText={share} phone={phone} receipt={() => billReceipt()} pdfName={`${shopName} ${bill.billNo ?? when}`}
       opensDrawer={() => opensDrawerFor(bill)} rollRows={() => billReceipt()}
       after={<>{onCancel && <ShopOnly bill={bill} />}{!bill.cancelledAt && (onCancel || (gstin && !bare)) && <div className="mx-auto max-w-2xl">{gstin && !bare && <GstFiles billId={bill.id} b2b={!!bill.buyerGstin} />}{onCancel && <><CreditNotesPanel billId={bill.id} customerId={bill.customerId} lines={bill.lines} /><button onClick={onCancel} className={`mt-6 h-11 w-full print:hidden ${btn.dangerOutline}`}>{t('print.cancelBill')}</button></>}</div>}</>}
       logo={shows('logo') ? look?.logo : null} theme={look?.theme} accent={accent} corner={copy !== 'none' ? t(`print.copy.${copy}`) : null} bare={bare} noHead={tally} details={<CompanyLines company={companyOf(bill)} t={t} />}

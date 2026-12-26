@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { whatsAppLink } from '../lib/format'
+import { useAutoWhatsApp } from '../lib/autoWhatsApp'
 import { getPaper, pageRule, setPaper, type Paper } from '../lib/paper'
 import type { ReceiptRow } from '../lib/escpos'
 import { shownError, shownDone } from '../lib/notify'
@@ -12,7 +13,7 @@ import './PhoneBill.css'
 export interface DoneBill { title: string; line: string; onNew: () => void; /** The ordinary page: returns, delivery, cancelling. */ onMore: () => void }
 
 /** A print page: back, print, WhatsApp and the paper choice (A4, 80 mm, 58 mm roll), then the shop's header and the content. */
-export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer, details, done }: {
+export function Page({ title, subtitle, shareText, phone, children, receipt, pdfName, logo, theme, corner, tools, bare, opensDrawer, noHead, rollRows, after, accent, customer, details, done, waBill, waReady = false }: {
   title: string; subtitle: string; shareText: string; phone: string | null; children: ReactNode; receipt?: () => ReceiptRow[]; pdfName?: string
   /** The shop's logo (a data URL), beside its name. */
   logo?: string | null
@@ -40,8 +41,13 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
   details?: ReactNode
   /** A bill saved a moment ago on a phone: what came in on top, and what to do next under the thumb. */
   done?: DoneBill | null
+  /** The bill this page shows: after "Pay & WhatsApp" it opens WhatsApp once. */
+  waBill?: string
+  /** The message is complete (its link has come), so WhatsApp needn't wait. */
+  waReady?: boolean
 }) {
   const { t } = useTranslation()
+  const wa = useAutoWhatsApp(bare || customer ? undefined : waBill, shareText, waReady)
   const [btState, setBtState] = useState<string | null>(null)
   const [pdfState, setPdfState] = useState<'busy' | 'saved' | 'failed' | null>(null)
   /** The bill as a PDF file, straight into WhatsApp (phone share sheet), or saved where the browser can't share files. */
@@ -119,6 +125,10 @@ export function Page({ title, subtitle, shareText, phone, children, receipt, pdf
         <div className="pd-top print:hidden" role="status"><span aria-hidden>✓</span><p><b>{done.title}</b>{done.line}</p></div>
         <details className="pd-more print:hidden"><summary>{t('phoneBill.printSettings')}</summary>{toolbar}</details>
       </> : toolbar}
+      {wa && (
+        <p role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-green-50 p-3 text-sm font-semibold text-green-900 print:hidden">{t(wa.opened ? 'waFree.opened' : 'waFree.notOpened')}
+          <a href={whatsAppLink(wa.phone, shareText)} target="_blank" rel="noreferrer" className={wa.opened ? 'flex min-h-11 items-center underline' : 'flex min-h-12 items-center rounded-xl bg-[#15803d] px-4 text-base font-bold text-white'}>{t(wa.opened ? 'waFree.again' : 'waFree.open')}</a></p>
+      )}
       {pdfState === 'saved' && (
         <p role="status" className="mb-3 flex flex-wrap items-center gap-3 text-sm print:hidden">{t('print.pdfSaved')}
           <a href={whatsAppLink(phone, shareText)} target="_blank" rel="noreferrer" className="font-semibold text-[#15803d] underline">{t('print.pdfOpenWa')}</a></p>

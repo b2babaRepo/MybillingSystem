@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { formatRupees } from '../lib/format'
 import { useBackToClose } from '../lib/backClose'
+import { useBillsGoThemselves } from '../lib/shopWhatsApp'
 import './PhoneBill.css'
 
 export interface PayChoice { key: string; label: string }
@@ -22,16 +23,20 @@ export function PhoneNext({ count, total, onNext, busy = false }: { count: numbe
  * A phone's one window after the items: who is buying, the total with its GST, how it is paid, and saving. Every shop's bill
  * screens open the same one; what is special to a screen comes in as `above` (old gold, a doctor's details, serial numbers).
  */
-export function PhoneBill({ party, above, count, total, breakup, gst, ways, others, way, onWay, got, status, refs, below, more, save, onClose }: {
+export function PhoneBill({ party, above, count, total, breakup, gst, ways, others, way, onWay, got, status, refs, below, more, save, whatsApp, saveOnly, onClose }: {
   /** The customer box. */ party: ReactNode; above?: ReactNode; count: number; total: number; breakup: [label: string, value: string][]; gst?: ReactNode
   ways: PayChoice[]; /** Used less often: in the list. */ others: PayChoice[]; way: string; onWay: (key: string) => void
   /** The money in hand, for cash. */ got?: { value: string; onChange: (value: string) => void } | null
   status: { text: string; tone: 'ok' | 'wait' } | null; /** A cheque's or UPI payment's own boxes, a split. */ refs?: ReactNode; /** Seldom needed, folded away: a comment on the bill. */ below?: ReactNode
-  more: MoreChoice[]; save: { label: string; onSave: () => void; disabled?: boolean }; onClose: () => void
+  more: MoreChoice[]; save: { label: string; onSave: () => void; disabled?: boolean }
+  /** Saves and opens the shopkeeper's own WhatsApp with the bill. */ whatsApp?: () => void; /** Saves, and stays. */ saveOnly?: () => void; onClose: () => void
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   useBackToClose(true, onClose)
+  // A shop whose bills already go by themselves keeps the plain bar.
+  const byHand = !useBillsGoThemselves() && whatsApp
+  const list = !byHand && saveOnly ? [{ label: t('phoneBill.saveOnly'), onPick: saveOnly, disabled: save.disabled }, ...more] : more
   const inOthers = others.some((o) => o.key === way)
   return createPortal(
     <div className="pb print:hidden" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}>
@@ -63,10 +68,12 @@ export function PhoneBill({ party, above, count, total, breakup, gst, ways, othe
           {below && <details className="pb-below"><summary>{t('phoneBill.comment')}</summary>{below}</details>}
         </div>
         <footer>
-          {open && <div className="pb-more">{more.map((m) => <button key={m.label} type="button" disabled={m.disabled} data-warn={m.warn || undefined} onClick={m.onPick}>{m.label}</button>)}</div>}
-          <div className="pb-save">
+          {open && <div className="pb-more">{list.map((m) => <button key={m.label} type="button" disabled={m.disabled} data-warn={m.warn || undefined} onClick={m.onPick}>{m.label}</button>)}</div>}
+          {byHand && <button type="button" id="phone-wa" className="pb-wa" onClick={byHand} disabled={save.disabled}>{t('waFree.payWa')}</button>}
+          <div className="pb-save" data-second={byHand ? '' : undefined}>
             <button type="button" aria-expanded={open} aria-label={t('a11y.more')} onClick={() => setOpen(!open)}>{open ? '×' : '⋯'}</button>
             <button type="button" id="phone-save" onClick={save.onSave} disabled={save.disabled}>{save.label}</button>
+            {byHand && saveOnly && <button type="button" onClick={saveOnly} disabled={save.disabled}>{t('waFree.payOnly')}</button>}
           </div>
         </footer>
       </section>

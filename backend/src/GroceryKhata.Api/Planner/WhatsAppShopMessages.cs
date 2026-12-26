@@ -205,8 +205,11 @@ public static class WhatsAppShopMessages
         biz.MapGet("/templates", TemplatesAsync);
         biz.MapPost("/templates", CreateTemplatesAsync);
         app.MapPost("/api/v1/whatsapp/business/send", SendAsync).WithTags("WhatsApp").RequireAuthorization(AppPolicies.ShopMember);
-        // Whether to show "Send from shop WhatsApp" to anyone at the counter, helpers included.
-        app.MapGet("/api/v1/whatsapp/business/on", async (AppDbContext db, CancellationToken ct) => TypedResults.Ok(new { connected = await db.ShopWhatsApps.AnyAsync(ct) }))
+        // Whether to show "Send from shop WhatsApp" to anyone at the counter, helpers included. AutoBill: bills already go by
+        // themselves, so the counter needn't offer to send them by hand as well.
+        app.MapGet("/api/v1/whatsapp/business/on", async (AppDbContext db, CancellationToken ct) => await db.ShopWhatsApps.Select(w => new { w.AutoBill }).SingleOrDefaultAsync(ct) is { } on
+                ? TypedResults.Ok(new { connected = true, autoBill = on.AutoBill })
+                : TypedResults.Ok(new { connected = false, autoBill = false }))
             .WithTags("WhatsApp").RequireAuthorization(AppPolicies.ShopMember);
         var inbox = app.MapGroup("/api/v1/whatsapp/inbox").WithTags("WhatsApp").RequireAuthorization(AppPolicies.ShopMember);
         inbox.MapGet("", InboxAsync);

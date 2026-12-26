@@ -1,4 +1,5 @@
 import { usePhoneHead, useProfileSlot } from '../lib/phoneHead'
+import { whatsAppNext } from '../lib/autoWhatsApp'
 import { justSaved } from '../lib/justSaved'
 import { PhoneBill, PhoneNext } from '../components/PhoneBill'
 import { FoldTable } from '../components/FoldTable'
@@ -705,7 +706,7 @@ function BillPanel({ phone, shopId, isOwner, estimating, onBill, onStock, view, 
 
   // Two presses in one moment (F10 twice) are one bill: the button is not greyed out yet at the second.
   const saving = useRef(false)
-  async function save() {
+  async function save(then?: 'whatsapp') {
     if (saving.current || pricing) return
     if (chequePay && !customer) { setError(t('payRef.chequeCustomer')); return }
     const refWrong = pays.map((p) => (Number(p.amount) > 0 && isRefWay(p.mode) ? refProblem(p.mode, p.ref ?? emptyRef(), true) : null)).find(Boolean)
@@ -732,7 +733,8 @@ function BillPanel({ phone, shopId, isOwner, estimating, onBill, onStock, view, 
         justSaved(saved.billId, '/jewellery')
         // Left at once: the next bill must not start with this customer.
         setBillParty({ customerId: '', billDate: '', pos: '' })
-        try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ }
+        if (then === 'whatsapp') whatsAppNext(saved.billId, done.phone)
+        else try { sessionStorage.setItem('gk-autoprint', '1') } catch { /* the print page has its button */ }
         navigate(`/print/bill/${saved.billId}`)
       } else setSavedBill(done)
       await queryClient.invalidateQueries({ queryKey: [shopId] })
@@ -961,7 +963,7 @@ function BillPanel({ phone, shopId, isOwner, estimating, onBill, onStock, view, 
         : chequePart > 0 ? { tone: 'wait', text: t(customer ? 'payRef.chequeNote' : 'payRef.chequeCustomer') } : leftOnKhata > 0 ? { tone: 'wait', text: customer ? t('payPanel.toKhata', { amount: formatRupees(leftOnKhata), name: customer.name }) : t('payPanel.pickCustomer', { amount: formatRupees(leftOnKhata) }) }
           : { tone: 'ok', text: t('payPanel.allPaid') }}
       more={[{ label: t('jwl.saveEstimate'), onPick: () => { setPaying(false); void saveEstimate() }, disabled: busy || !!estimate }, { label: t('phoneBill.all'), onPick: () => setFullBill(true) }, { label: t('jwl.discardBill'), onPick: () => void discard(), warn: true, disabled: busy }]}
-      save={{ label: t('phoneBill.savePrint'), onSave: () => void save(), disabled: busy || blocked }} />
+      whatsApp={() => void save('whatsapp')} save={{ label: t('phoneBill.savePrint'), onSave: () => void save(), disabled: busy || blocked }} />
   ) : !paying && <PhoneNext count={lines.length} total={qd ? Math.max(0, qd.toPay) : null} onNext={() => setPaying(true)} />)
 
   return (
