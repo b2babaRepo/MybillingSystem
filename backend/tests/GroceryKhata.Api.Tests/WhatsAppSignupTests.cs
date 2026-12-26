@@ -175,6 +175,8 @@ public sealed class WhatsAppSignupTests(ApiFactory api)
 
         // The token ends: the screen is told, and a new token for the same number keeps what goes by itself.
         (await shop.PutJsonAsync("/api/v1/whatsapp/business/auto", new { autoBill = true, autoReceipt = false, autoReminders = false })).EnsureSuccessStatusCode();
+        // The counter then stops offering to send each bill by hand.
+        Assert.Contains("\"autoBill\":true", await shop.GetStringAsync("/api/v1/whatsapp/business/on"));
         meta.StoppedToken = "GOOD";
         Assert.True((await shop.GetJsonAsync<WhatsAppConnectionDto>("/api/v1/whatsapp/business")).TokenStopped);
         Assert.Equal(HttpStatusCode.OK, (await shop.PostJsonAsync(Keys, new { wabaId = "500", phoneNumberId = "702", token = "NEWER", pin = "123456" })).StatusCode);

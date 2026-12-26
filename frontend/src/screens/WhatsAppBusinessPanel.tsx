@@ -43,6 +43,8 @@ export function WhatsAppBusinessPanel() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [entering, setEntering] = useState(false)
+  // Not kept: a connected number says it by itself, and the free way needs nothing.
+  const [way, setWay] = useState<'own' | 'meta' | null>(null)
   const [testTo, setTestTo] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['wa-business'] })
 
@@ -114,9 +116,29 @@ export function WhatsAppBusinessPanel() {
   if (!config || !conn) return null
   const note = message && <p role="status" className={`rounded-xl p-2 text-sm font-semibold ${message.ok ? 'bg-brand-soft text-brand-deep' : 'bg-due-soft text-due'}`}>{message.text}</p>
   const openKeys = () => { setMessage(null); setEntering(true) }
+  const chosen = way ?? (conn.connected ? 'meta' : 'own')
   const tone = conn.quality === 'GREEN' ? 'bg-green-50 text-green-800' : conn.quality === 'YELLOW' ? 'bg-warn-soft text-warn' : conn.quality === 'RED' ? 'bg-due-soft text-due' : 'bg-[#edf2f1] text-muted'
   return (
+    <>
     <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
+      <h2 className="text-lg font-bold">{t('waFree.how')}</h2>
+      <div role="radiogroup" aria-label={t('waFree.how')} className="grid gap-2 lg:grid-cols-2">
+        {(['own', 'meta'] as const).map((w) => (
+          <button key={w} type="button" role="radio" aria-checked={chosen === w} onClick={() => setWay(w)}
+            className={`flex gap-3 rounded-xl p-3 text-left ${chosen === w ? 'border-2 border-[#15803d] bg-green-50' : 'border border-line bg-white'}`}>
+            <span aria-hidden className={`mt-0.5 h-5 w-5 shrink-0 rounded-full border-2 ${chosen === w ? 'border-[6px] border-[#15803d]' : 'border-muted'}`} />
+            <span className="flex flex-col items-start gap-1"><b>{t(`waFree.${w}`)}</b>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${w === 'own' ? 'bg-green-100 text-green-900' : 'bg-warn-soft text-warn-ink'}`}>{t(`waFree.${w}Tag`)}</span>
+              <span className="text-sm text-muted">{t(`waFree.${w}Hint`)}</span></span>
+          </button>
+        ))}
+      </div>
+      {chosen === 'own' && <>
+        <p role="status" className="rounded-xl bg-green-50 p-3 text-sm font-semibold text-green-900">{t(conn.connected ? 'waFree.stillOn' : 'waFree.readyNow')}</p>
+        <ul className="list-inside list-disc text-sm"><li>{t('waFree.tip1')}</li><li>{t('waFree.tip2')}</li></ul>
+      </>}
+    </section>
+    {chosen === 'meta' && <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
       <div className="flex items-center gap-2">
         <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-xl text-white">✆</span>
         <div><h2 className="text-lg font-bold">{t('waBiz.title')}</h2><p className="text-sm text-muted">{t('waBiz.hint')}</p></div>
@@ -161,7 +183,8 @@ export function WhatsAppBusinessPanel() {
         </>
       )}
       {(entering || !conn.connected) && note}
-    </section>
+    </section>}
+    </>
   )
 }
 
@@ -233,7 +256,7 @@ function AutoSend() {
     setSaving(true)
     try {
       await api('/v1/whatsapp/business/auto', 'PUT', { ...s, ...change })
-      await queryClient.invalidateQueries({ queryKey: ['wa-auto'] })
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['wa-auto'] }), queryClient.invalidateQueries({ queryKey: ['wa-business-on'] })])
     } catch (e) {
       shownError(e)
     } finally {

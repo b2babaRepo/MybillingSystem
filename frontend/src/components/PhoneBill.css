@@ -41,7 +41,11 @@
 .pb-save button { min-height: 54px; border-radius: 13px; font-weight: 800; }
 .pb-save button:first-child { flex: 0 0 58px; border: 1px solid var(--color-line); font-size: 22px; }
 .pb-save button:last-child { flex: 1; background: var(--color-brand); color: #fff; font-size: 17px; }
-.pb-save button:disabled { opacity: .45; }
+.pb-save button:disabled, .pb-wa:disabled { opacity: .45; }
+.pb-wa { min-height: 54px; border-radius: 13px; background: #15803d; color: #fff; font-size: 17px; font-weight: 800; }
+/* Under "Pay & WhatsApp": the other two ways to save, lighter and side by side. */
+.pb-save[data-second] button { min-height: 48px; }
+.pb-save[data-second] button:not(:first-child) { flex: 1; border: 1.5px solid var(--color-brand); background: var(--card, #fff); color: var(--color-brand-strong); font-size: 15px; }
 
 /* A bill just saved, on its own page: what came in on top, what to do next under the thumb. */
 .pd-top { display: flex; align-items: center; gap: 12px; margin: -24px -24px 14px; padding: 14px 16px; background: var(--color-brand); color: #fff; }
