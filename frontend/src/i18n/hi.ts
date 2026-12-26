@@ -127,8 +127,8 @@ export const hi: Texts = {
     again: 'फिर से जाँचें',
   },
   plan: {
-    iAmShop: 'मेरी दुकान है',
-    iAmHome: 'घर का सामान लेती/लेता हूँ',
+    iAmShop: 'दुकान / कंपनी / ऑफ़िस',
+    iAmHome: 'ग्राहक / खरीदार',
     register: 'खाता बनाएँ',
     householdLists: 'मेरी घर की लिस्ट',
     title: 'घर का सामान',

@@ -3,11 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { confirmAsk } from '../lib/ask'
+import { keysError, WhatsAppKeys } from '../components/WhatsAppKeys'
 import { api } from '../lib/api'
 import { shownError } from '../lib/notify'
 
 interface Config { enabled: boolean; appId: string | null; configId: string | null; graphVersion: string }
-interface Connection { connected: boolean; displayNumber: string | null; verifiedName: string | null; quality: string | null; connectedAt: string | null; testSentAt: string | null }
+interface Connection { connected: boolean; displayNumber: string | null; verifiedName: string | null; quality: string | null; connectedAt: string | null; testSentAt: string | null; tokenStopped?: boolean }
 
 declare global {
   interface Window {
@@ -41,6 +42,8 @@ export function WhatsAppBusinessPanel() {
   const conn = useQuery({ queryKey: ['wa-business'], queryFn: () => api<Connection>('/v1/whatsapp/business') }).data
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [entering, setEntering] = useState(false)
+  const [testTo, setTestTo] = useState('')
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['wa-business'] })
 
   async function connect() {
@@ -85,11 +88,11 @@ export function WhatsAppBusinessPanel() {
     setMessage(null)
     setBusy(true)
     try {
-      await api('/v1/whatsapp/business/test', 'POST', {})
+      await api('/v1/whatsapp/business/test', 'POST', { to: testTo || null })
       setMessage({ ok: true, text: t('waBiz.testSent') })
       await refresh()
     } catch (e) {
-      setMessage({ ok: false, text: shownError(e) })
+      setMessage({ ok: false, text: keysError(e, t) ?? shownError(e) })
     } finally {
       setBusy(false)
     }
@@ -102,15 +105,23 @@ export function WhatsAppBusinessPanel() {
     await refresh()
   }
 
-  if (!config) return null
-  const tone = conn?.quality === 'GREEN' ? 'bg-green-50 text-green-800' : conn?.quality === 'YELLOW' ? 'bg-warn-soft text-warn' : conn?.quality === 'RED' ? 'bg-due-soft text-due' : 'bg-[#edf2f1] text-muted'
+  async function keysSaved() {
+    setEntering(false)
+    setMessage({ ok: true, text: t('waBiz.connected') })
+    await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: ['wa-business-on'] }), queryClient.invalidateQueries({ queryKey: ['wa-templates'] })])
+  }
+
+  if (!config || !conn) return null
+  const note = message && <p role="status" className={`rounded-xl p-2 text-sm font-semibold ${message.ok ? 'bg-brand-soft text-brand-deep' : 'bg-due-soft text-due'}`}>{message.text}</p>
+  const openKeys = () => { setMessage(null); setEntering(true) }
+  const tone = conn.quality === 'GREEN' ? 'bg-green-50 text-green-800' : conn.quality === 'YELLOW' ? 'bg-warn-soft text-warn' : conn.quality === 'RED' ? 'bg-due-soft text-due' : 'bg-[#edf2f1] text-muted'
   return (
     <section className="flex flex-col gap-3 rounded-card bg-white p-4 shadow-sm">
       <div className="flex items-center gap-2">
-        <span aria-hidden className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#25D366] text-xl text-white">✆</span>
+        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-xl text-white">✆</span>
         <div><h2 className="text-lg font-bold">{t('waBiz.title')}</h2><p className="text-sm text-muted">{t('waBiz.hint')}</p></div>
       </div>
-      {conn?.connected ? (
+      {entering ? <WhatsAppKeys onDone={() => void keysSaved()} onCancel={() => setEntering(false)} /> : conn.connected ? (
         <div className="flex flex-col gap-2 rounded-xl bg-[#f6faf9] p-3">
           <p className="flex flex-wrap items-center gap-2">
             <b className="text-lg">{conn.displayNumber}</b>
@@ -118,28 +129,44 @@ export function WhatsAppBusinessPanel() {
             {conn.quality && <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${tone}`}>{t('waBiz.quality', { q: t(`waBiz.q.${conn.quality}`, { defaultValue: conn.quality }) })}</span>}
           </p>
           <p className="text-xs text-muted">{t('waBiz.since', { date: conn.connectedAt ? new Date(conn.connectedAt).toLocaleDateString() : '' })}{conn.testSentAt ? ` · ${t('waBiz.lastTest', { date: new Date(conn.testSentAt).toLocaleString() })}` : ''}</p>
+          {conn.tokenStopped && <p role="alert" className="rounded-xl bg-due-soft p-3 text-sm font-semibold text-due">{t('waKeys.stopped')}</p>}
+          <label className="flex flex-col gap-1 text-sm font-semibold">{t('waKeys.testTo')}
+            <input value={testTo} onChange={(e) => setTestTo(e.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="numeric" autoComplete="off" placeholder={t('waKeys.testToHint')} className="h-12 rounded-xl border border-line bg-white px-3 text-base font-normal" />
+          </label>
           <div className="flex flex-wrap gap-2">
-            <button disabled={busy} onClick={() => void test()} className="min-h-11 rounded-xl bg-[#15803d] px-4 font-semibold text-white disabled:opacity-50">{t('waBiz.test')}</button>
-            <button disabled={busy} onClick={() => void connect()} className="min-h-11 rounded-xl border border-line px-4 font-semibold disabled:opacity-50">{t('waBiz.change')}</button>
+            <button disabled={busy || (testTo !== '' && testTo.length !== 10)} onClick={() => void test()} className="min-h-11 rounded-xl bg-[#15803d] px-4 font-semibold text-white disabled:opacity-50">{t('waBiz.test')}</button>
+            {config.enabled && <button disabled={busy} onClick={() => void connect()} className="min-h-11 rounded-xl border border-line px-4 font-semibold disabled:opacity-50">{t('waBiz.change')}</button>}
+            <button disabled={busy} onClick={openKeys} className="min-h-11 rounded-xl border border-line px-4 font-semibold disabled:opacity-50">{t('waKeys.change')}</button>
             <button onClick={() => void disconnect()} className={`min-h-11 text-sm ${btn.dangerOutline}`}>{t('waBiz.disconnect')}</button>
           </div>
-          <Templates />
+          {note}
+          {!conn.tokenStopped && <Templates />}
           <AutoSend />
         </div>
-      ) : config.enabled ? (
+      ) : (
         <>
+          {config.enabled && <>
           <ul className="list-inside list-disc text-sm text-muted">
             <li>{t('waBiz.step1')}</li><li>{t('waBiz.step2')}</li><li>{t('waBiz.step3')}</li>
           </ul>
           <button disabled={busy} onClick={() => void connect()} className="min-h-12 self-start rounded-xl bg-[#25D366] px-5 font-bold text-white shadow-sm disabled:opacity-50">
             {busy ? t('waBiz.connecting') : t('waBiz.connect')}</button>
+          </>}
+          <p className="font-bold">{t('waKeys.ready')}</p>
+          <ol className="list-inside list-decimal text-sm">
+            <li>{t('waKeys.ready1')}</li><li>{t('waKeys.ready2')}</li><li>{t('waKeys.ready3')}</li>
+          </ol>
+          <button disabled={busy} onClick={openKeys} className="min-h-12 rounded-xl bg-[#15803d] px-5 font-bold text-white shadow-sm disabled:opacity-50 sm:self-start">{t('waKeys.enter')}</button>
           <p className="text-xs text-muted">{t('waBiz.cost')}</p>
         </>
-      ) : <p className="rounded-xl bg-[#f6faf9] p-3 text-sm text-muted">{t('waBiz.notSetUp')}</p>}
-      {message && <p role="status" className={`rounded-xl p-2 text-sm font-semibold ${message.ok ? 'bg-brand-soft text-brand-deep' : 'bg-due-soft text-due'}`}>{message.text}</p>}
+      )}
+      {(entering || !conn.connected) && note}
     </section>
   )
 }
+
+/** "gk_bill_v1_hi" is the Hindi one; the plain name is English. */
+const language = (name: string) => (name.endsWith('_hi') ? 'हिंदी' : name.endsWith('_gu') ? 'ગુજરાતી' : 'English')
 
 interface TemplateStatus { key: string; name: string; status: string; reason: string | null }
 
@@ -174,7 +201,7 @@ function Templates() {
       {list.isError && <p className="text-xs text-due">{list.error.message}</p>}
       {data?.templates.map((x) => (
         <p key={x.name} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span>{t(`waBiz.tpl.${x.key}`)}</span>
+          <span>{t(`waKeys.tpl.${x.key}`)}{language(x.name) && ` · ${language(x.name)}`}</span>
           <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${tone(x.status)}`} title={x.reason ?? undefined}>{t(`waBiz.tplStatus.${x.status}`, { defaultValue: x.status })}</span>
         </p>
       ))}

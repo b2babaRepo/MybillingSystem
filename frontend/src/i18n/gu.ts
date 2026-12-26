@@ -127,8 +127,8 @@ export const gu: Texts = {
     again: 'ફરી તપાસો',
   },
   plan: {
-    iAmShop: 'હું દુકાન ચલાવું છું',
-    iAmHome: 'હું ઘર માટે ખરીદી કરું છું',
+    iAmShop: 'દુકાન / કંપની / ઑફિસ',
+    iAmHome: 'ગ્રાહક / ખરીદનાર',
     register: 'મારું ખાતું બનાવો',
     householdLists: 'મારા ઘરની યાદીઓ',
     title: 'ઘરની ખરીદી',

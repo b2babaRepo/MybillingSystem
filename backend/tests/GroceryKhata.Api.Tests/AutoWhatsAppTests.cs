@@ -25,6 +25,9 @@ public sealed class AutoWhatsAppTests(ApiFactory api)
         public Task SubscribeAppAsync(string wabaId, string token, CancellationToken ct) => Task.CompletedTask;
         public Task RegisterPhoneAsync(string phoneNumberId, string pin, string token, CancellationToken ct) => Task.CompletedTask;
         public Task<WhatsAppPhoneInfo> PhoneAsync(string phoneNumberId, string token, CancellationToken ct) => Task.FromResult(new WhatsAppPhoneInfo("+91 90000 22222", "Auto Kirana", "GREEN"));
+        public Task<IReadOnlyList<string>> PermissionsAsync(string token, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<IReadOnlyList<WhatsAppAccountNumber>> NumbersAsync(string wabaId, string token, CancellationToken ct) => Task.FromResult<IReadOnlyList<WhatsAppAccountNumber>>([]);
 
         public Task<string> SendTemplateAsync(string phoneNumberId, string token, string to, string template, string language, IReadOnlyList<string> parameters, string? buttonSuffix, CancellationToken ct)
         {

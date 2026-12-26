@@ -125,8 +125,8 @@ export const en = {
     again: 'Check again',
   },
   plan: {
-    iAmShop: 'I run a shop',
-    iAmHome: 'I shop for my home',
+    iAmShop: 'Shop / Company / Office',
+    iAmHome: 'Customer / Buyer',
     register: 'Create my account',
     householdLists: 'My household lists',
     title: 'Home shopping',
