@@ -141,7 +141,13 @@ public sealed class GraphMetaSignup(HttpClient http, string? appId, string? appS
         if (!response.IsSuccessStatusCode)
         {
             var hasError = doc.RootElement.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.Object;
+            // "Invalid parameter" alone says nothing: Meta puts the reason in error_user_msg.
             var message = hasError && e.TryGetProperty("message", out var m) ? m.GetString() : null;
+            if (hasError && e.TryGetProperty("error_user_msg", out var why) && why.GetString() is { Length: > 0 } reason)
+            {
+                message = $"{message}: {reason}";
+            }
+
             int? code = hasError && e.TryGetProperty("code", out var c) && c.TryGetInt32(out var number) ? number : null;
             throw new MetaException($"Meta said: {message ?? response.StatusCode.ToString()}", code);
         }

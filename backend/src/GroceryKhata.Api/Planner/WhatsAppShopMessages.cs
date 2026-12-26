@@ -83,11 +83,14 @@ public static class WhatsAppShopMessages
 
     public static readonly TimeSpan ReplyWindow = TimeSpan.FromHours(24);
 
-    /// <summary>The three templates: utility messages, English, each with a button to the bill or khata link.</summary>
+    /// <summary>
+    /// The templates in English, each with a button to its link. Meta refuses a body that starts or ends with a {{n}}, or
+    /// has too few words for its number of them (a test keeps both rules).
+    /// </summary>
     private static readonly WaTemplateDef[] English =
     [
         new("bill", "gk_bill_v1",
-            "Namaste {{1}}, thank you for shopping at {{2}}. Your bill {{3}} is ₹{{4}}. Amount due on it: ₹{{5}}.",
+            "Namaste {{1}}, thank you for shopping at {{2}}. Your bill {{3}} is ₹{{4}}. Amount due on it: ₹{{5}}. Tap below to see your bill.",
             ["Ramesh", "Sharma Kirana", "2026-27/0042", "1,250.00", "0.00"], "View bill"),
         new("reminder", "gk_payment_reminder_v1",
             "Namaste {{1}}, ₹{{2}} is due on your khata at {{3}}. Please pay when convenient. UPI: {{4}}. Thank you!",
@@ -99,7 +102,7 @@ public static class WhatsAppShopMessages
             "Namaste {{1}}, {{2}} received ₹{{3}} from you on {{4}}. Balance on your khata now: ₹{{5}}. Thank you!",
             ["Ramesh", "Sharma Kirana", "1,000.00", "14 Dec 2026", "1,400.00"], "View khata"),
         new("order", "gk_order_update_v1",
-            "Namaste {{1}}, your order {{2}} at {{3}} is now {{4}}.",
+            "Namaste {{1}}, your order {{2}} at {{3}} is now {{4}}. Tap below to see your order. Thank you!",
             ["Ramesh", "#4F2A", "Sharma Kirana", "out for delivery"], "View order"),
         // Marketing, billed by Meta at the higher rate, and sent only to customers who agreed to offers.
         new("offer", "gk_offer_v1",
@@ -117,10 +120,10 @@ public static class WhatsAppShopMessages
         [("reminder", "hi")] = ("नमस्ते {{1}}, आपके खाते पर ₹{{2}} बाक़ी है ({{3}})। सुविधा अनुसार भुगतान करें। UPI: {{4}}। धन्यवाद!", "खाता देखें"),
         [("statement", "hi")] = ("नमस्ते {{1}}, {{2}} के साथ आपका खाता। आज की बाक़ी: ₹{{3}}। हर एंट्री देखने के लिए नीचे दबाएँ।", "खाता देखें"),
         [("receipt", "hi")] = ("नमस्ते {{1}}, {{2}} को आपसे ₹{{3}} मिले, तारीख़ {{4}}। आपके खाते में अब बाक़ी: ₹{{5}}। धन्यवाद!", "खाता देखें"),
-        [("order", "hi")] = ("नमस्ते {{1}}, आपका ऑर्डर {{2}} ({{3}}) अब {{4}}।", "ऑर्डर देखें"),
-        [("order", "gu")] = ("નમસ્તે {{1}}, તમારો ઓર્ડર {{2}} ({{3}}) હવે {{4}}.", "ઓર્ડર જુઓ"),
+        [("order", "hi")] = ("नमस्ते {{1}}, आपका ऑर्डर {{2}} ({{3}}) अब {{4}}। पूरी जानकारी देखने के लिए नीचे दबाएँ। धन्यवाद!", "ऑर्डर देखें"),
+        [("order", "gu")] = ("નમસ્તે {{1}}, તમારો ઓર્ડર {{2}} ({{3}}) હવે {{4}}. પૂરી માહિતી જોવા માટે નીચે દબાવો. આભાર!", "ઓર્ડર જુઓ"),
         [("offer", "hi")] = ("नमस्ते {{1}}, {{2}} से ख़बर: {{3}} ये ऑफ़र बंद करने के लिए STOP लिखें।", null),
-        [("bill", "gu")] = ("નમસ્તે {{1}}, {{2}} માંથી ખરીદી બદલ આભાર. તમારું બિલ {{3}} ₹{{4}} નું છે. તેના પર બાકી: ₹{{5}}.", "બિલ જુઓ"),
+        [("bill", "gu")] = ("નમસ્તે {{1}}, {{2}} માંથી ખરીદી બદલ આભાર. તમારું બિલ {{3}} ₹{{4}} નું છે. તેના પર બાકી: ₹{{5}}. બિલ જોવા નીચે દબાવો.", "બિલ જુઓ"),
         [("reminder", "gu")] = ("નમસ્તે {{1}}, તમારા ખાતા પર ₹{{2}} બાકી છે ({{3}}). અનુકૂળતાએ ચૂકવો. UPI: {{4}}. આભાર!", "ખાતું જુઓ"),
         [("statement", "gu")] = ("નમસ્તે {{1}}, {{2}} સાથે તમારું ખાતું. આજની બાકી: ₹{{3}}. દરેક એન્ટ્રી જોવા નીચે દબાવો.", "ખાતું જુઓ"),
         [("receipt", "gu")] = ("નમસ્તે {{1}}, {{2}} ને તમારી પાસેથી ₹{{3}} મળ્યા, તારીખ {{4}}. તમારા ખાતામાં હવે બાકી: ₹{{5}}. આભાર!", "ખાતું જુઓ"),
