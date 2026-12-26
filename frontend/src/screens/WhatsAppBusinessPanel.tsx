@@ -187,10 +187,11 @@ function Templates() {
     setError('')
     try {
       await api('/v1/whatsapp/business/templates', 'POST', {})
-      await queryClient.invalidateQueries({ queryKey: ['wa-templates'] })
     } catch (e) {
       setError(shownError(e))
     } finally {
+      // Also after a refusal: Meta may have taken some of the messages and refused others.
+      await queryClient.invalidateQueries({ queryKey: ['wa-templates'] })
       setBusy(false)
     }
   }

@@ -63,6 +63,19 @@ public sealed class WhatsAppShopMessagesTests(ApiFactory api)
     private static object Webhook(string numberId, object value) => new { entry = new[] { new { changes = new[] { new { value } } } } };
 
     [Fact]
+    public void Every_message_keeps_Metas_rules_for_its_changing_parts()
+    {
+        foreach (var t in WhatsAppShopMessages.Templates)
+        {
+            var parts = System.Text.RegularExpressions.Regex.Matches(t.Body, @"\{\{\d\}\}").Count;
+            Assert.False(System.Text.RegularExpressions.Regex.IsMatch(t.Body, @"^\W*\{\{|\}\}[\s.,:!]*$"), $"{t.Name} starts or ends with a changing part");
+            var words = System.Text.RegularExpressions.Regex.Replace(t.Body, @"\{\{\d\}\}", " ").Split(' ').Count(w => w.Any(char.IsLetter));
+            Assert.True(words >= 2 * parts + 1, $"{t.Name} has {words} words for {parts} changing parts");
+            Assert.Equal(parts, t.Examples.Length);
+        }
+    }
+
+    [Fact]
     public async Task The_shop_sends_from_its_own_number_sees_delivery_and_answers_customers_in_the_inbox()
     {
         var meta = new FakeMeta();
